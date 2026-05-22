@@ -1,0 +1,48 @@
+<script server>
+const { t } = await bootstrapRegistryI18n(request)
+const id = params.id
+let member = null
+
+try {
+  member = toAttrs(await NsdapMember.find(Number(id)))
+}
+catch {
+  member = null
+}
+</script>
+
+@extends('layouts/registry')
+
+@section('title', member ? `${member.surname}, ${member.given_name}` : t('registry.member.not_found'))
+@section('description', t('registry.member.kicker'))
+
+@section('content')
+  <div class="registry-shell section">
+    @if (!member)
+      <h1>{{ t('registry.member.not_found') }}</h1>
+      <p><a class="btn" href="/search">{{ t('registry.member.back_search') }}</a></p>
+    @else
+      <span class="kicker">{{ t('registry.member.kicker') }} · {{ member.membership_number }}</span>
+      <h1 class="section-title">{{ member.surname }}, {{ member.given_name }}</h1>
+      <p class="hero-copy" style="margin-top:0.5rem">{{ member.nara_source ?? 'NARA' }}</p>
+
+      <aside class="card-preview" style="margin-top:1.5rem;max-width:640px">
+        <header>{{ t('registry.member.normalized_fields') }}</header>
+        <dl class="card-grid">
+          <div class="card-row"><dt>{{ t('registry.member.profession') }}</dt><dd>{{ member.profession ?? '—' }}</dd></div>
+          <div class="card-row"><dt>{{ t('registry.member.birth_date') }}</dt><dd>{{ member.birth_date ?? '—' }}</dd></div>
+          <div class="card-row"><dt>{{ t('registry.member.birth_place') }}</dt><dd>{{ member.birth_place ?? '—' }}</dd></div>
+          <div class="card-row"><dt>{{ t('registry.member.admission') }}</dt><dd>{{ member.admission_date ?? '—' }}</dd></div>
+          <div class="card-row"><dt>{{ t('registry.member.application') }}</dt><dd>{{ member.application_date ?? '—' }}</dd></div>
+          <div class="card-row"><dt>{{ t('registry.member.residence') }}</dt><dd>{{ member.residence ?? '—' }}</dd></div>
+          <div class="card-row"><dt>{{ t('registry.member.local_group') }}</dt><dd>{{ member.local_group ?? '—' }}</dd></div>
+          <div class="card-row"><dt>{{ t('registry.member.remarks') }}</dt><dd>{{ member.remarks ?? '—' }}</dd></div>
+        </dl>
+      </aside>
+
+      <div class="hero-actions" style="margin-top:1.5rem">
+        <a class="btn" href="/search">{{ t('registry.member.search_again') }}</a>
+      </div>
+    @endif
+  </div>
+@endsection

@@ -1,27 +1,28 @@
 import { response, route } from '@stacksjs/router'
 
 /**
- * This file is the entry point for your application's API routes.
- * The routes defined here are automatically registered. Last but
- * not least, you may also create any other `routes/*.ts` files.
+ * NSDAP Registry API routes.
  *
- * Framework routes (auth, dashboard, commerce, CMS, etc.) are loaded
- * automatically from storage/framework/defaults/routes/dashboard.ts.
- * You do NOT need to define them here — only add your own custom routes.
- *
- * @see https://docs.stacksjs.com/routing
+ * Framework routes load automatically from storage/framework/defaults/routes/.
+ * Do not register `/` here — STX serves marketing and search views from resources/views/.
  */
 
-// Your custom routes go here:
-route.get('/', () => response.text('hello world'))
+route.get('/locale/{locale}', 'Actions/Locale/SetLocaleAction')
 
-// `/coming-soon` is served as an STX view from
-// `storage/framework/defaults/resources/views/coming-soon.stx`. The
-// view auto-resolves through stx-serve, so no route registration is
-// needed here. To activate the holding page across the whole app:
-//
-//   ./buddy coming-soon [--secret=my-magic-token]
-//
-// Launch the site with `./buddy launch`. Maintenance mode (503 page,
-// distinct cookie + state file) is the separate `./buddy down` /
-// `./buddy up` pair.
+route.get('/healthz', () => response.json({ status: 'ok' }))
+
+route.get('/readyz', async () => {
+  try {
+    const { db } = await import('@stacksjs/database')
+    await db.selectFrom('nsdap_members').select(['id']).limit(1).execute()
+    return response.json({ status: 'ok', db: 'ok' })
+  }
+  catch (err) {
+    return response.json({ status: 'degraded', db: (err as Error).message }, 503)
+  }
+})
+
+route.group({ prefix: '/api' }, () => {
+  route.get('/nsdap/search', 'Actions/Nsdap/SearchMembersAction')
+  route.post('/nsdap/import', 'Actions/Nsdap/ImportMembersAction')
+})

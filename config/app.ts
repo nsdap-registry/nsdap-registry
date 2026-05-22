@@ -9,22 +9,22 @@ import { env } from '@stacksjs/env'
  * you have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
 export default {
-  name: env.APP_NAME ?? 'Stacks',
-  description: 'Stacks is a full-stack framework for building modern web applications.',
+  name: env.APP_NAME ?? 'NSDAP Registry',
+  description: 'Search and explore digitized NSDAP Zentralkartei membership records released by NARA.',
   env: env.APP_ENV ?? 'local',
-  url: env.APP_URL ?? 'stacks.localhost',
-  redirectUrls: ['stacksjs.com'],
+  url: env.APP_URL ?? 'nsdap-registry.localhost',
+  redirectUrls: [],
   debug: env.DEBUG ?? false,
   key: env.APP_KEY,
 
   maintenanceMode: env.APP_MAINTENANCE ?? false,
-  comingSoonMode: env.APP_COMING_SOON ?? false,
+  comingSoonMode: false,
   comingSoonSecret: env.APP_COMING_SOON_SECRET ?? '',
   // docMode: true, // instead of example.com/docs, deploys example.com as main entry point for docs
   docMode: false,
 
   timezone: 'America/Los_Angeles',
-  locale: 'en',
+  locale: 'de',
   fallbackLocale: 'en',
   cipher: 'aes-256-cbc',
 } satisfies AppConfig

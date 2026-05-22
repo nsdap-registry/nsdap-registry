@@ -1,0 +1,167 @@
+<script server>
+const { locale, t } = await bootstrapRegistryI18n(request)
+const searchLabels = {
+  loading: t('registry.search.loading'),
+  searching: t('registry.search.searching'),
+  noResults: t('registry.search.no_results'),
+  noResultsHelp: t('registry.search.no_results_help'),
+  resultsOne: t('registry.search.results', { count: 1 }),
+  resultsMany: t('registry.search.results', { count: 2 }),
+}
+</script>
+
+@extends('layouts/registry')
+
+@section('title', t('registry.search.meta.title'))
+@section('description', t('registry.search.meta.description'))
+
+@push('styles')
+  .search-layout { display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); gap: 1.5rem; padding: 2rem 0 3rem; }
+  .filter-panel { padding: 1.1rem; border: 1px solid var(--line); border-radius: 0.55rem; background: var(--card); }
+  .filter-panel h2 { margin: 0 0 1rem; font-family: var(--serif); font-size: 1.2rem; }
+  .field { margin-bottom: 0.85rem; }
+  .field label { display: block; margin-bottom: 0.35rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--ink-muted); }
+  .field input, .field select { width: 100%; min-height: 2.5rem; padding: 0 0.65rem; border: 1px solid var(--line); border-radius: 0.35rem; font: inherit; background: #fff; }
+  .results-meta { margin: 0 0 1rem; color: var(--ink-muted); font-size: 0.9rem; }
+  .results-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  .results-table th, .results-table td { padding: 0.65rem 0.5rem; border-bottom: 1px solid var(--line); text-align: left; }
+  .results-table th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); }
+  .results-table tbody tr:hover { background: rgba(139, 30, 30, 0.04); }
+  .empty-state { padding: 2rem; text-align: center; color: var(--ink-muted); }
+  .status-pill { display: inline-block; padding: 0.2rem 0.45rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; background: rgba(139, 30, 30, 0.1); color: var(--accent); }
+  @media (max-width: 900px) { .search-layout { grid-template-columns: 1fr; } }
+@endpush
+
+@section('content')
+  <div class="registry-shell search-layout">
+    <aside class="filter-panel">
+      <h2>{{ t('registry.search.title') }}</h2>
+      <form @submit.prevent="runSearch()">
+        <div class="field">
+          <label for="q">{{ t('registry.search.keyword') }}</label>
+          <input id="q" type="search" :value="query()" @input="query.set($event.target.value)" placeholder="{{ t('registry.search.keyword_placeholder') }}">
+        </div>
+        <div class="field">
+          <label for="surname">{{ t('registry.search.surname') }}</label>
+          <input id="surname" type="text" :value="surname()" @input="surname.set($event.target.value)">
+        </div>
+        <div class="field">
+          <label for="given">{{ t('registry.search.given_name') }}</label>
+          <input id="given" type="text" :value="givenName()" @input="givenName.set($event.target.value)">
+        </div>
+        <div class="field">
+          <label for="birthPlace">{{ t('registry.search.birth_place') }}</label>
+          <input id="birthPlace" type="text" :value="birthPlace()" @input="birthPlace.set($event.target.value)">
+        </div>
+        <div class="field">
+          <label for="membership">{{ t('registry.search.membership_number') }}</label>
+          <input id="membership" type="number" :value="membershipNumber()" @input="membershipNumber.set($event.target.value)">
+        </div>
+        <div class="field">
+          <label for="sort">{{ t('registry.search.sort') }}</label>
+          <select id="sort" :value="sort()" @change="sort.set($event.target.value)">
+            <option value="surname">{{ t('registry.search.sort_surname') }}</option>
+            <option value="birth">{{ t('registry.search.sort_birth') }}</option>
+            <option value="admission">{{ t('registry.search.sort_admission') }}</option>
+            <option value="number">{{ t('registry.search.sort_number') }}</option>
+          </select>
+        </div>
+        <button class="btn primary" type="submit" style="width:100%;margin-top:0.5rem">{{ t('registry.search.submit') }}</button>
+        <button class="btn" type="button" style="width:100%;margin-top:0.5rem" @click="resetFilters()">{{ t('registry.search.reset') }}</button>
+      </form>
+    </aside>
+
+    <section>
+      <p class="results-meta" :text="resultsLabel()">{{ t('registry.search.loading') }}</p>
+      <div :show="loading()"><span class="status-pill">{{ t('registry.search.searching') }}</span></div>
+      <div class="empty-state" :show="!loading() && rows().length === 0">{{ t('registry.search.no_results_help') }}</div>
+      <table class="results-table" :show="rows().length > 0">
+        <thead>
+          <tr>
+            <th>{{ t('registry.search.col_number') }}</th>
+            <th>{{ t('registry.search.col_name') }}</th>
+            <th>{{ t('registry.search.col_born') }}</th>
+            <th>{{ t('registry.search.col_birth_place') }}</th>
+            <th>{{ t('registry.search.col_profession') }}</th>
+            <th>{{ t('registry.search.col_admission') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template :for="row in rows()">
+            <tr>
+              <td><a :attr:href="'/members/' + row.id">{{ row.membership_number }}</a></td>
+              <td>{{ row.surname }}, {{ row.given_name }}</td>
+              <td>{{ row.birth_date ?? '—' }}</td>
+              <td>{{ row.birth_place ?? '—' }}</td>
+              <td>{{ row.profession ?? '—' }}</td>
+              <td>{{ row.admission_date ?? '—' }}</td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script client>
+    const labels = {{ JSON.stringify(searchLabels) }}
+
+    const query = state('')
+    const surname = state('')
+    const givenName = state('')
+    const birthPlace = state('')
+    const membershipNumber = state('')
+    const sort = state('surname')
+    const loading = state(false)
+    const rows = state([])
+    const total = state(0)
+
+    const resultsLabel = derived(() => {
+      if (loading()) return labels.loading
+      const n = total()
+      if (n === 0) return labels.noResults
+      return n === 1 ? labels.resultsOne.replace('1', String(n)) : labels.resultsMany.replace('2', String(n))
+    })
+
+    async function runSearch() {
+      loading.set(true)
+      const params = new URLSearchParams()
+      if (query()) params.set('q', query())
+      if (surname()) params.set('surname', surname())
+      if (givenName()) params.set('givenName', givenName())
+      if (birthPlace()) params.set('birthPlace', birthPlace())
+      if (membershipNumber()) params.set('membershipNumber', membershipNumber())
+      params.set('sort', sort())
+      params.set('limit', '100')
+
+      try {
+        const res = await fetch(`/api/nsdap/search?${params}`)
+        const json = await res.json()
+        rows.set(json.data ?? [])
+        total.set(json.meta?.total ?? json.data?.length ?? 0)
+      }
+      catch {
+        rows.set([])
+        total.set(0)
+      }
+      finally {
+        loading.set(false)
+      }
+    }
+
+    function resetFilters() {
+      query.set('')
+      surname.set('')
+      givenName.set('')
+      birthPlace.set('')
+      membershipNumber.set('')
+      sort.set('surname')
+      runSearch()
+    }
+
+    onMount(() => runSearch())
+  </script>
+@endsection
+
+@section('footer')
+  <p>{{ t('registry.search.footer_note') }}</p>
+@endsection

@@ -12,7 +12,25 @@
 // consumes `--watch` so `args` ends up empty in that subprocess, which used to
 // trip the `args.length === 0` short-circuit and silently disable auto-imports.
 const args = process.argv.slice(2)
-const fastCommands = ['dev', 'build', 'test', 'lint', '--version', '-v', 'version', '--help', '-h', 'help']
+const fastCommands = [
+  'dev',
+  'build',
+  'test',
+  'lint',
+  '--version',
+  '-v',
+  'version',
+  '--help',
+  '-h',
+  'help',
+  'migrate',
+  'fresh',
+  'seed',
+  'generate',
+  'make',
+  'key:generate',
+  'scaffold:crud',
+]
 const isRepl = !process.argv[1]
 const skipPreloader = isRepl || (args.length > 0 && fastCommands.some(cmd => args[0] === cmd || args[0].startsWith(`${cmd}:`)))
 

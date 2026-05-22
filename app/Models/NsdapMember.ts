@@ -1,6 +1,20 @@
 import { defineModel } from '@stacksjs/orm'
 import { schema } from '@stacksjs/validation'
 
+const SAMPLE_NAMES = [
+  { surname: 'Breuer', given_name: 'Bernhard' },
+  { surname: 'Schmidt', given_name: 'Anna' },
+  { surname: 'Weber', given_name: 'Friedrich' },
+  { surname: 'Fischer', given_name: 'Helga' },
+  { surname: 'Müller', given_name: 'Hans' },
+  { surname: 'Schneider', given_name: 'Erika' },
+]
+
+const PROFESSIONS = ['Kfm.', 'Zollbetr.Ass.', 'Landwirt', 'Lehrer', 'Lehrerin', 'Handwerker', 'Hausfrau', 'Beamter']
+const BIRTH_PLACES = ['Borken i/Westf.', 'München', 'Hamburg', 'Stuttgart', 'Berlin', 'Köln', 'Dresden', 'Hannover']
+const LOCAL_GROUPS = ['Berlin-Charlottenburg', 'Hamburg-Altona', 'Stuttgart-Mitte', 'München-Sendling', null]
+
+/** Mirrors NARA Zentralkartei card fields; `./buddy seed` fills rows from attribute factories. */
 export default defineModel({
   name: 'NsdapMember',
   table: 'nsdap_members',
@@ -16,7 +30,7 @@ export default defineModel({
   traits: {
     useUuid: true,
     useTimestamps: true,
-    useSeeder: { count: 0 },
+    useSeeder: { count: 48 },
     useApi: {
       uri: 'nsdap-members',
       routes: ['index', 'show'],
@@ -48,56 +62,71 @@ export default defineModel({
       order: 1,
       fillable: true,
       validation: { rule: schema.number().required().min(1) },
-      factory: () => null,
+      factory: faker => faker.number.int({ min: 1000000, max: 9999999 }),
     },
 
     surname: {
       order: 2,
       fillable: true,
       validation: { rule: schema.string().required().max(120) },
-      factory: faker => faker.person.lastName(),
+      factory: faker => faker.helpers.arrayElement(SAMPLE_NAMES).surname,
     },
 
     given_name: {
       order: 3,
       fillable: true,
       validation: { rule: schema.string().required().max(120) },
-      factory: faker => faker.person.firstName(),
+      factory: faker => faker.helpers.arrayElement(SAMPLE_NAMES).given_name,
     },
 
     profession: {
       order: 4,
       fillable: true,
       validation: { rule: schema.string().max(160) },
-      factory: faker => faker.helpers.arrayElement(['Kfm.', 'Zollbetr.Ass.', 'Landwirt', 'Lehrer', 'Handwerker']),
+      factory: faker => faker.helpers.arrayElement(PROFESSIONS),
     },
 
     birth_date: {
       order: 5,
       fillable: true,
       validation: { rule: schema.string().max(32) },
-      factory: () => null,
+      factory: faker => {
+        const y = faker.number.int({ min: 1895, max: 1928 })
+        const m = String(faker.number.int({ min: 1, max: 12 })).padStart(2, '0')
+        const d = String(faker.number.int({ min: 1, max: 28 })).padStart(2, '0')
+        return `${y}-${m}-${d}`
+      },
     },
 
     birth_place: {
       order: 6,
       fillable: true,
       validation: { rule: schema.string().max(200) },
-      factory: faker => faker.location.city(),
+      factory: faker => faker.helpers.arrayElement(BIRTH_PLACES),
     },
 
     admission_date: {
       order: 7,
       fillable: true,
       validation: { rule: schema.string().max(32) },
-      factory: () => null,
+      factory: faker => {
+        const y = faker.number.int({ min: 1933, max: 1944 })
+        const m = String(faker.number.int({ min: 1, max: 12 })).padStart(2, '0')
+        const d = String(faker.number.int({ min: 1, max: 28 })).padStart(2, '0')
+        return `${y}-${m}-${d}`
+      },
     },
 
     application_date: {
       order: 8,
       fillable: true,
       validation: { rule: schema.string().max(32) },
-      factory: () => null,
+      factory: faker => {
+        const y = faker.number.int({ min: 1932, max: 1943 })
+        const m = String(faker.number.int({ min: 1, max: 12 })).padStart(2, '0')
+        const d = String(faker.number.int({ min: 1, max: 28 })).padStart(2, '0')
+        return `${y}-${m}-${d}`
+      },
     },
 
     readmission_requested_at: { order: 9, fillable: true, factory: () => null },
@@ -119,19 +148,28 @@ export default defineModel({
       factory: () => null,
     },
 
-    residence: { order: 21, fillable: true, factory: () => null },
-    local_group: { order: 22, fillable: true, factory: () => null },
+    residence: {
+      order: 21,
+      fillable: true,
+      factory: faker => faker.helpers.arrayElement([faker.location.city(), null]),
+    },
+
+    local_group: {
+      order: 22,
+      fillable: true,
+      factory: faker => faker.helpers.arrayElement(LOCAL_GROUPS),
+    },
 
     source_raw: {
       order: 23,
       fillable: true,
-      factory: () => null,
+      factory: faker => JSON.stringify({ seeded: true, note: faker.lorem.sentence() }),
     },
 
     nara_source: {
       order: 24,
       fillable: true,
-      factory: () => 'NARA Zentralkartei (sample)',
+      factory: () => 'NARA Zentralkartei (auto-seed)',
     },
   },
 

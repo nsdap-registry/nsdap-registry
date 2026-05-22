@@ -1,14 +1,84 @@
-button:
-  about: Über
-  back: Zurück
-  go: Los
-  home: Startseite
-  toggle_dark: Dunkelmodus umschalten
-  toggle_langs: Sprachen ändern
-intro:
-  desc: Rapid Application Development
-  dynamic-route: Demo einer dynamischen Route
-  hi: Hi, {name}!
-  aka: Auch bekannt als
-  whats-your-name: Wie heißt du?
-not-found: Nicht gefunden
+registry:
+  brand:
+    title: NSDAP Registry
+    tagline: NARA Zentralkartei
+  nav:
+    search: Mitgliedersuche
+    about: Über das Projekt
+  home:
+    meta:
+      title: NSDAP Registry — War dein Opa ein Nazi?
+      description: Durchsuchbare NSDAP-Mitgliederkartei aus den von NARA freigegebenen Zentralkartei-Aufzeichnungen. Normalisiert, filterbar, für Familien- und Geschichtsforschung.
+    kicker: National Archives · Zentralkartei
+    title: NSDAP-Mitgliedschaft nachvollziehbar machen
+    subtitle: War dein Opa ein Nazi?
+    lead: Die U.S. National Archives and Records Administration (NARA) haben historische NSDAP-Zentralkartei-Daten veröffentlicht. Dieses Projekt normalisiert Schreibmaschinen-Einträge, Abkürzungen und deutsche Datumsformate — damit Sie Namen, Geburtsorte und Mitgliedsnummern gezielt recherchieren können.
+    cta_search: Mitglieder durchsuchen
+    cta_about: Wie die Daten entstehen
+    card:
+      header: Zentralkartei · Auszug
+      name: Name
+      profession: Beruf
+      birth_date: Geb.-Datum
+      birth_place: Geb.-Ort
+      number: Nr.
+      admission: Aufn.
+    about:
+      title: Was Sie hier finden
+      lead: Jede Karteikarte enthält biografische Kerndaten, Aufnahme- und Austrittsfelder sowie Ortsgruppen-Hinweise. Wir importieren Rohdaten, expandieren Berufsabkürzungen wo möglich und speichern ISO-Datumsangaben für zuverlässige Filter.
+    features:
+      search:
+        title: Volltext & Filter
+        text: Nachname, Vorname, Geburtsort, Beruf, Ortsgruppe und Mitgliedsnummer kombinierbar.
+      normalize:
+        title: Normalisierung
+        text: Deutsche Kurzdaten (z. B. 16.2.12, 1. Sept. 1942) werden in durchsuchbare Werte überführt.
+      import:
+        title: NARA-Import
+        text: Bulk-API für kommende Digitalisierungsläufe — Rohkarten bleiben als JSON referenzierbar.
+    disclaimer: Historisches Quellenmaterial zu NS-Organisationen. Die Datenbank dient der Aufklärung und Forschung, nicht der Verherrlichung. Treffer belegen Mitgliedschaft in der NSDAP, nicht automatisch individuelle Taten im Holocaust.
+    footer: Quelle NARA · Nur zu Bildungs- und Forschungszwecken
+  search:
+    meta:
+      title: Mitgliedersuche — NSDAP Registry
+      description: Durchsuchen Sie die normalisierte NSDAP-Zentralkartei.
+    title: Filter
+    keyword: Stichwort
+    keyword_placeholder: Name, Ort, Beruf…
+    surname: Nachname
+    given_name: Vorname
+    birth_place: Geburtsort
+    membership_number: Mitglieds-Nr.
+    sort: Sortierung
+    sort_surname: Nachname
+    sort_birth: Geburtsdatum
+    sort_admission: Aufnahme
+    sort_number: Mitgliedsnummer
+    submit: Suchen
+    reset: Zurücksetzen
+    loading: Lade Einträge…
+    searching: Suche läuft
+    no_results: Keine Treffer
+    no_results_help: Keine Treffer. Filter lockern oder andere Schreibweise probieren.
+    results: '{count} Eintrag | {count} Einträge'
+    col_number: Nr.
+    col_name: Name
+    col_born: Geboren
+    col_birth_place: Geburtsort
+    col_profession: Beruf
+    col_admission: Aufnahme
+    footer_note: Historische Quellen — keine Verherrlichung
+  member:
+    not_found: Eintrag nicht gefunden
+    back_search: Zur Suche
+    kicker: Zentralkartei
+    normalized_fields: Normalisierte Felder
+    profession: Beruf
+    birth_date: Geburtsdatum
+    birth_place: Geburtsort
+    admission: Aufnahme
+    application: Antrag
+    residence: Wohnort
+    local_group: Ortsgruppe
+    remarks: Bemerkungen
+    search_again: Weitere Suche
