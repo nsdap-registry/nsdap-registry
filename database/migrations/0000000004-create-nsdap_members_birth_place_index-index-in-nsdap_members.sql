@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "nsdap_members_nsdap_members_birth_place_index" ON "nsdap_members" ("birth_place");

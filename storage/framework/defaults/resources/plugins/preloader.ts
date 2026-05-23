@@ -23,6 +23,10 @@ const fastCommands = [
   '--help',
   '-h',
   'help',
+  // Database / codegen — must not pull the full auto-import graph (router,
+  // orm models, …) before bun-query-builder can diff schemas. A broken
+  // `@stacksjs/bun-router` install used to make `generate:migrations` exit 1
+  // with no output because the preloader died while loading `@stacksjs/router`.
   'migrate',
   'fresh',
   'seed',

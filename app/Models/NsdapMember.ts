@@ -14,6 +14,50 @@ const PROFESSIONS = ['Kfm.', 'Zollbetr.Ass.', 'Landwirt', 'Lehrer', 'Lehrerin', 
 const BIRTH_PLACES = ['Borken i/Westf.', 'München', 'Hamburg', 'Stuttgart', 'Berlin', 'Köln', 'Dresden', 'Hannover']
 const LOCAL_GROUPS = ['Berlin-Charlottenburg', 'Hamburg-Altona', 'Stuttgart-Mitte', 'München-Sendling', null]
 
+/** NARA Zentralkartei reference cards — merged over factories for the first seeded rows. */
+const NARA_REFERENCE_FIXTURES = [
+  {
+    membership_number: 4905153,
+    surname: 'Breuer',
+    given_name: 'Bernhard',
+    profession: 'Zollbetr.Ass.',
+    birth_date: '1912-02-16',
+    birth_place: 'Borken i/Westf.',
+    admission_date: '1937-05-01',
+    application_date: '1937-10-22',
+    nara_source: 'NARA Zentralkartei — reference card 1',
+    source_raw: JSON.stringify({
+      membership_number: 4905153,
+      name: 'Breuer Bernhard',
+      profession: 'Zollbetr.Ass.',
+      birth_date: '16.2.12',
+      birth_place: 'Borken i/Westf.',
+      admission_date: '1. 5. 37',
+      application_date: '22.10.37',
+    }),
+  },
+  {
+    membership_number: 9221217,
+    surname: 'Breuer',
+    given_name: 'Bernhard',
+    profession: 'Kfm.',
+    birth_date: '1923-02-15',
+    birth_place: 'H.',
+    admission_date: '1942-09-01',
+    application_date: '1941-09-19',
+    nara_source: 'NARA Zentralkartei — reference card 2',
+    source_raw: JSON.stringify({
+      membership_number: 9221217,
+      name: 'Breuer, Bernhard',
+      profession: 'Kfm.',
+      birth_date: '15.2.23',
+      birth_place: 'H.',
+      admission_date: '1. Sept. 1942',
+      application_date: '19.9.41',
+    }),
+  },
+]
+
 /** Mirrors NARA Zentralkartei card fields; `./buddy seed` fills rows from attribute factories. */
 export default defineModel({
   name: 'NsdapMember',
@@ -30,7 +74,10 @@ export default defineModel({
   traits: {
     useUuid: true,
     useTimestamps: true,
-    useSeeder: { count: 48 },
+    useSeeder: {
+      count: 48,
+      fixtures: NARA_REFERENCE_FIXTURES,
+    },
     useApi: {
       uri: 'nsdap-members',
       routes: ['index', 'show'],

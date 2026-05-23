@@ -1,5 +1,5 @@
 <script server>
-const { t } = await bootstrapRegistryI18n(request)
+import NsdapMember from '../../../app/Models/NsdapMember'
 const id = params.id
 let member = null
 
@@ -9,39 +9,90 @@ try {
 catch {
   member = null
 }
+
+const notFoundTitle = t('registry.member.not_found')
+const memberKicker = t('registry.member.kicker')
+const normalizedFields = t('registry.member.normalized_fields')
+const professionLabel = t('registry.member.profession')
+const birthDateLabel = t('registry.member.birth_date')
+const birthPlaceLabel = t('registry.member.birth_place')
+const admissionLabel = t('registry.member.admission')
+const applicationLabel = t('registry.member.application')
+const residenceLabel = t('registry.member.residence')
+const localGroupLabel = t('registry.member.local_group')
+const remarksLabel = t('registry.member.remarks')
+const backSearchLabel = t('registry.member.back_search')
+const searchAgainLabel = t('registry.member.search_again')
+const pageTitle = member ? `${member.surname}, ${member.given_name}` : notFoundTitle
+const pageDescription = memberKicker
 </script>
 
 @extends('layouts/registry')
 
-@section('title', member ? `${member.surname}, ${member.given_name}` : t('registry.member.not_found'))
-@section('description', t('registry.member.kicker'))
+@section('title')
+{{ pageTitle }}
+@endsection
+
+@section('description')
+{{ pageDescription }}
+@endsection
 
 @section('content')
-  <div class="registry-shell section">
+  <div class="mx-auto w-full max-w-6xl px-5 py-12">
     @if (!member)
-      <h1>{{ t('registry.member.not_found') }}</h1>
-      <p><a class="btn" href="/search">{{ t('registry.member.back_search') }}</a></p>
+      <h1 class="font-serif text-3xl font-bold text-stone-900">{{ notFoundTitle }}</h1>
+      <p class="mt-4">
+        <a class="inline-flex min-h-11 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-4 text-xs font-bold uppercase tracking-wide" href="/search">{{ backSearchLabel }}</a>
+      </p>
     @else
-      <span class="kicker">{{ t('registry.member.kicker') }} · {{ member.membership_number }}</span>
-      <h1 class="section-title">{{ member.surname }}, {{ member.given_name }}</h1>
-      <p class="hero-copy" style="margin-top:0.5rem">{{ member.nara_source ?? 'NARA' }}</p>
+      <span class="mb-3 inline-flex items-center gap-2 text-[0.72rem] font-extrabold uppercase tracking-[0.14em] text-red-900 before:h-0.5 before:w-10 before:bg-red-900 before:content-['']">
+        {{ memberKicker }} · {{ member.membership_number }}
+      </span>
+      <h1 class="font-serif text-4xl font-bold tracking-tight text-stone-900">{{ member.surname }}, {{ member.given_name }}</h1>
+      <p class="mt-2 text-sm text-stone-600">{{ member.nara_source ?? 'NARA' }}</p>
 
-      <aside class="card-preview" style="margin-top:1.5rem;max-width:640px">
-        <header>{{ t('registry.member.normalized_fields') }}</header>
-        <dl class="card-grid">
-          <div class="card-row"><dt>{{ t('registry.member.profession') }}</dt><dd>{{ member.profession ?? '—' }}</dd></div>
-          <div class="card-row"><dt>{{ t('registry.member.birth_date') }}</dt><dd>{{ member.birth_date ?? '—' }}</dd></div>
-          <div class="card-row"><dt>{{ t('registry.member.birth_place') }}</dt><dd>{{ member.birth_place ?? '—' }}</dd></div>
-          <div class="card-row"><dt>{{ t('registry.member.admission') }}</dt><dd>{{ member.admission_date ?? '—' }}</dd></div>
-          <div class="card-row"><dt>{{ t('registry.member.application') }}</dt><dd>{{ member.application_date ?? '—' }}</dd></div>
-          <div class="card-row"><dt>{{ t('registry.member.residence') }}</dt><dd>{{ member.residence ?? '—' }}</dd></div>
-          <div class="card-row"><dt>{{ t('registry.member.local_group') }}</dt><dd>{{ member.local_group ?? '—' }}</dd></div>
-          <div class="card-row"><dt>{{ t('registry.member.remarks') }}</dt><dd>{{ member.remarks ?? '—' }}</dd></div>
+      <aside class="mt-6 max-w-2xl rounded-lg border border-stone-900/10 bg-[#fffdf8] p-5 shadow-lg">
+        <header class="mb-4 border-b-2 border-stone-900 pb-3 font-mono text-[0.68rem] font-bold uppercase tracking-widest">
+          {{ normalizedFields }}
+        </header>
+        <dl class="grid gap-2 text-sm">
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ professionLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.profession ?? '—' }}</dd>
+          </div>
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ birthDateLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.birth_date ?? '—' }}</dd>
+          </div>
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ birthPlaceLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.birth_place ?? '—' }}</dd>
+          </div>
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ admissionLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.admission_date ?? '—' }}</dd>
+          </div>
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ applicationLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.application_date ?? '—' }}</dd>
+          </div>
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ residenceLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.residence ?? '—' }}</dd>
+          </div>
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ localGroupLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.local_group ?? '—' }}</dd>
+          </div>
+          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ remarksLabel }}</dt>
+            <dd class="m-0 font-mono">{{ member.remarks ?? '—' }}</dd>
+          </div>
         </dl>
       </aside>
 
-      <div class="hero-actions" style="margin-top:1.5rem">
-        <a class="btn" href="/search">{{ t('registry.member.search_again') }}</a>
+      <div class="mt-6">
+        <a class="inline-flex min-h-11 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-4 text-xs font-bold uppercase tracking-wide" href="/search">{{ searchAgainLabel }}</a>
       </div>
     @endif
   </div>
