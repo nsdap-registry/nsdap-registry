@@ -314,8 +314,8 @@ const resultsLabel = totalCount === 0
 
 <script client>
 (function () {
-  const suggestApi = 'http://127.0.0.1:3008/api/nsdap/suggest'
-  const searchApi = 'http://127.0.0.1:3008/api/nsdap/search'
+  const suggestApi = '/api/nsdap/suggest'
+  const searchApi = '/api/nsdap/search'
   const perPage = 25
   const timers = new Map()
 
