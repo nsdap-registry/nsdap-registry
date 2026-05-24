@@ -10,14 +10,34 @@ import { response, route } from '@stacksjs/router'
 route.get('/healthz', () => response.json({ status: 'ok' }))
 
 route.get('/readyz', async () => {
+  const checks: Record<string, string> = {}
+  let ok = true
+
   try {
     const { db } = await import('@stacksjs/database')
     await db.selectFrom('nsdap_members').select(['id']).limit(1).execute()
-    return response.json({ status: 'ok', db: 'ok' })
+    checks.db = 'ok'
   }
   catch (err) {
-    return response.json({ status: 'degraded', db: (err as Error).message }, 503)
+    ok = false
+    checks.db = (err as Error).message
   }
+
+  if ((process.env.SEARCH_ENGINE_DRIVER || 'typesense') === 'typesense') {
+    try {
+      const { typesenseHealth } = await import('../app/Lib/typesense-dev.ts')
+      const ts = await typesenseHealth()
+      checks.typesense = ts.ok ? 'ok' : (ts.message ?? 'unavailable')
+      if (!ts.ok)
+        ok = false
+    }
+    catch (err) {
+      checks.typesense = (err as Error).message
+      ok = false
+    }
+  }
+
+  return response.json({ status: ok ? 'ok' : 'degraded', ...checks }, ok ? 200 : 503)
 })
 
 // `routes/api.ts` is already mounted under `/api` by the route registry — do not nest another `/api` prefix.

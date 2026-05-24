@@ -104,7 +104,15 @@ const pageOfLabel = t('registry.search.page_of', { page: currentPage, pages: tot
 const prevPageHref = currentPage > 1 ? buildPageQuery(currentPage - 1) : null
 const nextPageHref = currentPage < totalPages ? buildPageQuery(currentPage + 1) : null
 const showPagination = totalCount > perPage
-const searchError = apiResponse.ok ? null : `Search API error (${apiResponse.status})`
+const searchWarning = apiPayload.meta && apiPayload.meta.warning
+  ? String(apiPayload.meta.warning)
+  : null
+const apiErrorDetail = apiPayload.meta && apiPayload.meta.error
+  ? String(apiPayload.meta.error)
+  : null
+const searchError = apiResponse.ok
+  ? (apiErrorDetail && totalCount === 0 ? apiErrorDetail : null)
+  : `Search API error (${apiResponse.status})${apiErrorDetail ? `: ${apiErrorDetail}` : ''}`
 
 const resultsLabel = totalCount === 0
   ? t('registry.search.no_results')
@@ -244,6 +252,9 @@ const resultsLabel = totalCount === 0
           </nav>
         @endif
       </div>
+      @if(searchWarning)
+        <p class="mb-4 shrink-0 rounded-lg border border-amber-700/20 bg-amber-50 px-3 py-2 text-sm text-amber-950">{{ searchWarning }}</p>
+      @endif
       @if(searchError)
         <p class="mb-4 shrink-0 rounded-lg border border-red-900/20 bg-red-950/5 px-3 py-2 text-sm text-red-900">{{ searchError }}</p>
       @endif
