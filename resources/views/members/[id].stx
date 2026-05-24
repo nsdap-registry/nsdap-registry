@@ -1,5 +1,5 @@
 <script server>
-import NsdapMember from '../../../app/Models/NsdapMember'
+// `t` injected per request by stx-serve (locale-prefixed routes)
 const id = params.id
 let member = null
 

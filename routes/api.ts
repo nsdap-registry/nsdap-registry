@@ -7,8 +7,6 @@ import { response, route } from '@stacksjs/router'
  * Do not register `/` here — STX serves marketing and search views from resources/views/.
  */
 
-route.get('/locale/{locale}', 'Actions/Locale/SetLocaleAction')
-
 route.get('/healthz', () => response.json({ status: 'ok' }))
 
 route.get('/readyz', async () => {
@@ -22,7 +20,7 @@ route.get('/readyz', async () => {
   }
 })
 
-route.group({ prefix: '/api' }, () => {
-  route.get('/nsdap/search', 'Actions/Nsdap/SearchMembersAction')
-  route.post('/nsdap/import', 'Actions/Nsdap/ImportMembersAction')
-})
+// `routes/api.ts` is already mounted under `/api` by the route registry — do not nest another `/api` prefix.
+route.get('/nsdap/search', 'Actions/Nsdap/SearchMembersAction')
+route.get('/nsdap/suggest', 'Actions/Nsdap/SearchMemberSuggestionsAction')
+route.post('/nsdap/import', 'Actions/Nsdap/ImportMembersAction')

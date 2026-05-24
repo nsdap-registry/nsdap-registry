@@ -1,5 +1,5 @@
 <script server>
-const locale = getLocale()
+// `locale` and `t` are injected per request by stx-serve when rendering locale-prefixed routes.
 const brandTitle = t('registry.brand.title')
 const brandTagline = t('registry.brand.tagline')
 const navSearch = t('registry.nav.search')
@@ -26,15 +26,19 @@ const navAbout = t('registry.nav.about')
         <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.82rem] font-semibold text-stone-800">
           <a class="hover:text-red-900" href="/search">{{ navSearch }}</a>
           <a class="hover:text-red-900" href="/#about">{{ navAbout }}</a>
-          <div class="inline-flex gap-1 rounded-full border border-stone-900/10 bg-[#fffdf8] p-0.5" aria-label="Language">
-            <a
-              href="/locale/de"
-              class="rounded-full px-2.5 py-1 text-xs font-bold uppercase {{ locale === 'de' ? 'bg-stone-900 text-stone-100' : 'text-stone-600 hover:text-red-900' }}"
-            >DE</a>
-            <a
-              href="/locale/en"
-              class="rounded-full px-2.5 py-1 text-xs font-bold uppercase {{ locale === 'en' ? 'bg-stone-900 text-stone-100' : 'text-stone-600 hover:text-red-900' }}"
-            >EN</a>
+          <div id="lang-picker" class="inline-flex gap-1 rounded-full border border-stone-900/10 bg-[#fffdf8] p-0.5" aria-label="Language">
+            <button
+              type="button"
+              data-lang="de"
+              class="rounded-full px-2.5 py-1 text-xs font-bold uppercase text-stone-600 hover:text-red-900 aria-[current=true]:bg-stone-900 aria-[current=true]:text-stone-100"
+              @if(locale === 'de') aria-current="true" @endif
+            >DE</button>
+            <button
+              type="button"
+              data-lang="en"
+              class="rounded-full px-2.5 py-1 text-xs font-bold uppercase text-stone-600 hover:text-red-900 aria-[current=true]:bg-stone-900 aria-[current=true]:text-stone-100"
+              @if(locale === 'en') aria-current="true" @endif
+            >EN</button>
           </div>
         </div>
       </div>

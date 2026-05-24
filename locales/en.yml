@@ -61,6 +61,9 @@ registry:
     no_results: No results
     no_results_help: No matches. Try broader filters or alternate spelling.
     results: '{count} record | {count} records'
+    pagination_prev: Previous
+    pagination_next: Next
+    page_of: 'Page {page} of {pages}'
     col_number: No.
     col_name: Name
     col_born: Born

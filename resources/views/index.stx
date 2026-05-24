@@ -1,4 +1,5 @@
 <script server>
+// `t` injected per request by stx-serve (locale-prefixed routes)
 const pageTitle = t('registry.home.meta.title')
 const pageDescription = t('registry.home.meta.description')
 const kicker = t('registry.home.kicker')

@@ -75,7 +75,7 @@ export default defineModel({
     useUuid: true,
     useTimestamps: true,
     useSeeder: {
-      count: 48,
+      count: 200,
       fixtures: NARA_REFERENCE_FIXTURES,
     },
     useApi: {

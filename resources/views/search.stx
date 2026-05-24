@@ -1,4 +1,11 @@
 <script server>
+// Auto-imported `t` lives on globalThis; the STX server-script extractor does not see bare `t`.
+// `t` injected per request by stx-serve (locale-prefixed routes)
+// Query-driven SSR (pagination, filters) must not reuse cached HTML from another page.
+const __stx_skip_cache = true
+
+const apiPort = 3008
+
 const pageTitle = t('registry.search.meta.title')
 const pageDescription = t('registry.search.meta.description')
 const searchTitle = t('registry.search.title')
@@ -15,8 +22,6 @@ const sortAdmission = t('registry.search.sort_admission')
 const sortNumber = t('registry.search.sort_number')
 const submitLabel = t('registry.search.submit')
 const resetLabel = t('registry.search.reset')
-const loadingLabel = t('registry.search.loading')
-const searchingLabel = t('registry.search.searching')
 const noResultsHelp = t('registry.search.no_results_help')
 const colNumber = t('registry.search.col_number')
 const colName = t('registry.search.col_name')
@@ -25,14 +30,87 @@ const colBirthPlace = t('registry.search.col_birth_place')
 const colProfession = t('registry.search.col_profession')
 const colAdmission = t('registry.search.col_admission')
 const footerNote = t('registry.search.footer_note')
-const searchLabels = {
-  loading: loadingLabel,
-  searching: searchingLabel,
-  noResults: t('registry.search.no_results'),
-  noResultsHelp,
-  resultsOne: t('registry.search.results', { count: 1 }),
-  resultsMany: t('registry.search.results', { count: 2 }),
+const paginationPrev = t('registry.search.pagination_prev')
+const paginationNext = t('registry.search.pagination_next')
+
+let requestUrl = null
+try {
+  const serveSearch = globalThis.__stxServeSearch
+    || (globalThis.requestContext && globalThis.requestContext.url
+      ? new URL(globalThis.requestContext.url()).search
+      : '')
+  const rawUrl = globalThis.requestContext && globalThis.requestContext.url
+    ? globalThis.requestContext.url()
+    : ''
+  if (rawUrl) {
+    requestUrl = new URL(rawUrl)
+  }
+  else if (serveSearch) {
+    const qs = serveSearch.startsWith('?') ? serveSearch : `?${serveSearch}`
+    requestUrl = new URL(`http://127.0.0.1/search${qs}`)
+  }
 }
+catch (_urlErr) {
+  requestUrl = null
+}
+
+const formQ = requestUrl ? String(requestUrl.searchParams.get('q') ?? '') : ''
+const formSurname = requestUrl ? String(requestUrl.searchParams.get('surname') ?? '') : ''
+const formGivenName = requestUrl
+  ? String(requestUrl.searchParams.get('givenName') ?? requestUrl.searchParams.get('given_name') ?? '')
+  : ''
+const formBirthPlace = requestUrl
+  ? String(requestUrl.searchParams.get('birthPlace') ?? requestUrl.searchParams.get('birth_place') ?? '')
+  : ''
+const formMembership = requestUrl
+  ? String(requestUrl.searchParams.get('membershipNumber') ?? requestUrl.searchParams.get('membership_number') ?? '')
+  : ''
+const formSort = requestUrl ? String(requestUrl.searchParams.get('sort') ?? 'surname') : 'surname'
+const pageBasePath = requestUrl ? requestUrl.pathname : '/search'
+const perPage = 25
+const formPage = requestUrl ? Math.max(1, Number(requestUrl.searchParams.get('page') ?? 1) || 1) : 1
+
+function buildPageQuery(page) {
+  const params = new URLSearchParams()
+  if (formQ) params.set('q', formQ)
+  if (formSurname) params.set('surname', formSurname)
+  if (formGivenName) params.set('givenName', formGivenName)
+  if (formBirthPlace) params.set('birthPlace', formBirthPlace)
+  if (formMembership) params.set('membershipNumber', formMembership)
+  if (formSort) params.set('sort', formSort)
+  if (page > 1) params.set('page', String(page))
+  const qs = params.toString()
+  return qs ? `${pageBasePath}?${qs}` : pageBasePath
+}
+
+const apiParams = new URLSearchParams()
+if (formQ) apiParams.set('q', formQ)
+if (formSurname) apiParams.set('surname', formSurname)
+if (formGivenName) apiParams.set('givenName', formGivenName)
+if (formBirthPlace) apiParams.set('birthPlace', formBirthPlace)
+if (formMembership) apiParams.set('membershipNumber', formMembership)
+if (formSort) apiParams.set('sort', formSort)
+apiParams.set('limit', String(perPage))
+apiParams.set('page', String(formPage))
+
+const apiUrl = `http://127.0.0.1:${apiPort}/api/nsdap/search?${apiParams.toString()}`
+const apiResponse = await fetch(apiUrl)
+const apiPayload = apiResponse.ok ? await apiResponse.json() : { data: [], meta: { total: 0 } }
+const members = apiPayload.data || []
+const totalCount = (apiPayload.meta && apiPayload.meta.total) || members.length
+const totalPages = Math.max(1, Math.ceil(totalCount / perPage))
+const currentPage = Math.min(formPage, totalPages)
+const pageOfLabel = t('registry.search.page_of', { page: currentPage, pages: totalPages })
+const prevPageHref = currentPage > 1 ? buildPageQuery(currentPage - 1) : null
+const nextPageHref = currentPage < totalPages ? buildPageQuery(currentPage + 1) : null
+const showPagination = totalCount > perPage
+const searchError = apiResponse.ok ? null : `Search API error (${apiResponse.status})`
+
+const resultsLabel = totalCount === 0
+  ? t('registry.search.no_results')
+  : totalCount === 1
+    ? t('registry.search.results', { count: 1 })
+    : t('registry.search.results', { count: totalCount })
 </script>
 
 @extends('layouts/registry')
@@ -46,152 +124,366 @@ const searchLabels = {
 @endsection
 
 @section('content')
-  <div class="mx-auto grid w-full max-w-6xl grid-cols-1 gap-6 px-5 py-8 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:gap-8 lg:py-10">
-    <aside class="rounded-lg border border-stone-900/10 bg-[#fffdf8] p-4 lg:p-5">
+  <div class="mx-auto grid w-full max-w-6xl grid-cols-1 gap-6 px-5 py-8 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:py-10">
+    <aside class="lg:sticky lg:top-[4.25rem] lg:self-start rounded-lg border border-stone-900/10 bg-[#fffdf8] p-4 lg:p-5">
       <h2 class="mb-4 font-serif text-xl font-bold text-stone-900">{{ searchTitle }}</h2>
-      <form class="space-y-3" @submit.prevent="runSearch()">
+      <form class="space-y-3" method="get" action="">
         <div>
           <label class="mb-1 block text-[0.72rem] font-bold uppercase tracking-wide text-stone-500" for="q">{{ keyword }}</label>
           <input
             id="q"
+            name="q"
             type="search"
+            value="{{ formQ }}"
+            list="dl-q"
+            autocomplete="off"
+            data-suggest-field="q"
             class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm text-stone-900"
-            :value="query()"
-            @input="query.set($event.target.value)"
             placeholder="{{ keywordPlaceholder }}"
           >
+          <datalist id="dl-q"></datalist>
         </div>
         <div>
           <label class="mb-1 block text-[0.72rem] font-bold uppercase tracking-wide text-stone-500" for="surname">{{ surnameLabel }}</label>
-          <input id="surname" type="text" class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm" :value="surname()" @input="surname.set($event.target.value)">
+          <input
+            id="surname"
+            name="surname"
+            type="text"
+            value="{{ formSurname }}"
+            list="dl-surname"
+            autocomplete="off"
+            data-suggest-field="surname"
+            class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm"
+          >
+          <datalist id="dl-surname"></datalist>
         </div>
         <div>
           <label class="mb-1 block text-[0.72rem] font-bold uppercase tracking-wide text-stone-500" for="given">{{ givenNameLabel }}</label>
-          <input id="given" type="text" class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm" :value="givenName()" @input="givenName.set($event.target.value)">
+          <input
+            id="given"
+            name="givenName"
+            type="text"
+            value="{{ formGivenName }}"
+            list="dl-givenName"
+            autocomplete="off"
+            data-suggest-field="givenName"
+            class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm"
+          >
+          <datalist id="dl-givenName"></datalist>
         </div>
         <div>
           <label class="mb-1 block text-[0.72rem] font-bold uppercase tracking-wide text-stone-500" for="birthPlace">{{ birthPlaceLabel }}</label>
-          <input id="birthPlace" type="text" class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm" :value="birthPlace()" @input="birthPlace.set($event.target.value)">
+          <input
+            id="birthPlace"
+            name="birthPlace"
+            type="text"
+            value="{{ formBirthPlace }}"
+            list="dl-birthPlace"
+            autocomplete="off"
+            data-suggest-field="birthPlace"
+            class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm"
+          >
+          <datalist id="dl-birthPlace"></datalist>
         </div>
         <div>
           <label class="mb-1 block text-[0.72rem] font-bold uppercase tracking-wide text-stone-500" for="membership">{{ membershipLabel }}</label>
-          <input id="membership" type="number" class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm" :value="membershipNumber()" @input="membershipNumber.set($event.target.value)">
+          <input
+            id="membership"
+            name="membershipNumber"
+            type="text"
+            inputmode="numeric"
+            value="{{ formMembership }}"
+            list="dl-membershipNumber"
+            autocomplete="off"
+            data-suggest-field="membershipNumber"
+            class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm"
+          >
+          <datalist id="dl-membershipNumber"></datalist>
         </div>
         <div>
           <label class="mb-1 block text-[0.72rem] font-bold uppercase tracking-wide text-stone-500" for="sort">{{ sortLabel }}</label>
-          <select id="sort" class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm" :value="sort()" @change="sort.set($event.target.value)">
-            <option value="surname">{{ sortSurname }}</option>
-            <option value="birth">{{ sortBirth }}</option>
-            <option value="admission">{{ sortAdmission }}</option>
-            <option value="number">{{ sortNumber }}</option>
+          <select id="sort" name="sort" class="w-full min-h-10 rounded-md border border-stone-900/15 bg-white px-3 text-sm">
+            <option value="surname" @if(formSort === 'surname') selected @endif>{{ sortSurname }}</option>
+            <option value="birth" @if(formSort === 'birth') selected @endif>{{ sortBirth }}</option>
+            <option value="admission" @if(formSort === 'admission') selected @endif>{{ sortAdmission }}</option>
+            <option value="number" @if(formSort === 'number') selected @endif>{{ sortNumber }}</option>
           </select>
         </div>
         <button class="mt-2 inline-flex w-full min-h-11 items-center justify-center rounded-md border border-red-900 bg-red-900 px-4 text-xs font-bold uppercase tracking-wide text-stone-50" type="submit">
           {{ submitLabel }}
         </button>
-        <button class="inline-flex w-full min-h-11 items-center justify-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-4 text-xs font-bold uppercase tracking-wide text-stone-900" type="button" @click="resetFilters()">
+        <a href="?" class="inline-flex w-full min-h-11 items-center justify-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-4 text-xs font-bold uppercase tracking-wide text-stone-900">
           {{ resetLabel }}
-        </button>
+        </a>
       </form>
     </aside>
 
-    <section class="min-w-0">
-      <p class="mb-4 text-sm text-stone-600" :text="resultsLabel()">{{ loadingLabel }}</p>
-      <div :show="loading()">
-        <span class="inline-block rounded-full bg-red-950/10 px-2 py-0.5 text-[0.68rem] font-bold uppercase text-red-900">{{ searchingLabel }}</span>
+    <section
+      id="search-results-section"
+      class="flex min-h-0 min-w-0 flex-col lg:max-h-[calc(100dvh-4.5rem)]"
+      data-rendered-page="{{ currentPage }}"
+      data-page-base="{{ pageBasePath }}"
+      data-label-prev="{{ paginationPrev }}"
+      data-label-next="{{ paginationNext }}"
+    >
+      <div class="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <p id="search-results-count" class="text-sm text-stone-600">{{ resultsLabel }}</p>
+        @if(showPagination)
+          <nav class="search-pagination flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-stone-600" aria-label="Pagination">
+            @if(prevPageHref)
+              <a class="inline-flex min-h-9 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-3 text-stone-900 hover:border-red-900/30 hover:text-red-900" href="{{ prevPageHref }}" data-search-page>{{ paginationPrev }}</a>
+            @else
+              <span class="inline-flex min-h-9 cursor-not-allowed items-center rounded-md border border-stone-900/10 px-3 text-stone-400">{{ paginationPrev }}</span>
+            @endif
+            <span class="search-page-of px-1 normal-case tracking-normal">{{ pageOfLabel }}</span>
+            @if(nextPageHref)
+              <a class="inline-flex min-h-9 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-3 text-stone-900 hover:border-red-900/30 hover:text-red-900" href="{{ nextPageHref }}" data-search-page>{{ paginationNext }}</a>
+            @else
+              <span class="inline-flex min-h-9 cursor-not-allowed items-center rounded-md border border-stone-900/10 px-3 text-stone-400">{{ paginationNext }}</span>
+            @endif
+          </nav>
+        @endif
       </div>
-      <div class="rounded-lg py-8 text-center text-stone-500" :show="!loading() && rows().length === 0">
-        {{ noResultsHelp }}
-      </div>
-      <div class="overflow-x-auto rounded-lg border border-stone-900/10 bg-[#fffdf8]" :show="rows().length > 0">
-        <table class="w-full min-w-[640px] border-collapse text-sm">
-          <thead>
-            <tr class="border-b border-stone-900/10 text-left text-[0.68rem] font-bold uppercase tracking-wider text-stone-500">
-              <th class="px-3 py-2">{{ colNumber }}</th>
-              <th class="px-3 py-2">{{ colName }}</th>
-              <th class="px-3 py-2">{{ colBorn }}</th>
-              <th class="px-3 py-2">{{ colBirthPlace }}</th>
-              <th class="px-3 py-2">{{ colProfession }}</th>
-              <th class="px-3 py-2">{{ colAdmission }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template :for="row in rows()">
-              <tr class="border-b border-stone-900/5 transition hover:bg-red-950/[0.04]">
-                <td class="px-3 py-2 font-mono"><a class="text-red-900 hover:underline" :attr:href="'/members/' + row.id">{{ row.membership_number }}</a></td>
-                <td class="px-3 py-2">{{ row.surname }}, {{ row.given_name }}</td>
-                <td class="px-3 py-2">{{ row.birth_date ?? '—' }}</td>
-                <td class="px-3 py-2">{{ row.birth_place ?? '—' }}</td>
-                <td class="px-3 py-2">{{ row.profession ?? '—' }}</td>
-                <td class="px-3 py-2">{{ row.admission_date ?? '—' }}</td>
+      @if(searchError)
+        <p class="mb-4 shrink-0 rounded-lg border border-red-900/20 bg-red-950/5 px-3 py-2 text-sm text-red-900">{{ searchError }}</p>
+      @endif
+      @if(members.length === 0 && !searchError)
+        <div class="shrink-0 rounded-lg py-8 text-center text-stone-500">
+          {{ noResultsHelp }}
+        </div>
+      @endif
+      @if(members.length > 0)
+        <div class="min-h-0 flex-1 overflow-y-auto overflow-x-auto rounded-lg border border-stone-900/10 bg-[#fffdf8]">
+          <table class="w-full min-w-[640px] border-collapse text-sm">
+            <thead class="sticky top-0 z-10 bg-[#fffdf8] shadow-[0_1px_0_0_rgba(28,25,23,0.1)]">
+              <tr class="border-b border-stone-900/10 text-left text-[0.68rem] font-bold uppercase tracking-wider text-stone-500">
+                <th class="px-3 py-2">{{ colNumber }}</th>
+                <th class="px-3 py-2">{{ colName }}</th>
+                <th class="px-3 py-2">{{ colBorn }}</th>
+                <th class="px-3 py-2">{{ colBirthPlace }}</th>
+                <th class="px-3 py-2">{{ colProfession }}</th>
+                <th class="px-3 py-2">{{ colAdmission }}</th>
               </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody id="search-results-body">
+              @foreach(members as row)
+                <tr class="border-b border-stone-900/5 transition hover:bg-red-950/[0.04]">
+                  <td class="px-3 py-2 font-mono">
+                    <a class="text-red-900 hover:underline" href="/members/{{ row.id }}">{{ row.membership_number }}</a>
+                  </td>
+                  <td class="px-3 py-2">{{ row.surname }}, {{ row.given_name }}</td>
+                  <td class="px-3 py-2">{{ row.birth_date ?? '—' }}</td>
+                  <td class="px-3 py-2">{{ row.birth_place ?? '—' }}</td>
+                  <td class="px-3 py-2">{{ row.profession ?? '—' }}</td>
+                  <td class="px-3 py-2">{{ row.admission_date ?? '—' }}</td>
+                </tr>
+              @endforeach
+            </tbody>
+          </table>
+        </div>
+        @if(showPagination)
+          <nav class="search-pagination mt-4 flex shrink-0 flex-wrap items-center justify-end gap-2 text-xs font-bold uppercase tracking-wide text-stone-600" aria-label="Pagination">
+            @if(prevPageHref)
+              <a class="inline-flex min-h-9 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-3 text-stone-900 hover:border-red-900/30 hover:text-red-900" href="{{ prevPageHref }}" data-search-page>{{ paginationPrev }}</a>
+            @endif
+            <span class="search-page-of px-1 normal-case tracking-normal">{{ pageOfLabel }}</span>
+            @if(nextPageHref)
+              <a class="inline-flex min-h-9 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-3 text-stone-900 hover:border-red-900/30 hover:text-red-900" href="{{ nextPageHref }}" data-search-page>{{ paginationNext }}</a>
+            @endif
+          </nav>
+        @endif
+      @endif
     </section>
   </div>
-
-  <script client>
-    const labels = {{ JSON.stringify(searchLabels) }}
-
-    const query = state('')
-    const surname = state('')
-    const givenName = state('')
-    const birthPlace = state('')
-    const membershipNumber = state('')
-    const sort = state('surname')
-    const loading = state(false)
-    const rows = state([])
-    const total = state(0)
-
-    const resultsLabel = derived(() => {
-      if (loading()) return labels.loading
-      const n = total()
-      if (n === 0) return labels.noResults
-      return n === 1 ? labels.resultsOne.replace('1', String(n)) : labels.resultsMany.replace('2', String(n))
-    })
-
-    async function runSearch() {
-      loading.set(true)
-      const params = new URLSearchParams()
-      if (query()) params.set('q', query())
-      if (surname()) params.set('surname', surname())
-      if (givenName()) params.set('givenName', givenName())
-      if (birthPlace()) params.set('birthPlace', birthPlace())
-      if (membershipNumber()) params.set('membershipNumber', membershipNumber())
-      params.set('sort', sort())
-      params.set('limit', '100')
-
-      try {
-        const res = await fetch(`/api/nsdap/search?${params}`)
-        const json = await res.json()
-        rows.set(json.data ?? [])
-        total.set(json.meta?.total ?? json.data?.length ?? 0)
-      }
-      catch {
-        rows.set([])
-        total.set(0)
-      }
-      finally {
-        loading.set(false)
-      }
-    }
-
-    function resetFilters() {
-      query.set('')
-      surname.set('')
-      givenName.set('')
-      birthPlace.set('')
-      membershipNumber.set('')
-      sort.set('surname')
-      runSearch()
-    }
-
-    onMount(() => runSearch())
-  </script>
 @endsection
 
 @section('footer')
   <p>{{ footerNote }}</p>
 @endsection
+
+<script client>
+(function () {
+  const suggestApi = 'http://127.0.0.1:3008/api/nsdap/suggest'
+  const searchApi = 'http://127.0.0.1:3008/api/nsdap/search'
+  const perPage = 25
+  const timers = new Map()
+
+  function esc(s) {
+    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+  }
+
+  function pageOfLabel(page, pages) {
+    const lang = (document.documentElement.lang || 'de').toLowerCase()
+    return lang.startsWith('en') ? `Page ${page} of ${pages}` : `Seite ${page} von ${pages}`
+  }
+
+  function resultsCountLabel(total) {
+    const lang = (document.documentElement.lang || 'de').toLowerCase()
+    if (total === 0) return lang.startsWith('en') ? 'No results' : 'Keine Treffer'
+    if (total === 1) return lang.startsWith('en') ? '1 record' : '1 Eintrag'
+    return lang.startsWith('en') ? `${total} records` : `${total} Einträge`
+  }
+
+  function buildApiParams() {
+    const urlParams = new URLSearchParams(location.search)
+    const apiParams = new URLSearchParams()
+    for (const key of ['q', 'surname', 'givenName', 'birthPlace', 'membershipNumber', 'sort']) {
+      const v = urlParams.get(key)
+      if (v) apiParams.set(key, v)
+    }
+    const page = Math.max(1, Number(urlParams.get('page') || 1))
+    apiParams.set('limit', String(perPage))
+    apiParams.set('page', String(page))
+    return { apiParams, page }
+  }
+
+  function buildPageHref(page) {
+    const section = document.getElementById('search-results-section')
+    const base = section?.getAttribute('data-page-base') || '/search'
+    const params = new URLSearchParams(location.search)
+    if (page > 1) params.set('page', String(page))
+    else params.delete('page')
+    const qs = params.toString()
+    return qs ? `${base}?${qs}` : base
+  }
+
+  function renderPagination(meta, page) {
+    const total = meta?.total ?? 0
+    const pages = Math.max(1, Math.ceil(total / perPage))
+    const section = document.getElementById('search-results-section')
+    if (!section) return
+    const prevLabel = section.getAttribute('data-label-prev') || 'Back'
+    const nextLabel = section.getAttribute('data-label-next') || 'Next'
+    const label = pageOfLabel(page, pages)
+    const linkClass = 'inline-flex min-h-9 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-3 text-stone-900 hover:border-red-900/30 hover:text-red-900'
+    const disabledClass = 'inline-flex min-h-9 cursor-not-allowed items-center rounded-md border border-stone-900/10 px-3 text-stone-400'
+
+    for (const nav of section.querySelectorAll('.search-pagination')) {
+      nav.innerHTML = ''
+      if (total <= perPage) {
+        nav.classList.add('hidden')
+        continue
+      }
+      nav.classList.remove('hidden')
+      if (page > 1) {
+        const a = document.createElement('a')
+        a.className = linkClass
+        a.href = buildPageHref(page - 1)
+        a.setAttribute('data-search-page', '')
+        a.textContent = prevLabel
+        nav.appendChild(a)
+      }
+      else {
+        const s = document.createElement('span')
+        s.className = disabledClass
+        s.textContent = prevLabel
+        nav.appendChild(s)
+      }
+      const span = document.createElement('span')
+      span.className = 'search-page-of px-1 normal-case tracking-normal'
+      span.textContent = label
+      nav.appendChild(span)
+      if (page < pages) {
+        const a = document.createElement('a')
+        a.className = linkClass
+        a.href = buildPageHref(page + 1)
+        a.setAttribute('data-search-page', '')
+        a.textContent = nextLabel
+        nav.appendChild(a)
+      }
+      else {
+        const s = document.createElement('span')
+        s.className = disabledClass
+        s.textContent = nextLabel
+        nav.appendChild(s)
+      }
+    }
+  }
+
+  function renderRows(rows) {
+    const tbody = document.getElementById('search-results-body')
+    if (!tbody) return
+    tbody.innerHTML = ''
+    for (const row of rows) {
+      const tr = document.createElement('tr')
+      tr.className = 'border-b border-stone-900/5 transition hover:bg-red-950/[0.04]'
+      tr.innerHTML = `<td class="px-3 py-2 font-mono"><a class="text-red-900 hover:underline" href="/members/${esc(row.id)}">${esc(row.membership_number)}</a></td><td class="px-3 py-2">${esc(row.surname)}, ${esc(row.given_name)}</td><td class="px-3 py-2">${esc(row.birth_date || '—')}</td><td class="px-3 py-2">${esc(row.birth_place || '—')}</td><td class="px-3 py-2">${esc(row.profession || '—')}</td><td class="px-3 py-2">${esc(row.admission_date || '—')}</td>`
+      tbody.appendChild(tr)
+    }
+  }
+
+  async function syncSearchFromUrl() {
+    const section = document.getElementById('search-results-section')
+    if (!section) return
+    const { apiParams, page } = buildApiParams()
+    const rendered = Number(section.getAttribute('data-rendered-page') || 1)
+    if (page === rendered && page === 1 && !location.search.includes('page=')) return
+
+    try {
+      const res = await fetch(`${searchApi}?${apiParams.toString()}`)
+      const payload = res.ok ? await res.json() : { data: [], meta: { total: 0 } }
+      const rows = payload.data || []
+      const total = payload.meta?.total ?? rows.length
+      const countEl = document.getElementById('search-results-count')
+      if (countEl) countEl.textContent = resultsCountLabel(total)
+      renderRows(rows)
+      renderPagination(payload.meta, page)
+      section.setAttribute('data-rendered-page', String(page))
+      const tableWrap = section.querySelector('.overflow-y-auto')
+      const emptyEl = section.querySelector('.text-center.text-stone-500')
+      if (tableWrap) tableWrap.classList.toggle('hidden', rows.length === 0)
+      if (emptyEl) emptyEl.classList.toggle('hidden', rows.length > 0)
+    }
+    catch (_err) {
+      /* keep SSR fallback */
+    }
+  }
+
+  window.addEventListener('stx:navigate', () => { syncSearchFromUrl() })
+  window.addEventListener('stx:load', () => { syncSearchFromUrl() })
+  syncSearchFromUrl()
+
+  function fillDatalist(id, values) {
+    const dl = document.getElementById(id)
+    if (!dl) return
+    dl.innerHTML = ''
+    for (const value of values) {
+      const opt = document.createElement('option')
+      opt.value = value
+      dl.appendChild(opt)
+    }
+  }
+
+  async function fetchSuggestions(field, q) {
+    const params = new URLSearchParams({ field, q, limit: '12' })
+    const res = await fetch(`${suggestApi}?${params.toString()}`)
+    if (!res.ok) return []
+    const payload = await res.json()
+    return Array.isArray(payload.suggestions) ? payload.suggestions : []
+  }
+
+  function wireSuggest(input) {
+    const field = input.getAttribute('data-suggest-field')
+    if (!field) return
+    const listId = input.getAttribute('list')
+    if (!listId) return
+
+    input.addEventListener('input', () => {
+      const q = String(input.value || '').trim()
+      const key = `${field}:${q}`
+      const prev = timers.get(key)
+      if (prev) clearTimeout(prev)
+      if (q.length < 2) {
+        fillDatalist(listId, [])
+        return
+      }
+      timers.set(key, setTimeout(async () => {
+        const suggestions = await fetchSuggestions(field, q)
+        fillDatalist(listId, suggestions)
+      }, 220))
+    })
+  }
+
+  document.querySelectorAll('[data-suggest-field]').forEach(wireSuggest)
+})()
+</script>

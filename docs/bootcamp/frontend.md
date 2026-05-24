@@ -1,6 +1,6 @@
 # Build a Frontend
 
-This tutorial will guide you through building a frontend application with Stacks. You will learn how to create components using STX (Stacks Template Syntax), style them with Headwind CSS utilities, manage state, and set up routing.
+This tutorial will guide you through building a frontend application with Stacks. You will learn how to create components using STX (Stacks Template Syntax), style them with Crosswind CSS utilities, manage state, and set up routing.
 
 ## Stacks UI Engine
 
@@ -170,9 +170,9 @@ const showEmpty = props.showEmpty || true
 </ul>
 ```
 
-## Styling with Headwind
+## Styling with Crosswind
 
-Stacks uses Headwind, a utility-first CSS framework similar to Tailwind CSS. You can use utility classes directly in your templates.
+Stacks uses Crosswind, a utility-first CSS framework compatible with Tailwind CSS. You can use utility classes directly in your templates.
 
 ### Common Utility Classes
 

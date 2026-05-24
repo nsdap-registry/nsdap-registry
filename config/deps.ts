@@ -16,6 +16,7 @@ export const config: PantryConfig = {
   dependencies: {
     "bun.com": "^1.3.0",
     "sqlite.org": "^3.47.2",
+    "typesense.org": "*",
     craft: "^0.0.1",
     // Uncomment as needed:
     // 'redis.io': '^7.4.1',
@@ -54,7 +55,12 @@ export const config: PantryConfig = {
      * Commands to run after database setup
      * Useful for migrations and seeding
      */
-    postDatabaseSetup: ["./buddy migrate", "./buddy seed"],
+    postDatabaseSetup: [
+      "./buddy migrate",
+      "./buddy seed",
+      "./buddy search-engine:update --settings",
+      "./buddy search-engine:update",
+    ],
 
     /**
      * Framework-specific service detection

@@ -1,0 +1,9 @@
+# Auto-generated from config/deps.ts — run `buddy setup` to refresh.
+#
+# @see https://stacksjs.com/docs/dependency-management
+
+dependencies:
+  bun.com: ^1.3.0
+  sqlite.org: ^3.47.2
+  typesense.org: "*"
+  craft: ^0.0.1

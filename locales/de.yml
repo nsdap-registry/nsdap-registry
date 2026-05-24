@@ -61,6 +61,9 @@ registry:
     no_results: Keine Treffer
     no_results_help: Keine Treffer. Filter lockern oder andere Schreibweise probieren.
     results: '{count} Eintrag | {count} Einträge'
+    pagination_prev: Zurück
+    pagination_next: Weiter
+    page_of: 'Seite {page} von {pages}'
     col_number: Nr.
     col_name: Name
     col_born: Geboren
