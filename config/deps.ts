@@ -17,20 +17,17 @@ export const config: PantryConfig = {
     "bun.com": "^1.3.0",
     "sqlite.org": "^3.47.2",
     "typesense.org": "*",
-    // OCR for the extraction pipeline. Works; `buddy nsdap:extract` still
-    // needs the `deu` and `deu_frak` models, which ship separately from
-    // tesseract-ocr/tessdata_best rather than with the binary.
+    // The extraction pipeline.
     //
-    // A PDF rasterizer to feed it is still missing. Every candidate in the
-    // Pantry registry is currently unfetchable on macOS arm64:
-    //   mupdf.com       needs jbig2dec.com and harfbuzz.org, neither of which
-    //                   resolves to a downloadable build
-    //   ghostscript.com listed, but no version downloads
-    //   poppler         only present as the poppler-qt5 variant
-    // Until one of those is fixable, extraction stops at the preflight check
-    // rather than half-running. Tesseract's own dep tree pulls pango, which
-    // pulls the same unfetchable harfbuzz, so `pantry install` reports one
-    // failure here; the OCR binary itself is unaffected by it.
+    // poppler gives `pdftoppm` (rasterize a page for OCR), `pdftotext` (read a
+    // text layer when one exists) and `pdfinfo` (page count). It is the right
+    // renderer here and it installs cleanly; mupdf.com does not, because its
+    // jbig2dec.com and harfbuzz.org dependencies have no downloadable build.
+    //
+    // tesseract still needs its German models, which ship separately from the
+    // binary: `deu` and `deu_latf` from tesseract-ocr/tessdata_best. Note the
+    // name: `deu_frak` exists only in the legacy tessdata repo and 404s.
+    "poppler.freedesktop.org": "^26",
     "tesseract-ocr.github.io": "^5",
     // `craft` is not a system package — it ships as the `craft-native` npm
     // package (which provides the `craft` binary) and is declared in

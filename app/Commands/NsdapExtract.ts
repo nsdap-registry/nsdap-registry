@@ -52,19 +52,12 @@ export default function (cli: CLI) {
     .example('buddy nsdap:extract --limit 1 --pages 25')
     .example('buddy nsdap:extract --collection MFKL')
     .action(async (options: ExtractOptions) => {
-      // No PDF rasterizer is installable from Pantry on macOS arm64 today:
-      // mupdf.com needs jbig2dec.com and harfbuzz.org, ghostscript.com has no
-      // downloadable build, and poppler is only packaged as poppler-qt5. This
-      // stops here rather than reading pages with no renderer and recording
-      // empty results as though the frames were blank.
+      // Stops here rather than reading pages with no renderer and recording
+      // every frame as empty, which is indistinguishable from a blank roll.
       if (!await rendererPath()) {
-        log.error('No PDF renderer found (looked for mutool).')
-        log.info('Pantry cannot currently supply one on this platform:')
-        log.info('  mupdf.com        needs jbig2dec.com + harfbuzz.org, neither downloadable')
-        log.info('  ghostscript.com  listed, but no version downloads')
-        log.info('  poppler          only packaged as poppler-qt5')
-        log.info('Install mutool, gs or pdftoppm by another means and re-run; this')
-        log.info('command finds any of them on PATH.')
+        log.error('No PDF renderer found.')
+        log.info('Run `pantry install` — poppler.freedesktop.org is declared in deps.yaml')
+        log.info('and provides pdftoppm. mutool and gs are also accepted if present.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }

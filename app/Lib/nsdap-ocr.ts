@@ -43,11 +43,11 @@ function binary(name: string, ...candidates: string[]): string | null {
 /**
  * Whatever PDF renderer this machine has.
  *
- * Three are supported because no single one is reliably installable: Pantry
- * cannot currently supply any of them on macOS arm64 (mupdf needs jbig2dec and
- * harfbuzz, neither downloadable; ghostscript has no fetchable build; poppler
- * ships only as poppler-qt5), so the pipeline accepts whichever one an
- * operator manages to provide rather than insisting on a specific tool.
+ * poppler (`pdftoppm`) is the one we install and the one this is tuned for.
+ * mutool and gs are accepted too, since neither installs from Pantry on macOS
+ * arm64 today (mupdf needs jbig2dec and harfbuzz, neither of which has a
+ * downloadable build; ghostscript has no fetchable version) and an operator may
+ * have provided one by other means. Order is preference, not availability.
  */
 export type Renderer = { kind: 'mutool' | 'gs' | 'pdftoppm', path: string }
 
@@ -81,9 +81,9 @@ export async function findRenderer(): Promise<Renderer | null> {
     return _renderer
 
   const candidates: Array<{ kind: Renderer['kind'], path: string | null, probe: string[] }> = [
+    { kind: 'pdftoppm', path: binary('pdftoppm', 'pdftoppm'), probe: ['-v'] },
     { kind: 'mutool', path: binary('mutool', 'mutool'), probe: ['-v'] },
     { kind: 'gs', path: binary('gs', 'gs', 'gswin64c'), probe: ['--version'] },
-    { kind: 'pdftoppm', path: binary('pdftoppm', 'pdftoppm'), probe: ['-v'] },
   ]
 
   for (const candidate of candidates) {
@@ -189,8 +189,12 @@ export async function availableLanguages(): Promise<string[]> {
 
 /** The models this corpus needs, and what each is for. */
 export const REQUIRED_LANGUAGES: Record<string, string> = {
-  deu: 'modern German, the typed card bodies',
-  deu_frak: 'Fraktur, the printed field labels',
+  deu: 'modern German, the typed and handwritten card values',
+  // `deu_latf` is the current name for German-in-Fraktur in tessdata_best.
+  // The older `deu_frak` name only exists in the legacy tessdata repo and
+  // 404s against tessdata_best, which silently writes an HTML error page over
+  // the model file if the download is not checked.
+  deu_latf: 'Fraktur, the printed field labels',
 }
 
 /**
@@ -262,8 +266,10 @@ export async function renderPage(pdfPath: string, page: number, outPath: string,
     return ok
   }
 
-  // pdftoppm appends its own `-<page>.png` suffix, so it is pointed at a
-  // prefix and the result moved to where the caller expects it.
+  // pdftoppm appends its own `-<page>.png` suffix, zero-padded to the width of
+  // the document's total page count: page 3 of a 3,000-frame roll lands at
+  // `-0003.png`, not `-3.png`. Guessing the width silently produced nothing, so
+  // the produced file is found by globbing the prefix instead.
   const prefix = outPath.replace(/\.png$/, '')
   const { ok } = await run([
     renderer.path,
@@ -282,10 +288,15 @@ export async function renderPage(pdfPath: string, page: number, outPath: string,
   if (!ok)
     return false
 
-  for (const suffix of [`-${page}.png`, `-${String(page).padStart(2, '0')}.png`]) {
-    const produced = Bun.file(`${prefix}${suffix}`)
+  const dir = prefix.slice(0, prefix.lastIndexOf('/')) || '.'
+  const base = prefix.slice(prefix.lastIndexOf('/') + 1)
+
+  for (const rel of new Bun.Glob(`${base}-*.png`).scanSync({ cwd: dir })) {
+    const produced = Bun.file(`${dir}/${rel}`)
     if (await produced.exists()) {
       await Bun.write(outPath, produced)
+      if (`${dir}/${rel}` !== outPath)
+        await Bun.file(`${dir}/${rel}`).delete().catch(() => {})
       return true
     }
   }
@@ -336,7 +347,7 @@ export function parseTesseractTsv(tsv: string): { text: string, confidence: numb
  * the printed field labels are Fraktur, and loading only `deu` reads the
  * labels as noise that then bleeds into the parsed values.
  */
-export async function extractWithTesseract(imagePath: string, languages = 'deu+deu_frak'): Promise<OcrResult | null> {
+export async function extractWithTesseract(imagePath: string, languages = 'deu+deu_latf'): Promise<OcrResult | null> {
   const tesseract = tesseractPath()
   if (!tesseract)
     return null

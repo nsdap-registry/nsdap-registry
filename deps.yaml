@@ -3,6 +3,7 @@
 # @see https://stacksjs.com/docs/dependency-management
 
 dependencies:
+  poppler.freedesktop.org: ^26.3.0
   bun.sh: ^1.3.14
   bun.com: ^1.3.0
   sqlite.org: ^3.47.2
