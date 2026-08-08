@@ -1,0 +1,120 @@
+<script server>
+// `t` injected per request by stx-serve (locale-prefixed routes)
+const uuid = query.member ?? ''
+let member = null
+
+if (uuid) {
+  try {
+    member = toAttrs(await NsdapMember.where('uuid', uuid).first())
+  }
+  catch {
+    member = null
+  }
+}
+
+const pageTitle = t('registry.dispute.meta.title')
+const pageDescription = t('registry.dispute.meta.description')
+const title = t('registry.dispute.title')
+const lead = t('registry.dispute.lead')
+const aboutRecord = t('registry.dispute.about_record')
+const fieldLabel = t('registry.dispute.field')
+const fieldHelp = t('registry.dispute.field_help')
+const claimedLabel = t('registry.dispute.claimed')
+const claimedHelp = t('registry.dispute.claimed_help')
+const messageLabel = t('registry.dispute.message')
+const messageHelp = t('registry.dispute.message_help')
+const emailLabel = t('registry.dispute.email')
+const emailHelp = t('registry.dispute.email_help')
+const submitLabel = t('registry.dispute.submit')
+const backLabel = t('registry.dispute.back')
+const missing = t('registry.dispute.missing')
+const privacy = t('registry.dispute.privacy')
+
+/** The fields a reader can contest, matching what the record page displays. */
+const fields = [
+  'record',
+  'surname',
+  'given_name',
+  'profession',
+  'birth_date',
+  'birth_place',
+  'admission_date',
+  'application_date',
+  'residence',
+  'local_group',
+]
+</script>
+
+@extends('layouts/registry')
+
+@section('title')
+{{ pageTitle }}
+@endsection
+
+@section('description')
+{{ pageDescription }}
+@endsection
+
+@section('content')
+  <div class="mx-auto px-5 py-12 max-w-2xl w-full">
+    @if (!member)
+      <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
+      <p class="mt-4 leading-relaxed text-sm text-stone-600">{{ missing }}</p>
+      <p class="mt-6">
+        <a class="inline-flex items-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/search">{{ backLabel }}</a>
+      </p>
+    @else
+      <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
+      <p class="mt-3 max-w-[62ch] leading-relaxed text-sm text-stone-600">{{ lead }}</p>
+
+      <p class="mt-5 px-4 py-3 text-sm text-stone-700 bg-stone-900/[0.03] border-l-[3px] border-stone-900/20">
+        {{ aboutRecord }}
+        <strong class="font-semibold">{{ member.surname }}, {{ member.given_name }}</strong>
+        <span class="font-mono text-stone-500">· {{ member.membership_number }}</span>
+      </p>
+
+      <form class="grid gap-6 mt-8" method="post" action="/api/nsdap/disputes">
+        <input type="hidden" name="member" value="{{ member.uuid }}">
+
+        <div class="grid gap-2">
+          <label class="font-semibold text-sm text-stone-900" for="field">{{ fieldLabel }}</label>
+          <select class="px-3 min-h-11 text-sm text-stone-900 bg-white border border-stone-900/25 rounded-md" id="field" name="field">
+            @foreach($fields as $f)
+              <option value="{{ $f }}">{{ $f }}</option>
+            @endforeach
+          </select>
+          <span class="text-[0.78rem] text-stone-600">{{ fieldHelp }}</span>
+        </div>
+
+        <div class="grid gap-2">
+          <label class="font-semibold text-sm text-stone-900" for="claimed_value">{{ claimedLabel }}</label>
+          <input class="px-3 min-h-11 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md" id="claimed_value" name="claimed_value" type="text">
+          <span class="text-[0.78rem] text-stone-600">{{ claimedHelp }}</span>
+        </div>
+
+        <div class="grid gap-2">
+          <label class="font-semibold text-sm text-stone-900" for="message">{{ messageLabel }}</label>
+          <textarea class="px-3 py-2 min-h-32 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md" id="message" name="message" rows="6" required></textarea>
+          <span class="text-[0.78rem] text-stone-600">{{ messageHelp }}</span>
+        </div>
+
+        <div class="grid gap-2">
+          <label class="font-semibold text-sm text-stone-900" for="contact_email">{{ emailLabel }}</label>
+          <input class="px-3 min-h-11 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md" id="contact_email" name="contact_email" type="email">
+          <span class="text-[0.78rem] text-stone-600">{{ emailHelp }}</span>
+        </div>
+
+        <p class="leading-relaxed text-[0.78rem] text-stone-600">{{ privacy }}</p>
+
+        <div class="flex flex-wrap gap-3">
+          <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
+            {{ submitLabel }}
+          </button>
+          <a class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/members/{{ member.id }}">
+            {{ backLabel }}
+          </a>
+        </div>
+      </form>
+    @endif
+  </div>
+@endsection

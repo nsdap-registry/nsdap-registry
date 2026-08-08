@@ -44,3 +44,4 @@ route.get('/readyz', async () => {
 route.get('/nsdap/search', 'Actions/Nsdap/SearchMembersAction')
 route.get('/nsdap/suggest', 'Actions/Nsdap/SearchMemberSuggestionsAction')
 route.post('/nsdap/import', 'Actions/Nsdap/ImportMembersAction')
+route.post('/nsdap/disputes', 'Actions/Nsdap/FileDisputeAction')

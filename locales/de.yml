@@ -86,6 +86,17 @@ registry:
     back_search: Zur Suche
     kicker: Zentralkartei
     normalized_fields: Normalisierte Felder
+    provenance:
+      title: Woher dieser Eintrag stammt
+      lead: Dies ist eine Lesung einer fotografierten Karteikarte, nicht die Karte selbst. Die Angaben unten benennen die genaue Aufnahme, aus der gelesen wurde, damit die Lesung am Original überprüft werden kann.
+      page: Seite in der Rolle
+      roll: Mikrofilmrolle
+      checksum: Prüfsumme der Datei
+      confidence: Sicherheit der Lesung
+      catalog: Im National-Archives-Katalog ansehen
+      dispute: Problem mit diesem Eintrag melden
+      none: Für diesen Eintrag ist keine Quellseite hinterlegt, er lässt sich also keinem Scan zuordnen. Bitte als ungeprüft behandeln.
+      needs_review: Die Erkennung war sich bei dieser Karte nicht sicher. Der Eintrag wird gezeigt, weil sein Zurückhalten einen vorhandenen Datensatz verbergen würde, er ist aber nicht von einem Menschen bestätigt.
     profession: Beruf
     birth_date: Geburtsdatum
     birth_place: Geburtsort
@@ -95,3 +106,22 @@ registry:
     local_group: Ortsgruppe
     remarks: Bemerkungen
     search_again: Weitere Suche
+  dispute:
+    meta:
+      title: Problem mit einem Eintrag melden - NSDAP Registry
+      description: Melden Sie uns, dass ein Eintrag seine Quellkarte falsch wiedergibt.
+    title: Problem mit diesem Eintrag melden
+    lead: Die Einträge hier sind maschinelle Lesungen fotografierter Karteikarten. Eine Lesung kann falsch sein, wo die Karte es nicht ist. Schildern Sie, was nicht stimmt, und es wird am Scan überprüft.
+    about_record: Diese Meldung betrifft
+    field: Welcher Teil stimmt nicht
+    field_help: Feld auswählen, oder auf record stehen lassen, wenn der ganze Eintrag falsch ist.
+    claimed: Was auf der Karte tatsächlich steht
+    claimed_help: Optional. Leer lassen, wenn Sie sich nicht sicher sind.
+    message: Was ist falsch
+    message_help: Erforderlich. Alles angeben, was beim Prüfen des Scans hilft, etwa woher Sie es wissen.
+    email: Ihre E-Mail-Adresse
+    email_help: Optional. Wird nur genutzt, um Sie zu dieser Meldung zu erreichen. Leer lassen für eine anonyme Meldung.
+    submit: Meldung absenden
+    back: Zurück zum Eintrag
+    missing: Es wurde kein Eintrag übergeben, es gibt also nichts zu melden. Öffnen Sie zuerst einen Eintrag und nutzen Sie dort den Melde-Link.
+    privacy: Ihre Meldung wird beim Eintrag gespeichert. Eine Meldung überschreibt die Lesung nie; der Eintrag gilt als beanstandet, bis ihn jemand am Quellscan überprüft hat.

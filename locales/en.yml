@@ -86,6 +86,17 @@ registry:
     back_search: Back to search
     kicker: Zentralkartei
     normalized_fields: Normalized fields
+    provenance:
+      title: Where this record comes from
+      lead: This is a reading of a photographed index card, not the card itself. Everything below identifies the exact frame it was read from, so the reading can be checked against the original.
+      page: Page in roll
+      roll: Microfilm roll
+      checksum: File checksum
+      confidence: Reading confidence
+      catalog: View at the National Archives
+      dispute: Report a problem with this record
+      none: No source page is recorded for this entry, so it cannot be traced to a scan. Treat it as unverified.
+      needs_review: The engine that read this card was not confident. It is shown because withholding it would hide a record that exists, but it has not been confirmed by a person.
     profession: Profession
     birth_date: Birth date
     birth_place: Birthplace
@@ -95,3 +106,22 @@ registry:
     local_group: Local group
     remarks: Remarks
     search_again: Search again
+  dispute:
+    meta:
+      title: Report a problem with a record - NSDAP Registry
+      description: Tell us a record misreads its source card.
+    title: Report a problem with this record
+    lead: Records here are machine readings of photographed index cards, and a reading can be wrong where the card is not. Tell us what looks wrong and it will be checked against the scan.
+    about_record: This report is about
+    field: Which part looks wrong
+    field_help: Choose the field, or leave it on record if the whole entry is wrong.
+    claimed: What the card actually says
+    claimed_help: Optional. Leave blank if you are not sure what it should read.
+    message: What is wrong
+    message_help: Required. Include anything that helps someone checking the scan, such as how you know.
+    email: Your email
+    email_help: Optional. Only used to reach you about this report. Leave blank to file anonymously.
+    submit: File this report
+    back: Back to the record
+    missing: No record was given, so there is nothing to report on. Open a record first and use the report link there.
+    privacy: Your report is stored with the record. The reading is never overwritten by a report; the entry is marked as disputed until someone checks it against the source scan.

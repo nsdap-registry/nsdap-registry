@@ -25,6 +25,52 @@ const backSearchLabel = t('registry.member.back_search')
 const searchAgainLabel = t('registry.member.search_again')
 const pageTitle = member ? `${member.surname}, ${member.given_name}` : notFoundTitle
 const pageDescription = memberKicker
+
+/**
+ * The chain back to the filmed frame: page -> asset -> roll -> NARA.
+ *
+ * Resolved per request rather than denormalized onto the member, because this
+ * is the part a reader uses to decide whether to believe the record, and it
+ * has to reflect what the pipeline holds now — including a checksum that has
+ * since stopped matching.
+ */
+let provenance = null
+
+if (member?.nara_page_id) {
+  try {
+    const page = toAttrs(await NaraPage.find(member.nara_page_id))
+    const asset = page ? toAttrs(await NaraAsset.find(page.nara_asset_id)) : null
+    const roll = asset ? toAttrs(await NaraRoll.find(asset.nara_roll_id)) : null
+
+    if (page && asset && roll) {
+      provenance = {
+        page: page.page_number,
+        driver: page.ocr_driver,
+        confidence: member.extraction_confidence ?? page.ocr_confidence,
+        sha256: asset.sha256,
+        rollLabel: `A3340-${roll.collection}-${roll.roll_label}`,
+        catalogUrl: `https://catalog.archives.gov/id/${roll.na_id}`,
+        pdfUrl: roll.pdf_url,
+      }
+    }
+  }
+  catch {
+    // A record whose provenance cannot be resolved shows none, rather than a
+    // partial citation that implies more than it can support.
+    provenance = null
+  }
+}
+
+const provTitle = t('registry.member.provenance.title')
+const provLead = t('registry.member.provenance.lead')
+const provPage = t('registry.member.provenance.page')
+const provRoll = t('registry.member.provenance.roll')
+const provChecksum = t('registry.member.provenance.checksum')
+const provConfidence = t('registry.member.provenance.confidence')
+const provCatalog = t('registry.member.provenance.catalog')
+const provDispute = t('registry.member.provenance.dispute')
+const provNone = t('registry.member.provenance.none')
+const provReview = t('registry.member.provenance.needs_review')
 </script>
 
 @extends('layouts/registry')
@@ -38,61 +84,104 @@ const pageDescription = memberKicker
 @endsection
 
 @section('content')
-  <div class="mx-auto w-full max-w-6xl px-5 py-12">
+  <div class="mx-auto px-5 py-12 max-w-6xl w-full">
     @if (!member)
-      <h1 class="font-serif text-3xl font-bold text-stone-900">{{ notFoundTitle }}</h1>
+      <h1 class="font-bold font-serif text-3xl text-stone-900">{{ notFoundTitle }}</h1>
       <p class="mt-4">
-        <a class="inline-flex min-h-11 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-4 text-xs font-bold uppercase tracking-wide" href="/search">{{ backSearchLabel }}</a>
+        <a class="inline-flex items-center px-4 min-h-11 font-bold text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/search">{{ backSearchLabel }}</a>
       </p>
     @else
-      <span class="mb-3 inline-flex items-center gap-2 text-[0.72rem] font-extrabold uppercase tracking-[0.14em] text-red-900 before:h-0.5 before:w-10 before:bg-red-900 before:content-['']">
+      <span class="inline-flex gap-2 items-center before:content-[''] mb-3 before:h-0.5 before:w-10 font-extrabold text-[0.72rem] text-red-900 tracking-[0.14em] uppercase before:bg-red-900">
         {{ memberKicker }} · {{ member.membership_number }}
       </span>
-      <h1 class="font-serif text-4xl font-bold tracking-tight text-stone-900">{{ member.surname }}, {{ member.given_name }}</h1>
+      <h1 class="font-bold font-serif text-4xl text-stone-900 tracking-tight">{{ member.surname }}, {{ member.given_name }}</h1>
       <p class="mt-2 text-sm text-stone-600">{{ member.nara_source ?? 'NARA' }}</p>
 
-      <aside class="mt-6 max-w-2xl rounded-lg border border-stone-900/10 bg-[#fffdf8] p-5 shadow-lg">
-        <header class="mb-4 border-b-2 border-stone-900 pb-3 font-mono text-[0.68rem] font-bold uppercase tracking-widest">
+      <aside class="mt-6 p-5 max-w-2xl bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg">
+        <header class="mb-4 pb-3 font-bold font-mono text-[0.68rem] tracking-widest uppercase border-b-2 border-stone-900">
           {{ normalizedFields }}
         </header>
         <dl class="grid gap-2 text-sm">
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ professionLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ professionLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.profession ?? '—' }}</dd>
           </div>
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ birthDateLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ birthDateLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.birth_date ?? '—' }}</dd>
           </div>
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ birthPlaceLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ birthPlaceLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.birth_place ?? '—' }}</dd>
           </div>
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ admissionLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ admissionLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.admission_date ?? '—' }}</dd>
           </div>
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ applicationLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ applicationLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.application_date ?? '—' }}</dd>
           </div>
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ residenceLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ residenceLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.residence ?? '—' }}</dd>
           </div>
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ localGroupLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ localGroupLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.local_group ?? '—' }}</dd>
           </div>
-          <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-            <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ remarksLabel }}</dt>
+          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+            <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ remarksLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.remarks ?? '—' }}</dd>
           </div>
         </dl>
       </aside>
 
-      <div class="mt-6">
-        <a class="inline-flex min-h-11 items-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-4 text-xs font-bold uppercase tracking-wide" href="/search">{{ searchAgainLabel }}</a>
+      <section class="mt-8 pt-6 max-w-2xl border-stone-900/10 border-t">
+        <h2 class="font-bold font-serif text-stone-900 text-xl tracking-tight">{{ provTitle }}</h2>
+        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ provLead }}</p>
+
+        @if (provenance)
+          @if (provenance.confidence !== null && provenance.confidence < 70)
+            <p class="mt-4 px-4 py-3 leading-relaxed text-sm text-stone-700 bg-amber-700/5 border-amber-700 border-l-[3px]">
+              {{ provReview }}
+            </p>
+          @endif
+
+          <dl class="grid gap-2 mt-4 text-sm">
+            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provRoll }}</dt>
+              <dd class="m-0 break-all font-mono">{{ provenance.rollLabel }}</dd>
+            </div>
+            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provPage }}</dt>
+              <dd class="m-0 font-mono">{{ provenance.page }}</dd>
+            </div>
+            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provConfidence }}</dt>
+              <dd class="m-0 font-mono">{{ provenance.confidence ?? '—' }}% · {{ provenance.driver ?? '—' }}</dd>
+            </div>
+            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provChecksum }}</dt>
+              <dd class="m-0 break-all font-mono text-[0.72rem] text-stone-500">{{ provenance.sha256 ?? '—' }}</dd>
+            </div>
+          </dl>
+
+          <div class="flex flex-wrap gap-3 mt-5">
+            <a class="inline-flex items-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md hover:shadow-lg transition" href="{{ provenance.catalogUrl }}" rel="noreferrer">
+              {{ provCatalog }}
+            </a>
+            <a class="inline-flex items-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" href="/disputes/new?member={{ member.uuid }}">
+              {{ provDispute }}
+            </a>
+          </div>
+        @else
+          <p class="mt-4 leading-relaxed text-sm text-stone-600">{{ provNone }}</p>
+        @endif
+      </section>
+
+      <div class="mt-8">
+        <a class="inline-flex items-center px-4 min-h-11 font-bold text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/search">{{ searchAgainLabel }}</a>
       </div>
     @endif
   </div>

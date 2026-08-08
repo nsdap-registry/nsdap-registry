@@ -139,18 +139,18 @@
         ],
         "indexes": [
           {
-            "name": "nara_assets_storage_key_unique",
-            "columns": [
-              "storage_key"
-            ],
-            "type": "unique"
-          },
-          {
             "name": "nara_assets_sha256_index",
             "columns": [
               "sha256"
             ],
             "type": "index"
+          },
+          {
+            "name": "nara_assets_storage_key_unique",
+            "columns": [
+              "storage_key"
+            ],
+            "type": "unique"
           },
           {
             "name": "nara_assets_storage_key_unique",
@@ -434,13 +434,6 @@
         ],
         "indexes": [
           {
-            "name": "nara_rolls_na_id_unique",
-            "columns": [
-              "na_id"
-            ],
-            "type": "unique"
-          },
-          {
             "name": "nara_rolls_collection_index",
             "columns": [
               "collection"
@@ -453,6 +446,13 @@
               "harvest_status"
             ],
             "type": "index"
+          },
+          {
+            "name": "nara_rolls_na_id_unique",
+            "columns": [
+              "na_id"
+            ],
+            "type": "unique"
           },
           {
             "name": "nara_rolls_na_id_unique",
@@ -737,13 +737,6 @@
         ],
         "indexes": [
           {
-            "name": "nsdap_members_membership_number_unique",
-            "columns": [
-              "membership_number"
-            ],
-            "type": "unique"
-          },
-          {
             "name": "nsdap_members_surname_given_index",
             "columns": [
               "surname",
@@ -766,7 +759,141 @@
             "type": "unique"
           },
           {
+            "name": "nsdap_members_membership_number_unique",
+            "columns": [
+              "membership_number"
+            ],
+            "type": "unique"
+          },
+          {
             "name": "nsdap_members_uuid_unique",
+            "columns": [
+              "uuid"
+            ],
+            "type": "unique"
+          }
+        ]
+      },
+      {
+        "table": "nsdap_disputes",
+        "columns": [
+          {
+            "name": "id",
+            "type": "bigint",
+            "isPrimaryKey": true,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": false
+          },
+          {
+            "name": "field",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": false,
+            "maxLength": 64
+          },
+          {
+            "name": "claimed_value",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 500
+          },
+          {
+            "name": "message",
+            "type": "text",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": false
+          },
+          {
+            "name": "contact_email",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 320
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 24
+          },
+          {
+            "name": "resolution_note",
+            "type": "text",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
+          },
+          {
+            "name": "resolved_at",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 32
+          },
+          {
+            "name": "nsdap_member_id",
+            "type": "bigint",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "references": {
+              "table": "nsdap_members",
+              "column": "id"
+            }
+          },
+          {
+            "name": "created_at",
+            "type": "datetime",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": false,
+            "hasDefault": true,
+            "defaultValue": "CURRENT_TIMESTAMP"
+          },
+          {
+            "name": "updated_at",
+            "type": "datetime",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
+          },
+          {
+            "name": "uuid",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": true,
+            "isNullable": true,
+            "hasDefault": false
+          }
+        ],
+        "indexes": [
+          {
+            "name": "nsdap_disputes_status_index",
+            "columns": [
+              "status"
+            ],
+            "type": "index"
+          },
+          {
+            "name": "nsdap_disputes_uuid_unique",
             "columns": [
               "uuid"
             ],
@@ -776,7 +903,7 @@
       }
     ]
   },
-  "hash": "5a6ef9c5490bb2d0bcbee309b894b29f224a1e301c336e77d6668690e87df5f1",
+  "hash": "c41c5071120247e368f51e6ad4e66308edd9fdeb18c5b5ac27a4187055eba86a",
   "dialect": "sqlite",
-  "updatedAt": "2026-08-08T20:28:43.656Z"
+  "updatedAt": "2026-08-08T21:23:22.532Z"
 }
