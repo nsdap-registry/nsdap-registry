@@ -1,5 +1,7 @@
 import { Action } from '@stacksjs/actions'
 import { db } from '@stacksjs/database'
+import { modelBoolean } from './kanban-model'
+import { kanbanError } from './kanban-response'
 
 interface CardRow {
   id: number
@@ -11,7 +13,8 @@ interface CardRow {
   position: number
   created_by_user_id: number | null
   due_date: string | null
-  archived: number
+  // SQLite stores booleans as 0/1 INTEGER columns; Postgres returns real booleans.
+  archived: number | boolean
   created_at: string | null
   updated_at: string | null
 }
@@ -40,7 +43,7 @@ export default new Action({
     const rawId = (request as any)?.params?.id ?? (request as any)?.param?.('id') ?? null
     const id = Number(rawId)
     if (!Number.isFinite(id) || id <= 0) {
-      return { error: 'Invalid card id', status: 400 }
+      return kanbanError('Invalid card id', 400)
     }
 
     try {
@@ -50,7 +53,7 @@ export default new Action({
       ).execute() as CardRow[]
       const card = cardRows?.[0]
       if (!card) {
-        return { error: 'Card not found', status: 404 }
+        return kanbanError('Card not found', 404)
       }
 
       const [labels, assignees, comments] = await Promise.all([
@@ -90,7 +93,7 @@ export default new Action({
           position: card.position,
           createdByUserId: card.created_by_user_id,
           dueDate: card.due_date,
-          archived: card.archived === 1,
+          archived: modelBoolean(card, 'archived'),
           createdAt: card.created_at,
           updatedAt: card.updated_at,
         },
@@ -116,7 +119,7 @@ export default new Action({
     }
     catch (err) {
       console.error('[dashboard/kanban] CardShowAction failed:', err)
-      return { error: err instanceof Error ? err.message : 'unknown error', status: 500 }
+      return kanbanError(err instanceof Error ? err.message : 'unknown error', 500)
     }
   },
 })

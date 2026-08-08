@@ -36,6 +36,7 @@ export default defineModel({
     useApi: {
       uri: 'card-comments',
       routes: ['index', 'store', 'show', 'destroy'],
+      middleware: ['auth'],
     },
   },
 
@@ -52,7 +53,7 @@ export default defineModel({
     userId: {
       order: 2,
       fillable: true,
-      validation: { rule: schema.number().nullable() },
+      validation: { rule: schema.number() },
       factory: () => null,
     },
 
