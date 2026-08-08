@@ -30,10 +30,13 @@ endpoint the catalog UI itself uses does not):
 Each **file unit is one microfilm roll**. The 5,443 rolls split into exactly two
 collections:
 
-| Collection | Rolls | What it is |
-| --- | --- | --- |
-| `A3340-MFKL` | **3,168** | **NSDAP Zentralkartei** — the central alphabetical membership registry (~4.3M members). This is what this app indexes. |
-| `A3340-MFOK` | 2,275 | NSDAP Ortsgruppenkartei — the local-group geographical registry (~6.6M cards). Different card layout. |
+| Collection | Rolls | Page scans | PDF bytes | What it is |
+| --- | --- | --- | --- | --- |
+| `A3340-MFKL` | **3,168** | 9,545,093 | 907 GB | **NSDAP Zentralkartei**, the central alphabetical membership registry (~4.3M members). What this app indexes today. |
+| `A3340-MFOK` | 2,275 | 6,726,060 | 625 GB | NSDAP Ortsgruppenkartei, the local-group geographical registry (~6.6M cards). Different card layout, so it needs its own extraction profile. |
+
+Both collections are in scope. Every figure above is counted from
+`nara_rolls` after a verified-complete catalog walk.
 
 ### Digital objects per roll
 
@@ -42,14 +45,21 @@ Each roll carries two kinds of digital object:
 - ~**3,012 TIFF page scans** (avg ~15 MB each)
 - **exactly one PDF** containing the whole roll (avg **295 MB**)
 
-Which gives two very different totals:
+Which gives two very different totals. The PDF rows are **measured**, summed
+from the completed catalog walk rather than extrapolated; the TIFF rows are the
+page counts multiplied by the sampled average frame size.
 
 | Target | Files | Volume |
 | --- | --- | --- |
-| All TIFFs, whole series | ~16.4M | **~251 TB** |
-| All TIFFs, Zentralkartei only | ~9.5M | **~146 TB** |
-| **All PDFs, whole series** | 5,443 | **~1.6 TB** |
-| **All PDFs, Zentralkartei only** | **3,168** | **~934 GB** |
+| All TIFFs, whole series | 16,271,153 | ~244 TB |
+| All TIFFs, Zentralkartei only | 9,545,093 | ~143 TB |
+| **All PDFs, whole series** | **5,441** | **1.53 TB** |
+| **All PDFs, Zentralkartei only** | 3,166 | 907 GB |
+
+Two of the 5,443 rolls carry no roll-level PDF (`A3340-MFKL: Number A0147` and
+`O0001`). Their TIFFs exist, so they are a gap in PDF coverage to go back for,
+not rolls that were never filmed. They are recorded with `harvest_status`
+`failed` and the reason attached, rather than dropped.
 
 **The PDFs are the right acquisition target.** They are the same pages, one file
 per roll, and ~160× smaller in aggregate. The request in point 9 — "download all
