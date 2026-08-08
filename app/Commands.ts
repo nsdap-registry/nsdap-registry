@@ -30,4 +30,7 @@ export default {
   'inspire': 'Inspire',
   'nsdap:catalog': 'NsdapCatalog',
   'nsdap:harvest': 'NsdapHarvest',
+  'nsdap:extract': 'NsdapExtract',
+  'nsdap:index': 'NsdapIndex',
+  'nsdap:seed': 'NsdapSeed',
 } satisfies CommandRegistry

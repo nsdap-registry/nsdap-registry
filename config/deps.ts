@@ -17,6 +17,16 @@ export const config: PantryConfig = {
     "bun.com": "^1.3.0",
     "sqlite.org": "^3.47.2",
     "typesense.org": "*",
+    // The extraction pipeline. `mutool` reads a PDF's text layer and
+    // rasterizes pages; `tesseract` reads the pages that have no text layer,
+    // which is nearly all of them since these are photographs of microfilm.
+    "mupdf.com": "^1.24",
+    "tesseract-ocr.github.io": "^5",
+    // mupdf's binary links against @rpath/harfbuzz.org/v9/lib/libharfbuzz.dylib
+    // but its Pantry package does not list harfbuzz among its dependencies, so
+    // `mutool` installs and then fails to load. Declared here explicitly until
+    // that package is fixed upstream.
+    "harfbuzz.org": "^9",
     // `craft` is not a system package — it ships as the `craft-native` npm
     // package (which provides the `craft` binary) and is declared in
     // package.json. Listing it here made Pantry look for `craft-native.org`

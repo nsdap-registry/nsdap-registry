@@ -1,0 +1,225 @@
+import type { CLI } from '@stacksjs/types'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+import { log } from '@stacksjs/cli'
+import { ExitCode } from '@stacksjs/types'
+import { naraStorage } from '../Lib/nara-storage'
+import {
+  availableLanguages,
+  decide,
+  extractTextLayer,
+  extractWithTesseract,
+  mutoolPath,
+  renderPage,
+  REQUIRED_LANGUAGES,
+  tessdataPrefix,
+  tesseractPath,
+} from '../Lib/nsdap-ocr'
+
+interface ExtractOptions {
+  asset?: string
+  collection?: string
+  limit?: number
+  pages?: number
+  dpi: number
+  retry: boolean
+}
+
+/**
+ * Stage 3: read the pages of a stored roll.
+ *
+ * Works a roll at a time. The PDF has to be on local disk because the PDF
+ * tools seek within it, but only one roll is resident at once and it is
+ * removed afterwards, so the working set stays around 300 MB rather than the
+ * 1.53 TB the corpus occupies in the bucket.
+ *
+ * The unit of progress is the page, not the roll: a roll holds ~3,000 frames,
+ * so an interrupted run that could only resume at roll granularity would throw
+ * away hours of OCR. Pages already read are skipped on re-entry.
+ */
+export default function (cli: CLI) {
+  cli
+    .command('nsdap:extract', 'Read text off the pages of harvested rolls')
+    .option('--asset <id>', 'Extract a single asset by id')
+    .option('--collection <name>', 'Only extract one collection: MFKL or MFOK')
+    .option('--limit <n>', 'Stop after this many rolls')
+    .option('--pages <n>', 'Only read the first N pages of each roll (for a bounded trial)')
+    .option('--dpi <n>', 'Rasterization DPI for OCR', { default: 300 })
+    .option('--retry', 'Also retry assets that previously failed', { default: false })
+    .example('buddy nsdap:extract --limit 1 --pages 25')
+    .example('buddy nsdap:extract --collection MFKL')
+    .action(async (options: ExtractOptions) => {
+      if (!mutoolPath()) {
+        log.error('mutool not found. Run `pantry install` (mupdf.com is declared in deps.yaml).')
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      if (!tesseractPath()) {
+        log.error('tesseract not found. Run `pantry install` (tesseract-ocr.github.io is declared in deps.yaml).')
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      // Tesseract does not fail when a requested model is missing, it falls
+      // back and reads German cards with whatever it has. That produces
+      // confident nonsense rather than an error, which is the worst possible
+      // outcome for a registry of names, so the check happens before any page
+      // is read rather than being discovered in the output.
+      const languages = await availableLanguages()
+      const missing = Object.keys(REQUIRED_LANGUAGES).filter(lang => !languages.includes(lang))
+
+      if (missing.length > 0) {
+        log.error(`Missing Tesseract language model(s): ${missing.join(', ')}`)
+        for (const lang of missing)
+          log.info(`  ${lang}  ${REQUIRED_LANGUAGES[lang]}`)
+
+        log.info('')
+        log.info(`Install them into ${tessdataPrefix() ?? 'the tessdata directory'} from`)
+        log.info('https://github.com/tesseract-ocr/tessdata_best, then re-run.')
+        log.info(`Currently available: ${languages.join(', ') || 'none'}`)
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      const statuses = options.retry ? ['pending', 'failed'] : ['pending']
+
+      let assets
+      if (options.asset) {
+        const one = await NaraAsset.find(Number(options.asset))
+        assets = one ? [one] : []
+      }
+      else {
+        assets = await NaraAsset.whereIn('extract_status', statuses).get()
+      }
+
+      if (options.collection) {
+        const collection = options.collection.toUpperCase()
+        const rolls = await NaraRoll.where('collection', collection).get()
+        const ids = new Set(rolls.map((r: any) => r.id))
+        assets = assets.filter((a: any) => ids.has(a.nara_roll_id))
+      }
+
+      if (options.limit)
+        assets = assets.slice(0, Number(options.limit))
+
+      if (assets.length === 0) {
+        log.info('Nothing to extract. Run `buddy nsdap:harvest` first, or pass --retry.')
+        await log.flush()
+        process.exit(ExitCode.Success)
+      }
+
+      const storage = naraStorage()
+      const scratch = join(tmpdir(), 'nsdap-extract')
+
+      let pagesRead = 0
+      let needsReview = 0
+      let blank = 0
+      let failedAssets = 0
+
+      for (const asset of assets) {
+        const localPdf = join(scratch, `${asset.id}.pdf`)
+        const pageImage = join(scratch, `${asset.id}-page.png`)
+
+        log.info(`asset ${asset.id}: ${asset.storage_key}`)
+
+        try {
+          await asset.update({ extract_status: 'extracting' })
+
+          await Bun.write(localPdf, await storage.read(asset.storage_key))
+
+          const total = await pageCount(localPdf)
+          if (total === 0)
+            throw new Error('could not determine a page count')
+
+          await asset.update({ page_count: total })
+
+          const last = options.pages ? Math.min(Number(options.pages), total) : total
+
+          // Skipping already-read pages is what makes the page the unit of
+          // resume: re-entering a half-finished roll costs a query, not hours.
+          const done = new Set(
+            (await NaraPage.where('nara_asset_id', asset.id).get()).map((p: any) => p.page_number),
+          )
+
+          for (let page = 1; page <= last; page++) {
+            if (done.has(page))
+              continue
+
+            const textLayer = await extractTextLayer(localPdf, page)
+
+            let ocr = null
+            if (!textLayer && await renderPage(localPdf, page, pageImage, Number(options.dpi)))
+              ocr = await extractWithTesseract(pageImage)
+
+            const { result, status } = decide([textLayer, ocr])
+
+            await NaraPage.create({
+              nara_asset_id: asset.id,
+              page_number: page,
+              ocr_driver: result?.driver ?? null,
+              ocr_confidence: result?.confidence ?? null,
+              raw_text: result?.text ?? null,
+              script: result?.script ?? null,
+              card_count: 0,
+              extracted_at: new Date().toISOString(),
+              status,
+            })
+
+            pagesRead++
+            if (status === 'needs_review')
+              needsReview++
+            if (!result)
+              blank++
+
+            if (page % 100 === 0)
+              log.info(`  page ${page}/${last}`)
+          }
+
+          await asset.update({ extract_status: 'extracted' })
+          log.success(`  asset ${asset.id} done (${last} pages)`)
+        }
+        catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          await asset.update({ extract_status: 'failed' })
+          failedAssets++
+          log.warn(`  asset ${asset.id} failed: ${message}`)
+        }
+        finally {
+          await rm(localPdf, { force: true })
+          await rm(pageImage, { force: true })
+        }
+      }
+
+      log.info('')
+      log.info(`  pages read     ${pagesRead}`)
+      log.info(`  needs review   ${needsReview}`)
+      log.info(`  no text        ${blank} (roll leaders and blank frames are normal)`)
+
+      if (failedAssets > 0) {
+        log.warn(`  failed assets  ${failedAssets}`)
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      log.success('Extraction complete. Next: `buddy nsdap:index`.')
+      await log.flush()
+      process.exit(ExitCode.Success)
+    })
+}
+
+/** Page count via mutool, which reports it on the info pane. */
+async function pageCount(pdfPath: string): Promise<number> {
+  const mutool = mutoolPath()
+  if (!mutool)
+    return 0
+
+  const proc = Bun.spawn([mutool, 'info', pdfPath], { stdout: 'pipe', stderr: 'pipe' })
+  const out = await new Response(proc.stdout).text()
+  await proc.exited
+
+  const match = out.match(/Pages:\s*(\d+)/i)
+  return match ? Number(match[1]) : 0
+}
