@@ -29,4 +29,5 @@ export type CommandRegistry = Record<string, string | CommandConfig>
 export default {
   'inspire': 'Inspire',
   'nsdap:catalog': 'NsdapCatalog',
+  'nsdap:harvest': 'NsdapHarvest',
 } satisfies CommandRegistry
