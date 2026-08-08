@@ -8,22 +8,53 @@ const subtitle = t('registry.home.subtitle')
 const lead = t('registry.home.lead')
 const ctaSearch = t('registry.home.cta_search')
 const ctaAbout = t('registry.home.cta_about')
-const cardHeader = t('registry.home.card.header')
-const cardName = t('registry.home.card.name')
-const cardProfession = t('registry.home.card.profession')
-const cardBirthDate = t('registry.home.card.birth_date')
-const cardBirthPlace = t('registry.home.card.birth_place')
-const cardNumber = t('registry.home.card.number')
-const cardAdmission = t('registry.home.card.admission')
+const holdingsHeader = t('registry.home.holdings.header')
+const holdingsSeries = t('registry.home.holdings.series')
+const holdingsRolls = t('registry.home.holdings.rolls')
+const holdingsZk = t('registry.home.holdings.zentralkartei')
+const holdingsOk = t('registry.home.holdings.ortsgruppenkartei')
+const holdingsScans = t('registry.home.holdings.scans')
+const holdingsIndexed = t('registry.home.holdings.indexed')
+const holdingsPending = t('registry.home.holdings.pending')
+const holdingsNote = t('registry.home.holdings.note')
 const aboutTitle = t('registry.home.about.title')
 const aboutLead = t('registry.home.about.lead')
-const featSearchTitle = t('registry.home.features.search.title')
-const featSearchText = t('registry.home.features.search.text')
-const featNormTitle = t('registry.home.features.normalize.title')
-const featNormText = t('registry.home.features.normalize.text')
-const featImportTitle = t('registry.home.features.import.title')
-const featImportText = t('registry.home.features.import.text')
+const pipelineTitle = t('registry.home.pipeline.title')
+const pipelineLead = t('registry.home.pipeline.lead')
+const provenanceTitle = t('registry.home.provenance.title')
+const provenanceText = t('registry.home.provenance.text')
 const disclaimer = t('registry.home.disclaimer')
+
+const stages = ['catalog', 'harvest', 'extract', 'index'].map(key => ({
+  title: t(`registry.home.pipeline.${key}.title`),
+  text: t(`registry.home.pipeline.${key}.text`),
+}))
+
+/**
+ * Real counts, straight from the harvest plan the catalog walk recorded.
+ *
+ * These are deliberately queried rather than written into the copy: a registry
+ * that states its own coverage has to state the true one, including while that
+ * number is still zero. A hard-coded figure would drift the moment a roll is
+ * indexed, and drift in the direction of overstating what has been read.
+ */
+const nf = new Intl.NumberFormat('en-US')
+let holdings = { rolls: 0, zk: 0, ok: 0, scans: 0, indexed: 0 }
+
+try {
+  const rolls = await NaraRoll.all()
+  holdings = {
+    rolls: rolls.length,
+    zk: rolls.filter(r => r.collection === 'MFKL').length,
+    ok: rolls.filter(r => r.collection === 'MFOK').length,
+    scans: rolls.reduce((sum, r) => sum + (r.object_count ?? 0), 0),
+    indexed: rolls.filter(r => r.harvest_status === 'stored').length,
+  }
+}
+catch {
+  // A page that cannot reach the database still renders; it just shows no
+  // counts rather than inventing them.
+}
 const footer = t('registry.home.footer')
 const brandTitle = t('registry.brand.title')
 const year = String(new Date().getFullYear())
@@ -40,81 +71,99 @@ const year = String(new Date().getFullYear())
 @endsection
 
 @section('content')
-  <div class="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-10 px-5 py-14 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
+  <div class="grid gap-10 grid-cols-1 items-center lg:gap-12 lg:grid-cols-[1.1fr_0.9fr] mx-auto px-5 py-14 max-w-6xl w-full">
     <div>
-      <span class="mb-4 inline-flex items-center gap-2 text-[0.72rem] font-extrabold uppercase tracking-[0.14em] text-red-900 before:h-0.5 before:w-10 before:bg-red-900 before:content-['']">
+      <span class="inline-flex gap-2 items-center before:content-[''] mb-4 before:h-0.5 before:w-10 font-extrabold text-[0.72rem] text-red-900 tracking-[0.14em] uppercase before:bg-red-900">
         {{ kicker }}
       </span>
-      <h1 class="font-serif text-4xl font-bold leading-tight tracking-tight text-stone-900 sm:text-5xl lg:text-6xl">
+      <h1 class="font-bold font-serif leading-tight text-4xl text-stone-900 tracking-tight sm:text-5xl lg:text-6xl">
         {{ title }}
       </h1>
-      <p class="mt-4 font-serif text-2xl font-semibold italic leading-snug text-red-900 sm:text-3xl">
+      <p class="mt-4 font-semibold font-serif italic leading-snug text-2xl text-red-900 sm:text-3xl">
         {{ subtitle }}
       </p>
-      <p class="mt-5 max-w-xl text-base leading-relaxed text-stone-600 sm:text-lg">
+      <p class="mt-5 max-w-xl leading-relaxed text-base text-stone-600 sm:text-lg">
         {{ lead }}
       </p>
-      <div class="mt-7 flex flex-wrap gap-3">
-        <a class="inline-flex min-h-11 items-center justify-center rounded-md border border-red-900 bg-red-900 px-4 text-xs font-bold uppercase tracking-wide text-stone-50 shadow-sm transition hover:-translate-y-px hover:shadow-lg" href="/search">
+      <div class="flex flex-wrap gap-3 mt-7">
+        <a class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition hover:-translate-y-px" href="/search">
           {{ ctaSearch }}
         </a>
-        <a class="inline-flex min-h-11 items-center justify-center rounded-md border border-stone-900/15 bg-[#fffdf8] px-4 text-xs font-bold uppercase tracking-wide text-stone-900 transition hover:-translate-y-px hover:shadow-lg" href="#about">
+        <a class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md hover:shadow-lg transition hover:-translate-y-px" href="#about">
           {{ ctaAbout }}
         </a>
       </div>
     </div>
 
-    <aside class="rounded-lg border border-stone-900/10 bg-[#fffdf8] p-5 shadow-xl" aria-label="{{ cardHeader }}">
-      <header class="mb-4 border-b-2 border-stone-900 pb-3 font-mono text-[0.68rem] font-bold uppercase tracking-widest">
-        {{ cardHeader }}
+    <aside class="p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-xl" aria-label="{{ holdingsHeader }}">
+      <header class="mb-4 pb-3 font-bold font-mono text-[0.68rem] tracking-widest uppercase border-b-2 border-stone-900">
+        {{ holdingsHeader }}
       </header>
-      <dl class="grid gap-2 text-sm">
-        <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-          <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ cardName }}</dt>
-          <dd class="m-0 font-mono">Breuer Bernhard</dd>
+      <dl class="grid gap-2.5 text-sm">
+        <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline">
+          <dt class="text-stone-600">{{ holdingsSeries }}</dt>
+          <dd class="m-0 font-mono text-stone-900">RG 242 / 12044361</dd>
         </div>
-        <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-          <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ cardProfession }}</dt>
-          <dd class="m-0 font-mono">Zollbetr.Ass.</dd>
+        <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline">
+          <dt class="text-stone-600">{{ holdingsRolls }}</dt>
+          <dd class="m-0 font-bold font-mono text-lg text-stone-900">{{ nf.format(holdings.rolls) }}</dd>
         </div>
-        <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-          <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ cardBirthDate }}</dt>
-          <dd class="m-0 font-mono">16.2.12 → 1912-02-16</dd>
+        <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline pl-3 text-[0.82rem] text-stone-500">
+          <dt>{{ holdingsZk }}</dt>
+          <dd class="m-0 font-mono">{{ nf.format(holdings.zk) }}</dd>
         </div>
-        <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-          <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ cardBirthPlace }}</dt>
-          <dd class="m-0 font-mono"><span class="rounded bg-amber-200/60 px-0.5">Borken</span> i/Westf.</dd>
+        <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline pl-3 text-[0.82rem] text-stone-500">
+          <dt>{{ holdingsOk }}</dt>
+          <dd class="m-0 font-mono">{{ nf.format(holdings.ok) }}</dd>
         </div>
-        <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-          <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ cardNumber }}</dt>
-          <dd class="m-0 font-mono">4905153</dd>
+        <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline pt-2.5 border-stone-900/10 border-t">
+          <dt class="text-stone-600">{{ holdingsScans }}</dt>
+          <dd class="m-0 font-mono text-stone-900">{{ nf.format(holdings.scans) }}</dd>
         </div>
-        <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
-          <dt class="text-[0.72rem] font-bold uppercase text-stone-500">{{ cardAdmission }}</dt>
-          <dd class="m-0 font-mono">1937-05-01</dd>
+        <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline">
+          <dt class="text-stone-600">{{ holdingsIndexed }}</dt>
+          <dd class="m-0 font-mono text-stone-900">
+            @if(holdings.indexed > 0)
+              {{ nf.format(holdings.indexed) }}
+            @else
+              {{ holdingsPending }}
+            @endif
+          </dd>
         </div>
       </dl>
+      <p class="mt-4 pt-3 leading-relaxed text-[0.72rem] text-stone-500 border-stone-900/10 border-t">
+        {{ holdingsNote }}
+      </p>
     </aside>
   </div>
 
-  <section id="about" class="mx-auto w-full max-w-6xl px-5 py-12">
-    <h2 class="font-serif text-3xl font-bold tracking-tight text-stone-900 sm:text-4xl">{{ aboutTitle }}</h2>
+  <section id="about" class="mx-auto px-5 py-12 max-w-6xl w-full">
+    <h2 class="font-bold font-serif text-3xl text-stone-900 tracking-tight sm:text-4xl">{{ aboutTitle }}</h2>
     <p class="mt-3 max-w-3xl leading-relaxed text-stone-600">{{ aboutLead }}</p>
-    <div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <article class="rounded-lg border border-stone-900/10 bg-[#fffdf8] p-4">
-        <strong class="mb-2 block text-base text-stone-900">{{ featSearchTitle }}</strong>
-        <span class="text-sm leading-relaxed text-stone-600">{{ featSearchText }}</span>
-      </article>
-      <article class="rounded-lg border border-stone-900/10 bg-[#fffdf8] p-4">
-        <strong class="mb-2 block text-base text-stone-900">{{ featNormTitle }}</strong>
-        <span class="text-sm leading-relaxed text-stone-600">{{ featNormText }}</span>
-      </article>
-      <article class="rounded-lg border border-stone-900/10 bg-[#fffdf8] p-4 sm:col-span-2 lg:col-span-1">
-        <strong class="mb-2 block text-base text-stone-900">{{ featImportTitle }}</strong>
-        <span class="text-sm leading-relaxed text-stone-600">{{ featImportText }}</span>
-      </article>
+    <div class="grid gap-10 lg:gap-14 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] mt-10">
+      <div>
+        <h3 class="font-bold font-serif text-2xl text-stone-900 tracking-tight">{{ pipelineTitle }}</h3>
+        <p class="mt-2 max-w-[60ch] leading-relaxed text-sm text-stone-600">{{ pipelineLead }}</p>
+
+        <ol class="mt-6 border-stone-900/10 border-t divide-stone-900/10 divide-y">
+          @foreach($stages as $i => $stage)
+            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">{{ String($i + 1).padStart(2, '0') }}</span>
+              <div>
+                <strong class="block text-base text-stone-900">{{ $stage.title }}</strong>
+                <span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ $stage.text }}</span>
+              </div>
+            </li>
+          @endforeach
+        </ol>
+      </div>
+
+      <div class="lg:pt-1">
+        <h3 class="font-bold font-serif text-2xl text-stone-900 tracking-tight">{{ provenanceTitle }}</h3>
+        <p class="mt-3 max-w-[52ch] leading-relaxed text-sm text-stone-600">{{ provenanceText }}</p>
+      </div>
     </div>
-    <p class="mt-8 border-l-[3px] border-red-900 bg-red-950/5 px-4 py-3 text-sm leading-relaxed text-stone-600">
+    <p class="mt-8 px-4 py-3 leading-relaxed text-sm text-stone-600 bg-red-950/5 border-l-[3px] border-red-900">
       {{ disclaimer }}
     </p>
   </section>

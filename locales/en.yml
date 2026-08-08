@@ -15,27 +15,37 @@ registry:
     lead: The U.S. National Archives and Records Administration (NARA) has released historical NSDAP central registry data. This project normalizes typewritten entries, abbreviations, and German date formats so you can research names, birthplaces, and membership numbers with precision.
     cta_search: Search the registry
     cta_about: How records are processed
-    card:
-      header: Zentralkartei · excerpt
-      name: Name
-      profession: Profession
-      birth_date: Birth date
-      birth_place: Birthplace
-      number: No.
-      admission: Admitted
+    holdings:
+      header: What NARA released
+      series: Catalog series
+      rolls: Microfilm rolls
+      zentralkartei: Zentralkartei
+      ortsgruppenkartei: Ortsgruppenkartei
+      scans: Page scans on those rolls
+      indexed: Rolls read into this registry
+      pending: not started
+      note: Counts come from the NARA catalog record for series 12044361, not from an estimate.
     about:
       title: What this registry provides
       lead: Each index card captures core biographical data, admission and exit fields, and local party branch notes. We ingest raw exports, expand profession abbreviations where possible, and store ISO dates for reliable filtering.
-    features:
-      search:
-        title: Search & filters
-        text: Combine surname, given name, birthplace, profession, local group, and membership number.
-      normalize:
-        title: Normalization
-        text: German shorthand dates (e.g. 16.2.12, 1 Sept. 1942) become queryable values.
-      import:
-        title: NARA import pipeline
-        text: Bulk API ready for digitization runs — original card payloads remain attached as JSON.
+    pipeline:
+      title: How a filmed card becomes a searchable record
+      lead: Four stages, each one recorded, so any name in this registry can be walked back to the frame of microfilm it was read from.
+      catalog:
+        title: Catalog
+        text: Every roll in the series is recorded from the NARA catalog, with its identifier and the size of its scan.
+      harvest:
+        title: Harvest
+        text: The roll PDF is copied to storage and checksummed, so the file behind a record can be proven unchanged.
+      extract:
+        title: Read
+        text: Each page is read by OCR. Pages the engine is unsure of are flagged for a person rather than published as fact.
+      index:
+        title: Index
+        text: Names, dates and places are normalized into fields you can search, with the page reference attached.
+    provenance:
+      title: Every record cites the page it came from
+      text: German shorthand dates such as 16.2.12 or 1 Sept. 1942 become values you can filter on. The reading is never presented as the document. Each record links to the source scan and its checksum, so a reading you believe is wrong can be checked against the card and disputed.
     disclaimer: Historical source material on Nazi organizations. This database supports research and education, not glorification. A match indicates NSDAP membership on record; it does not by itself establish individual participation in Holocaust crimes.
     footer: Source NARA · Educational and research use only
   search:
