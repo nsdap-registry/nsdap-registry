@@ -82,3 +82,8 @@ storage/framework/cache/
 .claude/scheduled_tasks.lock
 /storage/typesense-data
 /.qb
+
+# CLI scratch: migration lock, temp bundles, and the machine-local record
+# written by `buddy link:core`. Ignored in the framework repo for the same
+# reason: none of it describes the project, only this checkout's last run.
+storage/framework/runtime/
