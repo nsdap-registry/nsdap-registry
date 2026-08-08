@@ -17,7 +17,10 @@ export const config: PantryConfig = {
     "bun.com": "^1.3.0",
     "sqlite.org": "^3.47.2",
     "typesense.org": "*",
-    craft: "^0.0.1",
+    // `craft` is not a system package — it ships as the `craft-native` npm
+    // package (which provides the `craft` binary) and is declared in
+    // package.json. Listing it here made Pantry look for `craft-native.org`
+    // in its registry and fail the whole `pantry install` on every run.
     // Uncomment as needed:
     // 'redis.io': '^7.4.1',
     // 'mailpit.axllent.org': '^1.21.8',
