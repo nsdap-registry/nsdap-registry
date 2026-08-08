@@ -17,16 +17,21 @@ export const config: PantryConfig = {
     "bun.com": "^1.3.0",
     "sqlite.org": "^3.47.2",
     "typesense.org": "*",
-    // The extraction pipeline. `mutool` reads a PDF's text layer and
-    // rasterizes pages; `tesseract` reads the pages that have no text layer,
-    // which is nearly all of them since these are photographs of microfilm.
-    "mupdf.com": "^1.24",
+    // OCR for the extraction pipeline. Works; `buddy nsdap:extract` still
+    // needs the `deu` and `deu_frak` models, which ship separately from
+    // tesseract-ocr/tessdata_best rather than with the binary.
+    //
+    // A PDF rasterizer to feed it is still missing. Every candidate in the
+    // Pantry registry is currently unfetchable on macOS arm64:
+    //   mupdf.com       needs jbig2dec.com and harfbuzz.org, neither of which
+    //                   resolves to a downloadable build
+    //   ghostscript.com listed, but no version downloads
+    //   poppler         only present as the poppler-qt5 variant
+    // Until one of those is fixable, extraction stops at the preflight check
+    // rather than half-running. Tesseract's own dep tree pulls pango, which
+    // pulls the same unfetchable harfbuzz, so `pantry install` reports one
+    // failure here; the OCR binary itself is unaffected by it.
     "tesseract-ocr.github.io": "^5",
-    // mupdf's binary links against @rpath/harfbuzz.org/v9/lib/libharfbuzz.dylib
-    // but its Pantry package does not list harfbuzz among its dependencies, so
-    // `mutool` installs and then fails to load. Declared here explicitly until
-    // that package is fixed upstream.
-    "harfbuzz.org": "^9",
     // `craft` is not a system package — it ships as the `craft-native` npm
     // package (which provides the `craft` binary) and is declared in
     // package.json. Listing it here made Pantry look for `craft-native.org`

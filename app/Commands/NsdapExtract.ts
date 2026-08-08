@@ -11,7 +11,8 @@ import {
   decide,
   extractTextLayer,
   extractWithTesseract,
-  mutoolPath,
+  findRenderer,
+  rendererPath,
   renderPage,
   REQUIRED_LANGUAGES,
   tessdataPrefix,
@@ -51,8 +52,19 @@ export default function (cli: CLI) {
     .example('buddy nsdap:extract --limit 1 --pages 25')
     .example('buddy nsdap:extract --collection MFKL')
     .action(async (options: ExtractOptions) => {
-      if (!mutoolPath()) {
-        log.error('mutool not found. Run `pantry install` (mupdf.com is declared in deps.yaml).')
+      // No PDF rasterizer is installable from Pantry on macOS arm64 today:
+      // mupdf.com needs jbig2dec.com and harfbuzz.org, ghostscript.com has no
+      // downloadable build, and poppler is only packaged as poppler-qt5. This
+      // stops here rather than reading pages with no renderer and recording
+      // empty results as though the frames were blank.
+      if (!await rendererPath()) {
+        log.error('No PDF renderer found (looked for mutool).')
+        log.info('Pantry cannot currently supply one on this platform:')
+        log.info('  mupdf.com        needs jbig2dec.com + harfbuzz.org, neither downloadable')
+        log.info('  ghostscript.com  listed, but no version downloads')
+        log.info('  poppler          only packaged as poppler-qt5')
+        log.info('Install mutool, gs or pdftoppm by another means and re-run; this')
+        log.info('command finds any of them on PATH.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
@@ -212,14 +224,36 @@ export default function (cli: CLI) {
 
 /** Page count via mutool, which reports it on the info pane. */
 async function pageCount(pdfPath: string): Promise<number> {
-  const mutool = mutoolPath()
-  if (!mutool)
+  const renderer = await findRenderer()
+  if (!renderer)
     return 0
 
-  const proc = Bun.spawn([mutool, 'info', pdfPath], { stdout: 'pipe', stderr: 'pipe' })
+  // Only mutool reports a page count directly. With gs or pdftoppm the count
+  // comes from `pdfinfo`-style output, so fall back to probing the PDF header,
+  // which is enough to bound the loop.
+  if (renderer.kind !== 'mutool')
+    return await pageCountFromPdf(pdfPath)
+
+  const proc = Bun.spawn([renderer.path, 'info', pdfPath], { stdout: 'pipe', stderr: 'pipe' })
   const out = await new Response(proc.stdout).text()
   await proc.exited
 
   const match = out.match(/Pages:\s*(\d+)/i)
   return match ? Number(match[1]) : 0
+}
+
+/**
+ * Page count read from the PDF itself.
+ *
+ * Used when the available renderer cannot report one. Counts `/Type /Page`
+ * objects, which is exact for a linearized scan-derived PDF like these.
+ */
+async function pageCountFromPdf(pdfPath: string): Promise<number> {
+  const text = await Bun.file(pdfPath).text().catch(() => '')
+  const counts = [...text.matchAll(/\/Count\s+(\d+)/g)].map(m => Number(m[1]))
+
+  if (counts.length > 0)
+    return Math.max(...counts)
+
+  return [...text.matchAll(/\/Type\s*\/Page[^s]/g)].length
 }

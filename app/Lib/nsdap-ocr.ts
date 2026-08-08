@@ -40,8 +40,66 @@ function binary(name: string, ...candidates: string[]): string | null {
   return Bun.file(local).size > 0 ? local : null
 }
 
-export function mutoolPath(): string | null {
-  return binary('mutool', 'mutool')
+/**
+ * Whatever PDF renderer this machine has.
+ *
+ * Three are supported because no single one is reliably installable: Pantry
+ * cannot currently supply any of them on macOS arm64 (mupdf needs jbig2dec and
+ * harfbuzz, neither downloadable; ghostscript has no fetchable build; poppler
+ * ships only as poppler-qt5), so the pipeline accepts whichever one an
+ * operator manages to provide rather than insisting on a specific tool.
+ */
+export type Renderer = { kind: 'mutool' | 'gs' | 'pdftoppm', path: string }
+
+/**
+ * Each candidate is *executed*, not just located.
+ *
+ * Pantry installs a `mutool` that is present on disk and fails at load time on
+ * a missing library, so an existence check reports a working renderer and the
+ * pipeline then records thousands of frames as blank. A tool that cannot run
+ * is a tool we do not have.
+ */
+async function canRun(path: string, args: string[]): Promise<boolean> {
+  try {
+    const { ok, stdout, stderr } = await run([path, ...args])
+    // A dyld failure exits non-zero, but some tools also print a usage banner
+    // and exit non-zero, so a load error is matched explicitly.
+    if (/Library not loaded|error while loading shared libraries/i.test(stderr))
+      return false
+
+    return ok || stdout.length > 0
+  }
+  catch {
+    return false
+  }
+}
+
+let _renderer: Renderer | null | undefined
+
+export async function findRenderer(): Promise<Renderer | null> {
+  if (_renderer !== undefined)
+    return _renderer
+
+  const candidates: Array<{ kind: Renderer['kind'], path: string | null, probe: string[] }> = [
+    { kind: 'mutool', path: binary('mutool', 'mutool'), probe: ['-v'] },
+    { kind: 'gs', path: binary('gs', 'gs', 'gswin64c'), probe: ['--version'] },
+    { kind: 'pdftoppm', path: binary('pdftoppm', 'pdftoppm'), probe: ['-v'] },
+  ]
+
+  for (const candidate of candidates) {
+    if (candidate.path && await canRun(candidate.path, candidate.probe)) {
+      _renderer = { kind: candidate.kind, path: candidate.path }
+      return _renderer
+    }
+  }
+
+  _renderer = null
+  return null
+}
+
+/** Used by the extract command's preflight. */
+export async function rendererPath(): Promise<string | null> {
+  return (await findRenderer())?.path ?? null
 }
 
 export function tesseractPath(): string | null {
@@ -143,11 +201,15 @@ export const REQUIRED_LANGUAGES: Record<string, string> = {
  * OCR'd before deposit would otherwise be re-read for nothing.
  */
 export async function extractTextLayer(pdfPath: string, page: number): Promise<OcrResult | null> {
-  const mutool = mutoolPath()
-  if (!mutool)
+  const renderer = await findRenderer()
+
+  // Only mutool reads a text layer; gs and pdftoppm rasterize only. With
+  // either of those the pipeline goes straight to OCR, which is the right
+  // answer for this corpus anyway since the pages are photographs.
+  if (renderer?.kind !== 'mutool')
     return null
 
-  const { ok, stdout } = await run([mutool, 'draw', '-F', 'txt', '-o', '-', pdfPath, String(page)])
+  const { ok, stdout } = await run([renderer.path, 'draw', '-F', 'txt', '-o', '-', pdfPath, String(page)])
   if (!ok)
     return null
 
@@ -162,26 +224,73 @@ export async function extractTextLayer(pdfPath: string, page: number): Promise<O
   return { driver: 'pdftext', text, confidence: 100, script: null }
 }
 
-/** Render one page to a PNG that Tesseract can read. */
+/** Render one page to a PNG that Tesseract can read, with whichever tool is present. */
 export async function renderPage(pdfPath: string, page: number, outPath: string, dpi = 300): Promise<boolean> {
-  const mutool = mutoolPath()
-  if (!mutool)
+  const renderer = await findRenderer()
+  if (!renderer)
     return false
 
+  if (renderer.kind === 'mutool') {
+    const { ok } = await run([
+      renderer.path,
+      'draw',
+      '-F',
+      'png',
+      '-r',
+      String(dpi),
+      '-o',
+      outPath,
+      pdfPath,
+      String(page),
+    ])
+    return ok
+  }
+
+  if (renderer.kind === 'gs') {
+    const { ok } = await run([
+      renderer.path,
+      '-dNOPAUSE',
+      '-dBATCH',
+      '-dQUIET',
+      '-sDEVICE=pnggray',
+      `-r${dpi}`,
+      `-dFirstPage=${page}`,
+      `-dLastPage=${page}`,
+      `-sOutputFile=${outPath}`,
+      pdfPath,
+    ])
+    return ok
+  }
+
+  // pdftoppm appends its own `-<page>.png` suffix, so it is pointed at a
+  // prefix and the result moved to where the caller expects it.
+  const prefix = outPath.replace(/\.png$/, '')
   const { ok } = await run([
-    mutool,
-    'draw',
-    '-F',
-    'png',
+    renderer.path,
+    '-png',
+    '-gray',
     '-r',
     String(dpi),
-    '-o',
-    outPath,
-    pdfPath,
+    '-f',
     String(page),
+    '-l',
+    String(page),
+    pdfPath,
+    prefix,
   ])
 
-  return ok
+  if (!ok)
+    return false
+
+  for (const suffix of [`-${page}.png`, `-${String(page).padStart(2, '0')}.png`]) {
+    const produced = Bun.file(`${prefix}${suffix}`)
+    if (await produced.exists()) {
+      await Bun.write(outPath, produced)
+      return true
+    }
+  }
+
+  return await Bun.file(outPath).exists()
 }
 
 /**
