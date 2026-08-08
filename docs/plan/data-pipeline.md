@@ -249,12 +249,21 @@ Each item is one commit.
 
 ---
 
-## Open decisions
+## Decisions taken
 
-1. **Core unlink scope** — delete the vendored `storage/framework` tree and
-   depend on published `@stacksjs/*` `^0.70.324`?
-2. **Harvest scope** — Zentralkartei only (3,168 PDFs / 934 GB), or the whole
-   series including Ortsgruppenkartei (5,443 / 1.6 TB)?
-3. **Hetzner credentials** — bucket, endpoint, key pair.
-4. **OCR budget** — how much AI-vision escalation is acceptable, given ~9.5M
-   page images at the far end.
+1. **Core unlink** — full unlink. The vendored `storage/framework/core` tree is
+   gone; the app depends on published `@stacksjs/*` `^0.70.324`. *(done)*
+2. **Harvest scope** — the **whole series**, both collections: 5,443 PDFs,
+   ~1.6 TB. The pipeline is collection-aware from the start, and MFOK needs its
+   own extraction profile before its rolls are worth reading.
+3. **OCR** — local engines only by default. Tesseract (`deu`, `deu_frak`) does
+   the bulk; pages under the confidence threshold are queued as `needs_review`
+   rather than auto-escalated to a paid vision model. The `vision` driver stays
+   in the design and is opened deliberately, on a bounded batch.
+
+## Still blocked
+
+**Hetzner credentials.** Bucket name, endpoint (e.g.
+`https://fsn1.your-objectstorage.com`) and a key pair, into `.env.production`.
+Stage 2 cannot run without them, and the framework's S3 driver needs the
+custom-endpoint and path-style support noted in section 4 first.
