@@ -1,11 +1,16 @@
 # NSDAP Registry — Production Data Pipeline Plan
 
-Status: **draft, pending decisions** (see [Open decisions](#open-decisions))
-Last updated: 2026-08-08
+Status: **stages 1 built and run; 2-4 built, blocked on credentials**
+Last updated: 2026-08-09
 
-This plan covers getting the registry from its current seeded-fixture state to a
-production database built from the real NARA holdings, with every extracted text
-field traceable back to the exact page of the exact source file it came from.
+This plan covers getting the registry to a production database built from the
+real NARA holdings, with every extracted text field traceable back to the exact
+page of the exact source file it came from. The seeded fixtures it started from
+are gone: nothing invents a person any more.
+
+Stage 1 has run to completion both locally and on production — 5,443 rolls,
+verified against the catalog's own total. Stages 2 to 4 are written and guarded
+but cannot run until Hetzner Object Storage credentials exist.
 
 ---
 
@@ -100,8 +105,14 @@ audited, and diffed against a later NARA re-ingest without re-crawling.
 Walks `ancestorNaId=12044361` and records one row per roll. Notes on the API,
 learned the hard way and worth keeping:
 
-- the page-size parameter is `size`, **not** `limit` (`limit` returns the SPA's
-  HTML shell with a 200, which silently JSON-parses into garbage)
+- **`sort=naId` is mandatory for a full walk.** Without it results come back in
+  relevance order, every roll in a series scores near-identically, and the
+  tie-break is not stable across the range: adjacent pages look clean while
+  distant ones silently repeat records and skip others. A 273-page walk
+  returned 3,821 of 5,443 rolls and reported success.
+- pages are a fixed 20 records; `size` and `limit` are accepted and ignored, and
+  `limit` makes the host return the SPA's HTML shell with a 200, which only
+  fails once you try to parse it
 - `ancestorNaId` is singular; `ancestorNaIds`/`parentNaId` return
   `422 No search terms entered`
 - responses are Elasticsearch-shaped: `body.hits.hits[]._source.record`
@@ -109,7 +120,7 @@ learned the hard way and worth keeping:
 ### Stage 2 — Harvest (`buddy nsdap:harvest`)
 
 For each planned roll: stream the PDF from NARA straight to the object store,
-never to local disk (a 934 GB working set is not something to stage on a laptop).
+never to local disk (a 1.53 TB working set is not something to stage on a laptop).
 
 - concurrency-limited, resumable via HTTP `Range`
 - SHA-256 computed on the stream, stored, and re-verified on retry
@@ -130,8 +141,32 @@ handles pluggable backends:
 | Driver | Use | Cost profile |
 | --- | --- | --- |
 | `pdftext` | Pages that already carry an embedded text layer | free, instant |
-| `tesseract` (`deu`, `deu_frak`) | Default OCR for printed/typed fields | CPU-bound, free |
+| `tesseract` (`deu`, `deu_latf`) | Default OCR for printed/typed fields | CPU-bound, free |
 | `vision` (Claude) | Escalation for low-confidence pages and handwriting | per-image API cost |
+
+The Fraktur model is `deu_latf`. The older `deu_frak` name exists only in the
+legacy tessdata repo and 404s against `tessdata_best` — and an unchecked
+download writes the HTML error page over the model file, which Tesseract then
+loads as a language.
+
+### What real frames showed
+
+Both collections were rendered and read before any of this was trusted, and
+most of the original design assumptions did not survive:
+
+- **No single page-segmentation mode reads a whole card.** On a Zentralkartei
+  frame, `--psm 6` recovers the admission year but not the membership number
+  and `--psm 11` the reverse. Extraction runs both and merges; parsing is
+  label-anchored, so a field found in either pass is found.
+- **Mean word confidence is the wrong thing to tune on.** `--psm 4` scores
+  highest precisely because it reads fewer, cleaner *label* words while
+  dropping the typed numbers a record depends on. Field recovery is the metric.
+- **The two collections are different forms.** Zentralkartei uses `Name:`,
+  `Beruf:`, `Geb.-Datum:`, `Geb.-Ort:`, a bare `Nr.:` and `Aufn.:`.
+  Ortsgruppenkartei uses `Mitglieds Nr.` and `Vor- und Zuname`, with the name
+  on the number line. A single pattern set covers neither.
+- **Zentralkartei values are typewritten; Ortsgruppenkartei values are
+  handwritten.** That is the difference that decides what local OCR can do.
 
 The pipeline runs cheapest-first and only escalates a page when the previous
 driver's confidence is under threshold. That keeps the AI spend proportional to
@@ -266,10 +301,21 @@ Each item is one commit.
 2. **Harvest scope** — the **whole series**, both collections: 5,443 PDFs,
    ~1.6 TB. The pipeline is collection-aware from the start, and MFOK needs its
    own extraction profile before its rolls are worth reading.
-3. **OCR** — local engines only by default. Tesseract (`deu`, `deu_frak`) does
+3. **OCR** — local engines only by default. Tesseract (`deu`, `deu_latf`) does
    the bulk; pages under the confidence threshold are queued as `needs_review`
    rather than auto-escalated to a paid vision model. The `vision` driver stays
    in the design and is opened deliberately, on a bounded batch.
+
+   Measured against real frames, that split is sharper than expected.
+   A Zentralkartei card reads correctly today: `Kalander` / `Rudolf` /
+   `6310369`, matching the scan. Handwritten Ortsgruppenkartei cards do not
+   read at all — the name comes back as debris like `PAR ari ebore Wohnung`,
+   and the parser refuses every one of them rather than guessing.
+
+   So for the 2,275 Ortsgruppenkartei rolls, the vision driver is not an
+   optimisation, it is the only path to a name. That is a budget decision to
+   take deliberately, on the collection that needs it, rather than a threshold
+   to lower.
 
 ## Still blocked
 
