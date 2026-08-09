@@ -30,7 +30,7 @@
     "development": "./buddy dev",
     "build": "./buddy build",
     "prod": "./buddy build",
-    "deploy": "./buddy deploy",
+    "deploy": "bun scripts/push-env-keys.ts --env production && ./buddy deploy production",
     "lint": "./buddy lint",
     "lint:fix": "./buddy lint:fix",
     "format": "./buddy format",
