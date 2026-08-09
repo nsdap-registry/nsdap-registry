@@ -10,6 +10,18 @@ import { filesystems } from '@stacksjs/config'
  * local disk: writing 1.5 TB to `storage/app` because a bucket was
  * misconfigured would fill the machine long before anyone noticed the files
  * were in the wrong place.
+ *
+ * That choice also happens to be load-bearing. `@stacksjs/storage`'s s3 driver
+ * discards `endpoint` and `credentials` when it builds its adapter from config,
+ * which pins it to AWS no matter how it is configured. The fix is in the
+ * framework repo but not in the published 0.70.324 this app installs, so
+ * routing through the facade today would reach AWS instead of Hetzner and fail
+ * on a bucket that does not exist. `createS3Storage` is the adapter itself and
+ * has always honoured both, so calling it directly is correct now and stays
+ * correct after the fix ships.
+ *
+ * Do not "simplify" this to `Storage.disk(...)` without first checking that the
+ * installed driver passes `endpoint` through.
  */
 /**
  * Create the bucket if it is not there yet.
