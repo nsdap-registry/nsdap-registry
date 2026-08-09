@@ -87,3 +87,8 @@ storage/framework/cache/
 # written by `buddy link:core`. Ignored in the framework repo for the same
 # reason: none of it describes the project, only this checkout's last run.
 storage/framework/runtime/
+
+# Cloud driver state written by `buddy deploy` (server ids, release pointers).
+# Describes one machine's last deploy, not the project; the framework repo
+# ignores it for the same reason.
+storage/cloud/
