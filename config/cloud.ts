@@ -17,32 +17,112 @@ import { env } from '@stacksjs/env'
  */
 
 // ts-cloud configuration for deployment
+/**
+ * Shared paths on the box.
+ *
+ * The database lives outside the release directory so it survives a deploy;
+ * a release-local file would be replaced on every push and the registry would
+ * come back empty each time.
+ */
+const SHARED_ROOT = '/var/www/nsdap-registry-shared'
+const SHARED_DATABASE = `${SHARED_ROOT}/database/stacks.sqlite`
+
+/**
+ * Link `.env.keys` in from the site's persistent `shared/` dir.
+ *
+ * `.env.production` ships with its sensitive values encrypted; the private
+ * half that decrypts them is gitignored, and ts-cloud builds the release from
+ * git-tracked files, so it can never ride along. Non-fatal, because a first
+ * deploy runs before the file exists.
+ */
+const LINK_ENV_KEYS = 'ln -sf ../../shared/.env.keys .env.keys 2>/dev/null || true'
+
+/**
+ * Install with a Bun that can read this lockfile.
+ *
+ * bun.lock here is lockfileVersion 2, which the box's stable 1.3.14 rejects;
+ * it would discard the lockfile and resolve fresh against a monorepo that
+ * publishes ~100 packages in a rolling window, so a deploy would fail on
+ * whichever sibling had not landed yet. A project-local canary Bun is kept
+ * outside every release and reused. The system bun is left alone: other
+ * tenants share it and upgrading it is the box owner's call, not a side
+ * effect of this deploy.
+ */
+const INSTALL_BUN = `${SHARED_ROOT}/bin/bun`
+
+const ENSURE_INSTALL_BUN = `test -x ${INSTALL_BUN} || (mkdir -p ${SHARED_ROOT}/bin && cd /tmp `
+  + '&& curl -fsSL -o bun-canary.zip https://github.com/oven-sh/bun/releases/download/canary/bun-linux-x64.zip '
+  + `&& unzip -oq bun-canary.zip && mv bun-linux-x64/bun ${INSTALL_BUN} && chmod +x ${INSTALL_BUN} `
+  + '&& rm -rf bun-canary.zip bun-linux-x64)'
+
+const INSTALL_DEPS = `${INSTALL_BUN} install --frozen-lockfile`
+
 export const tsCloud: TsCloudConfig = {
-  /**
-   * Project configuration
-   */
   project: {
-    name: 'stacks',
-    slug: 'stacks',
-    region: 'us-east-1', // Default AWS region
+    name: 'nsdap-registry',
+    slug: 'nsdap-registry',
+    region: 'us-east-1',
   },
 
   /**
-   * Deployment Mode
+   * Compute lives on Hetzner, not AWS.
    *
-   * - 'server': Traditional EC2-based deployment (Forge-style)
-   * - 'serverless': Container + static site deployment (Vapor-style)
+   * `attachTo` means this project provisions nothing of its own: it deploys
+   * onto the `stacks-<environment>-app` server the `stacks` project owns,
+   * shipping only this site's rpx fragment and DNS. The box lifecycle,
+   * firewall and other tenants stay untouched. Reading the shared server needs
+   * HCLOUD_TOKEN in the environment.
    */
+  cloud: {
+    provider: 'hetzner',
+    attachTo: 'stacks',
+  },
+
   mode: 'server',
 
-  /**
-   * Environment configurations
-   * Each environment can have its own settings
-   *
-   * Note: Deployment mode is automatically determined by your infrastructure configuration.
-   * Simply define the resources you need below (functions, servers, storage, etc.) and
-   * ts-cloud will deploy them accordingly. You can mix and match any resources.
-   */
+  sites: {
+    /**
+     * The registry renders stx views and serves its API from one Bun process,
+     * so it runs under `buddy serve` behind rpx rather than shipping as a
+     * static bundle.
+     *
+     * 3120 is this project's slot on the shared box, localhost only, with rpx
+     * fronting it by Host. Everything up to 3118 is claimed by the box owner
+     * and the other tenants.
+     *
+     * `start` must name a module bun can execute: ts-cloud always builds
+     * `ExecStart=/usr/local/bin/bun <start>`, so pointing it at the root
+     * `buddy` shell script would make bun parse shell as JavaScript.
+     */
+    main: {
+      root: '.',
+      path: '/',
+      domain: 'nsdap.stacksjs.com',
+      start: 'bun storage/framework/runtime/production/serve.js',
+      port: 3120,
+      preStart: [
+        LINK_ENV_KEYS,
+        ENSURE_INSTALL_BUN,
+        INSTALL_DEPS,
+        'mkdir -p storage/framework/runtime/production',
+        'bun build --production --target=bun --packages=external app/ProductionServer.ts --outfile storage/framework/runtime/production/serve.js',
+        // The database lives outside the release, so its directory has to
+        // exist before migrate runs; on a fresh box nothing else creates it.
+        `mkdir -p ${SHARED_ROOT}/database`,
+        'bun node_modules/@stacksjs/buddy/dist/cli.js migrate --force',
+      ],
+      env: {
+        APP_ENV: 'production',
+        NODE_ENV: 'production',
+        DB_DATABASE_PATH: SHARED_DATABASE,
+        // Typesense is not provisioned on the shared box, so search falls back
+        // to the database. Setting this explicitly stops the app probing a
+        // port that on a shared box could answer from another tenant.
+        SEARCH_ENGINE_DRIVER: 'database',
+      },
+    },
+  },
+
   environments: {
     production: {
       type: 'production',
@@ -533,17 +613,10 @@ export const tsCloud: TsCloudConfig = {
     },
   },
 
-  /**
-   * Sites Configuration (optional)
-   * For multi-site deployments
-   */
-  sites: {
-    main: {
-      root: '/var/www/app',
-      path: '/',
-      domain: env.APP_DOMAIN || 'stacksjs.com',
-    },
-  },
+  // The real `sites` block is defined near the top of this config. The
+  // scaffold's placeholder used to live here too, and since a later duplicate
+  // key wins in an object literal, it silently replaced the deployed site with
+  // `/var/www/app` on `stacksjs.com` and dropped the port entirely.
 }
 
 // Stacks cloud configuration (for existing Stacks cloud features)
