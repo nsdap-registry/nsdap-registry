@@ -57,6 +57,31 @@ const ENSURE_INSTALL_BUN = `test -x ${INSTALL_BUN} || (mkdir -p ${SHARED_ROOT}/b
 
 const INSTALL_DEPS = `${INSTALL_BUN} install --frozen-lockfile`
 
+/**
+ * The OCR toolchain, installed on the box rather than by hand.
+ *
+ * Extraction needs a PDF renderer and Tesseract's German models, and neither
+ * arrives with the release: Pantry supplies the binaries from deps.yaml, and
+ * the language models ship separately from the Tesseract project. Doing this
+ * in preStart means a fresh box is ready without anyone remembering a runbook
+ * step, and it is idempotent so every later deploy is a no-op.
+ *
+ * Kept non-fatal. A deploy that cannot reach GitHub should still put the site
+ * up; `buddy nsdap:extract` checks for both and refuses with a clear message,
+ * so a missing model surfaces there rather than as a failed release.
+ */
+const INSTALL_OCR_TOOLS = 'pantry install >/dev/null 2>&1 || true'
+
+const TESSDATA_MODELS = [
+  'TD=$(ls -d pantry/tesseract-ocr.github.io/*/share/tessdata 2>/dev/null | head -1)',
+  '[ -n "$TD" ] && for L in deu deu_latf; do',
+  '  [ -s "$TD/$L.traineddata" ] && continue;',
+  // -f makes curl fail on a 404 instead of writing the HTML error page over
+  // the model file, which Tesseract would then happily load as a language.
+  '  curl -fsSL -o "$TD/$L.traineddata" "https://github.com/tesseract-ocr/tessdata_best/raw/main/$L.traineddata" || rm -f "$TD/$L.traineddata";',
+  'done; true',
+].join(' ')
+
 export const tsCloud: TsCloudConfig = {
   project: {
     name: 'nsdap-registry',
@@ -104,6 +129,8 @@ export const tsCloud: TsCloudConfig = {
         LINK_ENV_KEYS,
         ENSURE_INSTALL_BUN,
         INSTALL_DEPS,
+        INSTALL_OCR_TOOLS,
+        TESSDATA_MODELS,
         'mkdir -p storage/framework/runtime/production',
         'bun build --production --target=bun --packages=external app/ProductionServer.ts --outfile storage/framework/runtime/production/serve.js',
         // The database lives outside the release, so its directory has to

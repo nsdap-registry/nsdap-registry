@@ -312,6 +312,133 @@ export async function renderPage(pdfPath: string, page: number, outPath: string,
  * legibility; a plain character count does not, and the score is what decides
  * whether a reading reaches the public side of the site.
  */
+/** One OCR'd word and where it sat on the page, in pixels at the render DPI. */
+export interface OcrWord {
+  text: string
+  conf: number
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** Words with their boxes. The plain text parser throws the geometry away. */
+export function parseTesseractWords(tsv: string): OcrWord[] {
+  const out: OcrWord[] = []
+
+  for (const row of tsv.split('\n').slice(1)) {
+    const c = row.split('\t')
+    if (c.length < 12)
+      continue
+
+    const conf = Number(c[10])
+    const text = c[11]?.trim()
+    if (!text || !Number.isFinite(conf) || conf < 0)
+      continue
+
+    out.push({
+      text,
+      conf,
+      left: Number(c[6]),
+      top: Number(c[7]),
+      width: Number(c[8]),
+      height: Number(c[9]),
+    })
+  }
+
+  return out
+}
+
+/**
+ * Re-read one field at high resolution, cropped to its own strip.
+ *
+ * Whole-page OCR has to pick one segmentation for a page holding Fraktur
+ * labels, typed values and cursive amendments at three different sizes, and
+ * whichever it picks is wrong for something. Handwritten names lose worst:
+ * downscaled to a page-sized raster and segmented as part of a block, they come
+ * back as debris.
+ *
+ * Locating the printed label is the reliable part, so its box is used to crop
+ * the value beside it and that strip alone is re-rendered from the PDF at high
+ * DPI and read as a single line. Re-rendering rather than cropping the existing
+ * raster matters: the detail that makes cursive legible is not in a 200 DPI
+ * page image to begin with.
+ *
+ * This does not make Tesseract read German cursive. It gives the engine the
+ * best input available before the page is handed to a human or a vision model.
+ */
+export async function readFieldStrip(
+  pdfPath: string,
+  page: number,
+  label: OcrWord,
+  options: { detectDpi: number, readDpi?: number, widthFactor?: number, outPath: string },
+): Promise<{ text: string, confidence: number } | null> {
+  const renderer = await findRenderer()
+  if (renderer?.kind !== 'pdftoppm')
+    return null
+
+  const readDpi = options.readDpi ?? 600
+  const scale = readDpi / options.detectDpi
+
+  // The value sits to the right of its label on both forms. Pad above and
+  // below because ascenders and descenders on handwriting overflow the
+  // label's own line height.
+  const pad = Math.round(label.height * 0.6 * scale)
+  const x = Math.round((label.left + label.width) * scale)
+  const y = Math.max(0, Math.round(label.top * scale) - pad)
+  const w = Math.round(label.width * (options.widthFactor ?? 6) * scale)
+  const h = Math.round(label.height * scale) + pad * 2
+
+  const prefix = options.outPath.replace(/\.png$/, '')
+  const { ok } = await run([
+    renderer.path,
+    '-png',
+    '-gray',
+    '-r',
+    String(readDpi),
+    '-x',
+    String(x),
+    '-y',
+    String(y),
+    '-W',
+    String(w),
+    '-H',
+    String(h),
+    '-f',
+    String(page),
+    '-l',
+    String(page),
+    pdfPath,
+    prefix,
+  ])
+
+  if (!ok)
+    return null
+
+  const dir = prefix.slice(0, prefix.lastIndexOf('/')) || '.'
+  const base = prefix.slice(prefix.lastIndexOf('/') + 1)
+  let strip: string | null = null
+
+  for (const rel of new Bun.Glob(`${base}-*.png`).scanSync({ cwd: dir }))
+    strip = `${dir}/${rel}`
+
+  if (!strip)
+    return null
+
+  // psm 7 reads the crop as a single text line, which is what a field is.
+  const tesseract = tesseractPath()
+  if (!tesseract)
+    return null
+
+  const res = await run([tesseract, strip, 'stdout', '-l', 'deu', '--psm', '7', 'tsv'])
+  await Bun.file(strip).delete().catch(() => {})
+
+  if (!res.ok)
+    return null
+
+  return parseTesseractTsv(res.stdout)
+}
+
 export function parseTesseractTsv(tsv: string): { text: string, confidence: number } {
   const rows = tsv.split('\n').slice(1).filter(Boolean)
   const words: string[] = []
