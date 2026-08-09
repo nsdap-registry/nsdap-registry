@@ -97,3 +97,8 @@ storage/cloud/
 # Regenerated from the templates on every run; the framework repo ignores it
 # for the same reason.
 storage/framework/stx/
+
+# Handwriting-recognition venv and models. Kraken pulls torch, so this is
+# multiple GB of machine-specific binaries; it is provisioned by preStart on
+# the box and by `buddy nsdap:htr:setup` locally, never committed.
+storage/htr/

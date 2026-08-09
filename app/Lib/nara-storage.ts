@@ -37,7 +37,23 @@ export async function ensureNaraBucket(): Promise<void> {
   if (!s3?.bucket)
     return
 
-  const { ensureBucket } = await import('@stacksjs/storage')
+  // `ensureBucket` landed in the framework after 0.70.324, the version this
+  // app installs, so on the released package it is simply absent. Missing
+  // automation should not abort a 1.53 TB harvest: say what to do once and let
+  // the run continue against a bucket that very likely already exists.
+  const storage = await import('@stacksjs/storage') as Record<string, unknown>
+  const ensureBucket = storage.ensureBucket as
+    | ((bucket: string, options: Record<string, unknown>) => Promise<{ status: string, bucket: string, provider: string, region: string }>)
+    | undefined
+
+  if (typeof ensureBucket !== 'function') {
+    console.warn(
+      `[nsdap] @stacksjs/storage in this install exposes no ensureBucket, so `
+      + `"${s3.bucket}" will not be created automatically. Create it in the `
+      + `Hetzner Console (Object Storage → Create Bucket) if the harvest reports NoSuchBucket.`,
+    )
+    return
+  }
 
   const result = await ensureBucket(s3.bucket, {
     region: s3.region,

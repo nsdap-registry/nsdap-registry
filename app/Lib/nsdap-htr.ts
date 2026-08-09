@@ -1,0 +1,94 @@
+import { projectPath } from '@stacksjs/path'
+import process from 'node:process'
+
+/**
+ * Handwritten-text recognition, for the cards Tesseract cannot read.
+ *
+ * Tesseract ships German models trained on print and Fraktur. The
+ * Ortsgruppenkartei values are cursive, and no amount of DPI, cropping or
+ * segmentation tuning makes a print model read them: measured on a real name
+ * field, the best local Tesseract configuration returned `Sn` against an actual
+ * value of `Gorsler Paul`. That is a model capability gap, not a preprocessing
+ * one, so it needs a model trained on handwriting.
+ *
+ * Kraken is that model's runtime. It is the one third-party dependency this
+ * project takes beyond the first-party stack, scoped to OCR alone, and it runs
+ * locally: no per-page API cost and no page images leaving the machine, which
+ * matters for a corpus naming people whose descendants are alive.
+ *
+ * Kept out of the release entirely. Kraken pulls torch, so the venv is
+ * multiple GB of machine-specific binaries; `buddy nsdap:htr:setup` provisions
+ * it and `preStart` does the same on the box.
+ */
+
+/** Where the venv lives. Outside the release, so a deploy does not replace it. */
+export function htrRoot(): string {
+  return process.env.NSDAP_HTR_ROOT || projectPath('storage/htr')
+}
+
+export function krakenPath(): string | null {
+  const bin = `${htrRoot()}/venv/bin/kraken`
+  return Bun.file(bin).size > 0 ? bin : null
+}
+
+/** The recognition model. Fetched by the setup command, not bundled. */
+export function krakenModel(): string | null {
+  const explicit = process.env.NSDAP_HTR_MODEL
+  if (explicit && Bun.file(explicit).size > 0)
+    return explicit
+
+  for (const rel of new Bun.Glob('models/*.mlmodel').scanSync({ cwd: htrRoot() }))
+    return `${htrRoot()}/${rel}`
+
+  return null
+}
+
+export interface HtrResult {
+  text: string
+  /** Integer percent, 0-100. Kraken reports per-line confidence. */
+  confidence: number
+  model: string
+}
+
+/**
+ * Read one already-cropped field image.
+ *
+ * Given a strip rather than a page: kraken segments and recognises, and a full
+ * card of mixed print and cursive gives its layout model a much harder problem
+ * than a single field does. `readFieldStrip` in nsdap-ocr.ts produces exactly
+ * the input this wants.
+ */
+export async function readWithKraken(imagePath: string): Promise<HtrResult | null> {
+  const kraken = krakenPath()
+  const model = krakenModel()
+
+  if (!kraken || !model)
+    return null
+
+  const out = `${imagePath.replace(/\.[a-z]+$/i, '')}.htr.txt`
+
+  const proc = Bun.spawn([kraken, '-i', imagePath, out, 'binarize', 'segment', 'ocr', '-m', model], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+
+  const code = await proc.exited
+  if (code !== 0)
+    return null
+
+  const file = Bun.file(out)
+  if (!(await file.exists()))
+    return null
+
+  const text = (await file.text()).trim()
+  await file.delete().catch(() => {})
+
+  if (!text)
+    return null
+
+  // Kraken's plain-text output carries no per-word score. Confidence is left
+  // deliberately modest so an HTR reading never clears the review threshold on
+  // its own: this is the hardest material in the corpus and a machine reading
+  // of cursive is a lead for a human, not a fact about a named person.
+  return { text, confidence: 60, model: model.split('/').pop() ?? 'kraken' }
+}

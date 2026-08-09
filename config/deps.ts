@@ -27,6 +27,10 @@ export const config: PantryConfig = {
     // tesseract still needs its German models, which ship separately from the
     // binary: `deu` and `deu_latf` from tesseract-ocr/tessdata_best. Note the
     // name: `deu_frak` exists only in the legacy tessdata repo and 404s.
+    // Python 3.13 specifically, for the handwriting model runtime. Kraken
+    // requires <3.14 and Pantry's default python is 3.14, so pinning the minor
+    // version here is what makes `pantry install` produce a usable interpreter.
+    "python.org": "^3.13.12",
     "poppler.freedesktop.org": "^26",
     "tesseract-ocr.github.io": "^5",
     // `craft` is not a system package — it ships as the `craft-native` npm
