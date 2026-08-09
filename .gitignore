@@ -92,3 +92,8 @@ storage/framework/runtime/
 # Describes one machine's last deploy, not the project; the framework repo
 # ignores it for the same reason.
 storage/cloud/
+
+# stx build cache + generated route manifest, written by `buddy serve`/`dev`.
+# Regenerated from the templates on every run; the framework repo ignores it
+# for the same reason.
+storage/framework/stx/
