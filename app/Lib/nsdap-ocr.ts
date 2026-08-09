@@ -352,15 +352,55 @@ export async function extractWithTesseract(imagePath: string, languages = 'deu+d
   if (!tesseract)
     return null
 
-  const { ok, stdout } = await run([tesseract, imagePath, 'stdout', '-l', languages, '--psm', '6', 'tsv'])
-  if (!ok)
+  /**
+   * Two passes, merged.
+   *
+   * No single page-segmentation mode reads a whole card. Measured on a real
+   * Zentralkartei frame against the values actually on it: psm 6 recovers the
+   * admission year but not the membership number, psm 11 recovers the
+   * membership number but not the year, and both get the surname. Running one
+   * mode means losing whichever fields the other would have caught.
+   *
+   * Mean word confidence is not the metric to tune on here, and tuning on it
+   * was a mistake worth recording: psm 4 scored highest precisely because it
+   * read fewer, cleaner label words while dropping the typed numbers the
+   * record depends on. Field recovery is what matters.
+   *
+   * Both texts are concatenated rather than reconciled, because parsing is
+   * label-anchored: a field found in either pass is found, and a duplicate
+   * costs nothing since the first match wins.
+   */
+  const modes: Array<{ psm: string, weight: number }> = [
+    { psm: '6', weight: 1 },
+    { psm: '11', weight: 1 },
+  ]
+
+  const texts: string[] = []
+  const confidences: number[] = []
+
+  for (const mode of modes) {
+    const { ok, stdout } = await run([tesseract, imagePath, 'stdout', '-l', languages, '--psm', mode.psm, 'tsv'])
+    if (!ok)
+      continue
+
+    const { text, confidence } = parseTesseractTsv(stdout)
+    if (text) {
+      texts.push(text)
+      confidences.push(confidence)
+    }
+  }
+
+  if (texts.length === 0)
     return null
 
-  const { text, confidence } = parseTesseractTsv(stdout)
-  if (!text)
-    return null
-
-  return { driver: 'tesseract', text, confidence, script: languages }
+  return {
+    driver: 'tesseract',
+    text: texts.join('\n'),
+    // The best pass's score, not the mean: a mode that read almost nothing
+    // should not drag down the reading that actually recovered the fields.
+    confidence: Math.max(...confidences),
+    script: languages,
+  }
 }
 
 /**

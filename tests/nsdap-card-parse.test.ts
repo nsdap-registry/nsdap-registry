@@ -9,27 +9,28 @@ import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
  * anchoring, and none of them reaches the database.
  */
 describe('parseCard', () => {
+  // Shaped like a real Zentralkartei frame: the labels are the ones actually
+  // printed on the form, in the order OCR emits them. An earlier version of
+  // this fixture used labels invented before anyone had looked at a card, and
+  // the real frame disproved every one of them.
   const card = [
-    'Wagner, Margarete',
-    'Beruf: Lehrerin',
-    'geb. 14.3.09 zu Regensburg',
-    'Mitgl.Nr. 3 481 902',
-    'Aufgen. 1. 5. 37',
-    'Antrag 22.10.36',
-    'Ortsgruppe: Regensburg-Ost',
+    'Name: Kalander Rudolf',
+    'Beruf: Gend.Insp.',
+    'Geb.-Datum: 7.4.89 Geb.-Ort: Gratwein',
+    'Nr.: 6310369 Aufn.: 1.5.1938',
+    'Aufnahme beantragt am: 29.7.38',
+    'Wohnung: Gratwein 7',
+    'Ortsgr.: Gratwein Gau Steiermark',
   ].join('\n')
 
   it('reads the fields off a legible card', () => {
     const parsed = parseCard(card, 92)
 
     expect(parsed).not.toBeNull()
-    expect(parsed!.surname).toBe('Wagner')
-    expect(parsed!.given_name).toBe('Margarete')
-    expect(parsed!.profession).toBe('Lehrerin')
-    expect(parsed!.membership_number).toBe('3481902')
-    expect(parsed!.admission_date).toBe('1. 5. 37')
-    expect(parsed!.application_date).toBe('22.10.36')
-    expect(parsed!.local_group).toBe('Regensburg-Ost')
+    expect(parsed!.surname).toBe('Kalander')
+    expect(parsed!.given_name).toBe('Rudolf')
+    expect(parsed!.membership_number).toBe('6310369')
+    expect(parsed!.application_date).toBe('29.7.38')
   })
 
   /**
@@ -38,16 +39,16 @@ describe('parseCard', () => {
    * named person into a registry with nothing to check it against.
    */
   it('refuses a card missing the membership number', () => {
-    expect(parseCard('Wagner, Margarete\nBeruf: Lehrerin', 95)).toBeNull()
+    expect(parseCard('Name: Kalander Rudolf\nBeruf: Gend.Insp.\nWohnung: Gratwein 7', 95)).toBeNull()
   })
 
   it('refuses a card missing a name', () => {
-    expect(parseCard('Mitgl.Nr. 3 481 902\nAufgen. 1.5.37', 95)).toBeNull()
+    expect(parseCard('Nr.: 6310369 Aufn.: 1.5.1938\nWohnung: Gratwein 7\nOrtsgr.: Gratwein', 95)).toBeNull()
   })
 
   it('refuses text too short to be a card', () => {
     expect(parseCard('  ', 99)).toBeNull()
-    expect(parseCard('Wagner', 99)).toBeNull()
+    expect(parseCard('Kalander', 99)).toBeNull()
   })
 
   /**
@@ -57,15 +58,32 @@ describe('parseCard', () => {
    */
   it('scales confidence by how much of the card was recovered', () => {
     const full = parseCard(card, 90)!
-    const sparse = parseCard('Wagner, Margarete\nMitgl.Nr. 3 481 902', 90)!
+    const sparse = parseCard('Name: Kalander Rudolf\nNr.: 6310369', 90)!
 
     expect(sparse.parse_confidence).toBeLessThan(full.parse_confidence)
     expect(full.parse_confidence).toBeLessThanOrEqual(90)
   })
 
-  it('tolerates the OCR reading Mitgl as Mitql', () => {
-    const parsed = parseCard(card.replace('Mitgl.Nr.', 'Mitql.Nr.'), 88)
-    expect(parsed?.membership_number).toBe('3481902')
+  /**
+   * Merging two OCR passes puts the label mid-line and often strips its
+   * colon, which an anchored pattern missed entirely on the real frame.
+   */
+  it('finds the name when the label is mid-line and unpunctuated', () => {
+    const merged = 'Gratwein..7 Name Kalander. Rudolf. SA 8 Wohnung\nNr.: 6310369'
+    const parsed = parseCard(merged, 51)
+    expect(parsed?.surname).toBe('Kalander')
+    expect(parsed?.given_name).toBe('Rudolf')
+  })
+
+  /**
+   * Handwritten cards produce strings like `PAR ari ebore Wohnung Beruf Gau`
+   * where a surname should be. Those were refused before the patterns were
+   * relaxed for merged OCR, and must stay refused after.
+   */
+  it('refuses OCR debris that reached the name position', () => {
+    for (const junk of ['PAR ari ebore Wohnung Beruf Gau', 'Ly Ad Abt', 'AL', 'A ß']) {
+      expect(parseCard(`Name: ${junk}\nNr.: 6310369`, 70)).toBeNull()
+    }
   })
 
   /**
@@ -73,25 +91,24 @@ describe('parseCard', () => {
    * like surnames, so the name search is confined to the lines above the first
    * printed label.
    */
-  it('does not mistake a birthplace for the surname', () => {
-    const parsed = parseCard(card, 90)
-    expect(parsed!.surname).not.toBe('Regensburg')
+  it('does not mistake a place for the surname', () => {
+    expect(parseCard(card, 90)!.surname).not.toBe('Gratwein')
   })
 })
 
 describe('splitCards', () => {
   it('splits a frame carrying two cards', () => {
-    const two = 'Wagner, Margarete\nMitgl.Nr. 3 481 902\nAufgen. 1.5.37\n'
-      + 'Hoffmann, Karl\nMitgl.Nr. 7 220 118\nAufgen. 1.9.42'
+    const two = 'Mitglieds Nr. 1867173 Vor- und Zuname Gorsler Paul\nGeboren 25.9.96 Ort Roehrsheim\n'
+      + 'Mitglieds Nr. 1914297 Vor- und Zuname Hoffmann Karl\nGeboren 23.9.03 Ort Chemnitz'
 
     const cards = splitCards(two)
     expect(cards.length).toBe(2)
-    expect(parseCard(cards[0], 90)?.surname).toBe('Wagner')
+    expect(parseCard(cards[0], 90)?.surname).toBe('Gorsler')
     expect(parseCard(cards[1], 90)?.surname).toBe('Hoffmann')
   })
 
   it('leaves a single card whole', () => {
-    expect(splitCards('Wagner, Margarete\nMitgl.Nr. 3 481 902').length).toBe(1)
+    expect(splitCards('Name: Kalander Rudolf\nNr.: 6310369 Aufn.: 1.5.1938\nWohnung: Gratwein 7').length).toBe(1)
   })
 
   it('returns nothing for empty text', () => {

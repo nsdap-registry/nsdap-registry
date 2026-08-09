@@ -15,21 +15,74 @@ import type { RawNsdapRecord } from './nsdap-normalize'
  * person that nothing downstream can distinguish from a correct one.
  */
 
-/** Tolerates OCR reading `Mitgl` as `Mitql`, `Nr` as `Hr`, and similar. */
-const LABELS = {
-  membership: /(?:mitgl(?:ieds)?[.\s-]*(?:nr|no)|m[.\s-]*nr|karte[.\s]*nr)[.:\s]*([\d\s.]{4,12})/i,
-  profession: /(?:beruf|stand)[.:\s]*([^\n]{2,60})/i,
-  birth: /geb(?:oren)?[.:\s]*([0-9]{1,2}[.\s]*[0-9A-Za-zäöü]{1,9}[.\s]*[0-9]{2,4})/i,
-  birthPlace: /(?:geb(?:urts)?[.\s-]*ort|zu|in)[.:\s]*([A-ZÄÖÜ][^\n,;]{1,50})/,
-  admission: /(?:aufgen(?:ommen)?|aufnahme|eingetr(?:eten)?)[.:\s]*([0-9]{1,2}[.\s]*[0-9A-Za-zäöü]{1,9}[.\s]*[0-9]{2,4})/i,
-  application: /(?:antrag|gesuch)[.:\s]*([0-9]{1,2}[.\s]*[0-9A-Za-zäöü]{1,9}[.\s]*[0-9]{2,4})/i,
-  localGroup: /(?:ortsgruppe|o[.\s-]*gr)[.:\s]*([^\n,;]{2,50})/i,
-  gau: /gau[.:\s]*([^\n,;]{2,40})/i,
-  residence: /(?:wohnort|wohnhaft|anschrift)[.:\s]*([^\n,;]{2,60})/i,
+/**
+ * Field labels, per collection.
+ *
+ * The two registries are different forms and share almost no label text, which
+ * a single pattern set cannot cover:
+ *
+ * - Zentralkartei (MFKL): `Name:`, `Beruf:`, `Geb.-Datum:`, `Geb.-Ort:`,
+ *   `Nr.:`, `Aufn.:`, `Aufnahme beantragt am:`. Values are typewritten and the
+ *   labels are Fraktur. Note the membership label is a bare `Nr.:` — the
+ *   `Mitgl.Nr.` pattern written for the other form never matches it.
+ * - Ortsgruppenkartei (MFOK): `Mitglieds Nr.`, `Vor- und Zuname`, `Geboren`,
+ *   `Ort`, `Eingetreten`, `Ausgetreten`. Values are handwritten, so in
+ *   practice these rarely clear the confidence threshold.
+ *
+ * Both are anchored on labels rather than position, since photographing
+ * microfilm introduces skew and cropping that move every value but not the
+ * form. Patterns are deliberately loose about punctuation and stray
+ * characters: OCR reads `Name:` as `Mome:` and `Geb.-Datum:` as `Beb.Datumi`
+ * often enough that exact matching would find nothing.
+ */
+export type CardProfile = 'MFKL' | 'MFOK'
+
+interface LabelSet {
+  membership: RegExp
+  name?: RegExp
+  profession: RegExp
+  birth: RegExp
+  birthPlace: RegExp
+  admission: RegExp
+  application: RegExp
+  localGroup: RegExp
+  residence: RegExp
 }
 
-/** A German surname line: capitalised, possibly with a nobiliary particle. */
-const NAME_LINE = /^\s*([A-ZÄÖÜ][a-zäöüß]+(?:\s+(?:von|van|zu|de|der|den)\b)?(?:[-\s][A-ZÄÖÜ][a-zäöüß]+)*)\s*,?\s*([A-ZÄÖÜ][a-zäöüß]+(?:\s+[A-ZÄÖÜ][a-zäöüß]+)*)?\s*$/
+const PROFILES: Record<CardProfile, LabelSet> = {
+  MFKL: {
+    // A bare `Nr.:` followed by 5-8 digits. Anchored to a line start or the
+    // end of the previous field so it does not also match the `Nr.` inside
+    // `Mitglieds Nr.` or a printers' mark like `De. Nr. 9`.
+    membership: /(?:^|\n|\s)N[rn]\s*[.:]{0,2}\s*([0-9][0-9\s.]{4,10})/m,
+    // Not anchored to a line start, and the colon is optional: merging two
+    // OCR passes puts the label mid-line and often drops its punctuation
+    // (`... Gratwein..7 Name Kalander. Rudolf. SA 8 Wohnung`). Capped at two
+    // capitalised tokens so the surrounding form text is not swallowed as a
+    // given name.
+    name: /[MN][ao]me\s*[.:]{0,2}\s*([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
+    profession: /Beruf\s*[.:]{0,2}\s*([^\n]{2,40})/i,
+    birth: /[GB]eb\s*[.\-,]{0,3}\s*Datum\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
+    birthPlace: /[GB]eb\s*[.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
+    // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
+    // application, and matching `aufnahme` first would swap the two.
+    admission: /Aufn\s*[.:]{1,2}\s*([0-9]{1,2}\s*[.,]?\s*[A-Za-zÄÖÜäöü]{0,4}\s*[.,]?\s*[0-9]{1,4}\s*[0-9]{0,4})/,
+    application: /beantragt\s*am\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
+    localGroup: /Ort?sgr\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    residence: /Wohnung\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+  },
+  MFOK: {
+    membership: /(?:mitgl(?:ieds)?|mitql)\s*[.\s-]*(?:nr|no|hr)\s*[.:]{0,2}\s*([\d\s.]{4,12})/i,
+    name: /(?:Vor|Bor)[\s-]*und[\s-]*Zuname\s*[.:]{0,2}\s*([^\n]{3,60})/i,
+    profession: /(?:beruf|stand)\s*[.:]{0,2}\s*([^\n]{2,40})/i,
+    birth: /geb(?:oren)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})/i,
+    birthPlace: /\bOrt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
+    admission: /(?:eingetr(?:eten)?|aufgen(?:ommen)?)\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
+    application: /(?:antrag|gesuch)\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
+    localGroup: /(?:ortsgruppe|o[.\s-]*gr)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    residence: /(?:wohnort|wohnhaft|anschrift|wohnung)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+  },
+}
 
 export interface ParsedCard extends RawNsdapRecord {
   /** 0-100. Reflects how much of the card was actually legible. */
@@ -53,27 +106,71 @@ function digits(value: string | undefined): string | undefined {
 }
 
 /**
- * Find the name on a card.
+ * Split a name value into surname and given name.
  *
- * Names sit above the printed labels, so the search is limited to the lines
- * before the first recognised label. Scanning the whole card instead reliably
- * picks up a birthplace or an Ortsgruppe, both of which are capitalised German
- * nouns that look exactly like surnames.
+ * Both forms write the surname first: `Kalander Rudolf`, `Gorsler Paul`. A
+ * comma, when the OCR preserves it, is the reliable separator; otherwise the
+ * first token is the surname. Initials and noise tokens are dropped so a
+ * mangled middle fragment does not become someone's given name.
  */
-function findName(lines: string[]): { surname?: string, given_name?: string } {
-  const firstLabel = lines.findIndex(line =>
-    /beruf|geb\.|mitgl|ortsgruppe|gau|antrag|aufgen/i.test(line),
-  )
+/**
+ * Does this look like a surname, or like OCR noise?
+ *
+ * Relaxing the label patterns to cope with merged OCR passes made the parser
+ * accept strings like `PAR ari ebore Wohnung Beruf Gau` as a surname on
+ * handwritten cards that it had previously, correctly, refused. Those rows
+ * only stayed out of the database because their confidence happened to fall
+ * under the review threshold, which is luck rather than a decision.
+ *
+ * A surname here is one word, optionally hyphenated or with a nobiliary
+ * particle. Anything carrying form vocabulary, digits, or more than two
+ * tokens is the form bleeding into the value.
+ */
+const FORM_WORDS = /\b(wohnung|ortsgr|gau|beruf|geboren|geb|ort|eingetr|ausgetr|mitgl|name|zuname|verhe|ledig|aufn|nr)\b/i
 
-  const candidates = firstLabel > 0 ? lines.slice(0, firstLabel) : lines.slice(0, 4)
+function looksLikeName(value: string): boolean {
+  const v = value.trim()
 
-  for (const line of candidates) {
-    const match = line.match(NAME_LINE)
-    if (match && match[1])
-      return { surname: clean(match[1]), given_name: clean(match[2]) }
+  if (v.length < 2 || v.length > 40)
+    return false
+
+  if (/\d/.test(v) || FORM_WORDS.test(v))
+    return false
+
+  const tokens = v.split(/\s+/).filter(Boolean)
+  if (tokens.length > 2)
+    return false
+
+  // A capital, then lowercase, at least three letters. `Kalander` reads as a
+  // name; `AL`, `A ß` and `Ly` are OCR debris. Three is the floor because
+  // genuine short German surnames exist (`Ott`, `Ehm`) and a two-letter
+  // fragment is far more often noise than a name.
+  return tokens.every(tok => /^[A-ZÄÖÜ][a-zäöüß][A-Za-zÄÖÜäöüß-]+$/.test(tok.replace(/[.]+$/, '')))
+}
+
+function splitName(value: string): { surname?: string, given_name?: string } {
+  const cleaned = value.replace(/[^A-Za-zÄÖÜäöüß,\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!cleaned)
+    return {}
+
+  if (cleaned.includes(',')) {
+    const [a, b] = cleaned.split(',').map(x => x.trim())
+    return { surname: a || undefined, given_name: b || undefined }
   }
 
-  return {}
+  const parts = cleaned.split(' ').filter(t => t.length > 1)
+  if (parts.length === 0)
+    return {}
+
+  return { surname: parts[0], given_name: parts.slice(1).join(' ') || undefined }
+}
+
+/** Which form this text came off, inferred from whichever labels survived. */
+export function detectProfile(text: string): CardProfile {
+  if (/Vor[\s-]*und[\s-]*Zuname|mitgl(?:ieds)?\s*[.\s-]*nr/i.test(text))
+    return 'MFOK'
+
+  return 'MFKL'
 }
 
 /**
@@ -82,27 +179,30 @@ function findName(lines: string[]): { surname?: string, given_name?: string } {
  * A membership number alone is not a record anyone can use or contest, and a
  * surname alone is not one anyone can trust, so both are required.
  */
-export function parseCard(rawText: string, ocrConfidence: number): ParsedCard | null {
+export function parseCard(rawText: string, ocrConfidence: number, profile?: CardProfile): ParsedCard | null {
   if (!rawText || rawText.trim().length < 20)
     return null
 
-  const text = rawText.replace(/ /g, ' ')
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
+  const text = rawText.replace(/\u00A0/g, ' ')
+  const labels = PROFILES[profile ?? detectProfile(text)]
 
-  const { surname, given_name } = findName(lines)
-  const membership_number = digits(text.match(LABELS.membership)?.[1])
+  const nameRaw = labels.name ? text.match(labels.name)?.[1] : undefined
+  const { surname, given_name } = nameRaw ? splitName(nameRaw) : {}
+  const membership_number = digits(text.match(labels.membership)?.[1])
 
-  if (!surname || !membership_number)
+  // A membership number with an unreadable name is not a record about anyone.
+  // Refusing here keeps the page and its raw text for a later, better pass.
+  if (!surname || !membership_number || !looksLikeName(surname))
     return null
 
   const fields = {
-    profession: clean(text.match(LABELS.profession)?.[1]),
-    birth_date: clean(text.match(LABELS.birth)?.[1]),
-    birth_place: clean(text.match(LABELS.birthPlace)?.[1]),
-    admission_date: clean(text.match(LABELS.admission)?.[1]),
-    application_date: clean(text.match(LABELS.application)?.[1]),
-    local_group: clean(text.match(LABELS.localGroup)?.[1]),
-    residence: clean(text.match(LABELS.residence)?.[1]),
+    profession: clean(text.match(labels.profession)?.[1]),
+    birth_date: clean(text.match(labels.birth)?.[1]),
+    birth_place: clean(text.match(labels.birthPlace)?.[1]),
+    admission_date: clean(text.match(labels.admission)?.[1]),
+    application_date: clean(text.match(labels.application)?.[1]),
+    local_group: clean(text.match(labels.localGroup)?.[1]),
+    residence: clean(text.match(labels.residence)?.[1]),
   }
 
   // Confidence is the OCR's view of legibility scaled by how much of the form
@@ -116,7 +216,10 @@ export function parseCard(rawText: string, ocrConfidence: number): ParsedCard | 
   return {
     membership_number,
     surname,
-    given_name: given_name ?? '',
+    // A given name that does not read as one is dropped rather than stored:
+    // the surname and number are what identify the record, and a field of
+    // form vocabulary is worse than an empty one.
+    given_name: given_name && looksLikeName(given_name) ? given_name : '',
     ...fields,
     nara_source: 'NARA RG 242, series 12044361',
     parse_confidence,
@@ -134,7 +237,10 @@ export function splitCards(rawText: string): string[] {
   if (!rawText)
     return []
 
-  const parts = rawText.split(/(?=(?:mitgl(?:ieds)?[.\s-]*(?:nr|no)))/i).filter(p => p.trim().length > 20)
+  // Split where a new card's identifying label begins: `Mitglieds Nr.` on the
+  // Ortsgruppenkartei form, `Name:` on the Zentralkartei one.
+  const boundary = /(?=(?:mitgl(?:ieds)?[.\s-]*(?:nr|no))|(?:^|\n)\s*[MN][ao]me\s*[.:])/i
+  const parts = rawText.split(boundary).filter(p => p.trim().length > 20)
 
   return parts.length > 0 ? parts : [rawText]
 }
