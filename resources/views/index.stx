@@ -25,10 +25,14 @@ const provenanceTitle = t('registry.home.provenance.title')
 const provenanceText = t('registry.home.provenance.text')
 const disclaimer = t('registry.home.disclaimer')
 
-const stages = ['catalog', 'harvest', 'extract', 'index'].map(key => ({
-  title: t(`registry.home.pipeline.${key}.title`),
-  text: t(`registry.home.pipeline.${key}.text`),
-}))
+const stageCatalogTitle = t('registry.home.pipeline.catalog.title')
+const stageCatalogText = t('registry.home.pipeline.catalog.text')
+const stageHarvestTitle = t('registry.home.pipeline.harvest.title')
+const stageHarvestText = t('registry.home.pipeline.harvest.text')
+const stageExtractTitle = t('registry.home.pipeline.extract.title')
+const stageExtractText = t('registry.home.pipeline.extract.text')
+const stageIndexTitle = t('registry.home.pipeline.index.title')
+const stageIndexText = t('registry.home.pipeline.index.text')
 
 /**
  * Real counts, straight from the harvest plan the catalog walk recorded.
@@ -38,23 +42,38 @@ const stages = ['catalog', 'harvest', 'extract', 'index'].map(key => ({
  * number is still zero. A hard-coded figure would drift the moment a roll is
  * indexed, and drift in the direction of overstating what has been read.
  */
-const nf = new Intl.NumberFormat('en-US')
-let holdings = { rolls: 0, zk: 0, ok: 0, scans: 0, indexed: 0 }
+function group(n) {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+let rollsTotal = 0
+let rollsZk = 0
+let rollsOk = 0
+let scansTotal = 0
+let rollsIndexed = 0
 
 try {
   const rolls = await NaraRoll.all()
-  holdings = {
-    rolls: rolls.length,
-    zk: rolls.filter(r => r.collection === 'MFKL').length,
-    ok: rolls.filter(r => r.collection === 'MFOK').length,
-    scans: rolls.reduce((sum, r) => sum + (r.object_count ?? 0), 0),
-    indexed: rolls.filter(r => r.harvest_status === 'stored').length,
-  }
+  rollsTotal = rolls.length
+  rollsZk = rolls.filter(r => r.collection === 'MFKL').length
+  rollsOk = rolls.filter(r => r.collection === 'MFOK').length
+  scansTotal = rolls.reduce((sum, r) => sum + (r.object_count ?? 0), 0)
+  rollsIndexed = rolls.filter(r => r.harvest_status === 'stored').length
 }
 catch {
-  // A page that cannot reach the database still renders; it just shows no
-  // counts rather than inventing them.
+  // A page that cannot reach the database still renders; it shows no counts
+  // rather than inventing them.
 }
+
+// Flat strings, because stx only carries simple top-level bindings from this
+// block into the template: an object assembled in a try/catch after an await
+// rendered every figure as an empty <dd>, and @foreach over a mapped array
+// failed with "not iterable server-side" for the same reason.
+const holdingsRollsValue = group(rollsTotal)
+const holdingsZkValue = group(rollsZk)
+const holdingsOkValue = group(rollsOk)
+const holdingsScansValue = group(scansTotal)
+const holdingsIndexedValue = rollsIndexed > 0 ? group(rollsIndexed) : holdingsPending
 const footer = t('registry.home.footer')
 const brandTitle = t('registry.brand.title')
 const year = String(new Date().getFullYear())
@@ -106,29 +125,23 @@ const year = String(new Date().getFullYear())
         </div>
         <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline">
           <dt class="text-stone-600">{{ holdingsRolls }}</dt>
-          <dd class="m-0 font-bold font-mono text-lg text-stone-900">{{ nf.format(holdings.rolls) }}</dd>
+          <dd class="m-0 font-bold font-mono text-lg text-stone-900">{{ holdingsRollsValue }}</dd>
         </div>
         <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline pl-3 text-[0.82rem] text-stone-500">
           <dt>{{ holdingsZk }}</dt>
-          <dd class="m-0 font-mono">{{ nf.format(holdings.zk) }}</dd>
+          <dd class="m-0 font-mono">{{ holdingsZkValue }}</dd>
         </div>
         <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline pl-3 text-[0.82rem] text-stone-500">
           <dt>{{ holdingsOk }}</dt>
-          <dd class="m-0 font-mono">{{ nf.format(holdings.ok) }}</dd>
+          <dd class="m-0 font-mono">{{ holdingsOkValue }}</dd>
         </div>
         <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline pt-2.5 border-stone-900/10 border-t">
           <dt class="text-stone-600">{{ holdingsScans }}</dt>
-          <dd class="m-0 font-mono text-stone-900">{{ nf.format(holdings.scans) }}</dd>
+          <dd class="m-0 font-mono text-stone-900">{{ holdingsScansValue }}</dd>
         </div>
         <div class="grid gap-3 grid-cols-[minmax(0,1fr)_auto] items-baseline">
           <dt class="text-stone-600">{{ holdingsIndexed }}</dt>
-          <dd class="m-0 font-mono text-stone-900">
-            @if(holdings.indexed > 0)
-              {{ nf.format(holdings.indexed) }}
-            @else
-              {{ holdingsPending }}
-            @endif
-          </dd>
+          <dd class="m-0 font-mono text-stone-900">{{ holdingsIndexedValue }}</dd>
         </div>
       </dl>
       <p class="mt-4 pt-3 leading-relaxed text-[0.72rem] text-stone-500 border-stone-900/10 border-t">
@@ -146,15 +159,22 @@ const year = String(new Date().getFullYear())
         <p class="mt-2 max-w-[60ch] leading-relaxed text-sm text-stone-600">{{ pipelineLead }}</p>
 
         <ol class="mt-6 border-stone-900/10 border-t divide-stone-900/10 divide-y">
-          @foreach($stages as $i => $stage)
-            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
-              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">{{ String($i + 1).padStart(2, '0') }}</span>
-              <div>
-                <strong class="block text-base text-stone-900">{{ $stage.title }}</strong>
-                <span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ $stage.text }}</span>
-              </div>
+          <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">01</span>
+              <div><strong class="block text-base text-stone-900">{{ stageCatalogTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageCatalogText }}</span></div>
             </li>
-          @endforeach
+            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">02</span>
+              <div><strong class="block text-base text-stone-900">{{ stageHarvestTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageHarvestText }}</span></div>
+            </li>
+            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">03</span>
+              <div><strong class="block text-base text-stone-900">{{ stageExtractTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageExtractText }}</span></div>
+            </li>
+            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">04</span>
+              <div><strong class="block text-base text-stone-900">{{ stageIndexTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageIndexText }}</span></div>
+            </li>
         </ol>
       </div>
 
