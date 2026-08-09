@@ -11,12 +11,43 @@ import { filesystems } from '@stacksjs/config'
  * misconfigured would fill the machine long before anyone noticed the files
  * were in the wrong place.
  */
+/**
+ * Create the bucket if it is not there yet.
+ *
+ * The harvest is the first thing that ever writes to this bucket, so requiring
+ * someone to have created it by hand first is a step that will be forgotten
+ * exactly once, halfway through a 1.53 TB run. `ensureBucket` is idempotent, so
+ * this is safe on every run.
+ */
+export async function ensureNaraBucket(): Promise<void> {
+  const s3 = filesystems.s3
+
+  if (!s3?.bucket)
+    return
+
+  const { ensureBucket } = await import('@stacksjs/storage')
+
+  const result = await ensureBucket(s3.bucket, {
+    region: s3.region,
+    endpoint: s3.endpoint?.replace(/^https?:\/\//, ''),
+    credentials: s3.credentials?.accessKeyId && s3.credentials?.secretAccessKey
+      ? { accessKeyId: s3.credentials.accessKeyId, secretAccessKey: s3.credentials.secretAccessKey }
+      : undefined,
+  })
+
+  if (result.status === 'created')
+    console.warn(`[nsdap] created bucket ${result.bucket} on ${result.provider} (${result.region})`)
+}
+
 export function naraStorage(): StorageAdapter {
   const s3 = filesystems.s3
 
   if (!s3?.bucket)
     throw new Error('No bucket configured. Set AWS_S3_BUCKET in .env.production.')
 
+  // Hetzner Object Storage credentials are minted in the Hetzner Console: the
+  // Cloud API token (HCLOUD_TOKEN) cannot create them, and has no object
+  // storage routes at all, so there is nothing to fall back to here.
   if (!s3.credentials?.accessKeyId || !s3.credentials?.secretAccessKey)
     throw new Error('No S3 credentials configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.')
 

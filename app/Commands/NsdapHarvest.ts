@@ -2,7 +2,7 @@ import type { CLI } from '@stacksjs/types'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { hashingTee, naraStorage, rollStorageKey } from '../Lib/nara-storage'
+import { ensureNaraBucket, hashingTee, naraStorage, rollStorageKey } from '../Lib/nara-storage'
 
 interface HarvestOptions {
   collection?: string
@@ -71,6 +71,8 @@ export default function (cli: CLI) {
 
       let storage
       try {
+        // Provision before the first write rather than failing on it.
+        await ensureNaraBucket()
         storage = naraStorage()
       }
       catch (error) {
