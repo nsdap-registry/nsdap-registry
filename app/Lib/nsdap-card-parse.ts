@@ -73,7 +73,10 @@ const PROFILES: Record<CardProfile, LabelSet> = {
   },
   MFOK: {
     membership: /(?:mitgl(?:ieds)?|mitql)\s*[.\s-]*(?:nr|no|hr)\s*[.:]{0,2}\s*([\d\s.]{4,12})/i,
-    name: /(?:Vor|Bor)[\s-]*und[\s-]*Zuname\s*[.:]{0,2}\s*([^\n]{3,60})/i,
+    // The `Vor- und` prefix is frequently dropped or lost to OCR; every MFOK
+    // frame sampled printed a bare `Zuname`, so requiring the full phrase
+    // matched none of them.
+    name: /(?:(?:Vor|Bor)[\s-]*und[\s-]*)?Zuname\s*[.:]{0,2}\s*([^\n]{3,60})/i,
     profession: /(?:beruf|stand)\s*[.:]{0,2}\s*([^\n]{2,40})/i,
     birth: /geb(?:oren)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})/i,
     birthPlace: /\bOrt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
@@ -166,11 +169,47 @@ function splitName(value: string): { surname?: string, given_name?: string } {
 }
 
 /** Which form this text came off, inferred from whichever labels survived. */
-export function detectProfile(text: string): CardProfile {
-  if (/Vor[\s-]*und[\s-]*Zuname|mitgl(?:ieds)?\s*[.\s-]*nr/i.test(text))
-    return 'MFOK'
+/**
+ * Markers unique to each form, scored rather than matched either/or.
+ *
+ * A single marker cannot decide this. One roll (A3340-MFOK-Z0082) carries both
+ * forms interleaved, and an MFKL card on p1300 prints `Mitgl-Nr.` alongside
+ * `Name:` and `Geb.-Datum:` — the old test returned MFOK on that one marker and
+ * then read the card with the wrong label set entirely. Taken from OCR of eight
+ * frames across the roll, not from the form descriptions.
+ */
+const PROFILE_MARKERS: Record<CardProfile, RegExp[]> = {
+  MFOK: [
+    /\bZuname\b/i,
+    /mitgl(?:ieds)?\s*[.\s-]*nr/i,
+    /\bEingetreten\b/i,
+    /\bAusgetreten\b/i,
+    /\bGeburtszeit\b/i,
+    /\bGeburtsort\b/i,
+    /\bWohnort\b/i,
+    /\bOrtsgruppe\b/i,
+  ],
+  MFKL: [
+    /\bName\s*[.:]/i,
+    /[GB]eb\s*[.\-,]{0,3}\s*Datum/i,
+    /[GB]eb\s*[.\-,]{0,3}\s*[O0D]rt/i,
+    /\bAufn\s*[.:]/i,
+    /\bWohnung\s*[.:]/i,
+    /\bOrtsgr\s*[.:]/i,
+  ],
+}
 
-  return 'MFKL'
+/**
+ * Which form this card is, by whichever label set it matches more of.
+ *
+ * Ties go to MFKL: it is the larger collection, and its parser is the one that
+ * has been measured against real frames.
+ */
+export function detectProfile(text: string): CardProfile {
+  const score = (profile: CardProfile) =>
+    PROFILE_MARKERS[profile].reduce((n, marker) => n + (marker.test(text) ? 1 : 0), 0)
+
+  return score('MFOK') > score('MFKL') ? 'MFOK' : 'MFKL'
 }
 
 /**
