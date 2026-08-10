@@ -70,17 +70,30 @@ const INSTALL_DEPS = `${INSTALL_BUN} install --frozen-lockfile`
  * up; `buddy nsdap:extract` checks for both and refuses with a clear message,
  * so a missing model surfaces there rather than as a failed release.
  */
-const INSTALL_OCR_TOOLS = 'pantry install >/dev/null 2>&1 || true'
+/**
+ * The OCR toolchain, from Ubuntu rather than Pantry.
+ *
+ * Pantry can fetch the binaries but not their shared libraries on this box:
+ * 20 of its packages fail to download, and the `pdfinfo` it installs then dies
+ * on a missing `libLerc.so.4`. Present but unrunnable is the worst outcome —
+ * it looks installed.
+ *
+ * Ubuntu 24.04 ships all of it, libraries included, and `tesseract-ocr-frk`
+ * carries the Fraktur model that reads the printed field labels. Note the
+ * name: Debian calls it `frk` where tessdata_best calls it `deu_latf`, which
+ * is why the extractor accepts either.
+ *
+ * Idempotent, and non-fatal: a site that cannot OCR should still serve, and
+ * `buddy nsdap:extract` refuses with a clear message when the tools are
+ * absent, so the failure surfaces where it matters instead of failing a
+ * deploy.
+ */
+const INSTALL_OCR_TOOLS = 'command -v pdftoppm >/dev/null 2>&1 && command -v tesseract >/dev/null 2>&1 '
+  + '|| DEBIAN_FRONTEND=noninteractive apt-get install -y -qq poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-frk '
+  + '|| echo "[deploy] OCR toolchain install failed; nsdap:extract will report what is missing"'
 
-const TESSDATA_MODELS = [
-  'TD=$(ls -d pantry/tesseract-ocr.github.io/*/share/tessdata 2>/dev/null | head -1)',
-  '[ -n "$TD" ] && for L in deu deu_latf; do',
-  '  [ -s "$TD/$L.traineddata" ] && continue;',
-  // -f makes curl fail on a 404 instead of writing the HTML error page over
-  // the model file, which Tesseract would then happily load as a language.
-  '  curl -fsSL -o "$TD/$L.traineddata" "https://github.com/tesseract-ocr/tessdata_best/raw/main/$L.traineddata" || rm -f "$TD/$L.traineddata";',
-  'done; true',
-].join(' ')
+// Language models come from apt above (tesseract-ocr-deu, tesseract-ocr-frk),
+// so there is nothing to fetch from GitHub at deploy time.
 
 export const tsCloud: TsCloudConfig = {
   project: {
@@ -130,7 +143,6 @@ export const tsCloud: TsCloudConfig = {
         ENSURE_INSTALL_BUN,
         INSTALL_DEPS,
         INSTALL_OCR_TOOLS,
-        TESSDATA_MODELS,
         'mkdir -p storage/framework/runtime/production',
         'bun build --production --target=bun --packages=external app/ProductionServer.ts --outfile storage/framework/runtime/production/serve.js',
         // The database lives outside the release, so its directory has to

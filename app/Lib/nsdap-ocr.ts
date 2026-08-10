@@ -190,11 +190,28 @@ export async function availableLanguages(): Promise<string[]> {
 /** The models this corpus needs, and what each is for. */
 export const REQUIRED_LANGUAGES: Record<string, string> = {
   deu: 'modern German, the typed and handwritten card values',
-  // `deu_latf` is the current name for German-in-Fraktur in tessdata_best.
-  // The older `deu_frak` name only exists in the legacy tessdata repo and
-  // 404s against tessdata_best, which silently writes an HTML error page over
-  // the model file if the download is not checked.
-  deu_latf: 'Fraktur, the printed field labels',
+}
+
+/**
+ * Fraktur reads the printed field labels, and its model has three names.
+ *
+ * `deu_latf` is what tessdata_best calls it, `frk` is what Debian ships in
+ * `tesseract-ocr-frk`, and `deu_frak` is the legacy name that only exists in
+ * the old tessdata repo. Requiring one specific name meant extract refused to
+ * start on the server, which has a perfectly good Fraktur model under a
+ * different label.
+ */
+const FRAKTUR_CANDIDATES = ['deu_latf', 'frk', 'deu_frak']
+
+/** The Fraktur model this machine actually has, if any. */
+export function frakturLanguage(available: string[]): string | null {
+  return FRAKTUR_CANDIDATES.find(lang => available.includes(lang)) ?? null
+}
+
+/** The `-l` value for this machine: German plus whichever Fraktur it has. */
+export function ocrLanguages(available: string[]): string {
+  const fraktur = frakturLanguage(available)
+  return fraktur ? `deu+${fraktur}` : 'deu'
 }
 
 /**
@@ -474,10 +491,12 @@ export function parseTesseractTsv(tsv: string): { text: string, confidence: numb
  * the printed field labels are Fraktur, and loading only `deu` reads the
  * labels as noise that then bleeds into the parsed values.
  */
-export async function extractWithTesseract(imagePath: string, languages = 'deu+deu_latf'): Promise<OcrResult | null> {
+export async function extractWithTesseract(imagePath: string, languages?: string): Promise<OcrResult | null> {
   const tesseract = tesseractPath()
   if (!tesseract)
     return null
+
+  const langs = languages ?? ocrLanguages(await availableLanguages())
 
   /**
    * Two passes, merged.
@@ -506,7 +525,7 @@ export async function extractWithTesseract(imagePath: string, languages = 'deu+d
   const confidences: number[] = []
 
   for (const mode of modes) {
-    const { ok, stdout } = await run([tesseract, imagePath, 'stdout', '-l', languages, '--psm', mode.psm, 'tsv'])
+    const { ok, stdout } = await run([tesseract, imagePath, 'stdout', '-l', langs, '--psm', mode.psm, 'tsv'])
     if (!ok)
       continue
 
@@ -526,7 +545,7 @@ export async function extractWithTesseract(imagePath: string, languages = 'deu+d
     // The best pass's score, not the mean: a mode that read almost nothing
     // should not drag down the reading that actually recovered the fields.
     confidence: Math.max(...confidences),
-    script: languages,
+    script: langs,
   }
 }
 
