@@ -44,6 +44,35 @@ route.get('/transcribe/crop/{id}', async (request: any) => {
  * show.
  */
 route.post('/transcribe/save', async (request: any) => {
+  // Same-origin check, standing in for the CSRF token this form cannot carry.
+  //
+  // /transcribe is rendered by stx-serve, not by the router, so neither half of
+  // the framework's CSRF seeding runs for it: the page gets no token and the
+  // browser gets no cookie, and every submit came back 403. Rather than leave
+  // the endpoint unprotected behind skipCsrf(), the Origin is checked against
+  // the host serving the request, which is what a CSRF token is defending in
+  // the first place. A cross-site form post carries an Origin that will not
+  // match; a same-origin post from this page does.
+  //
+  // Hostnames are compared, not host:port. The page server proxies this route
+  // to the API process, which rewrites Host to its own port, so an exact
+  // origin-vs-host match rejects the very requests it is meant to allow — the
+  // first version of this check 403'd every post from the page it protects.
+  // Loopback spellings are folded together for the same reason.
+  const loopback = (value: string) =>
+    ['127.0.0.1', '::1', '[::1]'].includes(value) ? 'localhost' : value
+
+  const origin = request.headers?.get?.('origin') ?? request.headers?.get?.('referer') ?? ''
+
+  if (origin) {
+    const host = request.headers?.get?.('host') ?? ''
+    const originHost = loopback(new URL(origin).hostname)
+    const targetHost = loopback(host.split(':')[0] ?? '')
+
+    if (targetHost && originHost !== targetHost)
+      return response.json({ error: 'Cross-origin form posts are not accepted here.' }, 403)
+  }
+
   const sample = await HtrSample.where('uuid', request.get('id')).first()
 
   if (!sample)
@@ -64,4 +93,4 @@ route.post('/transcribe/save', async (request: any) => {
   })
 
   return response.redirect('/transcribe')
-})
+}).skipCsrf()
