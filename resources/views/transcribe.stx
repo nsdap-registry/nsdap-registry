@@ -42,9 +42,12 @@ try {
       sourceRef = `A3340-${roll.collection}-${roll.roll_label} · p${page.page_number}`
   }
 }
-catch {
+catch (error) {
   // A page that cannot reach the database renders its empty state rather than
-  // failing; there is nothing to transcribe either way.
+  // failing. The reason is logged rather than swallowed: a silent catch here
+  // showed "nothing to transcribe" while nine samples sat pending, and the
+  // empty state is indistinguishable from an outage to whoever is reading it.
+  console.error('[transcribe] could not load a sample:', error)
   sample = null
 }
 
