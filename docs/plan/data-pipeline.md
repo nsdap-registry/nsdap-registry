@@ -317,6 +317,20 @@ Each item is one commit.
    take deliberately, on the collection that needs it, rather than a threshold
    to lower.
 
+   **A local HTR model was tried and did not close the gap.** Kraken 7.1 with
+   the German-manuscripts model (`10.5281/zenodo.7933463`) was run against the
+   Gorsler frame four ways: whole page, an isolated 600 DPI crop of just the
+   name, the legacy box segmenter, and grayscale without binarisation. On the
+   whole page it read the membership number as `1867113` against an actual
+   `1867173` — one digit wrong, no better than Tesseract — and produced no name
+   at all. On every isolated crop its segmenter found zero lines and returned
+   nothing, despite the crop visibly containing only `Gorsler Paul`.
+
+   That model is trained on historical German book hands, not on 1930s
+   form-filling cursive photographed onto microfilm. The install is kept
+   because the driver and provisioning are reusable if a Kurrent-specific
+   model appears, but nothing in the local stack currently reads these names.
+
 ## Still blocked
 
 **Hetzner credentials.** Bucket name, endpoint (e.g.
