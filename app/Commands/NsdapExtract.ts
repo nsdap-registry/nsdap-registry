@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { naraStorage } from '../Lib/nara-storage'
+import { downloadRoll } from '../Lib/nara-storage'
 import {
   availableLanguages,
   decide,
@@ -117,7 +117,6 @@ export default function (cli: CLI) {
         process.exit(ExitCode.Success)
       }
 
-      const storage = naraStorage()
       const scratch = join(tmpdir(), 'nsdap-extract')
 
       let pagesRead = 0
@@ -134,7 +133,8 @@ export default function (cli: CLI) {
         try {
           await asset.update({ extract_status: 'extracting' })
 
-          await Bun.write(localPdf, await storage.read(asset.storage_key))
+          // Streamed to disk rather than buffered: see downloadRoll.
+          await downloadRoll(asset.storage_key, localPdf, asset.bytes)
 
           const total = await pageCount(localPdf)
           if (total === 0) {

@@ -563,14 +563,29 @@ export async function pageCountViaPdfinfo(pdfPath: string): Promise<number> {
   if (renderer?.kind !== 'pdftoppm')
     return 0
 
-  const pdfinfo = renderer.path.replace(/pdftoppm$/, 'pdfinfo')
-  if (!Bun.file(pdfinfo).size)
+  // Resolved through the same helper that finds every other binary, not by
+  // string-editing the renderer's path. `binary()` returns a bare command name
+  // when it is on PATH — which it is, because buddy puts pantry/.bin there —
+  // so the old `replace(/pdftoppm$/, 'pdfinfo')` produced the relative string
+  // "pdfinfo", `Bun.file()` reported size 0 for it, and this returned 0
+  // without ever running anything or logging why.
+  const pdfinfo = binary('pdfinfo', 'pdfinfo')
+  if (!pdfinfo)
     return 0
 
-  const { ok, stdout } = await run([pdfinfo, pdfPath])
-  if (!ok)
+  const { ok, stdout, stderr } = await run([pdfinfo, pdfPath])
+  if (!ok) {
+    // Surfaced rather than swallowed: a zero here reaches the caller as the
+    // uninformative "could not determine a page count", and the reason is
+    // exactly what distinguishes a broken file from a broken toolchain.
+    console.warn(`[pdfinfo] failed: ${stderr.trim().slice(0, 200) || 'no stderr'}`)
     return 0
+  }
 
   const match = stdout.match(/^Pages:\s*(\d+)/m)
+
+  if (!match)
+    console.warn(`[pdfinfo] no Pages line in ${stdout.length} bytes of output`)
+
   return match ? Number(match[1]) : 0
 }

@@ -1,5 +1,7 @@
 import type { StorageAdapter } from '@stacksjs/storage'
 import { createS3Storage } from '@stacksjs/storage'
+import { mkdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { filesystems } from '@stacksjs/config'
 
 /**
@@ -132,4 +134,81 @@ export function hashingTee(
     digest: () => hasher.digest('hex'),
     bytes: () => total,
   }
+}
+
+/**
+ * Download a stored roll to a local path, streaming.
+ *
+ * The adapter's `read()` buffers the whole object in memory and returns it in
+ * one piece. At ~400 MB a roll that is both wasteful and, in practice, fatal:
+ * the single request took eleven minutes and then died with "The operation
+ * timed out" before a byte reached disk.
+ *
+ * A presigned GET streamed straight into the file avoids both problems. Bun
+ * writes a `Response` by piping its body, so memory stays flat regardless of
+ * roll size, and there is no text decode anywhere on the path — which is the
+ * bug that silently inflated a 400 MB PDF to 722 MB before this.
+ */
+export async function downloadRoll(storageKey: string, localPath: string, expectedBytes: number): Promise<number> {
+  // Timed per step. A download that stalls somewhere in this function is
+  // otherwise indistinguishable from a slow one: the first attempt produced no
+  // output, no file and no error for twenty minutes, and there was no way to
+  // tell whether the signing, the request or the write was the thing hanging.
+  const t0 = Date.now()
+  const since = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`
+
+  const storage = naraStorage()
+  console.warn(`[download] adapter ready ${since()}`)
+
+  // Signed rather than public: the bucket is private, and it stays private.
+  const url = await storage.temporaryUrl(storageKey, { expiresIn: 3600 })
+  console.warn(`[download] signed url ${since()}`)
+
+  // Downloaded with curl.
+  //
+  // Bun's fetch cannot pull a body this size from this endpoint: it returns
+  // headers (200 in ~1.4s) and then never yields a chunk, hanging indefinitely
+  // with nothing written and no error, intermittently enough that one run
+  // answered and the next did not. `Bun.write(path, response)`, an explicit
+  // reader loop, and `getObjectBytes`'s arrayBuffer all stall the same way.
+  //
+  // None of it is server-side: headObject reports the object complete at its
+  // exact uploaded length, and curl streams the same presigned URL at ~2 MB/s.
+  // So the transfer is handed to the tool that demonstrably works. curl is a
+  // system dependency this project already relies on, and `-f` makes an HTTP
+  // error an exit code rather than an error page written to disk as a PDF.
+  // The expected length comes from nara_assets, recorded at harvest time.
+  // Asking the endpoint again would put another Bun HTTP call on this path,
+  // and every one of them so far has hung: the HEAD stalls under the CLI's
+  // preloaded environment exactly as the GET did. curl is now the only thing
+  // here that touches the network.
+  const total = expectedBytes
+
+  if (!total)
+    throw new Error(`no recorded size for ${storageKey}`)
+
+  await mkdir(dirname(localPath), { recursive: true })
+
+  const curl = Bun.which('curl') ?? '/usr/bin/curl'
+  const proc = Bun.spawn(
+    [curl, '-fsSL', '--retry', '3', '--retry-delay', '2', '--max-time', '1800', '-o', localPath, url],
+    { stdout: 'pipe', stderr: 'pipe' },
+  )
+
+  const stderr = await new Response(proc.stderr).text()
+  const code = await proc.exited
+
+  if (code !== 0)
+    throw new Error(`curl exited ${code}${stderr ? `: ${stderr.trim().slice(0, 200)}` : ''}`)
+
+  const written = Bun.file(localPath).size
+
+  // curl reports success on a truncated transfer if the connection closed
+  // cleanly, so the length is checked rather than assumed.
+  if (written !== total)
+    throw new Error(`downloaded ${written} bytes, expected ${total}`)
+
+  console.warn(`[download] wrote ${written} bytes ${since()}`)
+
+  return written
 }
