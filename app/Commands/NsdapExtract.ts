@@ -137,8 +137,18 @@ export default function (cli: CLI) {
           await Bun.write(localPdf, await storage.read(asset.storage_key))
 
           const total = await pageCount(localPdf)
-          if (total === 0)
-            throw new Error('could not determine a page count')
+          if (total === 0) {
+            // Say what actually arrived. "No page count" on its own cannot
+            // distinguish a renderer problem from a truncated or corrupted
+            // download, and those need opposite fixes.
+            const local = Bun.file(localPdf)
+            const head = new Uint8Array(await local.slice(0, 8).arrayBuffer())
+            const magic = String.fromCharCode(...head).replace(/[^\x20-\x7E]/g, '.')
+            throw new Error(
+              `could not determine a page count (local file ${local.size} bytes, `
+              + `expected ${asset.bytes}, header "${magic}")`,
+            )
+          }
 
           await asset.update({ page_count: total })
 
