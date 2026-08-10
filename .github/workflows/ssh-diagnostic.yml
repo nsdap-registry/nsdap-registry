@@ -1,0 +1,69 @@
+name: SSH Diagnostic
+
+# Why this exists: deploy-prod fails with "SSH did not become reachable on
+# 178.105.248.188 within 8m", while the same host answers instantly from a
+# developer machine. The firewall is not the cause — tcp/22 is open to
+# 0.0.0.0/0 and ::/0 — so this separates the remaining possibilities instead
+# of guessing at them:
+#
+#   - TCP never connects        → egress or upstream filtering
+#   - TCP connects, SSH fails   → auth, host key, or the deploy's own probe
+#   - IPv6 hangs, IPv4 works    → the probe is picking the wrong family
+#
+# Run it from the Actions tab. It changes nothing on the server.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Runner egress IP
+        run: curl -s --max-time 20 https://api.ipify.org || echo "(could not determine egress IP)"
+
+      - name: "TCP reachability: IPv4"
+        run: |
+          # -w bounds the wait so a filtered port fails fast instead of hanging
+          # the whole job the way the deploy's 8m probe did.
+          if nc -vz -w 15 178.105.248.188 22; then
+            echo "RESULT: IPv4 tcp/22 OPEN"
+          else
+            echo "RESULT: IPv4 tcp/22 UNREACHABLE (exit $?)"
+          fi
+
+      - name: "TCP reachability: other ports"
+        run: |
+          for port in 80 443; do
+            nc -vz -w 10 178.105.248.188 "$port" \
+              && echo "RESULT: tcp/$port OPEN" \
+              || echo "RESULT: tcp/$port UNREACHABLE"
+          done
+
+      - name: "IPv6 support on this runner"
+        run: |
+          # If the runner has no IPv6 route, a client that resolves or tries
+          # AAAA first can stall until timeout — which reads as "unreachable".
+          ip -6 route show default | head -3 || true
+          curl -s --max-time 10 -6 https://api.github.com >/dev/null \
+            && echo "RESULT: runner has working IPv6 egress" \
+            || echo "RESULT: runner has NO IPv6 egress"
+
+      - name: SSH handshake
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 15 -H 178.105.248.188 >> ~/.ssh/known_hosts 2>&1 \
+            && echo "RESULT: ssh-keyscan got a host key" \
+            || echo "RESULT: ssh-keyscan FAILED (no host key returned)"
+          # -v so the transcript shows exactly how far the handshake gets:
+          # banner, kex, auth. Failure here is expected to be informative, so
+          # the step is not allowed to abort the job.
+          ssh -vT -4 \
+            -o BatchMode=yes \
+            -o ConnectTimeout=20 \
+            -o StrictHostKeyChecking=no \
+            root@178.105.248.188 'echo REMOTE_OK; uptime' 2>&1 | tail -40 || true
