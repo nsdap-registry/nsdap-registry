@@ -6,7 +6,7 @@ import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { downloadRoll } from '../Lib/nara-storage'
-import { htrRoot } from '../Lib/nsdap-htr'
+import { cropDir } from '../Lib/nsdap-htr'
 import {
   availableLanguages,
   ocrLanguages,
@@ -96,9 +96,7 @@ export default function (cli: CLI) {
       const langs = ocrLanguages(await availableLanguages())
       const scratch = join(tmpdir(), 'nsdap-htr')
       const localPdf = join(scratch, `${asset.id}.pdf`)
-      const cropDir = `${htrRoot()}/crops`
-
-      await mkdir(cropDir, { recursive: true })
+      await mkdir(cropDir(), { recursive: true })
 
       log.info(`asset ${asset.id}: ${asset.storage_key}`)
 
@@ -174,7 +172,7 @@ export default function (cli: CLI) {
           }
 
           const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
-          const cropPath = `${htrRoot()}/${cropKey}`
+          const cropPath = `${cropDir()}/${cropKey.split('/').pop()}`
 
           const strip = await readFieldStrip(localPdf, page, label, {
             detectDpi: Number(options.dpi),

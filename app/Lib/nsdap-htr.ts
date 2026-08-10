@@ -26,6 +26,28 @@ export function htrRoot(): string {
   return process.env.NSDAP_HTR_ROOT || projectPath('storage/htr')
 }
 
+/**
+ * Where field crops are written, and the URL they are served from.
+ *
+ * Under `public/` deliberately. The crops used to be served by a route in
+ * `routes/`, which lives in the API process — a different process from the one
+ * rendering the page, and on a shared host that port belongs to another
+ * project entirely. The page rendered while every image on it returned 502.
+ *
+ * As static files the page server serves them itself: no proxy declaration, no
+ * cross-process hop, and identical behaviour in dev and production. They are
+ * derived images of published NARA scans, so there is nothing here that needed
+ * an authenticated route in the first place.
+ */
+export function cropDir(): string {
+  return process.env.NSDAP_CROP_DIR || projectPath('public/htr/crops')
+}
+
+/** The public URL for a stored crop key such as `crops/1-p300-name.png`. */
+export function cropUrl(cropKey: string): string {
+  return `/htr/crops/${cropKey.split('/').pop() ?? ''}`
+}
+
 export function krakenPath(): string | null {
   const bin = `${htrRoot()}/venv/bin/kraken`
   return Bun.file(bin).size > 0 ? bin : null

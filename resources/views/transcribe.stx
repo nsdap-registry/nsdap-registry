@@ -53,7 +53,10 @@ catch (error) {
 
 const sampleId = sample?.uuid ?? ''
 const sampleField = sample?.field ?? ''
-const cropUrl = sample ? `/transcribe/crop/${sample.uuid}` : ''
+// Served straight from public/ by the page process. The old
+// /transcribe/crop/{id} route lives in the API process, which on a shared host
+// is a different project's port — the page rendered while every image 502'd.
+const cropUrl = sample?.crop_key ? `/htr/crops/${String(sample.crop_key).split('/').pop()}` : ''
 const remainingText = `${remaining}`
 </script>
 
