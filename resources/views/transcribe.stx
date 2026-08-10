@@ -29,7 +29,40 @@ let sample = null
 let remaining = 0
 let sourceRef = ''
 
+/*
+ * Saving happens here, on the page itself, as a GET.
+ *
+ * The form used to POST to /transcribe/save in routes/, which registers in the
+ * API process — a different process from this one, and on a shared host that
+ * port belongs to another project. Production returned 502 on every save while
+ * the page rendered fine.
+ *
+ * stx hands the server script `search` but neither the method nor the body, so
+ * a POST cannot be read here at all; a query string can. The reading therefore
+ * travels in the URL. That is a real tradeoff — surnames end up in access logs
+ * — accepted because these are published NARA records and this screen is an
+ * operator tool, not a public form.
+ */
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
+const saveId = search.get('save') ?? ''
+const saveStatus = search.get('status') ?? ''
+const saveText = (search.get('text') ?? '').trim()
+
 try {
+  if (saveId && saveStatus) {
+    const target = await HtrSample.where('uuid', saveId).first()
+
+    // An empty `done` is a mis-click, not a reading of a blank card; storing
+    // it would put an empty string into the training set.
+    if (target && !(saveStatus === 'done' && !saveText)) {
+      await target.update({
+        transcription: saveStatus === 'done' ? saveText : null,
+        status: saveStatus,
+        transcribed_at: new Date().toISOString(),
+      })
+    }
+  }
+
   sample = toAttrs(await HtrSample.where('status', 'pending').first())
   remaining = await HtrSample.where('status', 'pending').count()
 
@@ -108,13 +141,13 @@ const remainingText = `${remaining}`
           works with scripting off — which for a data-entry tool someone will
           sit at for hours is worth more than any interaction polish.
         -->
-        <form class="grid gap-2 mt-5" method="post" action="/transcribe/save">
-          <input type="hidden" name="id" value="{{ sampleId }}">
+        <form class="grid gap-2 mt-5" method="get" action="/transcribe">
+          <input type="hidden" name="save" value="{{ sampleId }}">
           <label class="font-semibold text-sm text-stone-900" for="transcription">{{ inputLabel }}</label>
           <input
             class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
             id="transcription"
-            name="transcription"
+            name="text"
             type="text"
             autocomplete="off"
             autocapitalize="off"
