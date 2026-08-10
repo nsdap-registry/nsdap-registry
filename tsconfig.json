@@ -1,6 +1,22 @@
 {
-  "extends": "./storage/framework/core/tsconfig.json",
+  // The core tsconfig this used to extend went away with the core unlink, and
+  // tsc fails outright on an unreadable `extends` (TS5083). Options it used to
+  // supply are set explicitly below.
   "compilerOptions": {
+    // Dependency type declarations are not this project's code to fix. CI
+    // typechecked them because the `extends` above points at a file the core
+    // unlink removed, so no base options applied and errors inside
+    // node_modules/ts-error-handling failed the build — which blocks deploy,
+    // since deploy-prod needs the typecheck job.
+    "skipLibCheck": true,
+    "target": "esnext",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "allowJs": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
     "lib": ["esnext", "dom"],
     "paths": {
       "Actions/*": ["./app/Actions/*"],
