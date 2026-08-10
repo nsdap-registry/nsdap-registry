@@ -195,6 +195,12 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          # .env.production is committed encrypted (dotenvx X25519); .env.keys
+          # holding the private half is gitignored and never reaches CI. Without
+          # this secret the deploy runs against an unreadable env file rather
+          # than failing outright, which is the worse outcome.
+          DOTENV_PRIVATE_KEY_PRODUCTION: ${{ secrets.DOTENV_PRIVATE_KEY_PRODUCTION }}
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
         run: bun buddy deploy production --yes
 
   deploy-stage:
