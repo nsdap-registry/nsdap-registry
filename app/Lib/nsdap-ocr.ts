@@ -550,3 +550,27 @@ export function decide(results: Array<OcrResult | null>): { result: OcrResult | 
     status: best.confidence >= REVIEW_THRESHOLD ? 'ok' : 'needs_review',
   }
 }
+
+/**
+ * Page count from poppler's `pdfinfo`.
+ *
+ * The regex fallback reads the whole file as text to look for `/Count`, which
+ * on a 400 MB scan-derived PDF finds nothing useful and costs a full read.
+ * pdfinfo ships with the renderer we install and answers in milliseconds.
+ */
+export async function pageCountViaPdfinfo(pdfPath: string): Promise<number> {
+  const renderer = await findRenderer()
+  if (renderer?.kind !== 'pdftoppm')
+    return 0
+
+  const pdfinfo = renderer.path.replace(/pdftoppm$/, 'pdfinfo')
+  if (!Bun.file(pdfinfo).size)
+    return 0
+
+  const { ok, stdout } = await run([pdfinfo, pdfPath])
+  if (!ok)
+    return 0
+
+  const match = stdout.match(/^Pages:\s*(\d+)/m)
+  return match ? Number(match[1]) : 0
+}

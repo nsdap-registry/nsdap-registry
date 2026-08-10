@@ -12,6 +12,7 @@ import {
   extractTextLayer,
   extractWithTesseract,
   findRenderer,
+  pageCountViaPdfinfo,
   rendererPath,
   renderPage,
   REQUIRED_LANGUAGES,
@@ -221,11 +222,10 @@ async function pageCount(pdfPath: string): Promise<number> {
   if (!renderer)
     return 0
 
-  // Only mutool reports a page count directly. With gs or pdftoppm the count
-  // comes from `pdfinfo`-style output, so fall back to probing the PDF header,
-  // which is enough to bound the loop.
+  // Only mutool reports a page count itself. With poppler, pdfinfo does, and
+  // it is the accurate answer; the header probe is the last resort.
   if (renderer.kind !== 'mutool')
-    return await pageCountFromPdf(pdfPath)
+    return (await pageCountViaPdfinfo(pdfPath)) || await pageCountFromPdf(pdfPath)
 
   const proc = Bun.spawn([renderer.path, 'info', pdfPath], { stdout: 'pipe', stderr: 'pipe' })
   const out = await new Response(proc.stdout).text()
