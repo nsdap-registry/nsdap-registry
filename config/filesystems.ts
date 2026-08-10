@@ -45,18 +45,32 @@ export default {
    * wildcard certificate covers a single label, so a bucket name containing a
    * dot fails TLS verification.
    */
+  /*
+   * Object storage reads STORAGE_* first, then falls back to AWS_*.
+   *
+   * These are two different providers wearing one set of variable names. The
+   * rolls live in Hetzner Object Storage, while AWS_ACCESS_KEY_ID is a real
+   * IAM key that Route53 needs for DNS — set one pair and the other breaks.
+   * Production hit exactly that: the AWS keys were correct for DNS, and the
+   * harvest died with "No bucket configured" because the storage side had no
+   * credentials it could use.
+   *
+   * The fallback keeps every existing single-provider setup working unchanged;
+   * only a deployment that genuinely uses two providers needs the STORAGE_*
+   * names.
+   */
   s3: {
-    bucket: env.AWS_S3_BUCKET || '',
-    region: env.AWS_REGION || 'us-east-1',
-    prefix: env.AWS_S3_PREFIX || '',
-    credentials: env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY
+    bucket: env.STORAGE_S3_BUCKET || env.AWS_S3_BUCKET || '',
+    region: env.STORAGE_S3_REGION || env.AWS_REGION || 'us-east-1',
+    prefix: env.STORAGE_S3_PREFIX || env.AWS_S3_PREFIX || '',
+    credentials: (env.STORAGE_S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID) && (env.STORAGE_S3_SECRET_ACCESS_KEY || env.AWS_SECRET_ACCESS_KEY)
       ? {
-          accessKeyId: env.AWS_ACCESS_KEY_ID,
-          secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
+          accessKeyId: (env.STORAGE_S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID) as string,
+          secretAccessKey: (env.STORAGE_S3_SECRET_ACCESS_KEY || env.AWS_SECRET_ACCESS_KEY) as string,
         }
       : undefined,
-    endpoint: env.AWS_ENDPOINT || undefined,
-    usePathStyleEndpoint: env.AWS_USE_PATH_STYLE_ENDPOINT ?? Boolean(env.AWS_ENDPOINT),
+    endpoint: env.STORAGE_S3_ENDPOINT || env.AWS_ENDPOINT || undefined,
+    usePathStyleEndpoint: env.AWS_USE_PATH_STYLE_ENDPOINT ?? Boolean(env.STORAGE_S3_ENDPOINT || env.AWS_ENDPOINT),
   },
 
   /**

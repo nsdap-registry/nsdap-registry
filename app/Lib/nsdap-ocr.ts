@@ -114,13 +114,23 @@ export function tesseractPath(): string | null {
  * reports zero available languages and every page comes back empty rather than
  * erroring. Pantry installs the models under the package's own share dir.
  */
+/** Pantry's tessdata dirs, or none when this machine has no Pantry tree. */
+function pantryTessdataDirs(): string[] {
+  try {
+    return [...new Bun.Glob('tesseract-ocr.github.io/*/share/tessdata').scanSync({
+      cwd: projectPath('pantry'),
+      onlyFiles: false,
+    })].map(rel => projectPath(`pantry/${rel}`))
+  }
+  catch {
+    return []
+  }
+}
+
 export function tessdataPrefix(): string | null {
   const candidates = [
     process.env.TESSDATA_PREFIX,
-    ...[...new Bun.Glob('tesseract-ocr.github.io/*/share/tessdata').scanSync({
-      cwd: projectPath('pantry'),
-      onlyFiles: false,
-    })].map(rel => projectPath(`pantry/${rel}`)),
+    ...pantryTessdataDirs(),
   ].filter(Boolean) as string[]
 
   for (const candidate of candidates) {
@@ -140,8 +150,21 @@ export function tessdataPrefix(): string | null {
  * with `NODE_PATH`, not a substitute for the packages being present.
  */
 function libraryPath(): string {
-  const dirs = [...new Bun.Glob('*/*/lib').scanSync({ cwd: projectPath('pantry'), onlyFiles: false })]
-    .map(rel => projectPath(`pantry/${rel}`))
+  // A machine without Pantry is a supported machine: the server installs
+  // tesseract and poppler from apt, and its binaries resolve their own
+  // libraries. `scanSync` THROWS on a missing cwd rather than returning
+  // nothing, so this crashed the sample builder on the box with a bare
+  // `ENOENT: ... open '<project>/pantry'` — a message that says nothing about
+  // OCR, from a function that only needed to contribute no paths.
+  let dirs: string[] = []
+
+  try {
+    dirs = [...new Bun.Glob('*/*/lib').scanSync({ cwd: projectPath('pantry'), onlyFiles: false })]
+      .map(rel => projectPath(`pantry/${rel}`))
+  }
+  catch {
+    dirs = []
+  }
 
   return [...dirs, '/usr/lib'].join(':')
 }
