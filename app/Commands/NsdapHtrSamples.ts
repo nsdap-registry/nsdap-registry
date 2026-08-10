@@ -1,0 +1,273 @@
+import type { CLI } from '@stacksjs/types'
+import { mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+import { log } from '@stacksjs/cli'
+import { ExitCode } from '@stacksjs/types'
+import { downloadRoll } from '../Lib/nara-storage'
+import { htrRoot } from '../Lib/nsdap-htr'
+import {
+  availableLanguages,
+  ocrLanguages,
+  parseTesseractWords,
+  readFieldStrip,
+  renderPage,
+  tesseractPath,
+  tesseractTsv,
+} from '../Lib/nsdap-ocr'
+
+interface SampleOptions {
+  asset?: string
+  pages: number
+  start: number
+  stride: number
+  dpi: number
+  field: string
+  maxConfidence: number
+}
+
+/**
+ * The printed label each croppable field sits beside.
+ *
+ * Taken from OCR of real frames, not from the form descriptions. Roll
+ * A3340-MFOK-Z0082 p300 reads `Name:`, `Geb.-Ort:` and `Ortsgr.` — the
+ * `Vor- und Zuname` wording assumed for this collection appears nowhere on it,
+ * and a pattern built on that assumption matched nothing across every frame
+ * sampled. Trailing punctuation is optional because tesseract keeps the colon
+ * on the label word about half the time.
+ */
+const FIELD_LABELS: Record<string, RegExp> = {
+  name: /^(?:zu)?name[.:;,]*$/i,
+  birth_place: /geb.{0,3}[.\-]?\s*ort/i,
+  profession: /^beruf[.:;,]*$/i,
+}
+
+/**
+ * Queue handwritten field crops for a person to transcribe.
+ *
+ * Turns a harvested roll into `htr_samples` rows: locate the printed label on
+ * each frame, crop the value beside it at high resolution, and store the strip
+ * for `/transcribe`.
+ *
+ * Only the label is machine-read here, and that is the point. The labels are
+ * printed and legible; the values beside them are the cursive nothing can
+ * read, which is exactly why a human is being asked. Cropping from the label's
+ * own box means the strip lands on the value even when the frame is skewed.
+ */
+export default function (cli: CLI) {
+  cli
+    .command('nsdap:htr:samples', 'Queue handwritten field crops for transcription')
+    .option('--asset <id>', 'Harvested asset to sample from')
+    .option('--pages <n>', 'How many pages to sample', { default: 40 })
+    .option('--start <n>', 'First page to sample from', { default: 1 })
+    .option('--stride <n>', 'Sample every Nth page, to spread across the roll', { default: 1 })
+    .option('--dpi <n>', 'Detection DPI. Crops are re-rendered at 600.', { default: 200 })
+    .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
+    .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
+    .example('buddy nsdap:htr:samples --pages 40')
+    .action(async (options: SampleOptions) => {
+      const labelPattern = FIELD_LABELS[options.field]
+
+      if (!labelPattern) {
+        log.error(`Unknown field "${options.field}". Known: ${Object.keys(FIELD_LABELS).join(', ')}`)
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      const tesseract = tesseractPath()
+      if (!tesseract) {
+        log.error('tesseract not found. Run `pantry install`, or apt-get install tesseract-ocr.')
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      const asset = options.asset
+        ? await NaraAsset.find(Number(options.asset))
+        : await NaraAsset.where('extract_status', 'extracted').first()
+          ?? await NaraAsset.first()
+
+      if (!asset) {
+        log.error('No harvested asset. Run `buddy nsdap:harvest` first.')
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      const langs = ocrLanguages(await availableLanguages())
+      const scratch = join(tmpdir(), 'nsdap-htr')
+      const localPdf = join(scratch, `${asset.id}.pdf`)
+      const cropDir = `${htrRoot()}/crops`
+
+      await mkdir(cropDir, { recursive: true })
+
+      log.info(`asset ${asset.id}: ${asset.storage_key}`)
+
+      // Reuse an already-downloaded roll. These are 400MB+ files and tuning the
+      // sampling means running this repeatedly; re-fetching the same bytes each
+      // time cost five minutes per attempt and taught us nothing.
+      const cached = await Bun.file(localPdf).exists() && Bun.file(localPdf).size === asset.bytes
+
+      if (cached)
+        log.info(`  using cached roll at ${localPdf}`)
+      else
+        await downloadRoll(asset.storage_key, localPdf, asset.bytes)
+
+      let queued = 0
+      let noLabel = 0
+      let machineReadable = 0
+      let renderFailed = 0
+      let cropFailed = 0
+      let duplicate = 0
+
+      try {
+        // Sampled from `start` and strided, because the first frames of every
+        // roll are leaders and targets with no card on them at all: a run over
+        // pages 1-12 found twelve leaders and queued nothing. Striding also
+        // spreads the sample across different hands rather than taking a run of
+        // consecutive cards written by one clerk.
+        const start = Math.max(1, Number(options.start))
+        const stride = Math.max(1, Number(options.stride))
+
+        for (let i = 0; i < Number(options.pages); i++) {
+          const page = start + i * stride
+          const detectPng = join(scratch, `detect-${page}.png`)
+
+          if (!await renderPage(localPdf, page, detectPng, Number(options.dpi))) {
+            renderFailed++
+            continue
+          }
+
+          const result = await tesseractTsv(detectPng, langs, '4')
+          const pngBytes = Bun.file(detectPng).size
+          await rm(detectPng, { force: true })
+
+          // A failing tesseract writes nothing to stdout, which is byte for byte
+          // what a blank frame produces. Counting that as "no label found" is
+          // how six pages reported as empty leaders while the real cause — a
+          // Pantry library the spawn could not load — was never printed.
+          if (!result || result.error) {
+            log.error(`tesseract failed on page ${page} (-l ${langs})`)
+            log.error(result?.error.split('\n').slice(0, 4).join('\n') ?? 'tesseract binary not found')
+            await log.flush()
+            process.exit(ExitCode.FatalError)
+          }
+
+          const tsv = result.tsv
+
+          const label = parseTesseractWords(tsv).find(word => labelPattern.test(word.text))
+
+          if (!label) {
+            noLabel++
+
+            // Show what the page actually held the first time detection fails.
+            // A bare count cannot distinguish "this frame is a blank leader"
+            // from "the label is there and the pattern is wrong", and those
+            // need opposite fixes.
+            if (noLabel === 1) {
+              const seen = parseTesseractWords(tsv).filter(w => w.text.length > 2).slice(0, 24)
+              log.info(`  p${page}: no "${options.field}" label. Rendered ${(pngBytes / 1024).toFixed(0)}KB PNG, -l ${langs}.`)
+              log.info(`  OCR saw ${seen.length} words:`)
+              log.info(`    ${seen.map(w => w.text).join(' ') || '(nothing — blank or unreadable frame)'}`)
+            }
+
+            continue
+          }
+
+          const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
+          const cropPath = `${htrRoot()}/${cropKey}`
+
+          const strip = await readFieldStrip(localPdf, page, label, {
+            detectDpi: Number(options.dpi),
+            readDpi: 600,
+            widthFactor: 8,
+            outPath: cropPath,
+          })
+
+          if (!strip.ok) {
+            cropFailed++
+
+            if (cropFailed === 1)
+              log.warn(`  p${page}: ${strip.reason} (x=${strip.geometry.x} y=${strip.geometry.y} w=${strip.geometry.w} h=${strip.geometry.h})`)
+
+            continue
+          }
+
+          if (!(await Bun.file(cropPath).exists())) {
+            // Counted, never silent. Three frames on the first broad scan found
+            // their label and then disappeared here, which looked identical to
+            // "no cards on this roll" in the summary.
+            cropFailed++
+
+            if (cropFailed === 1)
+              log.warn(`  p${page}: label found at x=${label.left} y=${label.top}, but no crop reached ${cropPath}`)
+
+            continue
+          }
+
+          // Only ask a person to read what a machine cannot. Many frames on
+          // these rolls carry typewritten values that tesseract reads cleanly
+          // (`Name: Zimmer Erhard` at 88% on p300); queuing those would spend
+          // the one irreplaceable resource here — human reading time — on text
+          // already in the database. Low confidence is the signal for cursive.
+          const confidence = strip.confidence
+
+          if (confidence >= Number(options.maxConfidence)) {
+            machineReadable++
+            await rm(cropPath, { force: true })
+            continue
+          }
+
+          // The page row may not exist yet if extract has not run this far;
+          // a sample without it is still trainable, it just carries a weaker
+          // citation, so it is linked when available rather than required.
+          const pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
+
+          const existing = await HtrSample.where('crop_key', cropKey).first()
+
+          if (existing) {
+            duplicate++
+            continue
+          }
+
+          await HtrSample.create({
+            nara_page_id: pageRow?.id ?? null,
+            field: options.field,
+            crop_key: cropKey,
+            machine_guess: strip.text || null,
+            status: 'pending',
+          })
+
+          queued++
+
+          if (queued % 10 === 0)
+            log.info(`  queued ${queued}`)
+        }
+      }
+      finally {
+        // The roll is intentionally left in scratch for the next run; see the
+        // cache check above. It lives in tmpdir and is reclaimed by the OS.
+      }
+
+      log.info('')
+      log.info(`  queued          ${queued}`)
+      log.info(`  no label found  ${noLabel} (leaders and blank frames have none)`)
+      log.info(`  machine-read    ${machineReadable} (typed values, already readable — not queued)`)
+      log.info(`  render failed   ${renderFailed}`)
+      log.info(`  crop failed     ${cropFailed}`)
+      log.info(`  already queued  ${duplicate}`)
+
+      // Zero queued is not success. Saying "open /transcribe" after finding
+      // nothing sends someone to an empty screen and hides the real result.
+      if (queued === 0) {
+        log.warn('Nothing was queued. The frames sampled carried no readable field label.')
+        log.info('Roll leaders sit at the start of every roll — try --start 200 --stride 5.')
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      log.success('Open /transcribe to start reading them.')
+
+      await log.flush()
+      process.exit(ExitCode.Success)
+    })
+}
