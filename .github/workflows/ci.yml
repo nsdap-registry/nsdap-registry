@@ -190,6 +190,27 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # The Hetzner deploy authenticates over SSH, and a fresh runner has no
+      # keys at all — every deploy job failed with "SSH public key not found
+      # at /home/runner/.ssh/id_ed25519.pub" before this existed. The public
+      # half is written too: the deploy reads it to register the key with the
+      # host, so a private key alone is not enough.
+      - name: Set up SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "SSH_PRIVATE_KEY is not set; the deploy cannot reach the host." >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_PUBLIC_KEY" > ~/.ssh/id_ed25519.pub
+          chmod 700 ~/.ssh
+          chmod 600 ~/.ssh/id_ed25519
+          chmod 644 ~/.ssh/id_ed25519.pub
+          ssh-keyscan -H "${DEPLOY_HOST:-178.105.248.188}" >> ~/.ssh/known_hosts 2>/dev/null || true
       - name: Deploy
         if: steps.aws-credentials.outputs.available == 'true'
         env:
@@ -243,6 +264,27 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # The Hetzner deploy authenticates over SSH, and a fresh runner has no
+      # keys at all — every deploy job failed with "SSH public key not found
+      # at /home/runner/.ssh/id_ed25519.pub" before this existed. The public
+      # half is written too: the deploy reads it to register the key with the
+      # host, so a private key alone is not enough.
+      - name: Set up SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "SSH_PRIVATE_KEY is not set; the deploy cannot reach the host." >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_PUBLIC_KEY" > ~/.ssh/id_ed25519.pub
+          chmod 700 ~/.ssh
+          chmod 600 ~/.ssh/id_ed25519
+          chmod 644 ~/.ssh/id_ed25519.pub
+          ssh-keyscan -H "${DEPLOY_HOST:-178.105.248.188}" >> ~/.ssh/known_hosts 2>/dev/null || true
       - name: Deploy
         if: steps.aws-credentials.outputs.available == 'true'
         env:
@@ -290,6 +332,27 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # The Hetzner deploy authenticates over SSH, and a fresh runner has no
+      # keys at all — every deploy job failed with "SSH public key not found
+      # at /home/runner/.ssh/id_ed25519.pub" before this existed. The public
+      # half is written too: the deploy reads it to register the key with the
+      # host, so a private key alone is not enough.
+      - name: Set up SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "SSH_PRIVATE_KEY is not set; the deploy cannot reach the host." >&2
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_PUBLIC_KEY" > ~/.ssh/id_ed25519.pub
+          chmod 700 ~/.ssh
+          chmod 600 ~/.ssh/id_ed25519
+          chmod 644 ~/.ssh/id_ed25519.pub
+          ssh-keyscan -H "${DEPLOY_HOST:-178.105.248.188}" >> ~/.ssh/known_hosts 2>/dev/null || true
       - name: Deploy
         if: steps.aws-credentials.outputs.available == 'true'
         env:
