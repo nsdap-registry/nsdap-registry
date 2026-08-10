@@ -33,4 +33,5 @@ export default {
   'nsdap:extract': 'NsdapExtract',
   'nsdap:index': 'NsdapIndex',
   'nsdap:seed': 'NsdapSeed',
+  'nsdap:storage:setup': 'NsdapStorage',
 } satisfies CommandRegistry
