@@ -288,7 +288,7 @@ export async function renderPage(pdfPath: string, page: number, outPath: string,
   // `-0003.png`, not `-3.png`. Guessing the width silently produced nothing, so
   // the produced file is found by globbing the prefix instead.
   const prefix = outPath.replace(/\.png$/, '')
-  const { ok } = await run([
+  const { ok, stderr } = await run([
     renderer.path,
     '-png',
     '-gray',
@@ -339,6 +339,36 @@ export interface OcrWord {
   height: number
 }
 
+/**
+ * Run Tesseract over an image and return its TSV, with word boxes.
+ *
+ * Goes through `run()` so the spawn carries `DYLD_FALLBACK_LIBRARY_PATH` and
+ * `TESSDATA_PREFIX`. A caller that spawns the binary directly gets a Pantry
+ * tesseract that aborts on a missing `libgif.dylib` and writes nothing to
+ * stdout — indistinguishable from a blank page, which is how six frames were
+ * once reported as empty film when the binary was simply crashing.
+ *
+ * Returns null when the run fails, so callers can tell "the tool broke" from
+ * "the page held no text". The stderr is surfaced rather than swallowed.
+ */
+export async function tesseractTsv(
+  imagePath: string,
+  languages: string,
+  psm = '4',
+): Promise<{ tsv: string, error: string } | null> {
+  const tesseract = tesseractPath()
+
+  if (!tesseract)
+    return null
+
+  const { ok, stdout, stderr } = await run([tesseract, imagePath, 'stdout', '-l', languages, '--psm', psm, 'tsv'])
+
+  if (!ok)
+    return { tsv: '', error: stderr.trim() || 'tesseract failed with no stderr' }
+
+  return { tsv: stdout, error: '' }
+}
+
 /** Words with their boxes. The plain text parser throws the geometry away. */
 export function parseTesseractWords(tsv: string): OcrWord[] {
   const out: OcrWord[] = []
@@ -367,6 +397,22 @@ export function parseTesseractWords(tsv: string): OcrWord[] {
 }
 
 /**
+ * The outcome of cropping one field off a page.
+ *
+ * Always an object, never null: a bare null could not say whether the renderer
+ * was missing, the crop landed off the page, or the region held no text, and
+ * those need different fixes. `path` is where the crop was left on disk.
+ */
+export interface StripResult {
+  ok: boolean
+  text: string
+  confidence: number
+  path: string | null
+  reason: string
+  geometry: { x: number, y: number, w: number, h: number }
+}
+
+/**
  * Re-read one field at high resolution, cropped to its own strip.
  *
  * Whole-page OCR has to pick one segmentation for a page holding Fraktur
@@ -389,25 +435,31 @@ export async function readFieldStrip(
   page: number,
   label: OcrWord,
   options: { detectDpi: number, readDpi?: number, widthFactor?: number, outPath: string },
-): Promise<{ text: string, confidence: number } | null> {
+): Promise<StripResult> {
+  const fail = (reason: string, geometry = { x: 0, y: 0, w: 0, h: 0 }): StripResult =>
+    ({ ok: false, text: '', confidence: 0, path: null, reason, geometry })
+
   const renderer = await findRenderer()
+
   if (renderer?.kind !== 'pdftoppm')
-    return null
+    return fail('no pdftoppm renderer available')
 
   const readDpi = options.readDpi ?? 600
   const scale = readDpi / options.detectDpi
 
-  // The value sits to the right of its label on both forms. Pad above and
-  // below because ascenders and descenders on handwriting overflow the
-  // label's own line height.
-  const pad = Math.round(label.height * 0.6 * scale)
+  // The value sits to the right of its label on both forms. Pad generously
+  // above and below: the geometry is derived from a printed label, and German
+  // cursive runs far taller than it. At 0.6x the label height the first real
+  // crops came back with every ascender sliced off — an `f` or a capital `S`
+  // lost its top, which is exactly the part that distinguishes it.
+  const pad = Math.round(label.height * 1.3 * scale)
   const x = Math.round((label.left + label.width) * scale)
   const y = Math.max(0, Math.round(label.top * scale) - pad)
   const w = Math.round(label.width * (options.widthFactor ?? 6) * scale)
   const h = Math.round(label.height * scale) + pad * 2
 
   const prefix = options.outPath.replace(/\.png$/, '')
-  const { ok } = await run([
+  const { ok, stderr } = await run([
     renderer.path,
     '-png',
     '-gray',
@@ -429,8 +481,10 @@ export async function readFieldStrip(
     prefix,
   ])
 
+  const geometry = { x, y, w, h }
+
   if (!ok)
-    return null
+    return fail(`pdftoppm failed: ${stderr.trim().split('\n')[0] || 'no stderr'}`, geometry)
 
   const dir = prefix.slice(0, prefix.lastIndexOf('/')) || '.'
   const base = prefix.slice(prefix.lastIndexOf('/') + 1)
@@ -440,20 +494,34 @@ export async function readFieldStrip(
     strip = `${dir}/${rel}`
 
   if (!strip)
-    return null
+    return fail('pdftoppm wrote no file; the crop region is likely outside the page', geometry)
+
+  // Move the crop to the caller's `outPath`. pdftoppm always appends its own
+  // zero-padded page suffix (`-0300.png`), so without this the file the caller
+  // was promised never exists. This function used to delete the crop outright
+  // after reading it, which made it useless for building a transcription queue:
+  // nine frames found their label and then silently produced nothing.
+  if (strip !== options.outPath) {
+    await Bun.write(options.outPath, Bun.file(strip))
+    await Bun.file(strip).delete().catch(() => {})
+    strip = options.outPath
+  }
 
   // psm 7 reads the crop as a single text line, which is what a field is.
   const tesseract = tesseractPath()
-  if (!tesseract)
-    return null
 
+  if (!tesseract)
+    return fail('tesseract not found', geometry)
+
+  // The crop is deliberately kept. It is the image a person is shown at
+  // /transcribe and the image a model is later trained on; reading it and
+  // throwing it away would mean re-rendering every strip twice.
   const res = await run([tesseract, strip, 'stdout', '-l', 'deu', '--psm', '7', 'tsv'])
-  await Bun.file(strip).delete().catch(() => {})
 
   if (!res.ok)
-    return null
+    return { ok: true, ...parseTesseractTsv(''), path: strip, reason: 'tesseract failed to read the crop', geometry }
 
-  return parseTesseractTsv(res.stdout)
+  return { ok: true, ...parseTesseractTsv(res.stdout), path: strip, reason: '', geometry }
 }
 
 export function parseTesseractTsv(tsv: string): { text: string, confidence: number } {
