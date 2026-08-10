@@ -125,3 +125,22 @@ registry:
     back: Zurück zum Eintrag
     missing: Es wurde kein Eintrag übergeben, es gibt also nichts zu melden. Öffnen Sie zuerst einen Eintrag und nutzen Sie dort den Melde-Link.
     privacy: Ihre Meldung wird beim Eintrag gespeichert. Eine Meldung überschreibt die Lesung nie; der Eintrag gilt als beanstandet, bis ihn jemand am Quellscan überprüft hat.
+  transcribe:
+    meta:
+      title: Karten transkribieren - NSDAP Registry
+      description: Handschriftliche Kartenfelder lesen, damit ein Modell diese Handschrift lernen kann.
+    title: Kartenfeld transkribieren
+    lead: Dies sind handschriftliche Felder, die keine OCR lesen kann. Ihre Eingabe wird zur Referenz, mit der ein Erkennungsmodell trainiert wird. Schreiben Sie daher, was auf der Karte steht, nicht, was vermutlich gemeint ist.
+    field: Feld
+    source: Quelle
+    input: Was steht dort?
+    input_help: Genau wie geschrieben, mit Umlauten, Namenszusätzen wie "von" und ungewöhnlichen Schreibweisen. Nichts glätten oder ausschreiben.
+    save: Speichern und weiter
+    illegible: Nicht lesbar
+    skip: Vorerst überspringen
+    remaining: Verbleibend
+    done: Gespeichert
+    shortcuts: Enter speichert und lädt die nächste Karte. "Nicht lesbar" ist eine gültige Antwort und nützlicher als eine Vermutung.
+    empty:
+      title: Nichts zu transkribieren
+      lead: Keine offenen Aufgaben. Führen Sie den Sample-Builder auf einer geladenen Ortsgruppenkartei-Rolle aus, um weitere einzureihen.

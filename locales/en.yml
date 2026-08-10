@@ -125,3 +125,22 @@ registry:
     back: Back to the record
     missing: No record was given, so there is nothing to report on. Open a record first and use the report link there.
     privacy: Your report is stored with the record. The reading is never overwritten by a report; the entry is marked as disputed until someone checks it against the source scan.
+  transcribe:
+    meta:
+      title: Transcribe cards - NSDAP Registry
+      description: Read handwritten card fields so a model can learn this hand.
+    title: Transcribe a card field
+    lead: These are handwritten fields no OCR engine can read. What you type here becomes the ground truth a recognition model is trained on, so type what the card shows, not what it probably means.
+    field: Field
+    source: Source
+    input: What does it say?
+    input_help: Exactly as written, including umlauts, particles like "von", and unusual spellings. Do not tidy or expand anything.
+    save: Save and next
+    illegible: Cannot read it
+    skip: Skip for now
+    remaining: Remaining
+    done: Saved
+    shortcuts: Enter saves and loads the next card. "Cannot read it" is a real answer and more useful than a guess.
+    empty:
+      title: Nothing to transcribe
+      lead: No pending samples. Run the sample builder against a harvested Ortsgruppenkartei roll to queue more.
