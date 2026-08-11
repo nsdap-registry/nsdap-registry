@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.0.0",
   "private": true,
-  "description": "Search NARA-released NSDAP Zentralkartei membership records \u2014 War dein Opa ein Nazi?",
+  "description": "Search NARA-released NSDAP Zentralkartei membership records — War dein Opa ein Nazi?",
   "author": "your-name <your-email>",
   "contributors": [
     "Chris Breuer <chris@stacksjs.org>"
@@ -90,5 +90,8 @@
       }
     },
     "commit-msg": "bun x gitlint --edit .git/COMMIT_EDITMSG"
+  },
+  "overrides": {
+    "@stacksjs/ts-cloud": "0.7.111"
   }
 }
