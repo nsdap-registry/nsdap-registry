@@ -144,3 +144,23 @@ registry:
     empty:
       title: Nothing to transcribe
       lead: No pending samples. Run the sample builder against a harvested Ortsgruppenkartei roll to queue more.
+  review:
+    meta:
+      title: Review OCR readings - NSDAP Registry
+      description: Check what the engine read and correct it.
+    title: Review a reading
+    lead: Every reading here was produced by a machine. Compare it against the image and correct anything that is wrong — a correction is worth more than a fresh guess, because it tells the model where it failed.
+    machine: What the engine read
+    machine_empty: The engine returned nothing for this field.
+    yours: Your correction
+    status: Status
+    source: Source
+    position: Record
+    save: Save correction
+    next: Next
+    prev: Previous
+    flag: Mark illegible
+    help: Leave it unchanged if the reading is already right. Marking illegible is a real answer and more useful than a guess.
+    empty:
+      title: Nothing to review
+      lead: No readings yet. Run the sample builder or the extractor first.

@@ -144,3 +144,23 @@ registry:
     empty:
       title: Nichts zu transkribieren
       lead: Keine offenen Aufgaben. Führen Sie den Sample-Builder auf einer geladenen Ortsgruppenkartei-Rolle aus, um weitere einzureihen.
+  review:
+    meta:
+      title: OCR-Lesungen prüfen - NSDAP Registry
+      description: Prüfen, was die Erkennung gelesen hat, und korrigieren.
+    title: Lesung prüfen
+    lead: Jede Lesung hier stammt von einer Maschine. Vergleichen Sie sie mit dem Bild und korrigieren Sie, was falsch ist — eine Korrektur ist wertvoller als eine neue Vermutung, weil sie zeigt, wo die Erkennung scheitert.
+    machine: Was die Erkennung gelesen hat
+    machine_empty: Die Erkennung hat für dieses Feld nichts geliefert.
+    yours: Ihre Korrektur
+    status: Status
+    source: Quelle
+    position: Eintrag
+    save: Korrektur speichern
+    next: Weiter
+    prev: Zurück
+    flag: Als unlesbar markieren
+    help: Unverändert lassen, wenn die Lesung bereits stimmt. „Unlesbar“ ist eine gültige Antwort und nützlicher als eine Vermutung.
+    empty:
+      title: Nichts zu prüfen
+      lead: Noch keine Lesungen. Führen Sie zuerst den Sample-Builder oder die Extraktion aus.

@@ -1,0 +1,180 @@
+<script server>
+const pageTitle = t('registry.review.meta.title')
+const pageDescription = t('registry.review.meta.description')
+const title = t('registry.review.title')
+const lead = t('registry.review.lead')
+const machineLabel = t('registry.review.machine')
+const machineEmpty = t('registry.review.machine_empty')
+const yoursLabel = t('registry.review.yours')
+const statusLabel = t('registry.review.status')
+const sourceLabel = t('registry.review.source')
+const positionLabel = t('registry.review.position')
+const saveLabel = t('registry.review.save')
+const nextLabel = t('registry.review.next')
+const prevLabel = t('registry.review.prev')
+const flagLabel = t('registry.review.flag')
+const helpText = t('registry.review.help')
+const emptyTitle = t('registry.review.empty.title')
+const emptyLead = t('registry.review.empty.lead')
+
+/*
+ * Review one reading at a time, addressed by index.
+ *
+ * One record rather than a table because stx does not carry arrays out of this
+ * block — a mapped list fails server-side with "not iterable" — and because a
+ * grid of readings invites skimming down a column. This screen exists to catch
+ * the readings that are subtly wrong, which is exactly what skimming misses.
+ *
+ * Saving is a GET on this page's own URL, the same as /transcribe: routes/
+ * registers in the API process, which on a shared host belongs to another
+ * project entirely and answers 502.
+ */
+let sample = null
+let total = 0
+let sourceRef = ''
+
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
+const index = Math.max(0, Number(search.get('i') ?? '0') || 0)
+const saveId = search.get('save') ?? ''
+const saveStatus = search.get('status') ?? ''
+const saveText = (search.get('text') ?? '').trim()
+
+try {
+  if (saveId && saveStatus) {
+    const target = await HtrSample.where('uuid', saveId).first()
+
+    // A correction that is blank is not a correction. Refusing it keeps an
+    // empty string out of the training data, where nothing downstream could
+    // tell it apart from a real reading of a blank field.
+    if (target && !(saveStatus === 'done' && !saveText)) {
+      await target.update({
+        transcription: saveStatus === 'done' ? saveText : null,
+        status: saveStatus,
+        transcribed_at: new Date().toISOString(),
+      })
+    }
+  }
+
+  total = await HtrSample.count()
+
+  // `skip` rather than an array read: only one row is ever needed, and pulling
+  // the whole table to index into it would not survive this block anyway.
+  const rows = await HtrSample.orderBy('id', 'asc').limit(1).offset(index).get()
+  sample = toAttrs(Array.isArray(rows) ? rows[0] : rows)
+
+  if (sample?.nara_page_id) {
+    const page = toAttrs(await NaraPage.find(sample.nara_page_id))
+    const asset = page ? toAttrs(await NaraAsset.find(page.nara_asset_id)) : null
+    const roll = asset ? toAttrs(await NaraRoll.find(asset.nara_roll_id)) : null
+
+    if (roll && page)
+      sourceRef = `A3340-${roll.collection}-${roll.roll_label} · p${page.page_number}`
+  }
+}
+catch (error) {
+  // Logged rather than swallowed: an empty state and an outage look identical
+  // to whoever is reading this screen, and that ambiguity has cost real time
+  // on this project already.
+  console.error('[review] could not load a reading:', error)
+  sample = null
+}
+
+const sampleId = sample?.uuid ?? ''
+const sampleField = sample?.field ?? ''
+const sampleStatus = sample?.status ?? ''
+const machineGuess = sample?.machine_guess ?? ''
+const machineText = machineGuess || machineEmpty
+const currentText = sample?.transcription ?? machineGuess ?? ''
+const cropSrc = sample?.crop_key ? `/htr/crops/${String(sample.crop_key).split('/').pop()}` : ''
+
+// Source falls back to the crop key. A sample whose page row does not exist yet
+// still has to be traceable to a frame, or a correction cannot be checked.
+const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() || ''
+const positionText = `${Math.min(index + 1, total)} / ${total}`
+const prevHref = `/review?i=${Math.max(0, index - 1)}`
+const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
+</script>
+
+@extends('layouts/registry')
+
+@section('title')
+{{ pageTitle }}
+@endsection
+
+@section('description')
+{{ pageDescription }}
+@endsection
+
+@section('content')
+  <div class="mx-auto px-5 py-10 max-w-3xl w-full">
+    <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
+    <p class="mt-3 max-w-[62ch] leading-relaxed text-sm text-stone-600">{{ lead }}</p>
+
+    @if (!sample)
+      <div class="mt-10 p-6 bg-[#fffdf8] border border-stone-900/10 rounded-lg">
+        <strong class="block font-serif text-stone-900 text-xl">{{ emptyTitle }}</strong>
+        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ emptyLead }}</p>
+      </div>
+    @else
+      <div class="mt-8 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg">
+        <header class="flex flex-wrap gap-3 items-baseline justify-between mb-4 pb-3 border-b border-stone-900/10">
+          <span class="font-bold font-mono text-[0.68rem] text-stone-900 tracking-widest uppercase">
+            {{ sampleField }} · {{ statusLabel }}: {{ sampleStatus }}
+          </span>
+          <span class="font-mono text-[0.72rem] text-stone-500">{{ positionLabel }} {{ positionText }}</span>
+        </header>
+
+        <!-- The image first and large: the reading is judged against it, not
+             against how plausible the text looks on its own. -->
+        <img
+          class="w-full bg-white border border-stone-900/10 rounded"
+          src="{{ cropSrc }}"
+          alt="{{ sampleField }}"
+          width="1200"
+          height="210"
+        >
+
+        <p class="mt-4 font-bold font-mono text-[0.68rem] text-stone-500 tracking-widest uppercase">{{ machineLabel }}</p>
+        <p class="mt-1 px-3 py-2 font-mono text-base text-stone-900 bg-white border border-stone-900/10 rounded">{{ machineText }}</p>
+
+        <form class="grid gap-2 mt-5" method="get" action="/review">
+          <input type="hidden" name="save" value="{{ sampleId }}">
+          <input type="hidden" name="i" value="{{ index }}">
+          <label class="font-semibold text-sm text-stone-900" for="text">{{ yoursLabel }}</label>
+          <!-- Pre-filled with the current reading so a correction is an edit
+               rather than a re-typing, and an already-correct reading can be
+               confirmed with one key. -->
+          <input
+            class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="text"
+            name="text"
+            type="text"
+            value="{{ currentText }}"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            autofocus
+          >
+
+          <div class="flex flex-wrap gap-3 mt-3">
+            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit" name="status" value="done">
+              {{ saveLabel }}
+            </button>
+            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" type="submit" name="status" value="illegible">
+              {{ flagLabel }}
+            </button>
+          </div>
+        </form>
+
+        <nav class="flex gap-3 justify-between mt-5 pt-3 border-t border-stone-900/10">
+          <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ prevHref }}">← {{ prevLabel }}</a>
+          <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ nextHref }}">{{ nextLabel }} →</a>
+        </nav>
+
+        <p class="mt-4 leading-relaxed text-[0.72rem] text-stone-500">{{ helpText }}</p>
+      </div>
+
+      <p class="mt-4 font-mono text-[0.72rem] text-stone-500">{{ sourceLabel }}: {{ sourceText }}</p>
+    @endif
+  </div>
+@endsection
