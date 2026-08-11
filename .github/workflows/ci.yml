@@ -142,8 +142,20 @@ jobs:
       - name: Release Check
         id: check_release
         run: |
-          if git log --format=%B -n 1 "${{ github.event.after }}" | grep -qi 'release'; then
+          # Subject line only, and an anchored pattern.
+          #
+          # This used to grep the whole message body for "release" anywhere,
+          # case-insensitively, so a commit that merely mentioned the word —
+          # "state that has to survive a release" — set the flag and silently
+          # skipped deploy-prod. The push looked green and nothing shipped.
+          #
+          # What it is actually trying to detect is a release commit: a version
+          # bump made by the release tooling, which publishes rather than
+          # deploys. Those have a predictable subject.
+          subject="$(git log --format=%s -n 1 "${{ github.event.after }}")"
+          if printf '%s' "$subject" | grep -qiE '^(chore\(release\)|release)[:(]|^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "contains_release=1" >> "$GITHUB_OUTPUT"
+            echo "Release commit detected: $subject"
           else
             echo "contains_release=0" >> "$GITHUB_OUTPUT"
           fi
@@ -290,7 +302,21 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        run: bun buddy deploy staging --yes
+        run: |
+          # These environments do not exist yet, and a job that fails on every
+          # push trains everyone to ignore a red pipeline — which is how the
+          # genuinely broken deploy-prod sat unnoticed.
+          #
+          # Opt in by setting the repository variable DEPLOY_STAGING=1 (and the
+          # environment's own secrets). Until then this skips loudly and
+          # succeeds. When it is set, the deploy runs unattended with no
+          # further edit here: ts-cloud provisions the box, the shared paths
+          # and the systemd unit on first run exactly as production did.
+          if [ "${{ vars.DEPLOY_STAGING }}" != "1" ]; then
+            echo "staging is not configured yet — set the repository variable DEPLOY_STAGING=1 to enable it."
+            exit 0
+          fi
+          bun buddy deploy staging --yes
 
   deploy-dev:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main')
@@ -358,7 +384,21 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        run: bun buddy deploy development --yes
+        run: |
+          # These environments do not exist yet, and a job that fails on every
+          # push trains everyone to ignore a red pipeline — which is how the
+          # genuinely broken deploy-prod sat unnoticed.
+          #
+          # Opt in by setting the repository variable DEPLOY_DEVELOPMENT=1 (and the
+          # environment's own secrets). Until then this skips loudly and
+          # succeeds. When it is set, the deploy runs unattended with no
+          # further edit here: ts-cloud provisions the box, the shared paths
+          # and the systemd unit on first run exactly as production did.
+          if [ "${{ vars.DEPLOY_DEVELOPMENT }}" != "1" ]; then
+            echo "development is not configured yet — set the repository variable DEPLOY_DEVELOPMENT=1 to enable it."
+            exit 0
+          fi
+          bun buddy deploy development --yes
 
   publish-commit:
     if: github.event_name == 'pull_request'
