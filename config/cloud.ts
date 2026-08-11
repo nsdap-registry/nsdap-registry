@@ -138,6 +138,28 @@ export const tsCloud: TsCloudConfig = {
       domain: 'nsdap.stacksjs.com',
       start: 'bun storage/framework/runtime/production/serve.js',
       port: 3120,
+      /*
+       * State the app writes and must keep across releases.
+       *
+       * A release is a fresh tarball, so anything not listed here starts empty
+       * every deploy. That is exactly what happened: the catalog of 5,443
+       * rolls, the harvest records and the queued crops all lived in a release
+       * directory, and each deploy replaced them with an empty database and an
+       * empty crops folder while the site kept serving. It had to be repaired
+       * by hand after three separate deploys before this was declared.
+       *
+       * - database/stacks.sqlite  the registry itself: rolls, assets, pages,
+       *   samples and every transcription a person has typed
+       * - public/htr/crops        the field images /transcribe and /review
+       *   display; re-rendering them means re-downloading 400MB rolls
+       * - storage/htr             the HTR venv and models, which are multiple
+       *   GB of machine-specific binaries and must never ship in a tarball
+       */
+      sharedPaths: [
+        'database/stacks.sqlite',
+        'public/htr/crops',
+        'storage/htr',
+      ],
       preStart: [
         LINK_ENV_KEYS,
         ENSURE_INSTALL_BUN,
