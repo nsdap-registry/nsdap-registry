@@ -91,6 +91,8 @@ const cropSrc = sample?.crop_key ? `/htr/crops/${String(sample.crop_key).split('
 // still has to be traceable to a frame, or a correction cannot be checked.
 const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() || ''
 const positionText = `${Math.min(index + 1, total)} / ${total}`
+const noteLabel = t('registry.notes.title')
+const noteHref = `/notes?about=${encodeURIComponent(String(sample?.crop_key ?? ''))}`
 const prevHref = `/review?i=${Math.max(0, index - 1)}`
 const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
 </script>
@@ -125,7 +127,7 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
         </header>
 
         <!-- The image first and large: the reading is judged against it, not
-             against how plausible the text looks on its own. -->
+            against how plausible the text looks on its own. -->
         <img
           class="w-full bg-white border border-stone-900/10 rounded"
           src="{{ cropSrc }}"
@@ -142,8 +144,8 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
           <input type="hidden" name="i" value="{{ index }}">
           <label class="font-semibold text-sm text-stone-900" for="text">{{ yoursLabel }}</label>
           <!-- Pre-filled with the current reading so a correction is an edit
-               rather than a re-typing, and an already-correct reading can be
-               confirmed with one key. -->
+              rather than a re-typing, and an already-correct reading can be
+              confirmed with one key. -->
           <input
             class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
             id="text"
@@ -166,8 +168,11 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
           </div>
         </form>
 
-        <nav class="flex gap-3 justify-between mt-5 pt-3 border-t border-stone-900/10">
+        <nav class="flex flex-wrap gap-3 justify-between mt-5 pt-3 border-stone-900/10 border-t">
           <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ prevHref }}">← {{ prevLabel }}</a>
+          <!-- Prefilled with this crop, so noting a problem with what you are
+              looking at does not mean copying an identifier by hand. -->
+          <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ noteHref }}">{{ noteLabel }}</a>
           <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ nextHref }}">{{ nextLabel }} →</a>
         </nav>
 

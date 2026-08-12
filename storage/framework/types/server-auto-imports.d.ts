@@ -63,6 +63,7 @@ declare global {
   const HtrField: typeof import('../../../app/Models/HtrField')['default']
   const HtrSample: typeof import('../../../app/Models/HtrSample')['default']
   const NsdapDispute: typeof import('../../../app/Models/NsdapDispute')['default']
+  const HtrNote: typeof import('../../../app/Models/HtrNote')['default']
   const NsdapMember: typeof import('../../../app/Models/NsdapMember')['default']
   const NaraPage: typeof import('../../../app/Models/NaraPage')['default']
   const Tag: typeof import('../defaults/app/Models/Tag')['default']

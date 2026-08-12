@@ -1,0 +1,166 @@
+<script server>
+const pageTitle = t('registry.notes.meta.title')
+const pageDescription = t('registry.notes.meta.description')
+const title = t('registry.notes.title')
+const lead = t('registry.notes.lead')
+const openList = t('registry.notes.open_list')
+const noneYet = t('registry.notes.none_yet')
+const kindLabel = t('registry.notes.kind')
+const kindHelp = t('registry.notes.kind_help')
+const bodyLabel = t('registry.notes.body')
+const bodyHelp = t('registry.notes.body_help')
+const targetLabel = t('registry.notes.target')
+const targetHelp = t('registry.notes.target_help')
+const addLabel = t('registry.notes.add')
+const resolveLabel = t('registry.notes.resolve')
+const kindLabelText = t('registry.notes.kind_label')
+const kindCrop = t('registry.notes.kind_crop')
+const kindMisread = t('registry.notes.kind_misread')
+const kindConfirm = t('registry.notes.kind_confirm')
+const kindOther = t('registry.notes.kind_other')
+const statusOpen = t('registry.notes.status_open')
+const statusApplied = t('registry.notes.status_applied')
+
+/*
+ * Operator observations that make the pipeline smarter.
+ *
+ * Separate from /review deliberately. A correction there fixes one card; a note
+ * here describes how the machine is reading, which is the thing that scales —
+ * "this roll prints Mitgl.-Nr., not a bare Nr." governs thousands of frames and
+ * was, until this page existed, only communicable by telling whoever was
+ * editing the parser.
+ *
+ * Notes are evidence, not edits. Nothing here changes a pattern or a crop box
+ * automatically: adjusting a regex that governs 3,168 rolls on a single frame's
+ * evidence is exactly the mistake that made the membership label wrong for
+ * months. They are collected, kept, and acted on deliberately.
+ *
+ * Saving is a GET on this page's own URL, as everywhere else here: routes/
+ * registers in the API process, which on a shared host belongs to a different
+ * project and answers 502.
+ */
+let rowsHtml = ''
+let noteCount = 0
+
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
+const addKind = (search.get('kind') ?? '').trim().slice(0, 32)
+const addBody = (search.get('body') ?? '').trim().slice(0, 2000)
+const addTarget = (search.get('target') ?? '').trim().slice(0, 200)
+const resolveId = (search.get('resolve') ?? '').trim()
+
+const escape = value => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+
+const KIND_NAMES = {
+  label_variant: kindLabelText,
+  crop_geometry: kindCrop,
+  misreading: kindMisread,
+  confirmation: kindConfirm,
+  other: kindOther,
+}
+
+try {
+  if (resolveId) {
+    const target = await HtrNote.where('uuid', resolveId).first()
+
+    if (target)
+      await target.update({ status: 'applied' })
+  }
+
+  if (addKind && addBody)
+    await HtrNote.create({ kind: addKind, body: addBody, target: addTarget, status: 'open' })
+
+  const notes = await HtrNote.orderBy('id', 'desc').limit(50).get()
+  const list = Array.isArray(notes) ? notes : [notes].filter(Boolean)
+  noteCount = list.length
+
+  rowsHtml = list.map((note) => {
+    const done = note.status === 'applied'
+    const badge = done
+      ? `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">${escape(statusApplied)}</span>`
+      : `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-red-900 tracking-widest uppercase bg-red-100 rounded">${escape(statusOpen)}</span>`
+
+    const action = done
+      ? ''
+      : `<a class="font-mono text-[0.72rem] text-red-900 hover:underline" href="/notes?resolve=${escape(note.uuid)}">${escape(resolveLabel)}</a>`
+
+    return `<article class="grid gap-1 mt-3 p-3 bg-white border border-stone-900/10 rounded">
+      <div class="flex flex-wrap gap-2 items-center justify-between">
+        <span class="font-bold font-mono text-[0.65rem] text-stone-900 tracking-widest uppercase">${escape(KIND_NAMES[note.kind] ?? note.kind)}</span>
+        <span class="flex gap-3 items-center">${badge}${action}</span>
+      </div>
+      <p class="leading-relaxed text-sm text-stone-900">${escape(note.body)}</p>
+      ${note.target ? `<p class="font-mono text-[0.7rem] text-stone-500">${escape(note.target)}</p>` : ''}
+    </article>`
+  }).join('')
+}
+catch (error) {
+  console.error('[notes] could not load notes:', error)
+  rowsHtml = ''
+}
+
+const hasNotes = noteCount > 0
+// Prefilled from /review, so a note about the crop you are looking at does not
+// mean copying an identifier by hand.
+const prefillTarget = (search.get('about') ?? '').trim().slice(0, 200)
+</script>
+
+@extends('layouts/registry')
+
+@section('title')
+{{ pageTitle }}
+@endsection
+
+@section('description')
+{{ pageDescription }}
+@endsection
+
+@section('content')
+  <div class="mx-auto px-5 py-10 max-w-3xl w-full">
+    <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
+    <p class="mt-3 max-w-[62ch] leading-relaxed text-sm text-stone-600">{{ lead }}</p>
+
+    <form class="grid gap-3 mt-8 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg" method="get" action="/notes">
+      <div class="grid gap-1">
+        <label class="font-semibold text-sm text-stone-900" for="kind">{{ kindLabel }}</label>
+        <select class="px-3 min-h-11 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="kind" name="kind">
+          <option value="label_variant">{{ kindLabelText }}</option>
+          <option value="crop_geometry">{{ kindCrop }}</option>
+          <option value="misreading">{{ kindMisread }}</option>
+          <option value="confirmation">{{ kindConfirm }}</option>
+          <option value="other">{{ kindOther }}</option>
+        </select>
+        <span class="text-[0.72rem] text-stone-600">{{ kindHelp }}</span>
+      </div>
+
+      <div class="grid gap-1">
+        <label class="font-semibold text-sm text-stone-900" for="body">{{ bodyLabel }}</label>
+        <textarea class="px-3 py-2 min-h-24 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="body" name="body" rows="3" required></textarea>
+        <span class="text-[0.72rem] text-stone-600">{{ bodyHelp }}</span>
+      </div>
+
+      <div class="grid gap-1">
+        <label class="font-semibold text-sm text-stone-900" for="target">{{ targetLabel }}</label>
+        <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="target" name="target" type="text" value="{{ prefillTarget }}" autocapitalize="off" spellcheck="false">
+        <span class="text-[0.72rem] text-stone-600">{{ targetHelp }}</span>
+      </div>
+
+      <button class="inline-flex items-center justify-center justify-self-start mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
+        {{ addLabel }}
+      </button>
+    </form>
+
+    <section class="mt-8">
+      <h2 class="font-bold font-mono text-[0.68rem] text-stone-900 tracking-widest uppercase">{{ openList }}</h2>
+
+      @if (hasNotes)
+        {!! rowsHtml !!}
+      @else
+        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ noneYet }}</p>
+      @endif
+    </section>
+  </div>
+@endsection
