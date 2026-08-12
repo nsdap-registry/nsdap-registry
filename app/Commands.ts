@@ -35,4 +35,6 @@ export default {
   'nsdap:seed': 'NsdapSeed',
   'nsdap:storage:setup': 'NsdapStorage',
   'nsdap:htr:samples': 'NsdapHtrSamples',
+  'nsdap:htr:train': 'NsdapHtrTrain',
+  'nsdap:htr:read': 'NsdapHtrRead',
 } satisfies CommandRegistry

@@ -1,0 +1,189 @@
+<script server>
+const pageTitle = t('registry.labels.meta.title')
+const pageDescription = t('registry.labels.meta.description')
+const title = t('registry.labels.title')
+const lead = t('registry.labels.lead')
+const existingLabel = t('registry.labels.existing')
+const noneYet = t('registry.labels.none_yet')
+const nameLabel = t('registry.labels.name')
+const nameHelp = t('registry.labels.name_help')
+const slugLabel = t('registry.labels.slug')
+const slugHelp = t('registry.labels.slug_help')
+const patternLabel = t('registry.labels.pattern')
+const patternHelp = t('registry.labels.pattern_help')
+const widthLabel = t('registry.labels.width')
+const widthHelp = t('registry.labels.width_help')
+const collectionLabel = t('registry.labels.collection')
+const collectionHelp = t('registry.labels.collection_help')
+const addLabel = t('registry.labels.add')
+const toggleLabel = t('registry.labels.toggle')
+const defaultsNote = t('registry.labels.defaults_note')
+
+/*
+ * Add, rename and toggle the fields cropped from each card.
+ *
+ * Saving is a GET on this page's own URL, as everywhere else in this app:
+ * routes/ registers in the API process, which on a shared host belongs to a
+ * different project and answers 502.
+ *
+ * The list is assembled into one HTML string here and emitted unescaped,
+ * because stx does not carry arrays out of the server block — a mapped list
+ * fails with "not iterable" at render time. Every value that reaches that
+ * string is escaped first: `pattern` in particular is arbitrary text typed by
+ * a person, and interpolating it raw would put markup on the page.
+ */
+let rowsHtml = ''
+let fieldCount = 0
+
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
+const addSlug = (search.get('slug') ?? '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '_')
+const addName = (search.get('name') ?? '').trim()
+const addPattern = (search.get('pattern') ?? '').trim()
+const addWidth = Number(search.get('width') ?? '8') || 8
+const addCollection = (search.get('collection') ?? '').trim().toUpperCase()
+const toggleId = (search.get('toggle') ?? '').trim()
+
+const escape = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+
+try {
+  if (toggleId) {
+    const target = await HtrField.where('uuid', toggleId).first()
+
+    if (target)
+      await target.update({ enabled: !target.enabled })
+  }
+
+  if (addSlug && addName && addPattern) {
+    // A pattern that does not compile would throw inside the sampler on every
+    // page of a 2,958-frame roll, so it is rejected at the point someone can
+    // still see what they typed.
+    let valid = true
+
+    try {
+      void new RegExp(addPattern, 'i')
+    }
+    catch {
+      valid = false
+    }
+
+    const clash = await HtrField.where('slug', addSlug).first()
+
+    if (valid && !clash) {
+      await HtrField.create({
+        slug: addSlug,
+        label: addName,
+        pattern: addPattern,
+        width_factor: addWidth,
+        collection: addCollection,
+        enabled: true,
+      })
+    }
+  }
+
+  const fields = await HtrField.orderBy('id', 'asc').get()
+  const list = Array.isArray(fields) ? fields : [fields].filter(Boolean)
+  fieldCount = list.length
+
+  rowsHtml = list.map((field) => {
+    const state = field.enabled
+      ? '<span class="px-2 py-0.5 font-bold text-[0.6rem] text-emerald-900 tracking-widest uppercase bg-emerald-100 rounded">on</span>'
+      : '<span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">off</span>'
+
+    return `<tr class="border-b border-stone-900/5">
+      <td class="pr-3 py-2 font-semibold text-sm text-stone-900">${escape(field.label)}</td>
+      <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-600">${escape(field.slug)}</td>
+      <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-600">${escape(field.pattern)}</td>
+      <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-500">${escape(field.collection) || '—'}</td>
+      <td class="pr-3 py-2">${state}</td>
+      <td class="py-2 text-right"><a class="font-mono text-[0.72rem] text-red-900 hover:underline" href="/labels?toggle=${escape(field.uuid)}">${escape(toggleLabel)}</a></td>
+    </tr>`
+  }).join('')
+}
+catch (error) {
+  console.error('[labels] could not load fields:', error)
+  rowsHtml = ''
+}
+
+const hasFields = fieldCount > 0
+</script>
+
+@extends('layouts/registry')
+
+@section('title')
+{{ pageTitle }}
+@endsection
+
+@section('description')
+{{ pageDescription }}
+@endsection
+
+@section('content')
+  <div class="mx-auto px-5 py-10 max-w-4xl w-full">
+    <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
+    <p class="mt-3 max-w-[62ch] leading-relaxed text-sm text-stone-600">{{ lead }}</p>
+
+    <div class="mt-8 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg">
+      <h2 class="font-bold font-mono text-[0.68rem] text-stone-900 tracking-widest uppercase">{{ existingLabel }}</h2>
+
+      @if (hasFields)
+        <div class="overflow-x-auto mt-3">
+          <table class="min-w-full text-left border-collapse">
+            <tbody>
+              {!! rowsHtml !!}
+            </tbody>
+          </table>
+        </div>
+      @else
+        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ noneYet }}</p>
+      @endif
+
+      <p class="mt-4 leading-relaxed text-[0.72rem] text-stone-500">{{ defaultsNote }}</p>
+    </div>
+
+    <form class="grid gap-3 mt-6 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg" method="get" action="/labels">
+      <div class="grid gap-1">
+        <label class="font-semibold text-sm text-stone-900" for="name">{{ nameLabel }}</label>
+        <input class="px-3 min-h-11 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="name" name="name" type="text" required>
+        <span class="text-[0.72rem] text-stone-600">{{ nameHelp }}</span>
+      </div>
+
+      <div class="grid gap-1">
+        <label class="font-semibold text-sm text-stone-900" for="slug">{{ slugLabel }}</label>
+        <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="slug" name="slug" type="text" autocapitalize="off" spellcheck="false" required>
+        <span class="text-[0.72rem] text-stone-600">{{ slugHelp }}</span>
+      </div>
+
+      <div class="grid gap-1">
+        <label class="font-semibold text-sm text-stone-900" for="pattern">{{ patternLabel }}</label>
+        <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="pattern" name="pattern" type="text" autocapitalize="off" spellcheck="false" required>
+        <span class="text-[0.72rem] text-stone-600">{{ patternHelp }}</span>
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid gap-1">
+          <label class="font-semibold text-sm text-stone-900" for="width">{{ widthLabel }}</label>
+          <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="width" name="width" type="number" min="1" max="24" value="8">
+          <span class="text-[0.72rem] text-stone-600">{{ widthHelp }}</span>
+        </div>
+
+        <div class="grid gap-1">
+          <label class="font-semibold text-sm text-stone-900" for="collection">{{ collectionLabel }}</label>
+          <select class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="collection" name="collection">
+            <option value="">—</option>
+            <option value="MFKL">MFKL</option>
+            <option value="MFOK">MFOK</option>
+          </select>
+          <span class="text-[0.72rem] text-stone-600">{{ collectionHelp }}</span>
+        </div>
+      </div>
+
+      <button class="inline-flex items-center justify-center justify-self-start mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
+        {{ addLabel }}
+      </button>
+    </form>
+  </div>
+@endsection

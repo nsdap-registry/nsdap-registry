@@ -164,3 +164,25 @@ registry:
     empty:
       title: Nothing to review
       lead: No readings yet. Run the sample builder or the extractor first.
+  labels:
+    meta:
+      title: 'Card fields - NSDAP Registry'
+      description: 'Name the fields cropped from each card.'
+    title: 'Name the fields on the card'
+    lead: 'Each field is found by the printed word beside it. The labels stay legible even where the value is cursive, which is why cropping anchors on them. Add the ones worth reading — you know these forms better than the parser does.'
+    existing: 'Fields being cropped'
+    none_yet: 'None yet. The built-in three are used until you add your own.'
+    name: 'Field name'
+    name_help: 'What you call it. Shown while transcribing and reviewing.'
+    slug: 'Short name'
+    slug_help: 'Machine name, lowercase, no spaces. Stored on every crop made for this field.'
+    pattern: 'Printed word to find'
+    pattern_help: 'Matched against single OCR words. ^ort$ finds Geb.-Ort without matching Wohnort; zuname matches both Zuname and Vor- und Zuname.'
+    width: 'Value width'
+    width_help: 'How far right of the label the value runs, as a multiple of the label''s own width. A name needs more room than a year.'
+    collection: 'Form'
+    collection_help: 'Leave empty to apply to both forms.'
+    add: 'Add this field'
+    saved: 'Saved.'
+    toggle: 'Enable / disable'
+    defaults_note: 'With no fields defined, the sampler falls back to its three built-ins — name, birth_place and profession.'

@@ -67,10 +67,38 @@ export default function (cli: CLI) {
     .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
     .example('buddy nsdap:htr:samples --pages 40')
     .action(async (options: SampleOptions) => {
-      const labelPattern = FIELD_LABELS[options.field]
+      // Fields defined at /labels win over the built-ins. Whoever reads these
+      // cards knows which are worth cropping and what the printed label says on
+      // a given form; hard-coding three of them made every addition a code
+      // change by someone who does not.
+      const defined = await HtrField.where('slug', options.field).where('enabled', true).first()
+
+      let labelPattern: RegExp | undefined
+      let widthFactor = 8
+
+      if (defined) {
+        try {
+          labelPattern = new RegExp(String(defined.pattern), 'i')
+          widthFactor = Number(defined.width_factor) || 8
+        }
+        catch {
+          log.error(`Field "${options.field}" has a pattern that does not compile: ${defined.pattern}`)
+          await log.flush()
+          process.exit(ExitCode.FatalError)
+        }
+      }
+      else {
+        labelPattern = FIELD_LABELS[options.field]
+      }
 
       if (!labelPattern) {
-        log.error(`Unknown field "${options.field}". Known: ${Object.keys(FIELD_LABELS).join(', ')}`)
+        const custom = await HtrField.get()
+        const names = [
+          ...Object.keys(FIELD_LABELS),
+          ...(Array.isArray(custom) ? custom : []).map(f => String(f.slug)),
+        ]
+        log.error(`Unknown field "${options.field}". Known: ${[...new Set(names)].join(', ')}`)
+        log.info('Define more at /labels.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
@@ -177,7 +205,7 @@ export default function (cli: CLI) {
           const strip = await readFieldStrip(localPdf, page, label, {
             detectDpi: Number(options.dpi),
             readDpi: 600,
-            widthFactor: 8,
+            widthFactor,
             outPath: cropPath,
           })
 

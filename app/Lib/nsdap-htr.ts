@@ -48,6 +48,33 @@ export function cropUrl(cropKey: string): string {
   return `/htr/crops/${cropKey.split('/').pop() ?? ''}`
 }
 
+/** Kraken's training CLI. Ships in the same venv as `kraken` itself. */
+export function ketosPath(): string | null {
+  const bin = `${htrRoot()}/venv/bin/ketos`
+  return Bun.file(bin).size > 0 ? bin : null
+}
+
+/** Where ground-truth pairs are written for training. */
+export function trainingDir(): string {
+  return `${htrRoot()}/training`
+}
+
+/** Where trained models land. `krakenModel()` picks the newest from here. */
+export function modelDir(): string {
+  return `${htrRoot()}/models`
+}
+
+/**
+ * The fewest labelled lines worth training on.
+ *
+ * Below this a fine-tune does not learn the hand, it memorises the handful of
+ * examples it was given and then reads every other card with false confidence.
+ * A model that is wrong everywhere is worse than no model, because its output
+ * looks like a reading rather than a gap — so training refuses rather than
+ * producing one.
+ */
+export const MIN_TRAINING_PAIRS = 50
+
 export function krakenPath(): string | null {
   const bin = `${htrRoot()}/venv/bin/kraken`
   return Bun.file(bin).size > 0 ? bin : null

@@ -164,3 +164,25 @@ registry:
     empty:
       title: Nichts zu prüfen
       lead: Noch keine Lesungen. Führen Sie zuerst den Sample-Builder oder die Extraktion aus.
+  labels:
+    meta:
+      title: 'Kartenfelder - NSDAP Registry'
+      description: 'Benennen Sie die Felder, die aus jeder Karte geschnitten werden.'
+    title: 'Felder auf der Karte benennen'
+    lead: 'Jedes Feld wird über das gedruckte Wort daneben gefunden. Diese Bezeichnungen bleiben lesbar, auch wo der Wert in Kurrentschrift steht — deshalb orientiert sich der Zuschnitt an ihnen. Fügen Sie hinzu, was sich zu lesen lohnt: Sie kennen diese Formulare besser als der Parser.'
+    existing: 'Erfasste Felder'
+    none_yet: 'Noch keine. Bis dahin gelten die drei eingebauten.'
+    name: 'Feldname'
+    name_help: 'Wie Sie es nennen. Wird beim Transkribieren und Prüfen angezeigt.'
+    slug: 'Kurzname'
+    slug_help: 'Maschinenname, klein, ohne Leerzeichen. Wird an jedem Zuschnitt gespeichert.'
+    pattern: 'Gedrucktes Wort'
+    pattern_help: 'Wird gegen einzelne OCR-Wörter geprüft. ^ort$ findet Geb.-Ort ohne Wohnort; zuname trifft Zuname und Vor- und Zuname.'
+    width: 'Wertbreite'
+    width_help: 'Wie weit der Wert rechts der Bezeichnung reicht, als Vielfaches deren Breite. Ein Name braucht mehr Platz als eine Jahreszahl.'
+    collection: 'Formular'
+    collection_help: 'Leer lassen, um beide Formulare zu erfassen.'
+    add: 'Feld hinzufügen'
+    saved: 'Gespeichert.'
+    toggle: 'Aktivieren / deaktivieren'
+    defaults_note: 'Ohne eigene Felder nutzt der Sampler seine drei eingebauten — name, birth_place und profession.'
