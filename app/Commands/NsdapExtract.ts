@@ -25,6 +25,7 @@ interface ExtractOptions {
   collection?: string
   limit?: number
   pages?: number
+  start?: number
   dpi: number
   retry: boolean
 }
@@ -47,10 +48,11 @@ export default function (cli: CLI) {
     .option('--asset <id>', 'Extract a single asset by id')
     .option('--collection <name>', 'Only extract one collection: MFKL or MFOK')
     .option('--limit <n>', 'Stop after this many rolls')
-    .option('--pages <n>', 'Only read the first N pages of each roll (for a bounded trial)')
+    .option('--pages <n>', 'Only read N pages of each roll (for a bounded trial)')
+    .option('--start <n>', 'First page to read. Roll leaders occupy the first frames.', { default: 1 })
     .option('--dpi <n>', 'Rasterization DPI for OCR', { default: 300 })
     .option('--retry', 'Also retry assets that previously failed', { default: false })
-    .example('buddy nsdap:extract --limit 1 --pages 25')
+    .example('buddy nsdap:extract --limit 1 --start 400 --pages 25')
     .example('buddy nsdap:extract --collection MFKL')
     .action(async (options: ExtractOptions) => {
       // Stops here rather than reading pages with no renderer and recording
@@ -152,7 +154,15 @@ export default function (cli: CLI) {
 
           await asset.update({ page_count: total })
 
-          const last = options.pages ? Math.min(Number(options.pages), total) : total
+          // Every roll opens with microfilm leaders and DIN/ISO test targets —
+          // "START der Verfilmung", the lab's address, the exposure checklist.
+          // A bounded trial anchored at page 1 therefore reads nothing but
+          // leaders and records zero cards, which is exactly what happened:
+          // `--pages 12` on an MFKL roll returned 12 pages of test targets and
+          // not one card. Cards begin a few hundred frames in, so where to
+          // start has to be the caller's choice.
+          const first = Math.max(1, Number(options.start ?? 1))
+          const last = options.pages ? Math.min(first + Number(options.pages) - 1, total) : total
 
           // Skipping already-read pages is what makes the page the unit of
           // resume: re-entering a half-finished roll costs a query, not hours.
@@ -160,7 +170,7 @@ export default function (cli: CLI) {
             (await NaraPage.where('nara_asset_id', asset.id).get()).map((p: any) => p.page_number),
           )
 
-          for (let page = 1; page <= last; page++) {
+          for (let page = first; page <= last; page++) {
             if (done.has(page))
               continue
 
