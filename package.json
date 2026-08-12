@@ -73,7 +73,7 @@
     "bun-query-builder": "^0.1.21",
     "craft-native": "^0.0.37",
     "d3": "^7.9.0",
-    "stacks": "^0.70.324"
+    "stacks": "^0.70.367"
   },
   "devDependencies": {
     "@stacksjs/dtsx": "^0.9.23",
