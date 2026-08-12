@@ -51,10 +51,18 @@ interface LabelSet {
 
 const PROFILES: Record<CardProfile, LabelSet> = {
   MFKL: {
-    // A bare `Nr.:` followed by 5-8 digits. Anchored to a line start or the
-    // end of the previous field so it does not also match the `Nr.` inside
-    // `Mitglieds Nr.` or a printers' mark like `De. Nr. 9`.
-    membership: /(?:^|\n|\s)N[rn]\s*[.:]{0,2}\s*([0-9][0-9\s.]{4,10})/m,
+    // `Nr.` with an optional `Mitgl.-` prefix, followed by 5-8 digits.
+    //
+    // The bare form was the whole pattern, on the assumption that MFKL prints
+    // `Nr.:` and only MFOK prints a `Mitgl` prefix. Sampled across rolls, MFKL
+    // frames overwhelmingly print `Mitgl.-Nr.` — 18 of the extracted MFKL pages
+    // carry it — and the old pattern matched none of them, because the `Nr` is
+    // preceded by a hyphen rather than whitespace.
+    //
+    // `[rnu]` covers tesseract reading `Nr` as `Ur` on this film stock, which
+    // the same sample shows twice (`Mitgl.-Ur. - 1334192`). Trailing
+    // punctuation is loose: `Nr.`, `Nr..`, `Nr.:` and `Nr:` all occur.
+    membership: /(?:^|\n|\s|-)(?:mitgl[a-zä]*\s*[.\-\s]*)?[NU][rnu]\s*[.:\s-]{0,3}\s*([0-9][0-9\s.]{4,10})/im,
     // Not anchored to a line start, and the colon is optional: merging two
     // OCR passes puts the label mid-line and often drops its punctuation
     // (`... Gratwein..7 Name Kalander. Rudolf. SA 8 Wohnung`). Capped at two
@@ -72,7 +80,9 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     residence: /Wohnung\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
   },
   MFOK: {
-    membership: /(?:mitgl(?:ieds)?|mitql)\s*[.\s-]*(?:nr|no|hr)\s*[.:]{0,2}\s*([\d\s.]{4,12})/i,
+    // `ur` alongside `nr`: tesseract reads the capital N as U often enough on
+    // this film that a sample across rolls caught it twice.
+    membership: /(?:mitgl(?:ieds)?|mitql)\s*[.\s-]*(?:nr|no|hr|ur)\s*[.:\s-]{0,3}\s*([\d\s.]{4,12})/i,
     // The `Vor- und` prefix is frequently dropped or lost to OCR; every MFOK
     // frame sampled printed a bare `Zuname`, so requiring the full phrase
     // matched none of them.

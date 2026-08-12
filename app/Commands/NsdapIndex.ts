@@ -61,12 +61,38 @@ export default function (cli: CLI) {
       let unparsed = 0
       let belowThreshold = 0
 
+      // Which form a card is on comes from the roll, not from its text.
+      //
+      // Sniffing the profile from OCR looked reasonable and does not survive
+      // contact with the corpus: across 77 extracted pages `Geb.-Datum` shows
+      // up more often on MFOK frames than MFKL ones (5 vs 2), `Eingetr` more on
+      // MFKL than MFOK (7 vs 5), and `Mitgl` on both (18 vs 8). The two forms
+      // share most of their printed vocabulary, so no marker set separates them
+      // reliably — while the NARA catalog already records the collection for
+      // every roll. Use the fact we have instead of guessing at it.
+      const profileByAsset = new Map<number, 'MFKL' | 'MFOK' | undefined>()
+
+      const profileFor = async (assetId: number): Promise<'MFKL' | 'MFOK' | undefined> => {
+        if (profileByAsset.has(assetId))
+          return profileByAsset.get(assetId)
+
+        const asset = await NaraAsset.find(assetId)
+        const roll = asset ? await NaraRoll.find(asset.nara_roll_id) : null
+        const collection = roll?.collection === 'MFKL' || roll?.collection === 'MFOK'
+          ? roll.collection
+          : undefined
+
+        profileByAsset.set(assetId, collection)
+        return collection
+      }
+
       for (const page of pages) {
         const cards = splitCards(page.raw_text)
+        const profile = await profileFor(Number(page.nara_asset_id))
         let parsedOnPage = 0
 
         for (const card of cards) {
-          const parsed = parseCard(card, page.ocr_confidence ?? 0)
+          const parsed = parseCard(card, page.ocr_confidence ?? 0, profile)
 
           if (!parsed) {
             unparsed++
