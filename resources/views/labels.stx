@@ -17,6 +17,8 @@ const collectionLabel = t('registry.labels.collection')
 const collectionHelp = t('registry.labels.collection_help')
 const addLabel = t('registry.labels.add')
 const toggleLabel = t('registry.labels.toggle')
+const stateOn = t('registry.labels.state_on')
+const stateOff = t('registry.labels.state_off')
 const defaultsNote = t('registry.labels.defaults_note')
 
 /*
@@ -90,8 +92,8 @@ try {
 
   rowsHtml = list.map((field) => {
     const state = field.enabled
-      ? '<span class="px-2 py-0.5 font-bold text-[0.6rem] text-emerald-900 tracking-widest uppercase bg-emerald-100 rounded">on</span>'
-      : '<span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">off</span>'
+      ? `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-emerald-900 tracking-widest uppercase bg-emerald-100 rounded">${escape(stateOn)}</span>`
+      : `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">${escape(stateOff)}</span>`
 
     return `<tr class="border-b border-stone-900/5">
       <td class="pr-3 py-2 font-semibold text-sm text-stone-900">${escape(field.label)}</td>

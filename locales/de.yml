@@ -184,5 +184,7 @@ registry:
     collection_help: 'Leer lassen, um beide Formulare zu erfassen.'
     add: 'Feld hinzufügen'
     saved: 'Gespeichert.'
+    state_on: 'an'
+    state_off: 'aus'
     toggle: 'Aktivieren / deaktivieren'
     defaults_note: 'Ohne eigene Felder nutzt der Sampler seine drei eingebauten — name, birth_place und profession.'

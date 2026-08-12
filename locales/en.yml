@@ -184,5 +184,7 @@ registry:
     collection_help: 'Leave empty to apply to both forms.'
     add: 'Add this field'
     saved: 'Saved.'
+    state_on: 'on'
+    state_off: 'off'
     toggle: 'Enable / disable'
     defaults_note: 'With no fields defined, the sampler falls back to its three built-ins — name, birth_place and profession.'
