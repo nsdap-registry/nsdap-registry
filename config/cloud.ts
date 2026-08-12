@@ -148,15 +148,18 @@ export const tsCloud: TsCloudConfig = {
        * empty crops folder while the site kept serving. It had to be repaired
        * by hand after three separate deploys before this was declared.
        *
-       * - database/stacks.sqlite  the registry itself: rolls, assets, pages,
-       *   samples and every transcription a person has typed
        * - public/htr/crops        the field images /transcribe and /review
        *   display; re-rendering them means re-downloading 400MB rolls
        * - storage/htr             the HTR venv and models, which are multiple
        *   GB of machine-specific binaries and must never ship in a tarball
        */
       sharedPaths: [
-        'database/stacks.sqlite',
+        // The database is deliberately NOT listed here. DB_DATABASE_PATH below
+        // already points at SHARED_ROOT, which is outside the release tree and
+        // survives a deploy on its own. Listing it as well symlinked the
+        // release copy to a *second* shared file, and the two diverged within
+        // a day — the app kept writing to SHARED_ROOT while the symlinked copy
+        // sat one table behind, close enough to look right in a spot check.
         'public/htr/crops',
         'storage/htr',
       ],
