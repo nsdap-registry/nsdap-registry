@@ -99,10 +99,22 @@ export default function (cli: CLI) {
             continue
           }
 
-          if (parsed.parse_confidence < minConfidence) {
+          // A low-confidence card is recorded and flagged, not dropped.
+          //
+          // The summary line has always said "left for review, not discarded",
+          // and that was not true: the card was counted and then skipped, so
+          // there was nothing anywhere for anyone to review. On this corpus it
+          // is the difference between a registry and an empty table — the first
+          // three cards ever parsed out of the film all landed here.
+          //
+          // Recording them matches what the member page already tells a reader:
+          // the engine was not confident, the entry is shown because withholding
+          // it would hide a record that exists, and it has not been confirmed by
+          // a person. `needs_review` is what carries that warning.
+          const needsReview = parsed.parse_confidence < minConfidence
+
+          if (needsReview)
             belowThreshold++
-            continue
-          }
 
           let normalized
           try {
@@ -125,7 +137,7 @@ export default function (cli: CLI) {
             ...normalized,
             nara_page_id: page.id,
             extraction_confidence: parsed.parse_confidence,
-            review_status: 'unreviewed',
+            review_status: needsReview ? 'needs_review' : 'unreviewed',
           }
 
           // Membership numbers are unique in the Zentralkartei, so the number
@@ -154,7 +166,7 @@ export default function (cli: CLI) {
       log.info('')
       log.info(`  created           ${created}`)
       log.info(`  updated           ${updated}`)
-      log.info(`  below confidence  ${belowThreshold} (left for review, not discarded)`)
+      log.info(`  below confidence  ${belowThreshold} (recorded and flagged needs_review)`)
       log.info(`  no card found     ${unparsed} (leaders and blank frames are normal)`)
 
       if (options.dryRun) {
