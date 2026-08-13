@@ -99,22 +99,28 @@ export default function (cli: CLI) {
             continue
           }
 
-          // A low-confidence card is recorded and flagged, not dropped.
+          // A card the engine is unsure of is NOT recorded.
           //
-          // The summary line has always said "left for review, not discarded",
-          // and that was not true: the card was counted and then skipped, so
-          // there was nothing anywhere for anyone to review. On this corpus it
-          // is the difference between a registry and an empty table — the first
-          // three cards ever parsed out of the film all landed here.
+          // This was briefly changed to record them flagged as needs_review, on
+          // the reasoning that the summary already claimed they were "left for
+          // review" and that a flagged row beats an empty table. The first three
+          // such cards on real film settled it: one produced
+          // `surname=Nor given_name=Ada` at confidence 22, read out of the OCR
+          // debris `Name: Nor Ada Mitgl.-Ur.`. That is not a weak record, it is
+          // an invented person — and this registry is searched by people looking
+          // for their own family. A row that says a named man held NSDAP
+          // membership number 95884 has to be answerable to the card, and at
+          // confidence 22 nothing here is.
           //
-          // Recording them matches what the member page already tells a reader:
-          // the engine was not confident, the entry is shown because withholding
-          // it would hide a record that exists, and it has not been confirmed by
-          // a person. `needs_review` is what carries that warning.
+          // The page stays in `nara_pages` with its raw text and its scan, so
+          // nothing is lost and a person can still read the frame. What is
+          // refused is publishing a guess as a record.
           const needsReview = parsed.parse_confidence < minConfidence
 
-          if (needsReview)
+          if (needsReview) {
             belowThreshold++
+            continue
+          }
 
           let normalized
           try {
@@ -137,7 +143,7 @@ export default function (cli: CLI) {
             ...normalized,
             nara_page_id: page.id,
             extraction_confidence: parsed.parse_confidence,
-            review_status: needsReview ? 'needs_review' : 'unreviewed',
+            review_status: 'unreviewed',
           }
 
           // Membership numbers are unique in the Zentralkartei, so the number
@@ -166,7 +172,7 @@ export default function (cli: CLI) {
       log.info('')
       log.info(`  created           ${created}`)
       log.info(`  updated           ${updated}`)
-      log.info(`  below confidence  ${belowThreshold} (recorded and flagged needs_review)`)
+      log.info(`  below confidence  ${belowThreshold} (not recorded; the page keeps its raw text and scan)`)
       log.info(`  no card found     ${unparsed} (leaders and blank frames are normal)`)
 
       if (options.dryRun) {
