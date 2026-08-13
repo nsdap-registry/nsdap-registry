@@ -137,6 +137,8 @@ registry:
     input_help: Genau wie geschrieben, mit Umlauten, Namenszusätzen wie "von" und ungewöhnlichen Schreibweisen. Nichts glätten oder ausschreiben.
     save: Speichern und weiter
     illegible: Nicht lesbar
+    bad_crop: 'Zuschnitt falsch — überspringen'
+    bad_crop_note: 'Über den Transkriptionsbildschirm gemeldet: Der Zuschnitt verfehlt oder beschneidet den Wert.'
     skip: Vorerst überspringen
     remaining: Verbleibend
     done: Gespeichert

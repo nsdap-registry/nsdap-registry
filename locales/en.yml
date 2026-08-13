@@ -137,6 +137,8 @@ registry:
     input_help: Exactly as written, including umlauts, particles like "von", and unusual spellings. Do not tidy or expand anything.
     save: Save and next
     illegible: Cannot read it
+    bad_crop: 'Bad crop — skip it'
+    bad_crop_note: 'Flagged from the transcribe screen: the crop misses or clips the value.'
     skip: Skip for now
     remaining: Remaining
     done: Saved

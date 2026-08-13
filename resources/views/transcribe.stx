@@ -10,6 +10,8 @@ const inputHelp = t('registry.transcribe.input_help')
 const saveLabel = t('registry.transcribe.save')
 const illegibleLabel = t('registry.transcribe.illegible')
 const skipLabel = t('registry.transcribe.skip')
+const badCropLabel = t('registry.transcribe.bad_crop')
+const badCropNote = t('registry.transcribe.bad_crop_note')
 const remainingLabel = t('registry.transcribe.remaining')
 const doneLabel = t('registry.transcribe.done')
 const emptyTitle = t('registry.transcribe.empty.title')
@@ -51,6 +53,21 @@ const saveText = (search.get('text') ?? '').trim()
 try {
   if (saveId && saveStatus) {
     const target = await HtrSample.where('uuid', saveId).first()
+
+    // A bad crop is reported in one click and the next card loads immediately.
+    // Asking someone to leave the screen, describe the problem and come back
+    // would mean most bad crops never get reported at all — the ones that most
+    // need reporting are exactly the ones that are quickest to skip past. The
+    // note is written for them, carrying the crop key so the frame can be found
+    // again, and the sample leaves the queue rather than reappearing.
+    if (target && saveStatus === 'bad_crop') {
+      await HtrNote.create({
+        kind: 'crop_geometry',
+        body: badCropNote,
+        target: String(target.crop_key ?? ''),
+        status: 'open',
+      })
+    }
 
     // An empty `done` is a mis-click, not a reading of a blank card; storing
     // it would put an empty string into the training set.
@@ -165,6 +182,9 @@ const remainingText = `${remaining}`
             </button>
             <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" type="submit" name="status" value="skipped">
               {{ skipLabel }}
+            </button>
+            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-amber-900 text-xs tracking-wide uppercase bg-amber-50 border border-amber-900/25 rounded-md" type="submit" name="status" value="bad_crop">
+              {{ badCropLabel }}
             </button>
           </div>
         </form>
