@@ -436,23 +436,87 @@ export interface StripResult {
 }
 
 /**
- * Re-read one field at high resolution, cropped to its own strip.
+ * Where the card stops and the film starts.
  *
- * Whole-page OCR has to pick one segmentation for a page holding Fraktur
- * labels, typed values and cursive amendments at three different sizes, and
- * whichever it picks is wrong for something. Handwritten names lose worst:
- * downscaled to a page-sized raster and segmented as part of a block, they come
- * back as debris.
+ * Two cards are photographed per frame and the unexposed film between and
+ * around them renders as a dark band. A strip wide enough for a long name runs
+ * into it, and the transcriber sees a black slab beside the name that reads as
+ * a defect in the scan rather than the edge of the card.
  *
- * Locating the printed label is the reliable part, so its box is used to crop
- * the value beside it and that strip alone is re-rendered from the PDF at high
- * DPI and read as a single line. Re-rendering rather than cropping the existing
- * raster matters: the detail that makes cursive legible is not in a 200 DPI
- * page image to begin with.
+ * The probe is a PGM, which poppler emits natively and which is a plain header
+ * plus one byte per pixel, so no image library is involved.
  *
- * This does not make Tesseract read German cursive. It gives the engine the
- * best input available before the page is handed to a human or a vision model.
+ * Scanning inward from the right does NOT work, and that was the first attempt:
+ * measured on a real frame the band occupies columns ~5700-6200 of a 6336-wide
+ * page and there is *light* film beyond it, so a right-to-left scan stops on
+ * the first column and reports nothing to trim. The band has to be found by
+ * scanning outward from the content instead. The threshold is likewise not
+ * near-black: the two bands on that frame average 32 and 44, so a `< 40` test
+ * caught one and missed the other.
  */
+async function contentWidth(pgmPath: string): Promise<number | null> {
+  const bytes = new Uint8Array(await Bun.file(pgmPath).arrayBuffer())
+
+  let cursor = 0
+  const nextToken = (): string => {
+    while (cursor < bytes.length && /\s/.test(String.fromCharCode(bytes[cursor]))) cursor++
+    if (String.fromCharCode(bytes[cursor]) === '#') {
+      while (cursor < bytes.length && bytes[cursor] !== 0x0A) cursor++
+      return nextToken()
+    }
+    let out = ''
+    while (cursor < bytes.length && !/\s/.test(String.fromCharCode(bytes[cursor]))) {
+      out += String.fromCharCode(bytes[cursor])
+      cursor++
+    }
+    return out
+  }
+
+  if (nextToken() !== 'P5')
+    return null
+
+  const width = Number(nextToken())
+  const height = Number(nextToken())
+  const maxval = Number(nextToken())
+  cursor++
+
+  if (!width || !height || maxval !== 255 || bytes.length - cursor < width * height)
+    return null
+
+  // 90 rather than 40: the bands are dark grey on this film, not black.
+  const DARK = 90
+  const isFilm = (column: number): boolean => {
+    let dark = 0
+    for (let row = 0; row < height; row++) {
+      if (bytes[cursor + row * width + column] < DARK)
+        dark++
+    }
+    // A pen stroke or a ruling line crossing the column is not the edge; only
+    // a column that is dark almost top to bottom counts.
+    return dark > height * 0.92
+  }
+
+  // A band has to be a band, not a thick stroke. At 600 DPI the film gap is
+  // tens of pixels wide, while the heaviest downstroke is a few.
+  const RUN = 24
+  // Never cut into the first third: the value starts right after the label and
+  // a dark flourish there would otherwise truncate the name itself.
+  const earliest = Math.floor(width * 0.35)
+
+  for (let column = earliest; column < width - RUN; column++) {
+    if (!isFilm(column))
+      continue
+
+    let run = 0
+    while (run < RUN && isFilm(column + run)) run++
+
+    if (run >= RUN)
+      return column
+  }
+
+  return null
+}
+
 export async function readFieldStrip(
   pdfPath: string,
   page: number,
@@ -475,11 +539,20 @@ export async function readFieldStrip(
   // cursive runs far taller than it. At 0.6x the label height the first real
   // crops came back with every ascender sliced off — an `f` or a capital `S`
   // lost its top, which is exactly the part that distinguishes it.
-  const pad = Math.round(label.height * 1.3 * scale)
+  // Padding is asymmetric, and deliberately generous above.
+  //
+  // The box comes from a printed label, whose glyphs sit inside a tidy
+  // x-height. German cursive does not: a capital Z or J on these cards throws a
+  // loop far above the line, and the descender below is comparatively short.
+  // Padding symmetrically — first at 0.6x, then at 1.3x — kept slicing the tops
+  // off capitals while leaving empty paper underneath, and the top of a letter
+  // is exactly what distinguishes it.
+  const padTop = Math.round(label.height * 2.2 * scale)
+  const padBottom = Math.round(label.height * 0.8 * scale)
   const x = Math.round((label.left + label.width) * scale)
-  const y = Math.max(0, Math.round(label.top * scale) - pad)
+  const y = Math.max(0, Math.round(label.top * scale) - padTop)
   const w = Math.round(label.width * (options.widthFactor ?? 6) * scale)
-  const h = Math.round(label.height * scale) + pad * 2
+  const h = Math.round(label.height * scale) + padTop + padBottom
 
   const prefix = options.outPath.replace(/\.png$/, '')
   const { ok, stderr } = await run([
@@ -508,6 +581,71 @@ export async function readFieldStrip(
 
   if (!ok)
     return fail(`pdftoppm failed: ${stderr.trim().split('\n')[0] || 'no stderr'}`, geometry)
+
+  // Probe for the film edge and, if the strip runs into it, render again at the
+  // narrower width. Two renders rather than one, which is worth it: the crop is
+  // read by a person dozens of times an hour, and a black slab beside the name
+  // reads as a defect in the scan rather than as the edge of the card.
+  const probePrefix = `${prefix}-probe`
+  const probe = await run([
+    renderer.path,
+    '-gray',
+    '-r',
+    String(readDpi),
+    '-x',
+    String(x),
+    '-y',
+    String(y),
+    '-W',
+    String(w),
+    '-H',
+    String(h),
+    '-f',
+    String(page),
+    '-l',
+    String(page),
+    pdfPath,
+    probePrefix,
+  ])
+
+  if (probe.ok) {
+    const probeDir = probePrefix.slice(0, probePrefix.lastIndexOf('/')) || '.'
+    const probeBase = probePrefix.slice(probePrefix.lastIndexOf('/') + 1)
+    let probeFile: string | null = null
+
+    for (const rel of new Bun.Glob(`${probeBase}-*.pgm`).scanSync({ cwd: probeDir }))
+      probeFile = `${probeDir}/${rel}`
+
+    if (probeFile) {
+      const trimmed = await contentWidth(probeFile)
+      await Bun.file(probeFile).delete().catch(() => {})
+
+      if (trimmed && trimmed < w) {
+        geometry.w = trimmed
+        await run([
+          renderer.path,
+          '-png',
+          '-gray',
+          '-r',
+          String(readDpi),
+          '-x',
+          String(x),
+          '-y',
+          String(y),
+          '-W',
+          String(trimmed),
+          '-H',
+          String(h),
+          '-f',
+          String(page),
+          '-l',
+          String(page),
+          pdfPath,
+          prefix,
+        ])
+      }
+    }
+  }
 
   const dir = prefix.slice(0, prefix.lastIndexOf('/')) || '.'
   const base = prefix.slice(prefix.lastIndexOf('/') + 1)
