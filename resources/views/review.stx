@@ -127,14 +127,20 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
         </header>
 
         <!-- The image first and large: the reading is judged against it, not
-            against how plausible the text looks on its own. -->
-        <img
-          class="w-full bg-white border border-stone-900/10 rounded"
-          src="{{ cropSrc }}"
-          alt="{{ sampleField }}"
-          width="1200"
-          height="210"
-        >
+            against how plausible the text looks on its own.
+
+            Same horizontal scroller as /transcribe, for the same reason: fitting
+            a 2500px strip to a phone leaves the writing too small to judge a
+            reading against, which would make this screen worse than useless. -->
+        <div class="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
+          <img
+            class="h-44 max-w-none w-auto sm:h-auto sm:w-full bg-white border border-stone-900/10 rounded"
+            src="{{ cropSrc }}"
+            alt="{{ sampleField }}"
+            width="1200"
+            height="210"
+          >
+        </div>
 
         <p class="mt-4 font-bold font-mono text-[0.68rem] text-stone-500 tracking-widest uppercase">{{ machineLabel }}</p>
         <p class="mt-1 px-3 py-2 font-mono text-base text-stone-900 bg-white border border-stone-900/10 rounded">{{ machineText }}</p>

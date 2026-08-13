@@ -106,11 +106,6 @@
         "typescript": "^7.0.2"
       }
     },
-    "boost.org@1.90.0": {
-      "name": "boost.org",
-      "version": "1.90.0",
-      "source": "pantry"
-    },
     "bun-plugin-dtsx@0.9.26": {
       "name": "bun-plugin-dtsx",
       "version": "0.9.26",
@@ -160,16 +155,6 @@
       "source": "pantry",
       "resolved": "registry:bun.sh@1.3.14"
     },
-    "bytereef.org/mpdecimal@2.5.1": {
-      "name": "bytereef.org/mpdecimal",
-      "version": "2.5.1",
-      "source": "pantry"
-    },
-    "cairographics.org@1.18.4": {
-      "name": "cairographics.org",
-      "version": "1.18.4",
-      "source": "pantry"
-    },
     "craft-native@0.0.37": {
       "name": "craft-native",
       "version": "0.0.37",
@@ -184,16 +169,6 @@
         "craft": "./bin/cli.ts",
         "craft-sdk": "./bin/cli.ts"
       }
-    },
-    "curl.se/ca-certs@2026.3.19": {
-      "name": "curl.se/ca-certs",
-      "version": "2026.3.19",
-      "source": "pantry"
-    },
-    "curl.se@8.17.0": {
-      "name": "curl.se",
-      "version": "8.17.0",
-      "source": "pantry"
     },
     "d3@7.9.0": {
       "name": "d3",
@@ -233,166 +208,6 @@
         "d3-transition": "3",
         "d3-zoom": "3"
       }
-    },
-    "facebook.com/zstd@1.5.7": {
-      "name": "facebook.com/zstd",
-      "version": "1.5.7",
-      "source": "pantry"
-    },
-    "freedesktop.org/fontconfig@2.17.1": {
-      "name": "freedesktop.org/fontconfig",
-      "version": "2.17.1",
-      "source": "pantry"
-    },
-    "freedesktop.org/pkg-config@0.29.2": {
-      "name": "freedesktop.org/pkg-config",
-      "version": "0.29.2",
-      "source": "pantry"
-    },
-    "freetype.org@2.14.3": {
-      "name": "freetype.org",
-      "version": "2.14.3",
-      "source": "pantry"
-    },
-    "gnome.org/glib@2.88.0": {
-      "name": "gnome.org/glib",
-      "version": "2.88.0",
-      "source": "pantry"
-    },
-    "gnome.org/libxml2@2.13.9": {
-      "name": "gnome.org/libxml2",
-      "version": "2.13.9",
-      "source": "pantry"
-    },
-    "gnu.org/gettext@0.21.1": {
-      "name": "gnu.org/gettext",
-      "version": "0.21.1",
-      "source": "pantry"
-    },
-    "gnu.org/readline@8.3.0": {
-      "name": "gnu.org/readline",
-      "version": "8.3.0",
-      "source": "pantry"
-    },
-    "gnupg.org/gpgme@1.19.0": {
-      "name": "gnupg.org/gpgme",
-      "version": "1.19.0",
-      "source": "pantry"
-    },
-    "gnupg.org/libassuan@2.5.7": {
-      "name": "gnupg.org/libassuan",
-      "version": "2.5.7",
-      "source": "pantry"
-    },
-    "gnupg.org/libgpg-error@1.59.0": {
-      "name": "gnupg.org/libgpg-error",
-      "version": "1.59.0",
-      "source": "pantry"
-    },
-    "invisible-island.net/ncurses@6.6.0": {
-      "name": "invisible-island.net/ncurses",
-      "version": "6.6.0",
-      "source": "pantry"
-    },
-    "libexpat.github.io@2.7.5": {
-      "name": "libexpat.github.io",
-      "version": "2.7.5",
-      "source": "pantry"
-    },
-    "libjpeg-turbo.org@3.1.3": {
-      "name": "libjpeg-turbo.org",
-      "version": "3.1.3",
-      "source": "pantry"
-    },
-    "libpng.org@1.6.55": {
-      "name": "libpng.org",
-      "version": "1.6.55",
-      "source": "pantry"
-    },
-    "littlecms.com@2.19.1": {
-      "name": "littlecms.com",
-      "version": "2.19.1",
-      "source": "pantry"
-    },
-    "lz4.org@1.10.0": {
-      "name": "lz4.org",
-      "version": "1.10.0",
-      "source": "pantry"
-    },
-    "mozilla.org/nspr@4.38.1": {
-      "name": "mozilla.org/nspr",
-      "version": "4.38.1",
-      "source": "pantry"
-    },
-    "mozilla.org/nss@3.92.0": {
-      "name": "mozilla.org/nss",
-      "version": "3.92.0",
-      "source": "pantry"
-    },
-    "nghttp2.org@1.68.1": {
-      "name": "nghttp2.org",
-      "version": "1.68.1",
-      "source": "pantry"
-    },
-    "oberhumer.com/lzo@2.10.0": {
-      "name": "oberhumer.com/lzo",
-      "version": "2.10.0",
-      "source": "pantry"
-    },
-    "openjpeg.org@2.5.4": {
-      "name": "openjpeg.org",
-      "version": "2.5.4",
-      "source": "pantry"
-    },
-    "openssl.org@3.6.1": {
-      "name": "openssl.org",
-      "version": "3.6.1",
-      "source": "pantry"
-    },
-    "pcre.org/v2@10.47.0": {
-      "name": "pcre.org/v2",
-      "version": "10.47.0",
-      "source": "pantry"
-    },
-    "pcre.org@8.45.0": {
-      "name": "pcre.org",
-      "version": "8.45.0",
-      "source": "pantry"
-    },
-    "pixman.org@0.40.0": {
-      "name": "pixman.org",
-      "version": "0.40.0",
-      "source": "pantry"
-    },
-    "poppler.freedesktop.org/poppler-data@0.4.12": {
-      "name": "poppler.freedesktop.org/poppler-data",
-      "version": "0.4.12",
-      "source": "pantry"
-    },
-    "poppler.freedesktop.org@26.3.0": {
-      "name": "poppler.freedesktop.org",
-      "version": "26.3.0",
-      "source": "pantry"
-    },
-    "python.org@3.14.6": {
-      "name": "python.org",
-      "version": "3.14.6",
-      "source": "pantry"
-    },
-    "simplesystems.org/libtiff@4.7.1": {
-      "name": "simplesystems.org/libtiff",
-      "version": "4.7.1",
-      "source": "pantry"
-    },
-    "sourceware.org/bzip2@1.0.8": {
-      "name": "sourceware.org/bzip2",
-      "version": "1.0.8",
-      "source": "pantry"
-    },
-    "sourceware.org/libffi@3.8.0": {
-      "name": "sourceware.org/libffi",
-      "version": "3.8.0",
-      "source": "pantry"
     },
     "sqlite.org@3.53.4": {
       "name": "sqlite.org",
@@ -489,61 +304,6 @@
         "better-dx": "^0.2.17",
         "bun-query-builder": "^0.2.22"
       }
-    },
-    "tcl-lang.org@8.6.16": {
-      "name": "tcl-lang.org",
-      "version": "8.6.16",
-      "source": "pantry"
-    },
-    "tukaani.org/xz@5.8.2": {
-      "name": "tukaani.org/xz",
-      "version": "5.8.2",
-      "source": "pantry"
-    },
-    "x.org/exts@1.3.7": {
-      "name": "x.org/exts",
-      "version": "1.3.7",
-      "source": "pantry"
-    },
-    "x.org/protocol@2025.1.0": {
-      "name": "x.org/protocol",
-      "version": "2025.1.0",
-      "source": "pantry"
-    },
-    "x.org/util-macros@1.20.2": {
-      "name": "x.org/util-macros",
-      "version": "1.20.2",
-      "source": "pantry"
-    },
-    "x.org/x11@1.8.13": {
-      "name": "x.org/x11",
-      "version": "1.8.13",
-      "source": "pantry"
-    },
-    "x.org/xau@1.0.12": {
-      "name": "x.org/xau",
-      "version": "1.0.12",
-      "source": "pantry"
-    },
-    "x.org/xcb@1.17.0": {
-      "name": "x.org/xcb",
-      "version": "1.17.0",
-      "source": "pantry"
-    },
-    "x.org/xdmcp@1.1.5": {
-      "name": "x.org/xdmcp",
-      "version": "1.1.5",
-      "source": "pantry"
-    },
-    "x.org/xrender@0.9.12": {
-      "name": "x.org/xrender",
-      "version": "0.9.12",
-      "source": "pantry"
-    },
-    "zlib.net@1.3.2": {
-      "name": "zlib.net",
-      "version": "1.3.2",
-      "source": "pantry"
     }
   }
 }

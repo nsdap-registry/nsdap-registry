@@ -143,14 +143,26 @@ const remainingText = `${remaining}`
           The crop is shown large and on white. These are 600 DPI strips of
           cursive on microfilm; anything smaller and the transcriber is
           guessing, which is the one outcome this whole screen exists to avoid.
+
+          On a phone that rule is what forces the horizontal scroll. A strip is
+          roughly 2500x300, so fitting one to a 375px screen leaves the writing
+          about 25px tall — too small to tell a German cursive N from a U, which
+          is the exact distinction the membership field turned on. Below `sm` the
+          image is pinned to a readable height at its natural width and panned by
+          swiping; from `sm` up there is room to fit the whole strip.
+
+          The negative margin lets the scroller bleed to the screen edges so the
+          full width of the card is usable, while the panel keeps its padding.
         -->
-        <img
-          class="w-full bg-white border border-stone-900/10 rounded"
-          src="{{ cropUrl }}"
-          alt="{{ fieldLabel }}: {{ sampleField }}"
-          width="1200"
-          height="210"
-        >
+        <div class="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
+          <img
+            class="h-44 max-w-none w-auto sm:h-auto sm:w-full bg-white border border-stone-900/10 rounded"
+            src="{{ cropUrl }}"
+            alt="{{ fieldLabel }}: {{ sampleField }}"
+            width="1200"
+            height="210"
+          >
+        </div>
 
         <!--
           A plain form post, no client script. Enter submits, the three buttons
