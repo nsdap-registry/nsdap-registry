@@ -78,9 +78,15 @@ export default function (cli: CLI) {
             // A dry run counts the link it would make as well as the frame it
             // would create. Reporting only the frames understated the work by
             // the entire point of the command.
+            //
+            // It also has to record the frame it pretended to create, or every
+            // field cropped from that frame counts as another creation: the run
+            // that proved this predicted 1329 new frames and made 1245, because
+            // 84 samples share a frame with a second field.
             if (options.dryRun) {
               created++
               linked++
+              pageCache.set(key, { id: null })
               continue
             }
 
@@ -96,7 +102,7 @@ export default function (cli: CLI) {
           pageCache.set(key, pageRow)
         }
 
-        if (!options.dryRun)
+        if (!options.dryRun && pageRow.id)
           await sample.update({ nara_page_id: pageRow.id })
 
         linked++
