@@ -166,8 +166,18 @@ export default function (cli: CLI) {
 
           // Skipping already-read pages is what makes the page the unit of
           // resume: re-entering a half-finished roll costs a query, not hours.
+          //
+          // "Read" means the page has text, not merely that a row exists. The
+          // sampler now creates a stub row for every frame it crops so the
+          // sample has a citation, and those stubs have no text yet. Treating a
+          // row as proof of reading would make extract skip exactly the frames
+          // someone is transcribing — silently, forever, with the summary still
+          // reporting success.
+          const rows = await NaraPage.where('nara_asset_id', asset.id).get()
           const done = new Set(
-            (await NaraPage.where('nara_asset_id', asset.id).get()).map((p: any) => p.page_number),
+            (Array.isArray(rows) ? rows : [rows].filter(Boolean))
+              .filter((p: any) => p.raw_text)
+              .map((p: any) => p.page_number),
           )
 
           for (let page = first; page <= last; page++) {
@@ -182,7 +192,11 @@ export default function (cli: CLI) {
 
             const { result, status } = decide([textLayer, ocr])
 
-            await NaraPage.create({
+            // Upsert rather than insert: a stub from the sampler is filled in
+            // here instead of becoming a second row for the same frame.
+            const stub = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
+
+            const pageAttrs = {
               nara_asset_id: asset.id,
               page_number: page,
               ocr_driver: result?.driver ?? null,
@@ -192,7 +206,12 @@ export default function (cli: CLI) {
               card_count: 0,
               extracted_at: new Date().toISOString(),
               status,
-            })
+            }
+
+            if (stub)
+              await stub.update(pageAttrs)
+            else
+              await NaraPage.create(pageAttrs)
 
             pagesRead++
             if (status === 'needs_review')

@@ -243,10 +243,30 @@ export default function (cli: CLI) {
             continue
           }
 
-          // The page row may not exist yet if extract has not run this far;
-          // a sample without it is still trainable, it just carries a weaker
-          // citation, so it is linked when available rather than required.
-          const pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
+          // Every sample gets a citation, creating the frame's row if extract
+          // has not reached it yet.
+          //
+          // This used to link only when a row already existed, on the reasoning
+          // that a sample without one is still trainable. Measured on the real
+          // queue that left 1329 of 1334 samples uncited — the citation was the
+          // exception, not the weaker case. For a registry whose whole claim is
+          // that every reading is traceable to a filmed frame, that is the wrong
+          // default.
+          //
+          // The stub carries no text: it records which frame this is, not what
+          // it says. `extract` fills it in later and resumes on pages that have
+          // text rather than on rows that exist, so a stub does not cost the
+          // page its reading.
+          let pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
+
+          if (!pageRow) {
+            pageRow = await NaraPage.create({
+              nara_asset_id: asset.id,
+              page_number: page,
+              card_count: 0,
+              status: 'pending',
+            })
+          }
 
           const existing = await HtrSample.where('crop_key', cropKey).first()
 
