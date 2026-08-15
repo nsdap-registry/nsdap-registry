@@ -547,11 +547,23 @@ export async function readFieldStrip(
   // Padding symmetrically — first at 0.6x, then at 1.3x — kept slicing the tops
   // off capitals while leaving empty paper underneath, and the top of a letter
   // is exactly what distinguishes it.
-  const padTop = Math.round(label.height * 2.2 * scale)
-  const padBottom = Math.round(label.height * 0.8 * scale)
-  const x = Math.round((label.left + label.width) * scale)
+  const padTop = Math.round(label.height * 3 * scale)
+  const padBottom = Math.round(label.height * 1.6 * scale)
+
+  // Room to the left of where the printed label ends, too.
+  //
+  // The crop used to start exactly at the label's right edge, on the assumption
+  // that the value begins after it. Handwriting does not respect that: a capital
+  // written with a wide entry stroke starts under the tail of the label, so the
+  // first letter — the one carrying most of the identifying shape — was the one
+  // pressed against the edge.
+  const padLeft = Math.round(label.height * 0.8 * scale)
+
+  const x = Math.max(0, Math.round((label.left + label.width) * scale) - padLeft)
   const y = Math.max(0, Math.round(label.top * scale) - padTop)
-  const w = Math.round(label.width * (options.widthFactor ?? 6) * scale)
+  // The extra left margin widens the strip rather than shifting it, so nothing
+  // is lost from the right where the rest of the value sits.
+  const w = Math.round(label.width * (options.widthFactor ?? 6) * scale) + padLeft
   const h = Math.round(label.height * scale) + padTop + padBottom
 
   const prefix = options.outPath.replace(/\.png$/, '')
