@@ -92,7 +92,12 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      const statuses = options.retry ? ['pending', 'failed'] : ['pending']
+      // `partial` is selectable by default. A roll that was read over part of
+      // its length is not finished, and leaving it out of the default selection
+      // is what made 329 frames unreachable — see the status write below.
+      const statuses = options.retry
+        ? ['pending', 'partial', 'failed']
+        : ['pending', 'partial']
 
       let assets
       if (options.asset) {
@@ -223,8 +228,19 @@ export default function (cli: CLI) {
               log.info(`  page ${page}/${last}`)
           }
 
-          await asset.update({ extract_status: 'extracted' })
-          log.success(`  asset ${asset.id} done (${last} pages)`)
+          // `extracted` means the whole roll was read, not that a run finished.
+          //
+          // Marking it done after any run assumed one pass covers the roll.
+          // These runs are deliberately partial — `--start 300 --pages 400` —
+          // and the asset was then marked extracted and never selected again,
+          // so pages outside that window could not be reached by any later
+          // command. It stranded 329 frames above page 699 that samples had
+          // already been cropped from, and reported "Nothing to extract" while
+          // 562 stubs sat unread.
+          const covered = first === 1 && last === total
+
+          await asset.update({ extract_status: covered ? 'extracted' : 'partial' })
+          log.success(`  asset ${asset.id} ${covered ? 'done' : `partial (pages ${first}-${last})`}`)
         }
         catch (error) {
           const message = error instanceof Error ? error.message : String(error)
