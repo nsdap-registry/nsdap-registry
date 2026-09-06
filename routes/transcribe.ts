@@ -21,8 +21,24 @@ function sameOrigin(request: any): boolean {
   if (!origin)
     return true
 
-  const host = request.headers?.get?.('host') ?? ''
-  return loopback(new URL(origin).hostname) === loopback(host.split(':')[0] ?? '')
+  const originHost = loopback(new URL(origin).hostname)
+  const forwardedHost = String(request.headers?.get?.('x-forwarded-host') ?? '')
+    .split(',')[0]
+    ?.trim()
+  const requestHost = String(request.headers?.get?.('host') ?? '').split(':')[0]
+  let appHost = ''
+
+  try {
+    const configured = process.env.APP_URL ?? ''
+    appHost = configured ? new URL(/^https?:\/\//i.test(configured) ? configured : `https://${configured}`).hostname : ''
+  }
+  catch {
+    appHost = ''
+  }
+
+  return [forwardedHost, requestHost, appHost]
+    .filter(Boolean)
+    .some(host => loopback(String(host).split(':')[0] ?? '') === originHost)
 }
 
 function requestCookie(request: any, name: string): string {
