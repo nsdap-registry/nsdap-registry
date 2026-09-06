@@ -65,15 +65,23 @@ export function modelDir(): string {
 }
 
 /**
- * The fewest labelled lines worth training on.
+ * The first useful evaluation checkpoint, not a claim that labelling is done.
  *
- * Below this a fine-tune does not learn the hand, it memorises the handful of
- * examples it was given and then reads every other card with false confidence.
- * A model that is wrong everywhere is worse than no model, because its output
- * looks like a reading rather than a gap — so training refuses rather than
- * producing one.
+ * At 500 confirmed lines, the default 90/10 split leaves roughly 450 training
+ * examples and 50 validation examples. That is enough to measure whether a
+ * fine-tune generalises at all. The corpus should still be trained and compared
+ * again at 750 and 1,000 lines; its measured error rate, not this constant,
+ * decides when the model is dependable.
  */
-export const MIN_TRAINING_PAIRS = 50
+export const MIN_TRAINING_PAIRS = 500
+
+/** Convert the human-facing validation percentage to ketos' training ratio. */
+export function krakenTrainingPartition(validationPercent: number): number | null {
+  if (!Number.isFinite(validationPercent) || validationPercent < 5 || validationPercent > 40)
+    return null
+
+  return Number(((100 - validationPercent) / 100).toFixed(4))
+}
 
 export function krakenPath(): string | null {
   const bin = `${htrRoot()}/venv/bin/kraken`

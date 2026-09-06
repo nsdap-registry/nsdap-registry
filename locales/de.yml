@@ -142,10 +142,10 @@ registry:
     bad_crop_note: 'Über den Transkriptionsbildschirm gemeldet: Der Zuschnitt verfehlt oder beschneidet den Wert.'
     skip: Vorerst überspringen
     remaining: Verbleibend
-    confirmed: Trainingsfertig
+    confirmed: Ziel fürs erste Modell
     in_progress: In Bearbeitung
-    training_ready: Der Mindestumfang für einen Trainingssatz ist erreicht. Der Betreiber kann ihn exportieren, ein erstes Modell trainieren, messen und unsichere Maschinenlesungen zur Prüfung vorlegen.
-    training_needed: 'So viele bestätigte Lesungen fehlen noch vor einem verantwortbaren ersten Training:'
+    training_ready: Das erste Auswertungsziel von 500 bestätigten Lesungen ist erreicht. Jetzt trainieren und messen – und dann bis 750 und 1.000 weitermachen, um zu prüfen, ob die Fehlerquote weiter sinkt.
+    training_needed: 'So viele bestätigte Lesungen fehlen noch bis zum ersten Auswertungsziel von 500:'
     done: Gespeichert
     shortcuts: Enter speichert und lädt die nächste Karte. "Nicht lesbar" ist eine gültige Antwort und nützlicher als eine Vermutung.
     coordination_help: Jeder Browser erhält eine eigene, private Arbeitssitzung. Ein Zuschnitt ist nur für diese Sitzung reserviert und kann von keinem anderen Gerät überschrieben werden. Die Reservierung läuft automatisch ab nach

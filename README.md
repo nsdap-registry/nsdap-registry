@@ -25,7 +25,10 @@ The training loop is:
 2. Transcribe until the page reports no remaining work. Only nonempty, confirmed
    readings become training pairs; illegible and bad crops never do.
 3. Run `buddy nsdap:htr:train --dry-run` to export and audit the eligible pairs.
-   The command refuses to train below 50 pairs and reports missing crops or text.
+   The command refuses the first evaluation run below 500 pairs and reports
+   missing crops or text. This is a checkpoint, not a promise that 500 is
+   sufficient: train and compare again at 750 and 1,000 confirmed readings,
+   and stop based on the measured validation error rather than a magic count.
 4. Run `buddy nsdap:htr:train --epochs 80` (optionally with `--base`) and then
    `buddy nsdap:htr:read` to apply the resulting model to pending crops.
 5. Correct those machine readings at `/review`, retrain, and repeat. Contributor

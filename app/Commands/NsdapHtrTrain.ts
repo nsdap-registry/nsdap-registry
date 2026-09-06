@@ -6,6 +6,7 @@ import { ExitCode } from '@stacksjs/types'
 import {
   cropDir,
   ketosPath,
+  krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
   modelDir,
   trainingDir,
@@ -46,6 +47,14 @@ export default function (cli: CLI) {
     .example('buddy nsdap:htr:train --epochs 80')
     .action(async (options: TrainOptions) => {
       const ketos = ketosPath()
+      const validationPercent = Number(options.validation)
+      const trainingPartition = krakenTrainingPartition(validationPercent)
+
+      if (trainingPartition === null) {
+        log.error('--validation must be a percentage from 5 through 40.')
+        await log.flush()
+        process.exit(ExitCode.InvalidArgument)
+      }
 
       if (!ketos && !options.dryRun) {
         log.error('ketos not found. Kraken is not installed.')
@@ -114,8 +123,8 @@ export default function (cli: CLI) {
         // model nobody should trust.
         log.warn('')
         log.warn(`Not enough to train on: ${exported} of ${MIN_TRAINING_PAIRS} pairs.`)
-        log.info('Below this a fine-tune memorises its examples and then reads every other')
-        log.info('card with false confidence, which is worse than having no model at all.')
+        log.info('This is the first evaluation checkpoint, not a claim that the labels are done.')
+        log.info('Train and compare again at 750 and 1,000 confirmed readings.')
         log.info(`Transcribe more at /transcribe — ${MIN_TRAINING_PAIRS - exported} to go.`)
         await log.flush()
         process.exit(ExitCode.FatalError)
@@ -140,7 +149,9 @@ export default function (cli: CLI) {
         '-N',
         String(options.epochs),
         '-p',
-        String(options.validation),
+        // ketos expects the training share (0.9), while our CLI presents the
+        // more intuitive held-back validation percentage (10).
+        String(trainingPartition),
         // Kraken's own default augmentation. The cards are photographed
         // microfilm: skew, contrast and blur vary far more between frames than
         // the handwriting does, so the model has to see that variation.
@@ -156,7 +167,7 @@ export default function (cli: CLI) {
       args.push(`${dir}/*.png`)
 
       log.info('')
-      log.info(`Training on ${exported} pairs for ${options.epochs} epochs…`)
+      log.info(`Training on ${exported} pairs for ${options.epochs} epochs (${validationPercent}% validation)…`)
 
       const proc = Bun.spawn(args, { stdout: 'inherit', stderr: 'inherit' })
       const code = await proc.exited

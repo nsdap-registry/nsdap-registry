@@ -142,10 +142,10 @@ registry:
     bad_crop_note: 'Flagged from the transcribe screen: the crop misses or clips the value.'
     skip: Skip for now
     remaining: Remaining
-    confirmed: Ready for training
+    confirmed: First model target
     in_progress: Being transcribed
-    training_ready: The minimum training set is ready. The owner can export it, train a first model, measure it, and send uncertain machine readings through review.
-    training_needed: 'Confirmed readings still needed before the first responsible training run:'
+    training_ready: The first 500-reading evaluation target is ready. Train and measure now, then keep going to 750 and 1,000 to see whether the error rate continues to fall.
+    training_needed: 'Confirmed readings still needed to reach the first 500-reading evaluation target:'
     done: Saved
     shortcuts: Enter saves and loads the next card. "Cannot read it" is a real answer and more useful than a guess.
     coordination_help: Every browser receives its own private work session. A crop is reserved to one session and cannot be overwritten by another device. The reservation expires automatically after
