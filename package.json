@@ -4,9 +4,9 @@
   "version": "0.0.0",
   "private": true,
   "description": "Search NARA-released NSDAP Zentralkartei membership records — War dein Opa ein Nazi?",
-  "author": "your-name <your-email>",
+  "author": "Chris Breuer <chrisbreuer93@gmail.com>",
   "contributors": [
-    "Chris Breuer <chris@stacksjs.org>"
+    "Chris Breuer <chris@stacksjs.com>"
   ],
   "license": "MIT",
   "funding": "https://github.com/sponsors/chrisbbreuer",
@@ -68,17 +68,10 @@
     "sqlite": "^3.47.2"
   },
   "dependencies": {
-    "@types/d3": "^7.4.3",
-    "bun-plugin-stx": "^0.2.66",
-    "bun-query-builder": "^0.1.21",
-    "craft-native": "^0.0.37",
-    "d3": "^7.9.0",
-    "stacks": "^0.70.367"
+    "stacks": "^0.74.27"
   },
   "devDependencies": {
-    "@stacksjs/dtsx": "^0.9.23",
-    "better-dx": "^0.2.15",
-    "bun-plugin-dtsx": "^0.9.23"
+    "better-dx": "^0.2.25"
   },
   "workspaces": [
     "storage/framework/libs/*"
@@ -90,8 +83,5 @@
       }
     },
     "commit-msg": "bun x gitlint --edit .git/COMMIT_EDITMSG"
-  },
-  "overrides": {
-    "@stacksjs/ts-cloud": "0.7.111"
   }
 }

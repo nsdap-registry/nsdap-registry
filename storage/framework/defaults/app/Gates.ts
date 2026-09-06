@@ -7,7 +7,7 @@ import type { UserModel } from '@stacksjs/orm'
  * Gates provide a simple way to authorize actions, while policies
  * organize authorization logic around particular models.
  *
- * @see https://stacksjs.org/docs/security/authorization
+ * @see https://stacksjs.com/docs/security/authorization
  */
 
 /**
@@ -28,7 +28,7 @@ export const gates = {
    * Check if user can access admin area
    */
   'access-admin': (user: UserModel | null) => {
-    return user?.email?.endsWith('@stacksjs.org') ?? false
+    return user?.email?.endsWith('@stacksjs.com') ?? false
   },
 
   /**

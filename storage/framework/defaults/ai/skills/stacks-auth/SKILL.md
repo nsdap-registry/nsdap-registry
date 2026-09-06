@@ -368,7 +368,7 @@ Available middleware names: `maintenance`, `auth`, `guest`, `api`, `team`, `logg
 ## Application Gates Example (app/Gates.ts)
 
 ```typescript
-Gate.define('access-admin', (user) => user?.email?.endsWith('@stacksjs.org') ?? false)
+Gate.define('access-admin', (user) => user?.email?.endsWith('@stacksjs.com') ?? false)
 Gate.define('edit-settings', (user) => !!user)
 Gate.define('view-dashboard', (user) => !!user)
 ```

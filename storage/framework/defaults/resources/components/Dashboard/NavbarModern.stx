@@ -23,7 +23,7 @@ const { currentPath = '/', user, notificationCount = 3 } = defineProps<NavbarMod
 // Default user data
 const defaultUser = {
   name: 'Chris Breuer',
-  email: 'chris@stacksjs.org',
+  email: 'chris@stacksjs.com',
   avatar: 'https://avatars.githubusercontent.com/u/6228425',
 }
 
