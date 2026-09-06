@@ -9,6 +9,7 @@ import {
   krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
   modelDir,
+  splitHtrTrainingPairs,
   trainingDir,
 } from '../Lib/nsdap-htr'
 
@@ -82,6 +83,7 @@ export default function (cli: CLI) {
       let exported = 0
       let missingCrop = 0
       let emptyText = 0
+      const exportedPaths: string[] = []
 
       for (const row of rows) {
         const text = String(row.transcription ?? '').trim()
@@ -106,8 +108,10 @@ export default function (cli: CLI) {
         }
 
         const stem = file.replace(/\.png$/i, '')
-        await Bun.write(`${dir}/${stem}.png`, source)
+        const exportedPath = `${dir}/${stem}.png`
+        await Bun.write(exportedPath, source)
         await Bun.write(`${dir}/${stem}.gt.txt`, `${text}\n`)
+        exportedPaths.push(exportedPath)
         exported++
       }
 
@@ -130,8 +134,24 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
+      const split = splitHtrTrainingPairs(exportedPaths, validationPercent)
+
+      if (!split) {
+        log.error('Could not create nonempty deterministic training and validation sets.')
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      const trainingManifest = `${dir}/training.lst`
+      const evaluationManifest = `${dir}/evaluation.lst`
+      await Bun.write(trainingManifest, `${split.training.join('\n')}\n`)
+      await Bun.write(evaluationManifest, `${split.evaluation.join('\n')}\n`)
+
+      log.info(`  training manifest   ${split.training.length}`)
+      log.info(`  evaluation manifest ${split.evaluation.length}`)
+
       if (options.dryRun) {
-        log.success(`${exported} pairs ready in ${dir}. Re-run without --dry-run to train.`)
+        log.success(`${exported} pairs and deterministic manifests are ready in ${dir}. Re-run without --dry-run to train.`)
         await log.flush()
         process.exit(ExitCode.Success)
       }
@@ -148,10 +168,10 @@ export default function (cli: CLI) {
         output,
         '-N',
         String(options.epochs),
-        '-p',
-        // ketos expects the training share (0.9), while our CLI presents the
-        // more intuitive held-back validation percentage (10).
-        String(trainingPartition),
+        '-t',
+        trainingManifest,
+        '-e',
+        evaluationManifest,
         // Kraken's own default augmentation. The cards are photographed
         // microfilm: skew, contrast and blur vary far more between frames than
         // the handwriting does, so the model has to see that variation.
@@ -164,10 +184,8 @@ export default function (cli: CLI) {
       if (options.base)
         args.push('-i', options.base, '--resize', 'both')
 
-      args.push(`${dir}/*.png`)
-
       log.info('')
-      log.info(`Training on ${exported} pairs for ${options.epochs} epochs (${validationPercent}% validation)…`)
+      log.info(`Training on ${split.training.length} pairs for ${options.epochs} epochs; evaluating on ${split.evaluation.length}.`)
 
       const proc = Bun.spawn(args, { stdout: 'inherit', stderr: 'inherit' })
       const code = await proc.exited

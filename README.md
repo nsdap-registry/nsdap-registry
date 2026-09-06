@@ -29,6 +29,8 @@ The training loop is:
    missing crops or text. This is a checkpoint, not a promise that 500 is
    sufficient: train and compare again at 750 and 1,000 confirmed readings,
    and stop based on the measured validation error rather than a magic count.
+   Stable training/evaluation manifests keep each crop on the same side of the
+   split, so those checkpoint measurements are comparable.
 4. Run `buddy nsdap:htr:train --epochs 80` (optionally with `--base`) and then
    `buddy nsdap:htr:read` to apply the resulting model to pending crops.
 5. Correct those machine readings at `/review`, retrain, and repeat. Contributor

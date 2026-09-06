@@ -1,4 +1,5 @@
 import { projectPath } from '@stacksjs/path'
+import { createHash } from 'node:crypto'
 import process from 'node:process'
 
 /**
@@ -81,6 +82,39 @@ export function krakenTrainingPartition(validationPercent: number): number | nul
     return null
 
   return Number(((100 - validationPercent) / 100).toFixed(4))
+}
+
+export interface HtrTrainingSplit {
+  training: string[]
+  evaluation: string[]
+}
+
+/**
+ * Assign each crop permanently to training or evaluation by its file name.
+ *
+ * A random split makes metrics from the 500, 750, and 1,000 checkpoints
+ * incomparable. Hash bucketing keeps an existing crop in the same side when
+ * more labels are added, while remaining independent of database/export order.
+ */
+export function splitHtrTrainingPairs(paths: string[], validationPercent: number): HtrTrainingSplit | null {
+  const trainingPartition = krakenTrainingPartition(validationPercent)
+
+  if (trainingPartition === null)
+    return null
+
+  const evaluationShare = 1 - trainingPartition
+  const training: string[] = []
+  const evaluation: string[] = []
+
+  for (const path of [...paths].sort()) {
+    const digest = createHash('sha256').update(path.split('/').pop() ?? path).digest('hex')
+    const score = Number.parseInt(digest.slice(0, 12), 16) / 0xFFFFFFFFFFFF
+    ;(score < evaluationShare ? evaluation : training).push(path)
+  }
+
+  return training.length > 0 && evaluation.length > 0
+    ? { training, evaluation }
+    : null
 }
 
 export function krakenPath(): string | null {
