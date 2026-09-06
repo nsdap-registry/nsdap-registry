@@ -130,9 +130,10 @@ registry:
       title: Karten transkribieren - NSDAP Registry
       description: Handschriftliche Kartenfelder lesen, damit ein Modell diese Handschrift lernen kann.
     title: Kartenfeld transkribieren
-    lead: Dies sind handschriftliche Felder, die keine OCR lesen kann. Ihre Eingabe wird zur Referenz, mit der ein Erkennungsmodell trainiert wird. Schreiben Sie daher, was auf der Karte steht, nicht, was vermutlich gemeint ist.
+    lead: Dies sind handschriftliche Felder, die keine OCR lesen kann. Ihre Eingabe wird zur Referenz, mit der ein Erkennungsmodell trainiert wird. Schreiben Sie daher, was auf der Karte steht, nicht, was vermutlich gemeint ist. Jedes Gerät erhält einen anderen Zuschnitt.
     field: Feld
     source: Quelle
+    contributor: Beitrag von
     input: Was steht dort?
     input_help: Genau wie geschrieben, mit Umlauten, Namenszusätzen wie "von" und ungewöhnlichen Schreibweisen. Nichts glätten oder ausschreiben.
     save: Speichern und weiter
@@ -141,8 +142,31 @@ registry:
     bad_crop_note: 'Über den Transkriptionsbildschirm gemeldet: Der Zuschnitt verfehlt oder beschneidet den Wert.'
     skip: Vorerst überspringen
     remaining: Verbleibend
+    confirmed: Trainingsfertig
+    in_progress: In Bearbeitung
+    training_ready: Der Mindestumfang für einen Trainingssatz ist erreicht. Der Betreiber kann ihn exportieren, ein erstes Modell trainieren, messen und unsichere Maschinenlesungen zur Prüfung vorlegen.
+    training_needed: 'So viele bestätigte Lesungen fehlen noch vor einem verantwortbaren ersten Training:'
     done: Gespeichert
     shortcuts: Enter speichert und lädt die nächste Karte. "Nicht lesbar" ist eine gültige Antwort und nützlicher als eine Vermutung.
+    coordination_help: Jeder Browser erhält eine eigene, private Arbeitssitzung. Ein Zuschnitt ist nur für diese Sitzung reserviert und kann von keinem anderen Gerät überschrieben werden. Die Reservierung läuft automatisch ab nach
+    access:
+      title: Familienzugang zur Transkription
+      lead: Diese Lesungen werden zu verlässlichen Trainingsdaten. Deshalb können nur eingeladene Familienmitglieder einen Zuschnitt reservieren oder speichern. Öffnen Sie den privaten Link oder geben Sie den Einladungscode ein.
+      label: Einladungscode
+      help: Der Betreiber kann denselben privaten Link mit buddy nsdap:htr:invite erneut erzeugen.
+      submit: Weiter
+    start:
+      title: Eigene Transkriptionssitzung beginnen
+      lead: Geben Sie Ihren Vornamen ein, damit bei den Trainingsdaten festgehalten wird, wer das Feld gelesen hat. Familienmitglieder können diese Seite gleichzeitig auf Handy, Tablet und Computer öffnen; der Server teilt ihnen unterschiedliche Aufgaben zu.
+      name: Ihr Vorname
+      name_help: Wird nur als Herkunftsangabe bei der Transkription gespeichert. Es ist kein Konto und kein Passwort erforderlich.
+      submit: Transkription beginnen
+    notice:
+      conflict: Dieser Zuschnitt wurde nicht gespeichert, weil die Reservierung abgelaufen ist oder ein anderes Gerät ihn abgeschlossen hat. Der alte Tab hat nichts überschrieben; unten erscheint eine neue Aufgabe.
+      invalid: Es wurde nichts gespeichert. Eine abgeschlossene Transkription braucht Text; zulässig sind nur die angebotenen Statusschaltflächen.
+    busy:
+      title: Alle offenen Zuschnitte sind gerade reserviert
+      lead: Andere helfen bereits bei den verbleibenden Aufgaben, oder kürzlich zurückgestellte Zuschnitte warten kurz am Ende der Schlange. Laden Sie die Seite in einigen Minuten neu.
     empty:
       title: Nichts zu transkribieren
       lead: Keine offenen Aufgaben. Führen Sie den Sample-Builder auf einer geladenen Ortsgruppenkartei-Rolle aus, um weitere einzureihen.

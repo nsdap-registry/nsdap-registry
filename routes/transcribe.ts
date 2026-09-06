@@ -1,6 +1,35 @@
 import { response, route } from '@stacksjs/router'
-import { Buffer } from 'node:buffer'
 import { htrRoot } from '../app/Lib/nsdap-htr'
+import {
+  createTranscriptionSession,
+  readTranscriptionSession,
+  saveTranscription,
+  transcriptionInviteToken,
+  TRANSCRIPTION_SESSION_COOKIE,
+  TRANSCRIPTION_SESSION_DAYS,
+} from '../app/Lib/nsdap-transcription'
+
+function pagePath(request: any): string {
+  return request.get('locale') === 'en' ? '/en/transcribe' : '/transcribe'
+}
+
+function sameOrigin(request: any): boolean {
+  const loopback = (value: string) =>
+    ['127.0.0.1', '::1', '[::1]'].includes(value) ? 'localhost' : value
+  const origin = request.headers?.get?.('origin') ?? request.headers?.get?.('referer') ?? ''
+
+  if (!origin)
+    return true
+
+  const host = request.headers?.get?.('host') ?? ''
+  return loopback(new URL(origin).hostname) === loopback(host.split(':')[0] ?? '')
+}
+
+function requestCookie(request: any, name: string): string {
+  const cookies = String(request.headers?.get?.('cookie') ?? '').split(';')
+  const found = cookies.find((entry: string) => entry.trim().startsWith(`${name}=`))
+  return found ? decodeURIComponent(found.trim().slice(name.length + 1)) : ''
+}
 
 /**
  * The transcription tool's own routes.
@@ -35,6 +64,29 @@ route.get('/transcribe/crop/{id}', async (request: any) => {
   })
 })
 
+/** Exchange the private family invitation for a signed browser session. */
+route.post('/transcribe/start', (request: any) => {
+  if (!sameOrigin(request))
+    return response.json({ error: 'Cross-origin form posts are not accepted here.' }, 403)
+
+  const session = createTranscriptionSession(
+    String(request.get('invite') ?? ''),
+    String(request.get('name') ?? ''),
+  )
+
+  if (!session)
+    return response.redirect(`${pagePath(request)}?notice=invalid`)
+
+  const secure = process.env.APP_ENV === 'production' ? '; Secure' : ''
+  return new Response(null, {
+    headers: {
+      'Location': pagePath(request),
+      'Set-Cookie': `${TRANSCRIPTION_SESSION_COOKIE}=${encodeURIComponent(session)}; Path=/; Max-Age=${TRANSCRIPTION_SESSION_DAYS * 86_400}; HttpOnly; SameSite=Lax${secure}`,
+    },
+    status: 302,
+  })
+}).skipCsrf()
+
 /**
  * Save a reading and return to the next sample.
  *
@@ -59,38 +111,23 @@ route.post('/transcribe/save', async (request: any) => {
   // origin-vs-host match rejects the very requests it is meant to allow — the
   // first version of this check 403'd every post from the page it protects.
   // Loopback spellings are folded together for the same reason.
-  const loopback = (value: string) =>
-    ['127.0.0.1', '::1', '[::1]'].includes(value) ? 'localhost' : value
-
-  const origin = request.headers?.get?.('origin') ?? request.headers?.get?.('referer') ?? ''
-
-  if (origin) {
-    const host = request.headers?.get?.('host') ?? ''
-    const originHost = loopback(new URL(origin).hostname)
-    const targetHost = loopback(host.split(':')[0] ?? '')
-
-    if (targetHost && originHost !== targetHost)
-      return response.json({ error: 'Cross-origin form posts are not accepted here.' }, 403)
-  }
-
-  const sample = await HtrSample.where('uuid', request.get('id')).first()
-
-  if (!sample)
-    return response.redirect('/transcribe')
+  if (!sameOrigin(request))
+    return response.json({ error: 'Cross-origin form posts are not accepted here.' }, 403)
 
   const status = String(request.get('status') || 'done')
   const text = String(request.get('transcription') ?? '').trim()
-
-  // An empty `done` is a mis-click, not a reading of a blank card. Sending it
-  // back unsaved keeps an empty string out of the training set.
-  if (status === 'done' && !text)
-    return response.redirect('/transcribe')
-
-  await sample.update({
-    transcription: status === 'done' ? text : null,
+  const session = readTranscriptionSession(requestCookie(request, TRANSCRIPTION_SESSION_COOKIE))
+  const saved = saveTranscription({
+    id: String(request.get('id') ?? ''),
+    inviteToken: transcriptionInviteToken(),
+    workerToken: session?.workerToken ?? '',
     status,
-    transcribed_at: new Date().toISOString(),
+    text,
+    badCropNote: String(request.get('bad_crop_note') ?? ''),
   })
 
-  return response.redirect('/transcribe')
+  if (!saved.ok)
+    return response.redirect(`${pagePath(request)}?notice=${saved.reason}`)
+
+  return response.redirect(pagePath(request))
 }).skipCsrf()

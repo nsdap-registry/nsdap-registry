@@ -7,5 +7,12 @@
  * @see https://docs.stacksjs.com/routing
  */
 
+import type { RouteRegistry } from '@stacksjs/router'
+import defaults from '../storage/framework/defaults/app/Routes'
+
 export * from '../storage/framework/defaults/app/Routes'
-export { default } from '../storage/framework/defaults/app/Routes'
+
+export default {
+  ...defaults,
+  transcribe: { path: 'transcribe', prefix: '' },
+} satisfies RouteRegistry

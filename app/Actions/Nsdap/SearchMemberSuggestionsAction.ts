@@ -1,4 +1,7 @@
+import { Action } from '@stacksjs/actions'
 import { searchEngine } from '@stacksjs/config'
+import { response } from '@stacksjs/router'
+import type { RequestInstance } from '@stacksjs/types'
 
 const INDEX = 'nsdap_members'
 

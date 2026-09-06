@@ -33,6 +33,7 @@ dist*
 !.gitkeep
 
 # Database files
+!database/migrations/*.sql
 database/stacks_testing.sqlite
 database/stacks.sqlite
 database/*.sqlite-wal

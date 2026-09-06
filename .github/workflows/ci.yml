@@ -196,11 +196,10 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: |
           if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "AWS credentials are not configured; skipping production deploy."
-          else
-            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "Production deploy requires AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY." >&2
+            exit 1
           fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
 
       # The Hetzner deploy authenticates over SSH, and a fresh runner has no
       # keys at all — every deploy job failed with "SSH public key not found

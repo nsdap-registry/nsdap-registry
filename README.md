@@ -2,6 +2,35 @@
 
 # Rapid App & Library Development
 
+## NSDAP transcription workflow
+
+Generate the deployed private family link with
+`buddy nsdap:htr:invite --production --url https://nsdap.stacksjs.com`. Its
+German page is `/transcribe`; changing that part to `/en/transcribe` keeps the
+same invite in English. Each family member opens the link on their own phone,
+tablet, or computer and enters a first name. The server gives every browser a private
+45-minute lease, so devices opened at the same time cannot receive or overwrite
+the same crop. Refreshing keeps the current crop. “Skip for now” returns it to
+the queue after 15 minutes, while a bad crop opens a repair note. Visitors
+without the private invite cannot claim or write training data.
+
+The training loop is:
+
+1. Configure the fields worth learning at `/labels`, then queue every harvested
+   asset, page, and enabled field with `buddy nsdap:htr:samples --all`. The run
+   is idempotent by crop key: if it stops, run it again and it resumes without
+   duplicating completed work. Its corpus summary reports pending, confirmed,
+   illegible, and bad-crop counts. Use `--asset`, `--pages`, and `--field` only
+   for a bounded pilot.
+2. Transcribe until the page reports no remaining work. Only nonempty, confirmed
+   readings become training pairs; illegible and bad crops never do.
+3. Run `buddy nsdap:htr:train --dry-run` to export and audit the eligible pairs.
+   The command refuses to train below 50 pairs and reports missing crops or text.
+4. Run `buddy nsdap:htr:train --epochs 80` (optionally with `--base`) and then
+   `buddy nsdap:htr:read` to apply the resulting model to pending crops.
+5. Correct those machine readings at `/review`, retrain, and repeat. Contributor
+   names remain on human readings so the ground truth has provenance.
+
 [![npm version](https://img.shields.io/npm/v/stacks?style=flat-square)](https://npmjs.com/package/stacks)
 [![GitHub Actions](https://img.shields.io/github/actions/workflow/status/stacksjs/stacks/ci.yml?style=flat-square&branch=main)](https://github.com/stacksjs/stacks/actions?query=workflow%3Aci)
 [![Commitizen friendly](https://img.shields.io/badge/commitizen-friendly-brightgreen.svg)](http://commitizen.github.io/cz-cli/)

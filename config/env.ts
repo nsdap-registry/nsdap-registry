@@ -24,6 +24,11 @@ export default {
     default: 'base64:1234567890',
   },
 
+  TRANSCRIPTION_INVITE_TOKEN: {
+    validation: schema.string(),
+    default: '',
+  },
+
   PORT: {
     validation: schema.number(),
     default: 3000,

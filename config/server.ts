@@ -20,7 +20,7 @@ export default {
     // and hand the screen to a process that has no template for it.
     //
     // `/transcribe/save` needs no entry: it is a POST, and mutating verbs are
-    // forwarded by default.
+    // forwarded by default to the dedicated loopback API process.
     prefixes: ['/transcribe/crop'],
   },
 } satisfies ServerConfig

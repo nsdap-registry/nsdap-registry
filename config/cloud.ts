@@ -26,6 +26,8 @@ import { env } from '@stacksjs/env'
  */
 const SHARED_ROOT = '/var/www/nsdap-registry-shared'
 const SHARED_DATABASE = `${SHARED_ROOT}/database/stacks.sqlite`
+const PORT_MAIN = 3120
+const PORT_API = 3121
 
 /**
  * Link `.env.keys` in from the site's persistent `shared/` dir.
@@ -137,7 +139,7 @@ export const tsCloud: TsCloudConfig = {
       path: '/',
       domain: 'nsdap.stacksjs.com',
       start: 'bun storage/framework/runtime/production/serve.js',
-      port: 3120,
+      port: PORT_MAIN,
       /*
        * State the app writes and must keep across releases.
        *
@@ -178,10 +180,34 @@ export const tsCloud: TsCloudConfig = {
       env: {
         APP_ENV: 'production',
         NODE_ENV: 'production',
+        PORT_API: String(PORT_API),
+        API_URL: `http://127.0.0.1:${PORT_API}`,
         DB_DATABASE_PATH: SHARED_DATABASE,
         // Typesense is not provisioned on the shared box, so search falls back
         // to the database. Setting this explicitly stops the app probing a
         // port that on a shared box could answer from another tenant.
+        SEARCH_ENGINE_DRIVER: 'database',
+      },
+    },
+
+    /**
+     * Loopback-only route process. The public page server forwards POSTs here,
+     * keeping transcription values out of query strings and request logs. No
+     * domain means rpx never exposes this port directly.
+     */
+    api: {
+      root: '.',
+      start: 'bun node_modules/@stacksjs/actions/dist/serve/api.js',
+      port: PORT_API,
+      preStart: [
+        LINK_ENV_KEYS,
+        INSTALL_DEPS,
+      ],
+      env: {
+        HOST: '127.0.0.1',
+        APP_ENV: 'production',
+        NODE_ENV: 'production',
+        DB_DATABASE_PATH: SHARED_DATABASE,
         SEARCH_ENGINE_DRIVER: 'database',
       },
     },

@@ -1,3 +1,6 @@
+import { Action } from '@stacksjs/actions'
+import { response } from '@stacksjs/router'
+import type { RequestInstance } from '@stacksjs/types'
 import { searchMembers, type MemberSearchParams } from '../../Lib/nsdap-search'
 
 export default new Action({

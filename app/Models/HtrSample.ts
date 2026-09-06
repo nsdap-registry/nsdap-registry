@@ -27,6 +27,7 @@ export default defineModel({
 
   indexes: [
     { name: 'htr_samples_status_index', columns: ['status'] },
+    { name: 'htr_samples_claim_index', columns: ['status', 'claim_expires_at', 'deferred_until'] },
     { name: 'htr_samples_crop_key_unique', columns: ['crop_key'], unique: true },
   ],
 
@@ -94,6 +95,42 @@ export default defineModel({
 
     transcribed_at: {
       order: 7,
+      fillable: true,
+      validation: { rule: schema.string().max(32) },
+    },
+
+    /** Opaque per-browser capability holding the current transcription lease. */
+    claimed_by: {
+      order: 8,
+      fillable: true,
+      hidden: true,
+      validation: { rule: schema.string().max(64) },
+    },
+
+    /** Human-readable contributor name shown in progress and audit records. */
+    claimed_by_name: {
+      order: 9,
+      fillable: true,
+      validation: { rule: schema.string().max(80) },
+    },
+
+    /** ISO timestamp after which another device may safely reclaim the crop. */
+    claim_expires_at: {
+      order: 10,
+      fillable: true,
+      validation: { rule: schema.string().max(32) },
+    },
+
+    /** Contributor preserved after the short-lived lease fields are cleared. */
+    transcribed_by: {
+      order: 11,
+      fillable: true,
+      validation: { rule: schema.string().max(80) },
+    },
+
+    /** A temporary back-of-queue time used by “skip for now”. */
+    deferred_until: {
+      order: 12,
       fillable: true,
       validation: { rule: schema.string().max(32) },
     },

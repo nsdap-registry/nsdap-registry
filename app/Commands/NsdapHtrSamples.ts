@@ -11,6 +11,7 @@ import {
   availableLanguages,
   ocrLanguages,
   parseTesseractWords,
+  pageCountViaPdfinfo,
   readFieldStrip,
   renderPage,
   tesseractPath,
@@ -18,6 +19,8 @@ import {
 } from '../Lib/nsdap-ocr'
 
 interface SampleOptions {
+  all?: boolean
+  allowEmpty?: boolean
   asset?: string
   pages: number
   start: number
@@ -58,6 +61,7 @@ const FIELD_LABELS: Record<string, RegExp> = {
 export default function (cli: CLI) {
   cli
     .command('nsdap:htr:samples', 'Queue handwritten field crops for transcription')
+    .option('--all', 'Resume across every harvested asset and enabled field', { default: false })
     .option('--asset <id>', 'Harvested asset to sample from')
     .option('--pages <n>', 'How many pages to sample', { default: 40 })
     .option('--start <n>', 'First page to sample from', { default: 1 })
@@ -65,8 +69,83 @@ export default function (cli: CLI) {
     .option('--dpi <n>', 'Detection DPI. Crops are re-rendered at 600.', { default: 200 })
     .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
     .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
+    .option('--allow-empty', 'Do not fail when a corpus batch has no new crops', { default: false })
     .example('buddy nsdap:htr:samples --pages 40')
+    .example('buddy nsdap:htr:samples --all')
     .action(async (options: SampleOptions) => {
+      if (options.all) {
+        const assets = (await NaraAsset.get()).filter((candidate: any) =>
+          Boolean(candidate.storage_key) && Number(candidate.bytes) > 0)
+        const configuredFields = (await HtrField.where('enabled', true).get()) as any[]
+        const fields = configuredFields.length > 0
+          ? configuredFields
+          : Object.keys(FIELD_LABELS).map(slug => ({ collection: '', slug }))
+
+        if (assets.length === 0) {
+          log.error('No harvested assets. Run `buddy nsdap:harvest` first.')
+          await log.flush()
+          process.exit(ExitCode.FatalError)
+        }
+
+        let attempted = 0
+        let failed = 0
+
+        log.info(`Resuming corpus queue across ${assets.length} asset(s) and ${fields.length} enabled field(s).`)
+
+        for (const asset of assets) {
+          const roll = asset.nara_roll_id ? await NaraRoll.find(asset.nara_roll_id) : null
+          const collection = String(roll?.collection ?? '')
+          const applicable = fields.filter(field => !field.collection || field.collection === collection)
+
+          for (const field of applicable) {
+            attempted++
+            const child = Bun.spawn([
+              './buddy',
+              'nsdap:htr:samples',
+              '--asset', String(asset.id),
+              '--field', String(field.slug),
+              '--pages', String(Number(asset.page_count) || 0),
+              '--start', '1',
+              '--stride', '1',
+              '--dpi', String(options.dpi),
+              '--max-confidence', String(options.maxConfidence),
+              '--allow-empty',
+            ], {
+              cwd: process.cwd(),
+              stderr: 'inherit',
+              stdout: 'inherit',
+            })
+
+            if (await child.exited !== ExitCode.Success)
+              failed++
+          }
+        }
+
+        const total = await HtrSample.count()
+        const pending = await HtrSample.where('status', 'pending').count()
+        const confirmed = await HtrSample.where('status', 'done').count()
+        const illegible = await HtrSample.where('status', 'illegible').count()
+        const badCrops = await HtrSample.where('status', 'bad_crop').count()
+
+        log.info('')
+        log.info(`  corpus batches  ${attempted - failed}/${attempted}`)
+        log.info(`  samples total   ${total}`)
+        log.info(`  pending         ${pending}`)
+        log.info(`  confirmed       ${confirmed}`)
+        log.info(`  illegible       ${illegible}`)
+        log.info(`  bad crops       ${badCrops}`)
+
+        if (failed > 0) {
+          log.error(`${failed} corpus batch(es) failed. Re-run --all to resume safely.`)
+          await log.flush()
+          process.exit(ExitCode.FatalError)
+        }
+
+        log.success('The harvested corpus queue is up to date. Re-run --all after harvesting more assets or repairing crops.')
+        await log.flush()
+        process.exit(ExitCode.Success)
+      }
+
       // Fields defined at /labels win over the built-ins. Whoever reads these
       // cards knows which are worth cropping and what the printed label says on
       // a given form; hard-coding three of them made every addition a code
@@ -138,6 +217,20 @@ export default function (cli: CLI) {
       else
         await downloadRoll(asset.storage_key, localPdf, asset.bytes)
 
+      const requestedPages = Number(options.pages)
+      const pagesToProcess = requestedPages > 0
+        ? requestedPages
+        : await pageCountViaPdfinfo(localPdf)
+
+      if (pagesToProcess <= 0) {
+        log.error(`Could not determine the page count for asset ${asset.id}.`)
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
+      if (!Number(asset.page_count))
+        await asset.update({ page_count: pagesToProcess })
+
       let queued = 0
       let noLabel = 0
       let machineReadable = 0
@@ -154,7 +247,7 @@ export default function (cli: CLI) {
         const start = Math.max(1, Number(options.start))
         const stride = Math.max(1, Number(options.stride))
 
-        for (let i = 0; i < Number(options.pages); i++) {
+        for (let i = 0; i < pagesToProcess; i++) {
           const page = start + i * stride
           const detectPng = join(scratch, `detect-${page}.png`)
 
@@ -304,12 +397,15 @@ export default function (cli: CLI) {
 
       // Zero queued is not success. Saying "open /transcribe" after finding
       // nothing sends someone to an empty screen and hides the real result.
-      if (queued === 0) {
+      if (queued === 0 && !options.allowEmpty) {
         log.warn('Nothing was queued. The frames sampled carried no readable field label.')
         log.info('Roll leaders sit at the start of every roll — try --start 200 --stride 5.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
+
+      if (queued === 0)
+        log.info('No new crops in this batch; existing crop keys make corpus runs resumable.')
 
       log.success('Open /transcribe to start reading them.')
 

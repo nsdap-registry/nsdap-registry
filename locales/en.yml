@@ -130,9 +130,10 @@ registry:
       title: Transcribe cards - NSDAP Registry
       description: Read handwritten card fields so a model can learn this hand.
     title: Transcribe a card field
-    lead: These are handwritten fields no OCR engine can read. What you type here becomes the ground truth a recognition model is trained on, so type what the card shows, not what it probably means.
+    lead: These are handwritten fields no OCR engine can read. What you type here becomes the ground truth a recognition model is trained on, so type what the card shows, not what it probably means. Each device receives a different crop.
     field: Field
     source: Source
+    contributor: Contributor
     input: What does it say?
     input_help: Exactly as written, including umlauts, particles like "von", and unusual spellings. Do not tidy or expand anything.
     save: Save and next
@@ -141,8 +142,31 @@ registry:
     bad_crop_note: 'Flagged from the transcribe screen: the crop misses or clips the value.'
     skip: Skip for now
     remaining: Remaining
+    confirmed: Ready for training
+    in_progress: Being transcribed
+    training_ready: The minimum training set is ready. The owner can export it, train a first model, measure it, and send uncertain machine readings through review.
+    training_needed: 'Confirmed readings still needed before the first responsible training run:'
     done: Saved
     shortcuts: Enter saves and loads the next card. "Cannot read it" is a real answer and more useful than a guess.
+    coordination_help: Every browser receives its own private work session. A crop is reserved to one session and cannot be overwritten by another device. The reservation expires automatically after
+    access:
+      title: Family transcription access
+      lead: This queue creates trusted training data, so only invited family members can claim or save a crop. Open the private link you were sent, or enter its invitation code below.
+      label: Invitation code
+      help: The owner can generate the same private link again with buddy nsdap:htr:invite.
+      submit: Continue
+    start:
+      title: Start your transcription session
+      lead: Enter your first name so the training data records who read each field. Family members can open this page on phones, tablets, and computers at the same time; the server keeps their assignments separate.
+      name: Your first name
+      name_help: Used only as contributor provenance beside the transcription. It is not an account and no password is needed.
+      submit: Start transcribing
+    notice:
+      conflict: This crop was not saved because its reservation expired or another device completed it. Your stale tab did not overwrite their work; a new crop is shown below.
+      invalid: Nothing was saved. A completed transcription needs text, and only the available status buttons are accepted.
+    busy:
+      title: All open crops are currently reserved
+      lead: Other contributors are working on the remaining crops, or recently skipped ones are waiting briefly at the back of the queue. Reload in a few minutes.
     empty:
       title: Nothing to transcribe
       lead: No pending samples. Run the sample builder against a harvested Ortsgruppenkartei roll to queue more.

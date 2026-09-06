@@ -1,0 +1,283 @@
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  claimTranscription as claimWithInvite,
+  createTranscriptionSession,
+  readTranscriptionSession,
+  saveTranscription as saveWithInvite,
+  transcriptionProgress,
+  transcriptionInviteToken,
+} from '../app/Lib/nsdap-transcription'
+
+const database = new Database(':memory:')
+const now = new Date('2026-09-06T16:00:00.000Z')
+const inviteSecret = 'a-test-secret-that-is-not-used-outside-this-suite'
+const inviteToken = transcriptionInviteToken(inviteSecret)
+
+function claimTranscription(workerToken: string, workerName: string, options: Parameters<typeof claimWithInvite>[2] = {}) {
+  return claimWithInvite(workerToken, workerName, { inviteSecret, inviteToken, ...options })
+}
+
+function saveTranscription(options: Parameters<typeof saveWithInvite>[0]) {
+  return saveWithInvite({ inviteSecret, inviteToken, ...options })
+}
+
+database.run(`
+  CREATE TABLE htr_samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid TEXT NOT NULL UNIQUE,
+    field TEXT NOT NULL,
+    crop_key TEXT NOT NULL UNIQUE,
+    transcription TEXT,
+    status TEXT,
+    transcribed_at TEXT,
+    claimed_by TEXT,
+    claimed_by_name TEXT,
+    claim_expires_at TEXT,
+    transcribed_by TEXT,
+    deferred_until TEXT,
+    nara_page_id INTEGER,
+    updated_at TEXT
+  )
+`)
+
+database.run(`
+  CREATE TABLE htr_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    target TEXT,
+    status TEXT,
+    created_at TEXT NOT NULL,
+    uuid TEXT UNIQUE
+  )
+`)
+
+function seedSamples(count = 3): void {
+  database.run('DELETE FROM htr_samples')
+  database.run('DELETE FROM htr_notes')
+  database.run("DELETE FROM sqlite_sequence WHERE name = 'htr_samples'")
+
+  const insert = database.prepare(`
+    INSERT INTO htr_samples (uuid, field, crop_key, status)
+    VALUES (?1, 'name', ?2, 'pending')
+  `)
+
+  for (let index = 1; index <= count; index++)
+    insert.run(`sample-${index}`, `crops/${index}.png`)
+}
+
+describe('collaborative transcription leases', () => {
+  beforeEach(() => seedSamples())
+  afterAll(() => database.close())
+
+  test('an invite becomes a signed browser session that rejects tampering', () => {
+    const session = createTranscriptionSession(inviteToken, '  Änne  ', {
+      inviteSecret,
+      now,
+      sessionSecret: inviteSecret,
+    })
+
+    expect(session).not.toBeNull()
+    expect(readTranscriptionSession(session ?? '', { now, sessionSecret: inviteSecret })?.workerName).toBe('Änne')
+    expect(readTranscriptionSession(`${session}tampered`, { now, sessionSecret: inviteSecret })).toBeNull()
+  })
+
+  test('uninvited visitors cannot claim or save training data', () => {
+    const workerToken = crypto.randomUUID()
+
+    expect(claimWithInvite(workerToken, 'Visitor', {
+      database,
+      inviteSecret,
+      inviteToken: 'not-the-family-invite',
+      now,
+    })).toBeNull()
+
+    expect(saveWithInvite({
+      database,
+      id: 'sample-1',
+      inviteSecret,
+      inviteToken: 'not-the-family-invite',
+      now,
+      status: 'done',
+      text: 'Poisoned label',
+      workerToken,
+    })).toEqual({ ok: false, reason: 'invalid' })
+  })
+
+  test('two devices receive different crops and keep their own live crop', () => {
+    const anna = crypto.randomUUID()
+    const karl = crypto.randomUUID()
+
+    const annaFirst = claimTranscription(anna, 'Anna', { database, now })
+    const karlFirst = claimTranscription(karl, 'Karl', { database, now })
+    const annaRefresh = claimTranscription(anna, 'Anna', { database, now })
+
+    expect(annaFirst?.uuid).toBe('sample-1')
+    expect(karlFirst?.uuid).toBe('sample-2')
+    expect(annaRefresh?.uuid).toBe('sample-1')
+  })
+
+  test('two independent database connections cannot lease the same crop', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'nsdap-lease-test-'))
+    const path = join(directory, 'queue.sqlite')
+    const firstConnection = new Database(path)
+
+    firstConnection.run(`
+      CREATE TABLE htr_samples (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uuid TEXT NOT NULL UNIQUE,
+        field TEXT NOT NULL,
+        crop_key TEXT NOT NULL UNIQUE,
+        transcription TEXT,
+        status TEXT,
+        transcribed_at TEXT,
+        claimed_by TEXT,
+        claimed_by_name TEXT,
+        claim_expires_at TEXT,
+        transcribed_by TEXT,
+        deferred_until TEXT,
+        nara_page_id INTEGER,
+        updated_at TEXT
+      )
+    `)
+    firstConnection.run("INSERT INTO htr_samples (uuid, field, crop_key, status) VALUES ('only-sample', 'name', 'crops/only.png', 'pending')")
+    const secondConnection = new Database(path)
+
+    try {
+      const first = claimTranscription(crypto.randomUUID(), 'Anna', { database: firstConnection, now })
+      const second = claimTranscription(crypto.randomUUID(), 'Karl', { database: secondConnection, now })
+
+      expect(first?.uuid).toBe('only-sample')
+      expect(second).toBeNull()
+    }
+    finally {
+      secondConnection.close()
+      firstConnection.close()
+      rmSync(directory, { force: true, recursive: true })
+    }
+  })
+
+  test('an expired tab cannot overwrite a crop reclaimed by another device', () => {
+    const anna = crypto.randomUUID()
+    const karl = crypto.randomUUID()
+    const afterExpiry = new Date(now.getTime() + 46 * 60_000)
+
+    expect(claimTranscription(anna, 'Anna', { database, now })?.uuid).toBe('sample-1')
+    expect(claimTranscription(karl, 'Karl', { database, now: afterExpiry })?.uuid).toBe('sample-1')
+
+    expect(saveTranscription({
+      database,
+      id: 'sample-1',
+      now: afterExpiry,
+      status: 'done',
+      text: 'Alt',
+      workerToken: anna,
+    })).toEqual({ ok: false, reason: 'lease_lost' })
+
+    expect(saveTranscription({
+      database,
+      id: 'sample-1',
+      now: afterExpiry,
+      status: 'done',
+      text: 'Müller',
+      workerToken: karl,
+    })).toEqual({ ok: true, cropKey: 'crops/1.png', status: 'done' })
+
+    const saved = database.query('SELECT transcription, transcribed_by FROM htr_samples WHERE uuid = ?').get('sample-1') as Record<string, string>
+    expect(saved).toEqual({ transcription: 'Müller', transcribed_by: 'Karl' })
+  })
+
+  test('skip for now defers rather than permanently removing a crop', () => {
+    seedSamples(1)
+    const anna = crypto.randomUUID()
+    const karl = crypto.randomUUID()
+
+    claimTranscription(anna, 'Anna', { database, now })
+    expect(saveTranscription({
+      database,
+      id: 'sample-1',
+      now,
+      status: 'skipped',
+      workerToken: anna,
+    }).ok).toBe(true)
+
+    expect(claimTranscription(karl, 'Karl', { database, now })).toBeNull()
+
+    const afterDeferral = new Date(now.getTime() + 16 * 60_000)
+    expect(claimTranscription(karl, 'Karl', { database, now: afterDeferral })?.uuid).toBe('sample-1')
+  })
+
+  test('progress counts only nonempty confirmed readings as training pairs', () => {
+    const anna = crypto.randomUUID()
+    const karl = crypto.randomUUID()
+
+    claimTranscription(anna, 'Anna', { database, now })
+    saveTranscription({ database, id: 'sample-1', now, status: 'done', text: 'Schmidt', workerToken: anna })
+    claimTranscription(karl, 'Karl', { database, now })
+    saveTranscription({ database, id: 'sample-2', now, status: 'illegible', workerToken: karl })
+
+    expect(transcriptionProgress({ database, now })).toEqual({
+      available: 1,
+      badCrops: 0,
+      confirmed: 1,
+      illegible: 1,
+      inProgress: 0,
+      pending: 1,
+      total: 3,
+    })
+  })
+
+  test('a bad crop and its repair note are committed together', () => {
+    const anna = crypto.randomUUID()
+    claimTranscription(anna, 'Anna', { database, now })
+
+    expect(saveTranscription({
+      badCropNote: 'The left edge clips the surname.',
+      database,
+      id: 'sample-1',
+      now,
+      status: 'bad_crop',
+      workerToken: anna,
+    }).ok).toBe(true)
+
+    expect(database.query('SELECT kind, body, target, status FROM htr_notes').get()).toEqual({
+      body: 'The left edge clips the surname.',
+      kind: 'crop_geometry',
+      status: 'open',
+      target: 'crops/1.png',
+    })
+    expect(transcriptionProgress({ database, now }).badCrops).toBe(1)
+  })
+
+  test('completed ground truth must be one nonempty bounded line', () => {
+    const anna = crypto.randomUUID()
+    claimTranscription(anna, 'Anna', { database, now })
+
+    expect(saveTranscription({
+      database,
+      id: 'sample-1',
+      now,
+      status: 'done',
+      text: 'first line\nsecond line',
+      workerToken: anna,
+    })).toEqual({ ok: false, reason: 'invalid' })
+
+    expect(database.query('SELECT status, transcription FROM htr_samples WHERE uuid = ?').get('sample-1')).toEqual({
+      status: 'pending',
+      transcription: null,
+    })
+
+    expect(saveTranscription({
+      database,
+      id: 'sample-1',
+      now,
+      status: 'done',
+      text: 'x'.repeat(501),
+      workerToken: anna,
+    })).toEqual({ ok: false, reason: 'invalid' })
+  })
+})

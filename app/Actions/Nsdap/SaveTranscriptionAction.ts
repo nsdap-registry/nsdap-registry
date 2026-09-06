@@ -1,6 +1,13 @@
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
 import { schema } from '@stacksjs/validation'
+import {
+  readTranscriptionSession,
+  saveTranscription,
+  transcriptionInviteToken,
+  transcriptionProgress,
+  TRANSCRIPTION_SESSION_COOKIE,
+} from '../../Lib/nsdap-transcription'
 
 /**
  * Record a human reading of one cropped field.
@@ -19,31 +26,39 @@ export default new Action({
     id: { rule: schema.string().required() },
     transcription: { rule: schema.string().max(500) },
     status: { rule: schema.string().max(24) },
+    bad_crop_note: { rule: schema.string().max(2000) },
   },
 
   async handle(request: any) {
-    const sample = await HtrSample.where('uuid', request.get('id')).first()
-
-    if (!sample)
-      return response.json({ error: 'No such sample.' }, 404)
-
     const status = String(request.get('status') || 'done')
     const text = String(request.get('transcription') ?? '').trim()
+    const cookie = String(request.headers?.get?.('cookie') ?? '')
+      .split(';')
+      .find((entry: string) => entry.trim().startsWith(`${TRANSCRIPTION_SESSION_COOKIE}=`))
+    const sessionValue = cookie
+      ? decodeURIComponent(cookie.trim().slice(TRANSCRIPTION_SESSION_COOKIE.length + 1))
+      : ''
+    const session = readTranscriptionSession(sessionValue)
 
-    // A `done` with nothing in it is a mis-click, not a transcription. Saving
-    // it would put an empty string into the training set as though someone had
-    // read the card and found it blank.
-    if (status === 'done' && !text)
-      return response.json({ error: 'A transcription is required to mark this done.' }, 422)
-
-    await sample.update({
-      transcription: status === 'done' ? text : null,
+    const saved = saveTranscription({
+      id: String(request.get('id') ?? ''),
+      inviteToken: transcriptionInviteToken(),
+      workerToken: session?.workerToken ?? '',
       status,
-      transcribed_at: new Date().toISOString(),
+      text,
+      badCropNote: String(request.get('bad_crop_note') ?? ''),
     })
 
-    const remaining = await HtrSample.where('status', 'pending').count()
+    if (!saved.ok) {
+      const code = saved.reason === 'lease_lost' ? 409 : 422
+      const error = saved.reason === 'lease_lost'
+        ? 'This transcription lease expired or belongs to another device.'
+        : 'A valid lease, status, and nonempty completed transcription are required.'
 
-    return response.json({ ok: true, remaining })
+      return response.json({ error }, code)
+    }
+
+    const progress = transcriptionProgress()
+    return response.json({ ok: true, ...progress })
   },
 })
