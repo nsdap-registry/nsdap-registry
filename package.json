@@ -19,7 +19,7 @@
     "url": "https://github.com/stacksjs/stacks/issues"
   },
   "scripts": {
-    "build:reset": "rm -rf node_modules pantry.lock && bun install && ./buddy generate:types && ./buddy lint:fix",
+    "build:reset": "rm -rf node_modules && bun install && ./buddy generate:types && ./buddy lint:fix",
     "buddy": "./buddy",
     "stacks": "./buddy",
     "setup": "./bootstrap",
@@ -69,7 +69,7 @@
     "sqlite": "^3.47.2"
   },
   "dependencies": {
-    "stacks": "^0.74.66"
+    "stacks": "^0.75.628"
   },
   "devDependencies": {
     "better-dx": "^0.2.25"
