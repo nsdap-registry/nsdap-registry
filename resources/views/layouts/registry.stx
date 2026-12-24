@@ -4,8 +4,21 @@ const brandTitle = t('registry.brand.title')
 const brandTagline = t('registry.brand.tagline')
 const navSearch = t('registry.nav.search')
 const navAbout = t('registry.nav.about')
+
+const localePrefix = locale === 'en' ? '/en' : ''
+const homeHref = localePrefix || '/'
+const searchHref = `${localePrefix}/search`
+const aboutHref = `${localePrefix}/#about`
+
+const rawPath = String(globalThis.__stxServeContext?.path ?? '/')
+const normalizedPath = rawPath.replace(/^\/en(?=\/|$)/, '') || '/'
+const rawSearch = String(globalThis.__stxServeSearch ?? '')
+const searchSuffix = rawSearch ? (rawSearch.startsWith('?') ? rawSearch : `?${rawSearch}`) : ''
+const deHref = `${normalizedPath}${searchSuffix}`
+const enHref = `${normalizedPath === '/' ? '/en' : `/en${normalizedPath}`}${searchSuffix}`
 </script>
 
+@nolayout
 <!DOCTYPE html>
 <html lang="{{ locale }}" class="scroll-smooth">
   <head>
@@ -19,26 +32,30 @@ const navAbout = t('registry.nav.about')
   <body class="min-h-screen antialiased font-sans text-stone-900 bg-[radial-gradient(circle_at_12%_8%,rgba(139,30,30,0.06),transparent_28rem),linear-gradient(180deg,#f6f1e8_0%,#ebe3d4_100%)] bg-stone-100">
     <nav class="sticky top-0 z-40 bg-[#f6f1e8]/90 border-b border-stone-900/10 backdrop-blur-md">
       <div class="flex flex-wrap gap-4 items-center justify-between mx-auto px-5 py-3 max-w-6xl min-h-16 w-full">
-        <a class="flex flex-col gap-0.5" href="/">
+        <a class="flex flex-col gap-0.5" href="{{ homeHref }}">
           <strong class="font-bold font-serif text-stone-900 text-xl tracking-tight">{{ brandTitle }}</strong>
           <span class="font-semibold text-[0.72rem] text-stone-500 tracking-widest uppercase">{{ brandTagline }}</span>
         </a>
         <div class="flex flex-wrap gap-x-5 gap-y-2 items-center font-semibold text-[0.82rem] text-stone-800">
-          <a class="hover:text-red-900" href="/search">{{ navSearch }}</a>
-          <a class="hover:text-red-900" href="/#about">{{ navAbout }}</a>
-          <div id="lang-picker" class="inline-flex gap-1 p-0.5 bg-[#fffdf8] border border-stone-900/10 rounded-full" aria-label="Language">
-            <button
-              type="button"
+          <a class="hover:text-red-900" href="{{ searchHref }}">{{ navSearch }}</a>
+          <a class="hover:text-red-900" href="{{ aboutHref }}">{{ navAbout }}</a>
+          <div
+            id="lang-picker"
+            class="inline-flex gap-1 p-0.5 bg-[#fffdf8] border border-stone-900/10 rounded-full"
+            aria-label="Language"
+          >
+            <a
+              href="{{ deHref }}"
               data-lang="de"
-              class="px-2.5 py-1 aria-[current=true]:text-stone-100 font-bold text-stone-600 text-xs uppercase hover:text-red-900 aria-[current=true]:bg-stone-900 rounded-full"
-              @if(locale === 'de') aria-current="true" @endif
-            >DE</button>
-            <button
-              type="button"
+              class="px-2.5 py-1 aria-[current=page]:text-stone-100 font-bold text-stone-600 text-xs uppercase hover:text-red-900 aria-[current=page]:bg-stone-900 rounded-full"
+              @if(locale === 'de') aria-current="page" @endif
+            >DE</a>
+            <a
+              href="{{ enHref }}"
               data-lang="en"
-              class="px-2.5 py-1 aria-[current=true]:text-stone-100 font-bold text-stone-600 text-xs uppercase hover:text-red-900 aria-[current=true]:bg-stone-900 rounded-full"
-              @if(locale === 'en') aria-current="true" @endif
-            >EN</button>
+              class="px-2.5 py-1 aria-[current=page]:text-stone-100 font-bold text-stone-600 text-xs uppercase hover:text-red-900 aria-[current=page]:bg-stone-900 rounded-full"
+              @if(locale === 'en') aria-current="page" @endif
+            >EN</a>
           </div>
         </div>
       </div>

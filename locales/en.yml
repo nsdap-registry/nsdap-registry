@@ -97,6 +97,8 @@ registry:
       dispute: Report a problem with this record
       none: No source page is recorded for this entry, so it cannot be traced to a scan. Treat it as unverified.
       needs_review: The engine that read this card was not confident. It is shown because withholding it would hide a record that exists, but it has not been confirmed by a person.
+    disputed_banner: This record has been disputed and is waiting to be checked against the source scan. The extracted reading is shown unchanged until a reviewer verifies the original card.
+    dispute_recorded: Your dispute has been recorded. This entry now shows as disputed until someone checks it against the source scan.
     profession: Profession
     birth_date: Birth date
     birth_place: Birthplace
@@ -164,6 +166,7 @@ registry:
     notice:
       conflict: This crop was not saved because its reservation expired or another device completed it. Your stale tab did not overwrite their work; a new crop is shown below.
       invalid: Nothing was saved. A completed transcription needs text, and only the available status buttons are accepted.
+      unauthorized: Start a family contributor session with your invitation code before making changes.
     busy:
       title: All open crops are currently reserved
       lead: Other contributors are working on the remaining crops, or recently skipped ones are waiting briefly at the back of the queue. Reload in a few minutes.
@@ -213,6 +216,7 @@ registry:
     state_on: 'on'
     state_off: 'off'
     toggle: 'Enable / disable'
+    duplicate_notice: 'A field with that short name already exists.'
     defaults_note: 'With no fields defined, the sampler falls back to its three built-ins — name, birth_place and profession.'
   notes:
     meta:

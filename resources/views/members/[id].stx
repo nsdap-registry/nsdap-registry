@@ -1,14 +1,24 @@
 <script server>
 // `t` injected per request by stx-serve (locale-prefixed routes)
-const id = params.id
+const rawId = Number(params.id)
+const validId = Number.isInteger(rawId) && rawId > 0 ? rawId : null
 let member = null
 
-try {
-  member = toAttrs(await NsdapMember.find(Number(id)))
+if (validId !== null) {
+  try {
+    member = toAttrs(await NsdapMember.find(validId))
+  }
+  catch {
+    member = null
+  }
 }
-catch {
-  member = null
-}
+
+const localePrefix = locale === 'en' ? '/en' : ''
+const searchHref = `${localePrefix}/search`
+const disputeHref = member ? `${localePrefix}/disputes/new?member=${encodeURIComponent(String(member.uuid ?? ''))}` : searchHref
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
+const disputeJustRecorded = search.get('dispute') === 'recorded'
+const isDisputed = member?.review_status === 'disputed'
 
 const notFoundTitle = t('registry.member.not_found')
 const memberKicker = t('registry.member.kicker')
@@ -23,17 +33,11 @@ const localGroupLabel = t('registry.member.local_group')
 const remarksLabel = t('registry.member.remarks')
 const backSearchLabel = t('registry.member.back_search')
 const searchAgainLabel = t('registry.member.search_again')
+const disputedBanner = t('registry.member.disputed_banner')
+const disputeRecordedBanner = t('registry.member.dispute_recorded')
 const pageTitle = member ? `${member.surname}, ${member.given_name}` : notFoundTitle
 const pageDescription = memberKicker
 
-/**
- * The chain back to the filmed frame: page -> asset -> roll -> NARA.
- *
- * Resolved per request rather than denormalized onto the member, because this
- * is the part a reader uses to decide whether to believe the record, and it
- * has to reflect what the pipeline holds now — including a checksum that has
- * since stopped matching.
- */
 let provenance = null
 
 if (member?.nara_page_id) {
@@ -55,8 +59,6 @@ if (member?.nara_page_id) {
     }
   }
   catch {
-    // A record whose provenance cannot be resolved shows none, rather than a
-    // partial citation that implies more than it can support.
     provenance = null
   }
 }
@@ -76,11 +78,11 @@ const provReview = t('registry.member.provenance.needs_review')
 @extends('layouts/registry')
 
 @section('title')
-{{ pageTitle }}
+  {{ pageTitle }}
 @endsection
 
 @section('description')
-{{ pageDescription }}
+  {{ pageDescription }}
 @endsection
 
 @section('content')
@@ -88,7 +90,7 @@ const provReview = t('registry.member.provenance.needs_review')
     @if (!member)
       <h1 class="font-bold font-serif text-3xl text-stone-900">{{ notFoundTitle }}</h1>
       <p class="mt-4">
-        <a class="inline-flex items-center px-4 min-h-11 font-bold text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/search">{{ backSearchLabel }}</a>
+        <a class="inline-flex items-center px-4 min-h-11 font-bold text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="{{ searchHref }}">{{ backSearchLabel }}</a>
       </p>
     @else
       <span class="inline-flex gap-2 items-center before:content-[''] mb-3 before:h-0.5 before:w-10 font-extrabold text-[0.72rem] text-red-900 tracking-[0.14em] uppercase before:bg-red-900">
@@ -96,6 +98,16 @@ const provReview = t('registry.member.provenance.needs_review')
       </span>
       <h1 class="font-bold font-serif text-4xl text-stone-900 tracking-tight">{{ member.surname }}, {{ member.given_name }}</h1>
       <p class="mt-2 text-sm text-stone-600">{{ member.nara_source ?? 'NARA' }}</p>
+
+      @if (disputeJustRecorded)
+        <p class="mt-5 px-4 py-3 max-w-2xl leading-relaxed text-emerald-950 text-sm bg-emerald-50 border-emerald-700 border-l-[3px]" role="status">
+          {{ disputeRecordedBanner }}
+        </p>
+      @elseif (isDisputed)
+        <p class="mt-5 px-4 py-3 max-w-2xl leading-relaxed text-amber-950 text-sm bg-amber-50 border-amber-700 border-l-[3px]" role="status">
+          {{ disputedBanner }}
+        </p>
+      @endif
 
       <aside class="mt-6 p-5 max-w-2xl bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg">
         <header class="mb-4 pb-3 font-bold font-mono text-[0.68rem] tracking-widest uppercase border-b-2 border-stone-900">
@@ -168,20 +180,35 @@ const provReview = t('registry.member.provenance.needs_review')
           </dl>
 
           <div class="flex flex-wrap gap-3 mt-5">
-            <a class="inline-flex items-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md hover:shadow-lg transition" href="{{ provenance.catalogUrl }}" rel="noreferrer">
+            <a
+              class="inline-flex items-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md hover:shadow-lg transition"
+              href="{{ provenance.catalogUrl }}"
+              rel="noreferrer"
+            >
               {{ provCatalog }}
             </a>
-            <a class="inline-flex items-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" href="/disputes/new?member={{ member.uuid }}">
+            <a
+              class="inline-flex items-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+              href="{{ disputeHref }}"
+            >
               {{ provDispute }}
             </a>
           </div>
         @else
           <p class="mt-4 leading-relaxed text-sm text-stone-600">{{ provNone }}</p>
+          <div class="flex flex-wrap gap-3 mt-5">
+            <a
+              class="inline-flex items-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+              href="{{ disputeHref }}"
+            >
+              {{ provDispute }}
+            </a>
+          </div>
         @endif
       </section>
 
       <div class="mt-8">
-        <a class="inline-flex items-center px-4 min-h-11 font-bold text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/search">{{ searchAgainLabel }}</a>
+        <a class="inline-flex items-center px-4 min-h-11 font-bold text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="{{ searchHref }}">{{ searchAgainLabel }}</a>
       </div>
     @endif
   </div>

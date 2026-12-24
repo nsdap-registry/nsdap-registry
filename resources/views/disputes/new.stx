@@ -1,6 +1,7 @@
 <script server>
 // `t` injected per request by stx-serve (locale-prefixed routes)
-const uuid = query.member ?? ''
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
+const uuid = String(query?.member ?? search.get('member') ?? '').trim()
 let member = null
 
 if (uuid) {
@@ -11,6 +12,10 @@ if (uuid) {
     member = null
   }
 }
+
+const localePrefix = locale === 'en' ? '/en' : ''
+const searchHref = `${localePrefix}/search`
+const memberHref = member ? `${localePrefix}/members/${member.id}` : searchHref
 
 const pageTitle = t('registry.dispute.meta.title')
 const pageDescription = t('registry.dispute.meta.description')
@@ -42,17 +47,18 @@ const fields = [
   'application_date',
   'residence',
   'local_group',
+  'remarks',
 ]
 </script>
 
 @extends('layouts/registry')
 
 @section('title')
-{{ pageTitle }}
+  {{ pageTitle }}
 @endsection
 
 @section('description')
-{{ pageDescription }}
+  {{ pageDescription }}
 @endsection
 
 @section('content')
@@ -61,7 +67,12 @@ const fields = [
       <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
       <p class="mt-4 leading-relaxed text-sm text-stone-600">{{ missing }}</p>
       <p class="mt-6">
-        <a class="inline-flex items-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/search">{{ backLabel }}</a>
+        <a
+          class="inline-flex items-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md"
+          href="{{ searchHref }}"
+        >
+          {{ backLabel }}
+        </a>
       </p>
     @else
       <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
@@ -75,12 +86,17 @@ const fields = [
 
       <form class="grid gap-6 mt-8" method="post" action="/api/nsdap/disputes">
         <input type="hidden" name="member" value="{{ member.uuid }}">
+        <input type="hidden" name="locale" value="{{ locale }}">
 
         <div class="grid gap-2">
           <label class="font-semibold text-sm text-stone-900" for="field">{{ fieldLabel }}</label>
-          <select class="px-3 min-h-11 text-sm text-stone-900 bg-white border border-stone-900/25 rounded-md" id="field" name="field">
-            @foreach($fields as $f)
-              <option value="{{ $f }}">{{ $f }}</option>
+          <select
+            class="px-3 min-h-11 text-sm text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="field"
+            name="field"
+          >
+            @foreach(fields as f)
+              <option value="{{ f }}">{{ f }}</option>
             @endforeach
           </select>
           <span class="text-[0.78rem] text-stone-600">{{ fieldHelp }}</span>
@@ -88,29 +104,55 @@ const fields = [
 
         <div class="grid gap-2">
           <label class="font-semibold text-sm text-stone-900" for="claimed_value">{{ claimedLabel }}</label>
-          <input class="px-3 min-h-11 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md" id="claimed_value" name="claimed_value" type="text">
+          <input
+            class="px-3 min-h-11 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md"
+            id="claimed_value"
+            name="claimed_value"
+            type="text"
+            maxlength="500"
+          >
           <span class="text-[0.78rem] text-stone-600">{{ claimedHelp }}</span>
         </div>
 
         <div class="grid gap-2">
           <label class="font-semibold text-sm text-stone-900" for="message">{{ messageLabel }}</label>
-          <textarea class="px-3 py-2 min-h-32 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md" id="message" name="message" rows="6" required></textarea>
+          <textarea
+            class="px-3 py-2 min-h-32 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md"
+            id="message"
+            name="message"
+            rows="6"
+            minlength="10"
+            maxlength="4000"
+            required
+          ></textarea>
           <span class="text-[0.78rem] text-stone-600">{{ messageHelp }}</span>
         </div>
 
         <div class="grid gap-2">
           <label class="font-semibold text-sm text-stone-900" for="contact_email">{{ emailLabel }}</label>
-          <input class="px-3 min-h-11 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md" id="contact_email" name="contact_email" type="email">
+          <input
+            class="px-3 min-h-11 text-sm text-stone-900 placeholder:text-stone-500 bg-white border border-stone-900/25 rounded-md"
+            id="contact_email"
+            name="contact_email"
+            type="email"
+            maxlength="320"
+          >
           <span class="text-[0.78rem] text-stone-600">{{ emailHelp }}</span>
         </div>
 
         <p class="leading-relaxed text-[0.78rem] text-stone-600">{{ privacy }}</p>
 
         <div class="flex flex-wrap gap-3">
-          <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
+          <button
+            class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+            type="submit"
+          >
             {{ submitLabel }}
           </button>
-          <a class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" href="/members/{{ member.id }}">
+          <a
+            class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md"
+            href="{{ memberHref }}"
+          >
             {{ backLabel }}
           </a>
         </div>

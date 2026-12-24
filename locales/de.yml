@@ -97,6 +97,8 @@ registry:
       dispute: Problem mit diesem Eintrag melden
       none: Für diesen Eintrag ist keine Quellseite hinterlegt, er lässt sich also keinem Scan zuordnen. Bitte als ungeprüft behandeln.
       needs_review: Die Erkennung war sich bei dieser Karte nicht sicher. Der Eintrag wird gezeigt, weil sein Zurückhalten einen vorhandenen Datensatz verbergen würde, er ist aber nicht von einem Menschen bestätigt.
+    disputed_banner: Dieser Eintrag wurde beanstandet und wartet auf eine Prüfung am Quellscan. Die gelesenen Angaben bleiben unverändert sichtbar, bis jemand die Originalkarte geprüft hat.
+    dispute_recorded: Ihre Meldung wurde gespeichert. Der Eintrag gilt nun als beanstandet, bis ihn jemand am Quellscan geprüft hat.
     profession: Beruf
     birth_date: Geburtsdatum
     birth_place: Geburtsort
@@ -164,6 +166,7 @@ registry:
     notice:
       conflict: Dieser Zuschnitt wurde nicht gespeichert, weil die Reservierung abgelaufen ist oder ein anderes Gerät ihn abgeschlossen hat. Der alte Tab hat nichts überschrieben; unten erscheint eine neue Aufgabe.
       invalid: Es wurde nichts gespeichert. Eine abgeschlossene Transkription braucht Text; zulässig sind nur die angebotenen Statusschaltflächen.
+      unauthorized: Bitte starten Sie zuerst eine Familien-Sitzung mit Ihrem Einladungscode, bevor Sie Änderungen speichern.
     busy:
       title: Alle offenen Zuschnitte sind gerade reserviert
       lead: Andere helfen bereits bei den verbleibenden Aufgaben, oder kürzlich zurückgestellte Zuschnitte warten kurz am Ende der Schlange. Laden Sie die Seite in einigen Minuten neu.
@@ -213,6 +216,7 @@ registry:
     state_on: 'an'
     state_off: 'aus'
     toggle: 'Aktivieren / deaktivieren'
+    duplicate_notice: 'Ein Feld mit diesem Kurznamen existiert bereits.'
     defaults_note: 'Ohne eigene Felder nutzt der Sampler seine drei eingebauten — name, birth_place und profession.'
   notes:
     meta:

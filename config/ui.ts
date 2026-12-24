@@ -1,17 +1,30 @@
-import type { StxOptions as UiOptions } from '@stacksjs/stx'
+import type { UiConfig } from '@stacksjs/types'
+import app from './app'
 
 /**
  * STX Configuration for Stacks
  * Note: Dashboard mode overrides these settings via serve() options
  */
-
 export default {
-  // Components directory - for user-defined components
-  componentsDir: 'resources/components',
-
-  // Layouts directory - for layout templates
-  layoutsDir: 'resources/layouts',
-
-  // Partials directory - for partial templates
-  partialsDir: 'resources/partials',
-} satisfies UiOptions
+  root: 'resources',
+  pagesDir: 'views',
+  componentsDir: 'components',
+  layoutsDir: 'views/layouts',
+  partialsDir: 'partials',
+  stateDir: 'storage/framework/stx',
+  strict: true,
+  inlineGeneratedCssBytes: 200_000,
+  lazyIslandRuntime: true,
+  defaultTitle: app.name,
+  app: {
+    head: { title: app.name },
+  },
+  seo: {
+    enabled: true,
+    socialPreview: true,
+    defaultConfig: {
+      title: app.name,
+      description: app.description || app.name,
+    },
+  },
+} satisfies UiConfig

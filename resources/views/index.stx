@@ -1,4 +1,8 @@
 <script server>
+const { isAbsolute } = require('node:path')
+const { projectPath } = require('@stacksjs/path')
+const { Database } = require('bun:sqlite')
+
 // `t` injected per request by stx-serve (locale-prefixed routes)
 const pageTitle = t('registry.home.meta.title')
 const pageDescription = t('registry.home.meta.description')
@@ -34,14 +38,9 @@ const stageExtractText = t('registry.home.pipeline.extract.text')
 const stageIndexTitle = t('registry.home.pipeline.index.title')
 const stageIndexText = t('registry.home.pipeline.index.text')
 
-/**
- * Real counts, straight from the harvest plan the catalog walk recorded.
- *
- * These are deliberately queried rather than written into the copy: a registry
- * that states its own coverage has to state the true one, including while that
- * number is still zero. A hard-coded figure would drift the moment a roll is
- * indexed, and drift in the direction of overstating what has been read.
- */
+const localePrefix = locale === 'en' ? '/en' : ''
+const searchHref = `${localePrefix}/search`
+
 function group(n) {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
@@ -53,22 +52,34 @@ let scansTotal = 0
 let rollsIndexed = 0
 
 try {
-  const rolls = await NaraRoll.all()
-  rollsTotal = rolls.length
-  rollsZk = rolls.filter(r => r.collection === 'MFKL').length
-  rollsOk = rolls.filter(r => r.collection === 'MFOK').length
-  scansTotal = rolls.reduce((sum, r) => sum + (r.object_count ?? 0), 0)
-  rollsIndexed = rolls.filter(r => r.harvest_status === 'stored').length
+  const configured = process.env.DB_DATABASE_PATH || 'database/stacks.sqlite'
+  const dbPath = isAbsolute(configured) ? configured : projectPath(configured)
+  const database = new Database(dbPath, { readonly: true, create: false })
+  try {
+    const row = database.query(`
+      SELECT
+        COUNT(*) AS total,
+        SUM(CASE WHEN collection = 'MFKL' THEN 1 ELSE 0 END) AS zk,
+        SUM(CASE WHEN collection = 'MFOK' THEN 1 ELSE 0 END) AS ok,
+        COALESCE(SUM(object_count), 0) AS scans,
+        SUM(CASE WHEN harvest_status = 'stored' THEN 1 ELSE 0 END) AS stored
+      FROM nara_rolls
+    `).get()
+    rollsTotal = Number(row?.total ?? 0)
+    rollsZk = Number(row?.zk ?? 0)
+    rollsOk = Number(row?.ok ?? 0)
+    scansTotal = Number(row?.scans ?? 0)
+    rollsIndexed = Number(row?.stored ?? 0)
+  }
+  finally {
+    database.close()
+  }
 }
 catch {
-  // A page that cannot reach the database still renders; it shows no counts
-  // rather than inventing them.
+  // A page that cannot reach the database still renders; it shows zero counts
+  // rather than inventing figures.
 }
 
-// Flat strings, because stx only carries simple top-level bindings from this
-// block into the template: an object assembled in a try/catch after an await
-// rendered every figure as an empty <dd>, and @foreach over a mapped array
-// failed with "not iterable server-side" for the same reason.
 const holdingsRollsValue = group(rollsTotal)
 const holdingsZkValue = group(rollsZk)
 const holdingsOkValue = group(rollsOk)
@@ -82,11 +93,11 @@ const year = String(new Date().getFullYear())
 @extends('layouts/registry')
 
 @section('title')
-{{ pageTitle }}
+  {{ pageTitle }}
 @endsection
 
 @section('description')
-{{ pageDescription }}
+  {{ pageDescription }}
 @endsection
 
 @section('content')
@@ -105,10 +116,16 @@ const year = String(new Date().getFullYear())
         {{ lead }}
       </p>
       <div class="flex flex-wrap gap-3 mt-7">
-        <a class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition hover:-translate-y-px" href="/search">
+        <a
+          class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition hover:-translate-y-px"
+          href="{{ searchHref }}"
+        >
           {{ ctaSearch }}
         </a>
-        <a class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md hover:shadow-lg transition hover:-translate-y-px" href="#about">
+        <a
+          class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md hover:shadow-lg transition hover:-translate-y-px"
+          href="#about"
+        >
           {{ ctaAbout }}
         </a>
       </div>
@@ -160,21 +177,33 @@ const year = String(new Date().getFullYear())
 
         <ol class="mt-6 border-stone-900/10 border-t divide-stone-900/10 divide-y">
           <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
-              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">01</span>
-              <div><strong class="block text-base text-stone-900">{{ stageCatalogTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageCatalogText }}</span></div>
-            </li>
-            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
-              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">02</span>
-              <div><strong class="block text-base text-stone-900">{{ stageHarvestTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageHarvestText }}</span></div>
-            </li>
-            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
-              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">03</span>
-              <div><strong class="block text-base text-stone-900">{{ stageExtractTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageExtractText }}</span></div>
-            </li>
-            <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
-              <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">04</span>
-              <div><strong class="block text-base text-stone-900">{{ stageIndexTitle }}</strong><span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageIndexText }}</span></div>
-            </li>
+            <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">01</span>
+            <div>
+              <strong class="block text-base text-stone-900">{{ stageCatalogTitle }}</strong>
+              <span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageCatalogText }}</span>
+            </div>
+          </li>
+          <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+            <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">02</span>
+            <div>
+              <strong class="block text-base text-stone-900">{{ stageHarvestTitle }}</strong>
+              <span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageHarvestText }}</span>
+            </div>
+          </li>
+          <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+            <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">03</span>
+            <div>
+              <strong class="block text-base text-stone-900">{{ stageExtractTitle }}</strong>
+              <span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageExtractText }}</span>
+            </div>
+          </li>
+          <li class="grid gap-3 grid-cols-[2.25rem_minmax(0,1fr)] py-4">
+            <span class="font-bold font-mono text-red-900 text-sm" aria-hidden="true">04</span>
+            <div>
+              <strong class="block text-base text-stone-900">{{ stageIndexTitle }}</strong>
+              <span class="block mt-1 max-w-[58ch] leading-relaxed text-sm text-stone-600">{{ stageIndexText }}</span>
+            </div>
+          </li>
         </ol>
       </div>
 
