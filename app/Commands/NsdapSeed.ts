@@ -68,7 +68,7 @@ export default function (cli: CLI) {
         // Stop at the first failing stage rather than pressing on: indexing
         // after a failed extract would report "0 records" and read as a parser
         // problem, when the real failure was two stages back.
-        if (result.isErr()) {
+        if (result.isErr) {
           log.error(`${step.name} failed; stopping here.`)
           await log.flush()
           process.exit(ExitCode.FatalError)

@@ -74,7 +74,7 @@ export default function (cli: CLI) {
     .example('buddy nsdap:htr:samples --all')
     .action(async (options: SampleOptions) => {
       if (options.all) {
-        const assets = (await NaraAsset.get()).filter((candidate: any) =>
+        const assets = (await NaraAsset.all()).filter((candidate: any) =>
           Boolean(candidate.storage_key) && Number(candidate.bytes) > 0)
         const configuredFields = (await HtrField.where('enabled', true).get()) as any[]
         const fields = configuredFields.length > 0
@@ -171,7 +171,7 @@ export default function (cli: CLI) {
       }
 
       if (!labelPattern) {
-        const custom = await HtrField.get()
+        const custom = await HtrField.all()
         const names = [
           ...Object.keys(FIELD_LABELS),
           ...(Array.isArray(custom) ? custom : []).map(f => String(f.slug)),
@@ -217,10 +217,11 @@ export default function (cli: CLI) {
       else
         await downloadRoll(asset.storage_key, localPdf, asset.bytes)
 
+      const pdfPages = await pageCountViaPdfinfo(localPdf)
       const requestedPages = Number(options.pages)
       const pagesToProcess = requestedPages > 0
-        ? requestedPages
-        : await pageCountViaPdfinfo(localPdf)
+        ? (pdfPages > 0 ? Math.min(requestedPages, pdfPages) : requestedPages)
+        : pdfPages
 
       if (pagesToProcess <= 0) {
         log.error(`Could not determine the page count for asset ${asset.id}.`)
@@ -228,8 +229,14 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      if (!Number(asset.page_count))
-        await asset.update({ page_count: pagesToProcess })
+      if (!Number(asset.page_count) && pdfPages > 0)
+        await asset.update({ page_count: pdfPages })
+
+      const existingSamples = await HtrSample.where('field', options.field).get()
+      const existingCropKeys = new Set(
+        (Array.isArray(existingSamples) ? existingSamples : [existingSamples].filter(Boolean))
+          .map((sample: any) => String(sample.crop_key ?? '')),
+      )
 
       let queued = 0
       let noLabel = 0
@@ -244,11 +251,20 @@ export default function (cli: CLI) {
         // pages 1-12 found twelve leaders and queued nothing. Striding also
         // spreads the sample across different hands rather than taking a run of
         // consecutive cards written by one clerk.
-        const start = Math.max(1, Number(options.start))
-        const stride = Math.max(1, Number(options.stride))
+        const start = Math.max(1, Number(options.start) || 1)
+        const stride = Math.max(1, Number(options.stride) || 1)
 
         for (let i = 0; i < pagesToProcess; i++) {
           const page = start + i * stride
+          if (pdfPages > 0 && page > pdfPages)
+            break
+
+          const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
+          if (existingCropKeys.has(cropKey)) {
+            duplicate++
+            continue
+          }
+
           const detectPng = join(scratch, `detect-${page}.png`)
 
           if (!await renderPage(localPdf, page, detectPng, Number(options.dpi))) {
@@ -292,7 +308,6 @@ export default function (cli: CLI) {
             continue
           }
 
-          const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
           const cropPath = `${cropDir()}/${cropKey.split('/').pop()}`
 
           const strip = await readFieldStrip(localPdf, page, label, {
@@ -376,6 +391,7 @@ export default function (cli: CLI) {
             status: 'pending',
           })
 
+          existingCropKeys.add(cropKey)
           queued++
 
           if (queued % 10 === 0)

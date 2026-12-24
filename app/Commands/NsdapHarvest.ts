@@ -94,6 +94,8 @@ export default function (cli: CLI) {
         // re-fetching 300 MB to learn nothing is the expensive way to do it.
         const existing = await NaraAsset.where('storage_key', key).first()
         if (existing && existing.bytes === roll.pdf_bytes) {
+          if (roll.harvest_status !== 'stored')
+            await roll.update({ harvest_status: 'stored', harvest_error: null })
           skipped++
           return
         }
@@ -101,7 +103,9 @@ export default function (cli: CLI) {
         await roll.update({ harvest_status: 'downloading', harvest_error: null })
 
         try {
-          const response = await fetch(roll.pdf_url)
+          const response = await fetch(roll.pdf_url, {
+            signal: AbortSignal.timeout(30 * 60_000),
+          })
 
           if (!response.ok)
             throw new Error(`NARA responded ${response.status} ${response.statusText}`)
@@ -116,18 +120,9 @@ export default function (cli: CLI) {
           const sha256 = digest()
           const written = bytes()
 
-          // A short read is not an error on the socket, so without a size check
-          // a truncated PDF would be recorded as complete and every page
-          // missing from it would look like a roll NARA never filmed.
-          //
-          // The check is a shortfall tolerance, not equality: the catalog's
-          // objectFileSize runs a little under the bytes actually served —
-          // 14 bytes on this roll, 12 on another — so requiring an exact match
-          // rejected every genuine download. Truncation is a large shortfall,
-          // and 1% of a 300 MB roll is ~3 MB, far below any partial transfer
-          // worth keeping.
           const expected = roll.pdf_bytes ?? 0
           if (expected > 0 && written < expected * 0.99) {
+            await storage!.deleteFile(key).catch(() => {})
             throw new Error(
               `stored ${written} bytes, catalog reports ${expected} — short by `
               + `${(((expected - written) / expected) * 100).toFixed(1)}%`,

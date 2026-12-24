@@ -1,6 +1,7 @@
-import { projectPath } from '@stacksjs/path'
 import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
 import process from 'node:process'
+import { projectPath } from '@stacksjs/path'
 
 /**
  * Handwritten-text recognition, for the cards Tesseract cannot read.
@@ -46,7 +47,10 @@ export function cropDir(): string {
 
 /** The public URL for a stored crop key such as `crops/1-p300-name.png`. */
 export function cropUrl(cropKey: string): string {
-  return `/htr/crops/${cropKey.split('/').pop() ?? ''}`
+  const name = String(cropKey ?? '').split('/').pop()?.trim() ?? ''
+  if (!name || name === '.' || name === '..' || name.includes('\\'))
+    return ''
+  return `/htr/crops/${encodeURIComponent(name)}`
 }
 
 /** Kraken's training CLI. Ships in the same venv as `kraken` itself. */
@@ -122,16 +126,35 @@ export function krakenPath(): string | null {
   return Bun.file(bin).size > 0 ? bin : null
 }
 
-/** The recognition model. Fetched by the setup command, not bundled. */
+/** The recognition model. Picks explicit NSDAP_HTR_MODEL or the newest `.mlmodel`. */
 export function krakenModel(): string | null {
   const explicit = process.env.NSDAP_HTR_MODEL
   if (explicit && Bun.file(explicit).size > 0)
     return explicit
 
-  for (const rel of new Bun.Glob('models/*.mlmodel').scanSync({ cwd: htrRoot() }))
-    return `${htrRoot()}/${rel}`
+  let newestPath: string | null = null
+  let newestMtime = -1
 
-  return null
+  try {
+    for (const rel of new Bun.Glob('models/*.mlmodel').scanSync({ cwd: htrRoot() })) {
+      const full = `${htrRoot()}/${rel}`
+      try {
+        const stat = statSync(full)
+        if (stat.size > 0 && stat.mtimeMs > newestMtime) {
+          newestMtime = stat.mtimeMs
+          newestPath = full
+        }
+      }
+      catch {
+        continue
+      }
+    }
+  }
+  catch {
+    return null
+  }
+
+  return newestPath
 }
 
 export interface HtrResult {
@@ -156,30 +179,33 @@ export async function readWithKraken(imagePath: string): Promise<HtrResult | nul
   if (!kraken || !model)
     return null
 
-  const out = `${imagePath.replace(/\.[a-z]+$/i, '')}.htr.txt`
+  const out = `${imagePath.replace(/\.[a-z]+$/i, '')}.${crypto.randomUUID().slice(0, 8)}.htr.txt`
 
-  const proc = Bun.spawn([kraken, '-i', imagePath, out, 'binarize', 'segment', 'ocr', '-m', model], {
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
+  try {
+    const proc = Bun.spawn([kraken, '-i', imagePath, out, 'binarize', 'segment', 'ocr', '-m', model], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
 
-  const code = await proc.exited
-  if (code !== 0)
-    return null
+    const code = await proc.exited
+    if (code !== 0)
+      return null
 
-  const file = Bun.file(out)
-  if (!(await file.exists()))
-    return null
+    const file = Bun.file(out)
+    if (!(await file.exists()))
+      return null
 
-  const text = (await file.text()).trim()
-  await file.delete().catch(() => {})
+    const text = (await file.text()).trim()
+    if (!text)
+      return null
 
-  if (!text)
-    return null
-
-  // Kraken's plain-text output carries no per-word score. Confidence is left
-  // deliberately modest so an HTR reading never clears the review threshold on
-  // its own: this is the hardest material in the corpus and a machine reading
-  // of cursive is a lead for a human, not a fact about a named person.
-  return { text, confidence: 60, model: model.split('/').pop() ?? 'kraken' }
+    // Kraken's plain-text output carries no per-word score. Confidence is left
+    // deliberately modest so an HTR reading never clears the review threshold on
+    // its own: this is the hardest material in the corpus and a machine reading
+    // of cursive is a lead for a human, not a fact about a named person.
+    return { text, confidence: 60, model: model.split('/').pop() ?? 'kraken' }
+  }
+  finally {
+    await Bun.file(out).delete().catch(() => {})
+  }
 }

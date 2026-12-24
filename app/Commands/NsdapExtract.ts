@@ -166,24 +166,24 @@ export default function (cli: CLI) {
           // `--pages 12` on an MFKL roll returned 12 pages of test targets and
           // not one card. Cards begin a few hundred frames in, so where to
           // start has to be the caller's choice.
-          const first = Math.max(1, Number(options.start ?? 1))
-          const last = options.pages ? Math.min(first + Number(options.pages) - 1, total) : total
+          const first = Math.max(1, Number(options.start) || 1)
+          const dpi = Math.max(72, Math.min(Number(options.dpi) || 300, 1200))
+          const requestedPages = options.pages !== undefined ? Number(options.pages) : undefined
+          const last = requestedPages && requestedPages > 0 ? Math.min(first + requestedPages - 1, total) : total
 
           // Skipping already-read pages is what makes the page the unit of
           // resume: re-entering a half-finished roll costs a query, not hours.
           //
-          // "Read" means the page has text, not merely that a row exists. The
-          // sampler now creates a stub row for every frame it crops so the
-          // sample has a citation, and those stubs have no text yet. Treating a
-          // row as proof of reading would make extract skip exactly the frames
-          // someone is transcribing — silently, forever, with the summary still
-          // reporting success.
+          // "Read" means the page has text or was already extracted (including
+          // genuinely blank leader frames), not merely that a sampler stub exists.
           const rows = await NaraPage.where('nara_asset_id', asset.id).get()
           const done = new Set(
             (Array.isArray(rows) ? rows : [rows].filter(Boolean))
-              .filter((p: any) => p.raw_text)
+              .filter((p: any) => Boolean(p.raw_text || p.extracted_at))
               .map((p: any) => p.page_number),
           )
+
+          let extractedThisPass = 0
 
           for (let page = first; page <= last; page++) {
             if (done.has(page))
@@ -192,7 +192,7 @@ export default function (cli: CLI) {
             const textLayer = await extractTextLayer(localPdf, page)
 
             let ocr = null
-            if (!textLayer && await renderPage(localPdf, page, pageImage, Number(options.dpi)))
+            if (!textLayer && await renderPage(localPdf, page, pageImage, dpi))
               ocr = await extractWithTesseract(pageImage)
 
             const { result, status } = decide([textLayer, ocr])
@@ -218,6 +218,7 @@ export default function (cli: CLI) {
             else
               await NaraPage.create(pageAttrs)
 
+            extractedThisPass++
             pagesRead++
             if (status === 'needs_review')
               needsReview++
@@ -228,16 +229,9 @@ export default function (cli: CLI) {
               log.info(`  page ${page}/${last}`)
           }
 
-          // `extracted` means the whole roll was read, not that a run finished.
-          //
-          // Marking it done after any run assumed one pass covers the roll.
-          // These runs are deliberately partial — `--start 300 --pages 400` —
-          // and the asset was then marked extracted and never selected again,
-          // so pages outside that window could not be reached by any later
-          // command. It stranded 329 frames above page 699 that samples had
-          // already been cropped from, and reported "Nothing to extract" while
-          // 562 stubs sat unread.
-          const covered = first === 1 && last === total
+          // `extracted` means every frame of the roll has been read across
+          // one or more resumed runs, not merely that one window finished.
+          const covered = (first === 1 && last === total) || (done.size + extractedThisPass >= total)
 
           await asset.update({ extract_status: covered ? 'extracted' : 'partial' })
           log.success(`  asset ${asset.id} ${covered ? 'done' : `partial (pages ${first}-${last})`}`)

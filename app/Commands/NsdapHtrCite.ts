@@ -1,5 +1,7 @@
 import type { CLI } from '@stacksjs/types'
+import process from 'node:process'
 import { log } from '@stacksjs/cli'
+import { ExitCode } from '@stacksjs/types'
 
 /**
  * Give every transcription sample a citation back to its filmed frame.
@@ -121,5 +123,7 @@ export default function (cli: CLI) {
         log.warn(`  missing roll      ${missingAsset}`)
 
       log.success(options.dryRun ? 'Dry run; nothing written.' : 'Citations repaired.')
+      await log.flush()
+      process.exit(ExitCode.Success)
     })
 }

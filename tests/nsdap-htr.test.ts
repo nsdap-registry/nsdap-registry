@@ -1,5 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
 import {
+  cropUrl,
+  krakenModel,
   krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
   splitHtrTrainingPairs,
@@ -37,5 +42,36 @@ describe('HTR training safeguards', () => {
       expect(larger?.evaluation).toContain(path)
     for (const path of first?.training ?? [])
       expect(larger?.training).toContain(path)
+  })
+
+  test('picks the newest .mlmodel file by mtime and sanitizes crop URLs', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nsdap-htr-model-'))
+    const models = join(root, 'models')
+    mkdirSync(models, { recursive: true })
+    const older = join(models, 'z-older.mlmodel')
+    const newer = join(models, 'a-newer.mlmodel')
+    writeFileSync(older, 'old-weights')
+    writeFileSync(newer, 'new-weights')
+    utimesSync(older, new Date('2026-01-01T00:00:00Z'), new Date('2026-01-01T00:00:00Z'))
+    utimesSync(newer, new Date('2026-06-01T00:00:00Z'), new Date('2026-06-01T00:00:00Z'))
+
+    const prevRoot = process.env.NSDAP_HTR_ROOT
+    const prevModel = process.env.NSDAP_HTR_MODEL
+    try {
+      process.env.NSDAP_HTR_ROOT = root
+      delete process.env.NSDAP_HTR_MODEL
+      expect(krakenModel()).toBe(newer)
+    }
+    finally {
+      if (prevRoot === undefined) delete process.env.NSDAP_HTR_ROOT
+      else process.env.NSDAP_HTR_ROOT = prevRoot
+      if (prevModel === undefined) delete process.env.NSDAP_HTR_MODEL
+      else process.env.NSDAP_HTR_MODEL = prevModel
+      rmSync(root, { recursive: true, force: true })
+    }
+
+    expect(cropUrl('crops/12-p300-name.png')).toBe('/htr/crops/12-p300-name.png')
+    expect(cropUrl('crops/..')).toBe('')
+    expect(cropUrl('')).toBe('')
   })
 })

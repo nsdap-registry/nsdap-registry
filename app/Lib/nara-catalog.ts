@@ -66,43 +66,74 @@ interface SearchResponse {
   error?: { message?: string }
 }
 
+const CATALOG_TIMEOUT_MS = 30_000
+const CATALOG_MAX_ATTEMPTS = 3
+
 async function search(params: Record<string, string | number>): Promise<SearchResponse> {
   const query = new URLSearchParams(
     Object.entries(params).map(([k, v]) => [k, String(v)]),
   )
 
-  const res = await fetch(`${BASE}?${query}`, {
-    headers: { Accept: 'application/json' },
-  })
+  let lastError: Error | null = null
 
-  if (!res.ok)
-    throw new Error(`NARA catalog responded ${res.status} ${res.statusText}`)
+  for (let attempt = 1; attempt <= CATALOG_MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(`${BASE}?${query}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
+      })
 
-  // A wrong parameter gets the SPA's HTML shell with a 200 rather than an
-  // error, so the content type is the only reliable signal that this is a
-  // record set and not a web page.
-  const contentType = res.headers.get('content-type') ?? ''
-  if (!contentType.includes('json')) {
-    throw new Error(
-      `NARA catalog returned ${contentType || 'an unknown content type'} instead of JSON. `
-      + `This usually means an unsupported query parameter.`,
-    )
+      if (res.status === 429 || res.status >= 500) {
+        lastError = new Error(`NARA catalog responded ${res.status} ${res.statusText}`)
+        if (attempt < CATALOG_MAX_ATTEMPTS) {
+          await Bun.sleep(attempt * 1500)
+          continue
+        }
+        throw lastError
+      }
+
+      if (!res.ok)
+        throw new Error(`NARA catalog responded ${res.status} ${res.statusText}`)
+
+      // A wrong parameter gets the SPA's HTML shell with a 200 rather than an
+      // error, so the content type is the only reliable signal that this is a
+      // record set and not a web page.
+      const contentType = res.headers.get('content-type') ?? ''
+      if (!contentType.includes('json')) {
+        throw new Error(
+          `NARA catalog returned ${contentType || 'an unknown content type'} instead of JSON. `
+          + `This usually means an unsupported query parameter.`,
+        )
+      }
+
+      const json = await res.json() as SearchResponse
+
+      if (json.error)
+        throw new Error(`NARA catalog error: ${json.error.message ?? 'unknown'}`)
+
+      return json
+    }
+    catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error))
+      if (attempt < CATALOG_MAX_ATTEMPTS) {
+        await Bun.sleep(attempt * 1500)
+        continue
+      }
+      throw lastError
+    }
   }
 
-  const json = await res.json() as SearchResponse
-
-  if (json.error)
-    throw new Error(`NARA catalog error: ${json.error.message ?? 'unknown'}`)
-
-  return json
+  throw lastError ?? new Error('NARA catalog request failed')
 }
 
 /** Title looks like `A3340-MFKL: Number G0169`. */
 export function parseRollTitle(title: string): { collection: string, roll_label: string } {
   const match = title.match(/A3340-([A-Z]+)\s*:\s*Number\s*(\S+)/i)
+  const collection = match?.[1]
+  const rollLabel = match?.[2]
 
-  if (match)
-    return { collection: match[1].toUpperCase(), roll_label: match[2] }
+  if (collection && rollLabel)
+    return { collection: collection.toUpperCase(), roll_label: rollLabel }
 
   return { collection: 'UNKNOWN', roll_label: title.trim() }
 }

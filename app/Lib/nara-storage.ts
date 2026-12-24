@@ -1,8 +1,8 @@
 import type { StorageAdapter } from '@stacksjs/storage'
-import { createS3Storage } from '@stacksjs/storage'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { filesystems } from '@stacksjs/config'
+import { createS3Storage, ensureBucket } from '@stacksjs/storage'
 
 /**
  * The object store the harvested roll PDFs live in.
@@ -38,24 +38,6 @@ export async function ensureNaraBucket(): Promise<void> {
 
   if (!s3?.bucket)
     return
-
-  // `ensureBucket` landed in the framework after 0.70.324, the version this
-  // app installs, so on the released package it is simply absent. Missing
-  // automation should not abort a 1.53 TB harvest: say what to do once and let
-  // the run continue against a bucket that very likely already exists.
-  const storage = await import('@stacksjs/storage') as Record<string, unknown>
-  const ensureBucket = storage.ensureBucket as
-    | ((bucket: string, options: Record<string, unknown>) => Promise<{ status: string, bucket: string, provider: string, region: string }>)
-    | undefined
-
-  if (typeof ensureBucket !== 'function') {
-    console.warn(
-      `[nsdap] @stacksjs/storage in this install exposes no ensureBucket, so `
-      + `"${s3.bucket}" will not be created automatically. Create it in the `
-      + `Hetzner Console (Object Storage → Create Bucket) if the harvest reports NoSuchBucket.`,
-    )
-    return
-  }
 
   const result = await ensureBucket(s3.bucket, {
     region: s3.region,
@@ -189,26 +171,34 @@ export async function downloadRoll(storageKey: string, localPath: string, expect
 
   await mkdir(dirname(localPath), { recursive: true })
 
+  const partPath = `${localPath}.part`
   const curl = Bun.which('curl') ?? '/usr/bin/curl'
   const proc = Bun.spawn(
-    [curl, '-fsSL', '--retry', '3', '--retry-delay', '2', '--max-time', '1800', '-o', localPath, url],
+    [curl, '-fsSL', '--retry', '3', '--retry-delay', '2', '--max-time', '1800', '-o', partPath, url],
     { stdout: 'pipe', stderr: 'pipe' },
   )
 
-  const stderr = await new Response(proc.stderr).text()
-  const code = await proc.exited
+  try {
+    const stderr = await new Response(proc.stderr).text()
+    const code = await proc.exited
 
-  if (code !== 0)
-    throw new Error(`curl exited ${code}${stderr ? `: ${stderr.trim().slice(0, 200)}` : ''}`)
+    if (code !== 0)
+      throw new Error(`curl exited ${code}${stderr ? `: ${stderr.trim().slice(0, 200)}` : ''}`)
 
-  const written = Bun.file(localPath).size
+    const written = Bun.file(partPath).size
 
-  // curl reports success on a truncated transfer if the connection closed
-  // cleanly, so the length is checked rather than assumed.
-  if (written !== total)
-    throw new Error(`downloaded ${written} bytes, expected ${total}`)
+    // curl reports success on a truncated transfer if the connection closed
+    // cleanly, so the length is checked before promoting the file.
+    if (written !== total)
+      throw new Error(`downloaded ${written} bytes, expected ${total}`)
 
-  console.warn(`[download] wrote ${written} bytes ${since()}`)
+    await rename(partPath, localPath)
+    console.warn(`[download] wrote ${written} bytes ${since()}`)
 
-  return written
+    return written
+  }
+  catch (error) {
+    await rm(partPath, { force: true }).catch(() => {})
+    throw error
+  }
 }

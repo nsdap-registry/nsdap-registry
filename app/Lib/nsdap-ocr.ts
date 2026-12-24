@@ -459,14 +459,14 @@ async function contentWidth(pgmPath: string): Promise<number | null> {
 
   let cursor = 0
   const nextToken = (): string => {
-    while (cursor < bytes.length && /\s/.test(String.fromCharCode(bytes[cursor]))) cursor++
-    if (String.fromCharCode(bytes[cursor]) === '#') {
+    while (cursor < bytes.length && /\s/.test(String.fromCharCode(bytes[cursor] ?? 0))) cursor++
+    if (cursor < bytes.length && String.fromCharCode(bytes[cursor] ?? 0) === '#') {
       while (cursor < bytes.length && bytes[cursor] !== 0x0A) cursor++
       return nextToken()
     }
     let out = ''
-    while (cursor < bytes.length && !/\s/.test(String.fromCharCode(bytes[cursor]))) {
-      out += String.fromCharCode(bytes[cursor])
+    while (cursor < bytes.length && !/\s/.test(String.fromCharCode(bytes[cursor] ?? 0))) {
+      out += String.fromCharCode(bytes[cursor] ?? 0)
       cursor++
     }
     return out
@@ -488,7 +488,7 @@ async function contentWidth(pgmPath: string): Promise<number | null> {
   const isFilm = (column: number): boolean => {
     let dark = 0
     for (let row = 0; row < height; row++) {
-      if (bytes[cursor + row * width + column] < DARK)
+      if ((bytes[cursor + row * width + column] ?? 255) < DARK)
         dark++
     }
     // A pen stroke or a ruling line crossing the column is not the edge; only
