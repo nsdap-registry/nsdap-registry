@@ -85,9 +85,11 @@ function runtimeSiteDirectories(): string[] {
 }
 
 async function main(): Promise<void> {
-  const environment = process.argv.includes('--env')
-    ? process.argv[process.argv.indexOf('--env') + 1]
-    : 'production'
+  const envFlagIndex = process.argv.indexOf('--env')
+  const environment = envFlagIndex !== -1 ? (process.argv[envFlagIndex + 1] ?? '') : 'production'
+
+  if (!environment || environment.startsWith('-'))
+    fail('Provide an environment name after --env (e.g. `--env production`).')
 
   if (!existsSync(KEYS_FILE))
     fail(`${KEYS_FILE} not found. It is gitignored, so it has to exist locally before a deploy.`)

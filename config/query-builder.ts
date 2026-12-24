@@ -64,4 +64,4 @@ export default {
     column: 'deleted_at',
     defaultFilter: true,
   },
-} satisfies QueryBuilderConfig
+} satisfies Partial<QueryBuilderConfig>

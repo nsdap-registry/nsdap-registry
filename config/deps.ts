@@ -30,9 +30,9 @@ export const config: PantryConfig = {
     // Python 3.13 specifically, for the handwriting model runtime. Kraken
     // requires <3.14 and Pantry's default python is 3.14, so pinning the minor
     // version here is what makes `pantry install` produce a usable interpreter.
-    "python.org": "^3.13.12",
-    "poppler.freedesktop.org": "^26",
-    "tesseract-ocr.github.io": "^5",
+    'python.org': '^3.13.12',
+    'poppler.freedesktop.org': '^26.3.0',
+    'tesseract-ocr.github.io': '^5.5.4',
     // `craft` is not a system package — it ships as the `craft-native` npm
     // package (which provides the `craft` binary) and is declared in
     // package.json. Listing it here made Pantry look for `craft-native.org`

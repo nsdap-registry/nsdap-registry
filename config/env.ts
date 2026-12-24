@@ -1,4 +1,4 @@
-import type { EnvConfig } from '@stacksjs/env'
+import { defineEnv } from '@stacksjs/env'
 import { schema } from '@stacksjs/validation'
 
 /**
@@ -8,14 +8,14 @@ import { schema } from '@stacksjs/validation'
  * may hover any of the options below and the definitions will be provided. In case you
  * have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
-export default {
+export default defineEnv({
   APP_NAME: {
     validation: schema.string(),
     default: 'Stacks',
   },
 
   APP_ENV: {
-    validation: schema.enum(['local', 'dev', 'stage', 'prod']),
+    validation: schema.enum(['local', 'dev', 'development', 'test', 'testing', 'stage', 'staging', 'prod', 'production']),
     default: 'local',
   },
 
@@ -184,8 +184,53 @@ export default {
   },
 
   SEARCH_ENGINE_DRIVER: {
-    validation: schema.enum(['meilisearch', 'algolia', 'typesense']),
-    default: 'meilisearch',
+    validation: schema.enum(['meilisearch', 'algolia', 'typesense', 'database']),
+    default: 'typesense',
+  },
+
+  STORAGE_S3_BUCKET: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  STORAGE_S3_REGION: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  STORAGE_S3_PREFIX: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  STORAGE_S3_ACCESS_KEY_ID: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  STORAGE_S3_SECRET_ACCESS_KEY: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  STORAGE_S3_ENDPOINT: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  NSDAP_HTR_ROOT: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  NSDAP_HTR_MODEL: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  NSDAP_CROP_DIR: {
+    validation: schema.string(),
+    default: '',
   },
 
   STRIPE_SECRET_KEY: {
@@ -217,4 +262,4 @@ export default {
     validation: schema.string(),
     default: '',
   },
-} satisfies EnvConfig
+})
