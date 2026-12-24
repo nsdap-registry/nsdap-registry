@@ -87,63 +87,115 @@ export interface NormalizedNsdapMember {
   nara_source: string | null
 }
 
-/** Parse German card dates like `16.2.12`, `1. 5. 37`, `1. Sept. 1942` → ISO `YYYY-MM-DD` when possible. */
+/**
+ * Parse German card dates like `16.2.12`, `1. 5. 37`, `7.4.89`, `1. Sept. 1942`
+ * into ISO `YYYY-MM-DD` when the day and month are valid.
+ */
 export function normalizeGermanDate(raw: string | null | undefined): string | null {
-  if (raw == null) return null
+  if (raw == null)
+    return null
+
   const input = String(raw).trim()
-  if (!input) return null
+  if (!input)
+    return null
 
   const monthNameMatch = input.match(/^(\d{1,2})\.\s*([A-Za-zäöüÄÖÜ.]+)\.?\s*(\d{2,4})$/i)
   if (monthNameMatch) {
-    const day = monthNameMatch[1].padStart(2, '0')
-    const monthKey = monthNameMatch[2].toLowerCase().replace(/\./g, '')
+    const [, rawDay, rawMonth, rawYear] = monthNameMatch
+    if (!rawDay || !rawMonth || !rawYear)
+      return input
+
+    const dayNum = Number(rawDay)
+    const monthKey = rawMonth.toLowerCase().replace(/\./g, '')
     const month = MONTHS[monthKey]
-    if (!month) return input
-    const year = expandYear(monthNameMatch[3])
-    return `${year}-${month}-${day}`
+    const year = expandYear(rawYear)
+
+    if (!month || !year || !isValidDay(dayNum, Number(month)))
+      return input
+
+    return `${year}-${month}-${rawDay.padStart(2, '0')}`
   }
 
   const dotted = input.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{2,4})$/)
   if (dotted) {
-    const day = dotted[1].padStart(2, '0')
-    const month = dotted[2].padStart(2, '0')
-    const year = expandYear(dotted[3])
-    return `${year}-${month}-${day}`
+    const [, rawDay, rawMonth, rawYear] = dotted
+    if (!rawDay || !rawMonth || !rawYear)
+      return input
+
+    const dayNum = Number(rawDay)
+    const monthNum = Number(rawMonth)
+    const year = expandYear(rawYear)
+
+    if (!year || monthNum < 1 || monthNum > 12 || !isValidDay(dayNum, monthNum))
+      return input
+
+    return `${year}-${rawMonth.padStart(2, '0')}-${rawDay.padStart(2, '0')}`
   }
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(input)) return input
+  if (/^\d{4}-\d{2}-\d{2}$/.test(input))
+    return input
 
   return input
 }
 
-function expandYear(fragment: string): string {
+function isValidDay(day: number, month: number): boolean {
+  if (!Number.isInteger(day) || day < 1 || day > 31)
+    return false
+  if (month === 2)
+    return day <= 29
+  if (month === 4 || month === 6 || month === 9 || month === 11)
+    return day <= 30
+  return true
+}
+
+/**
+ * Expand a two-digit year from an NSDAP Zentralkartei card (1920-1945).
+ *
+ * The registry ceased in May 1945: two-digit years `00`-`45` are 1900-1945
+ * (admissions and 20th-century births), while `46`-`99` are 1846-1899
+ * (19th-century births such as `7.4.89` -> `1889-04-07`). Three-digit
+ * fragments are rejected as OCR noise.
+ */
+function expandYear(fragment: string): string | null {
+  if (fragment.length === 4)
+    return fragment
+  if (fragment.length !== 2)
+    return null
+
   const n = Number(fragment)
-  if (fragment.length === 4) return fragment
-  return n >= 50 ? String(1900 + n) : String(2000 + n)
+  if (!Number.isInteger(n) || n < 0 || n > 99)
+    return null
+
+  return n <= 45 ? String(1900 + n) : String(1800 + n)
 }
 
 /** Split `Breuer Bernhard` (surname first) or `Breuer, Bernhard`. */
 export function splitGermanName(raw: string): { surname: string, given_name: string } {
   const trimmed = raw.trim()
-  if (!trimmed) return { surname: '', given_name: '' }
+  if (!trimmed)
+    return { surname: '', given_name: '' }
 
   if (trimmed.includes(',')) {
-    const [surname, given_name] = trimmed.split(',').map(s => s.trim())
-    return { surname: surname ?? '', given_name: given_name ?? '' }
+    const [surname = '', given_name = ''] = trimmed.split(',').map(s => s.trim())
+    return { surname, given_name }
   }
 
   const parts = trimmed.split(/\s+/).filter(Boolean)
-  if (parts.length === 1) return { surname: parts[0], given_name: '' }
+  const first = parts[0] ?? ''
+  if (parts.length <= 1)
+    return { surname: first, given_name: '' }
 
   return {
-    surname: parts[0],
+    surname: first,
     given_name: parts.slice(1).join(' '),
   }
 }
 
 export function normalizeMembershipNumber(value: number | string | undefined): number {
-  const n = Number(String(value ?? '').replace(/\D/g, ''))
-  if (!Number.isFinite(n) || n < 1) throw new Error(`Invalid membership number: ${value}`)
+  const digits = String(value ?? '').replace(/\D/g, '')
+  const n = digits ? Number(digits) : Number.NaN
+  if (!Number.isSafeInteger(n) || n < 1)
+    throw new Error(`Invalid membership number: ${value}`)
   return n
 }
 
@@ -157,50 +209,31 @@ export function normalizeNsdapRecord(raw: RawNsdapRecord): NormalizedNsdapMember
     given_name = given_name || split.given_name
   }
 
-  if (!surname || !given_name) throw new Error('Record requires surname and given_name (or name)')
+  if (!surname || !given_name)
+    throw new Error('Record requires surname and given_name (or name)')
 
   const membership_number = normalizeMembershipNumber(raw.membership_number)
-
-  const dateFields = [
-    'birth_date',
-    'admission_date',
-    'application_date',
-    'readmission_requested_at',
-    'readmission_approved_at',
-    'resignation_date',
-    'membership_deleted_at',
-    'expulsion_date',
-    'annulled_at',
-    'withdrawn_at',
-    'wehrmacht_departure_at',
-    'died_at',
-  ] as const
-
-  const dates: Record<string, string | null> = {}
-  for (const key of dateFields) {
-    dates[key] = normalizeGermanDate(raw[key] as string | undefined)
-  }
 
   return {
     membership_number,
     surname,
     given_name,
     profession: emptyToNull(raw.profession),
-    birth_date: dates.birth_date,
+    birth_date: normalizeGermanDate(raw.birth_date),
     birth_place: emptyToNull(raw.birth_place),
-    admission_date: dates.admission_date,
-    application_date: dates.application_date,
-    readmission_requested_at: dates.readmission_requested_at,
-    readmission_approved_at: dates.readmission_approved_at,
-    resignation_date: dates.resignation_date,
-    membership_deleted_at: dates.membership_deleted_at,
-    expulsion_date: dates.expulsion_date,
-    annulled_at: dates.annulled_at,
+    admission_date: normalizeGermanDate(raw.admission_date),
+    application_date: normalizeGermanDate(raw.application_date),
+    readmission_requested_at: normalizeGermanDate(raw.readmission_requested_at),
+    readmission_approved_at: normalizeGermanDate(raw.readmission_approved_at),
+    resignation_date: normalizeGermanDate(raw.resignation_date),
+    membership_deleted_at: normalizeGermanDate(raw.membership_deleted_at),
+    expulsion_date: normalizeGermanDate(raw.expulsion_date),
+    annulled_at: normalizeGermanDate(raw.annulled_at),
     struck_off_reason: emptyToNull(raw.struck_off_reason),
-    withdrawn_at: dates.withdrawn_at,
-    wehrmacht_departure_at: dates.wehrmacht_departure_at,
+    withdrawn_at: normalizeGermanDate(raw.withdrawn_at),
+    wehrmacht_departure_at: normalizeGermanDate(raw.wehrmacht_departure_at),
     arrival_from: emptyToNull(raw.arrival_from),
-    died_at: dates.died_at,
+    died_at: normalizeGermanDate(raw.died_at),
     remarks: emptyToNull(raw.remarks),
     residence: emptyToNull(raw.residence),
     local_group: emptyToNull(raw.local_group),
@@ -210,7 +243,8 @@ export function normalizeNsdapRecord(raw: RawNsdapRecord): NormalizedNsdapMember
 }
 
 function emptyToNull(value: unknown): string | null {
-  if (value == null) return null
+  if (value == null)
+    return null
   const s = String(value).trim()
-  return s ? s : null
+  return s || null
 }
