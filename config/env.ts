@@ -184,8 +184,53 @@ export default defineEnv({
   },
 
   SEARCH_ENGINE_DRIVER: {
-    validation: schema.enum(['meilisearch', 'algolia', 'typesense', 'database']),
+    validation: schema.enum(['meilisearch', 'algolia', 'typesense', 'zig-search', 'searchhq', 'database']),
     default: 'typesense',
+  },
+
+  SEARCHHQ_URL: {
+    validation: schema.string(),
+    default: 'https://pool.searchhq.org',
+  },
+
+  SEARCHHQ_KEY: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  SEARCHHQ_READ_KEY: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  SEARCHHQ_PROJECT_ID: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  ZIG_SEARCH_HOST: {
+    validation: schema.string(),
+    default: '127.0.0.1',
+  },
+
+  ZIG_SEARCH_PORT: {
+    validation: schema.number(),
+    default: 8108,
+  },
+
+  ZIG_SEARCH_PROTOCOL: {
+    validation: schema.enum(['http', 'https']),
+    default: 'http',
+  },
+
+  ZIG_SEARCH_API_KEY: {
+    validation: schema.string(),
+    default: '',
+  },
+
+  ZIG_SEARCH_NAMESPACE: {
+    validation: schema.string(),
+    default: '',
   },
 
   STORAGE_S3_BUCKET: {

@@ -6,7 +6,8 @@ import { projectPath } from '@stacksjs/path'
 import { useSearchEngine } from '@stacksjs/search-engine'
 import { Database } from 'bun:sqlite'
 
-const INDEX = 'nsdap_members'
+export const NSDAP_SEARCH_COLLECTION = 'nsdap_members'
+const DEFAULT_SEARCHHQ_POOL_URL = 'https://pool.searchhq.org'
 
 export interface MemberSearchParams {
   q: string
@@ -31,21 +32,39 @@ export interface MemberSearchResult {
     offset: number
     page: number
     sort: string
-    source?: 'typesense' | 'database'
+    source?: 'searchhq' | 'typesense' | 'database'
     warning?: string
   }
 }
 
 export interface SearchDatabaseOptions {
   database?: SqliteDatabase
+  fetchImpl?: typeof fetch
+  searchHq?: SearchHqConnection | null
 }
 
-const SORT_MAP: Record<string, { column: string, dir: 'ASC' | 'DESC' }> = {
-  surname: { column: 'surname', dir: 'ASC' },
-  admission: { column: 'admission_date', dir: 'DESC' },
-  birth: { column: 'birth_date', dir: 'ASC' },
-  number: { column: 'membership_number', dir: 'ASC' },
-  newest: { column: 'created_at', dir: 'DESC' },
+export interface SearchHqConnection {
+  baseUrl: string
+  readKey: string
+  ingestKey: string
+  namespace?: string
+}
+
+export interface SearchHqSyncResult {
+  collection: string
+  total: number
+  put: number
+  failed: number
+  refused: number
+  errors: unknown[]
+}
+
+const SORT_MAP: Record<string, { column: string, dir: 'ASC' | 'DESC', searchHqSort: string }> = {
+  surname: { column: 'surname', dir: 'ASC', searchHqSort: 'surname_sort:asc' },
+  admission: { column: 'admission_date', dir: 'DESC', searchHqSort: 'admission_year:desc' },
+  birth: { column: 'birth_date', dir: 'ASC', searchHqSort: 'birth_year:asc' },
+  number: { column: 'membership_number', dir: 'ASC', searchHqSort: 'membership_number:asc' },
+  newest: { column: 'created_at', dir: 'DESC', searchHqSort: 'membership_number:desc' },
 }
 
 const SUGGEST_COLUMNS: Record<string, readonly string[]> = {
@@ -59,6 +78,34 @@ const SUGGEST_COLUMNS: Record<string, readonly string[]> = {
   membershipNumber: ['membership_number'],
   membership_number: ['membership_number'],
 }
+
+/** Collection definition for SearchHQ (`zig-search`) with German stemming. */
+export const NSDAP_SEARCHHQ_SCHEMA = {
+  id: 'id',
+  fields: [
+    'surname',
+    'given_name',
+    'profession',
+    'birth_place',
+    'residence',
+    'local_group',
+    'remarks',
+  ],
+  text: { stem: 'german' },
+  columns: [
+    { name: 'membership_number', type: 'int' },
+    { name: 'birth_year', type: 'int' },
+    { name: 'admission_year', type: 'int' },
+    { name: 'extraction_confidence', type: 'int' },
+    { name: 'surname_sort', type: 'keyword' },
+    { name: 'birth_date', type: 'keyword' },
+    { name: 'admission_date', type: 'keyword' },
+    { name: 'birth_place', type: 'keyword' },
+    { name: 'profession', type: 'keyword' },
+    { name: 'local_group', type: 'keyword' },
+    { name: 'review_status', type: 'keyword' },
+  ],
+} as const
 
 export function isKnownSuggestField(field: string): boolean {
   return Object.hasOwn(SUGGEST_COLUMNS, field)
@@ -83,6 +130,301 @@ export function parseBoundedInt(raw: unknown, fallback: number, min: number, max
   if (!Number.isFinite(parsed))
     return fallback
   return Math.min(Math.max(Math.trunc(parsed), min), max)
+}
+
+export function extractYearInt(isoOrRawDate: unknown): number | null {
+  if (!isoOrRawDate)
+    return null
+  const match = String(isoOrRawDate).trim().match(/^(\d{4})\b/)
+  if (!match?.[1])
+    return null
+  const year = Number(match[1])
+  return Number.isInteger(year) && year >= 1800 && year <= 1960 ? year : null
+}
+
+/** Shape one `nsdap_members` row for indexing into SearchHQ (`zig-search`). */
+export function toSearchDocument(row: Record<string, unknown>): Record<string, unknown> {
+  const surname = String(row.surname ?? '').trim()
+  const givenName = String(row.given_name ?? '').trim()
+  const membershipNumber = Number(row.membership_number)
+  const birthYear = extractYearInt(row.birth_date)
+  const admissionYear = extractYearInt(row.admission_date)
+
+  return {
+    id: String(row.id ?? membershipNumber),
+    uuid: row.uuid ? String(row.uuid) : undefined,
+    membership_number: Number.isFinite(membershipNumber) ? membershipNumber : 0,
+    surname,
+    surname_sort: surname.toLowerCase(),
+    given_name: givenName,
+    profession: row.profession ? String(row.profession) : '',
+    birth_date: row.birth_date ? String(row.birth_date) : '',
+    birth_year: birthYear ?? 0,
+    birth_place: row.birth_place ? String(row.birth_place) : '',
+    admission_date: row.admission_date ? String(row.admission_date) : '',
+    admission_year: admissionYear ?? 0,
+    application_date: row.application_date ? String(row.application_date) : '',
+    residence: row.residence ? String(row.residence) : '',
+    local_group: row.local_group ? String(row.local_group) : '',
+    remarks: row.remarks ? String(row.remarks) : '',
+    nara_source: row.nara_source ? String(row.nara_source) : '',
+    extraction_confidence: Number(row.extraction_confidence ?? 0) || 0,
+    review_status: row.review_status ? String(row.review_status) : 'unreviewed',
+  }
+}
+
+/** Resolve active SearchHQ / zig-search connection from env, or null when unconfigured. */
+export function resolveSearchHqConnection(): SearchHqConnection | null {
+  const ingestKey = (process.env.SEARCHHQ_KEY || process.env.ZIG_SEARCH_API_KEY || '').trim()
+  const readKey = (process.env.SEARCHHQ_READ_KEY || ingestKey).trim()
+
+  if (!readKey && !ingestKey)
+    return null
+
+  const explicitUrl = (process.env.SEARCHHQ_URL || '').trim()
+  let baseUrl = explicitUrl
+    ? explicitUrl.replace(/\/+$/, '')
+    : ''
+
+  if (!baseUrl) {
+    if (process.env.SEARCHHQ_KEY || process.env.SEARCHHQ_READ_KEY) {
+      baseUrl = DEFAULT_SEARCHHQ_POOL_URL
+    }
+    else {
+      const protocol = process.env.ZIG_SEARCH_PROTOCOL === 'https' ? 'https' : 'http'
+      const host = process.env.ZIG_SEARCH_HOST || '127.0.0.1'
+      const port = Number(process.env.ZIG_SEARCH_PORT || 8108)
+      baseUrl = `${protocol}://${host}:${port}`
+    }
+  }
+
+  return {
+    baseUrl,
+    readKey,
+    ingestKey,
+    namespace: process.env.ZIG_SEARCH_NAMESPACE?.trim() || undefined,
+  }
+}
+
+export function activeSearchDriver(): 'searchhq' | 'typesense' | 'database' {
+  const configured = (process.env.SEARCH_ENGINE_DRIVER || '').trim().toLowerCase()
+  if (configured === 'database')
+    return 'database'
+  if (configured === 'searchhq' || configured === 'zig-search')
+    return 'searchhq'
+  if (configured === 'typesense')
+    return 'typesense'
+  return resolveSearchHqConnection() ? 'searchhq' : 'database'
+}
+
+function searchHqHeaders(conn: SearchHqConnection, mode: 'read' | 'write', contentType = 'application/json'): Record<string, string> {
+  const key = mode === 'write' ? conn.ingestKey : conn.readKey
+  const headers: Record<string, string> = {
+    'Authorization': `Bearer ${key}`,
+    'Content-Type': contentType,
+  }
+  if (conn.namespace)
+    headers['X-Namespace'] = conn.namespace
+  return headers
+}
+
+function escapeFilterValue(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+}
+
+function buildSearchHqFilter(params: MemberSearchParams): string | undefined {
+  const clauses: string[] = []
+
+  if (params.membershipNumber != null && Number.isSafeInteger(params.membershipNumber) && params.membershipNumber > 0)
+    clauses.push(`membership_number = ${params.membershipNumber}`)
+  if (params.birthPlace.trim())
+    clauses.push(`birth_place = "${escapeFilterValue(params.birthPlace.trim())}"`)
+  if (params.profession.trim())
+    clauses.push(`profession = "${escapeFilterValue(params.profession.trim())}"`)
+  if (params.localGroup.trim())
+    clauses.push(`local_group = "${escapeFilterValue(params.localGroup.trim())}"`)
+  if (params.birthYearFrom != null && Number.isInteger(params.birthYearFrom))
+    clauses.push(`birth_year >= ${params.birthYearFrom}`)
+  if (params.birthYearTo != null && Number.isInteger(params.birthYearTo))
+    clauses.push(`birth_year <= ${params.birthYearTo}`)
+
+  return clauses.length > 0 ? clauses.join(' && ') : undefined
+}
+
+export async function searchMembersViaSearchHQ(
+  rawParams: MemberSearchParams,
+  conn: SearchHqConnection,
+  fetchImpl: typeof fetch = fetch,
+): Promise<MemberSearchResult> {
+  const limit = parseBoundedInt(rawParams.limit, 25, 1, 200)
+  const page = parseBoundedInt(rawParams.page, 1, 1, 100_000)
+  const offset = (page - 1) * limit
+  const sortKey = Object.hasOwn(SORT_MAP, rawParams.sort) ? rawParams.sort : 'surname'
+  const sort = SORT_MAP[sortKey] ?? SORT_MAP.surname!
+
+  const queryParts = [rawParams.q, rawParams.surname, rawParams.givenName].map(s => s.trim()).filter(Boolean)
+  const q = queryParts.join(' ')
+  const filter = buildSearchHqFilter(rawParams)
+
+  const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
+    method: 'POST',
+    headers: searchHqHeaders(conn, 'read'),
+    body: JSON.stringify({
+      q,
+      limit,
+      offset,
+      typos: 1,
+      ...(filter ? { filter } : {}),
+      sort: sort.searchHqSort,
+    }),
+    signal: AbortSignal.timeout(5000),
+  })
+
+  if (!res.ok)
+    throw new Error(`SearchHQ search failed (${res.status})`)
+
+  const payload = await res.json() as {
+    found?: number
+    hits?: Array<{ document?: Record<string, unknown> }>
+  }
+
+  const hits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
+  const total = Number(payload.found ?? hits.length)
+
+  return {
+    data: hits,
+    meta: {
+      total,
+      limit,
+      offset,
+      page,
+      sort: sortKey,
+      source: 'searchhq',
+    },
+  }
+}
+
+export async function ensureNsdapSearchCollection(
+  conn: SearchHqConnection,
+  options: { recreate?: boolean, fetchImpl?: typeof fetch } = {},
+): Promise<void> {
+  if (!conn.ingestKey)
+    throw new Error('SEARCHHQ_KEY (or ZIG_SEARCH_API_KEY) is required to manage collections.')
+
+  const fetchImpl = options.fetchImpl ?? fetch
+  const url = `${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}`
+
+  if (options.recreate) {
+    const del = await fetchImpl(url, {
+      method: 'DELETE',
+      headers: searchHqHeaders(conn, 'write'),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!del.ok && del.status !== 404)
+      throw new Error(`SearchHQ collection delete failed (${del.status})`)
+  }
+
+  const res = await fetchImpl(url, {
+    method: 'PUT',
+    headers: searchHqHeaders(conn, 'write'),
+    body: JSON.stringify(NSDAP_SEARCHHQ_SCHEMA),
+    signal: AbortSignal.timeout(10_000),
+  })
+
+  // 409 Conflict means the collection already exists when not recreating.
+  if (!res.ok && res.status !== 409) {
+    const body = await res.text().catch(() => '')
+    throw new Error(`SearchHQ collection setup failed (${res.status}): ${body.slice(0, 200)}`)
+  }
+}
+
+export async function syncMembersToSearchHQ(
+  rows: Array<Record<string, unknown>>,
+  conn: SearchHqConnection,
+  options: { batchSize?: number, recreate?: boolean, fetchImpl?: typeof fetch } = {},
+): Promise<SearchHqSyncResult> {
+  const fetchImpl = options.fetchImpl ?? fetch
+  const batchSize = parseBoundedInt(options.batchSize, 500, 1, 5000)
+
+  await ensureNsdapSearchCollection(conn, { recreate: options.recreate, fetchImpl })
+
+  let put = 0
+  let failed = 0
+  let refused = 0
+  const errors: unknown[] = []
+  const url = `${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/documents`
+
+  for (let i = 0; i < rows.length; i += batchSize) {
+    const batch = rows.slice(i, i + batchSize).map(toSearchDocument)
+    const body = `${batch.map(doc => JSON.stringify(doc)).join('\n')}\n`
+
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: searchHqHeaders(conn, 'write', 'application/x-ndjson'),
+      body,
+      signal: AbortSignal.timeout(60_000),
+    })
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => '')
+      throw new Error(`SearchHQ document sync failed (${res.status}): ${text.slice(0, 200)}`)
+    }
+
+    const result = await res.json() as {
+      put?: number
+      failed?: number
+      refused?: number
+      errors?: unknown[]
+    }
+
+    put += Number(result.put ?? batch.length)
+    failed += Number(result.failed ?? 0)
+    refused += Number(result.refused ?? 0)
+    if (Array.isArray(result.errors))
+      errors.push(...result.errors)
+  }
+
+  return {
+    collection: NSDAP_SEARCH_COLLECTION,
+    total: rows.length,
+    put,
+    failed,
+    refused,
+    errors,
+  }
+}
+
+export async function searchEngineHealth(
+  options: { fetchImpl?: typeof fetch, searchHq?: SearchHqConnection | null } = {},
+): Promise<{ ok: boolean, driver: string, message?: string }> {
+  const driver = activeSearchDriver()
+
+  if (driver === 'database')
+    return { ok: true, driver: 'database' }
+
+  if (driver === 'searchhq') {
+    const conn = options.searchHq !== undefined ? options.searchHq : resolveSearchHqConnection()
+    if (!conn)
+      return { ok: false, driver: 'searchhq', message: 'SearchHQ credentials not configured' }
+
+    try {
+      const res = await (options.fetchImpl ?? fetch)(`${conn.baseUrl}/v1/collections`, {
+        method: 'GET',
+        headers: searchHqHeaders(conn, 'read'),
+        signal: AbortSignal.timeout(3000),
+      })
+      return res.ok
+        ? { ok: true, driver: 'searchhq' }
+        : { ok: false, driver: 'searchhq', message: `SearchHQ responded ${res.status}` }
+    }
+    catch {
+      return { ok: false, driver: 'searchhq', message: 'SearchHQ is not reachable' }
+    }
+  }
+
+  const { typesenseHealth } = await import('./typesense-dev')
+  const ts = await typesenseHealth()
+  return { ok: ts.ok, driver: 'typesense', message: ts.message }
 }
 
 function databasePath(): string {
@@ -233,7 +575,7 @@ async function searchViaTypesense(rawParams: MemberSearchParams): Promise<Member
     newest: { created_at: 'desc' },
   }
 
-  const result = await useSearchEngine().search(INDEX, {
+  const result = await useSearchEngine().search(NSDAP_SEARCH_COLLECTION, {
     query,
     page,
     perPage: limit,
@@ -263,9 +605,21 @@ export async function searchMembers(
   params: MemberSearchParams,
   options: SearchDatabaseOptions = {},
 ): Promise<MemberSearchResult> {
-  const driver = process.env.SEARCH_ENGINE_DRIVER || 'typesense'
-  // Typesense string fields do not support numeric range filters (`>=`/`<=`),
-  // so birth-year range queries always execute against SQLite.
+  const searchHqConn = options.searchHq !== undefined ? options.searchHq : resolveSearchHqConnection()
+  const driver = options.searchHq ? 'searchhq' : activeSearchDriver()
+
+  if (driver === 'searchhq' && searchHqConn && (!options.database || options.searchHq)) {
+    try {
+      return await searchMembersViaSearchHQ(params, searchHqConn, options.fetchImpl)
+    }
+    catch (err) {
+      console.warn('[nsdap-search] SearchHQ unavailable; falling back to SQLite:', err)
+      const fallback = searchMembersViaDatabase(params, options)
+      fallback.meta.warning = 'Full-text index temporarily unavailable; showing database results.'
+      return fallback
+    }
+  }
+
   const needsDatabaseRanges = params.birthYearFrom != null || params.birthYearTo != null
 
   if (driver === 'typesense' && !options.database && !needsDatabaseRanges) {
@@ -298,6 +652,47 @@ function uniqueStrings(values: string[], limit: number): string[] {
   return out
 }
 
+async function suggestViaSearchHQ(
+  columns: readonly string[],
+  q: string,
+  limit: number,
+  conn: SearchHqConnection,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string[]> {
+  const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
+    method: 'POST',
+    headers: searchHqHeaders(conn, 'read'),
+    body: JSON.stringify({
+      q,
+      limit: Math.min(limit * 3, 50),
+      offset: 0,
+      typos: 1,
+    }),
+    signal: AbortSignal.timeout(3000),
+  })
+
+  if (!res.ok)
+    throw new Error(`SearchHQ suggest failed (${res.status})`)
+
+  const result = await res.json() as { hits?: Array<{ document?: Record<string, unknown> }> }
+  const lower = q.toLowerCase()
+  const values: string[] = []
+
+  for (const hit of result.hits ?? []) {
+    const doc = hit.document ?? {}
+    for (const column of columns) {
+      const value = doc[column]
+      if (value != null)
+        values.push(String(value))
+    }
+  }
+
+  return uniqueStrings(
+    values.filter(v => !lower || v.toLowerCase().includes(lower)),
+    limit,
+  )
+}
+
 function typesenseHttpConfig() {
   const host = searchEngine.typesense?.host || process.env.TYPESENSE_HOST || '127.0.0.1'
   const port = searchEngine.typesense?.port || Number(process.env.TYPESENSE_PORT || 8108)
@@ -315,7 +710,7 @@ async function suggestViaTypesense(columns: readonly string[], q: string, limit:
     page: '1',
   })
 
-  const res = await fetch(`${baseUrl}/collections/${INDEX}/documents/search?${params}`, {
+  const res = await fetch(`${baseUrl}/collections/${NSDAP_SEARCH_COLLECTION}/documents/search?${params}`, {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -410,9 +805,19 @@ export async function suggestMembers(
     return []
 
   const limit = parseBoundedInt(rawLimit, 12, 1, 30)
-  const driver = process.env.SEARCH_ENGINE_DRIVER || 'typesense'
-  // Typesense `query_by` only accepts string fields, not int64 `membership_number`.
   const isNumericField = columns.includes('membership_number')
+  const searchHqConn = options.searchHq !== undefined ? options.searchHq : resolveSearchHqConnection()
+  const driver = options.searchHq ? 'searchhq' : activeSearchDriver()
+
+  if (driver === 'searchhq' && searchHqConn && !isNumericField && (!options.database || options.searchHq)) {
+    try {
+      return await suggestViaSearchHQ(columns, trimmed, limit, searchHqConn, options.fetchImpl)
+    }
+    catch (err) {
+      console.warn('[nsdap-search] SearchHQ suggest unavailable; falling back to SQLite:', err)
+      return suggestMembersViaDatabase(fieldKey, trimmed, limit, options)
+    }
+  }
 
   if (driver === 'typesense' && !options.database && !isNumericField) {
     try {

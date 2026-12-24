@@ -2,10 +2,15 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import {
   escapeSqlLike,
+  extractYearInt,
+  NSDAP_SEARCHHQ_SCHEMA,
   parseBoundedInt,
   parseOptionalPositiveInt,
+  searchEngineHealth,
   searchMembers,
   suggestMembers,
+  syncMembersToSearchHQ,
+  toSearchDocument,
 } from '../app/Lib/nsdap-search'
 
 const database = new Database(':memory:')
@@ -102,5 +107,93 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(await suggestMembers('birthPlace', 'chem', 10, { database })).toEqual(['Chemnitz'])
     expect(await suggestMembers('membershipNumber', '1914', 10, { database })).toEqual(['1914297'])
     expect(await suggestMembers('unknownField', 'a', 10, { database })).toEqual([])
+  })
+
+  test('shapes member rows and syncs NDJSON batches into SearchHQ with German stemming', async () => {
+    expect(NSDAP_SEARCHHQ_SCHEMA.text.stem).toBe('german')
+    expect(extractYearInt('1889-04-07')).toBe(1889)
+    expect(extractYearInt('invalid')).toBeNull()
+
+    const doc = toSearchDocument({
+      id: 1,
+      membership_number: 6310369,
+      surname: 'Kalander',
+      given_name: 'Rudolf',
+      birth_date: '1889-04-07',
+      admission_date: '1938-05-01',
+    })
+    expect(doc.birth_year).toBe(1889)
+    expect(doc.admission_year).toBe(1938)
+    expect(doc.surname_sort).toBe('kalander')
+
+    const calls: Array<{ url: string, method: string, body: string, auth: string | null }> = []
+    const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      const headers = new Headers(init?.headers)
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        body: String(init?.body ?? ''),
+        auth: headers.get('authorization'),
+      })
+      if (url.endsWith('/documents'))
+        return new Response(JSON.stringify({ put: 2, failed: 0, refused: 0 }), { status: 200 })
+      return new Response(JSON.stringify({ ok: true }), { status: 200 })
+    }) as typeof fetch
+
+    const conn = { baseUrl: 'https://pool.searchhq.org', readKey: 'read-k', ingestKey: 'write-k' }
+    const sync = await syncMembersToSearchHQ([
+      { id: 1, membership_number: 6310369, surname: 'Kalander', given_name: 'Rudolf', birth_date: '1889-04-07' },
+      { id: 2, membership_number: 1867173, surname: 'Gorsler', given_name: 'Paul', birth_date: '1896-09-25' },
+    ], conn, { fetchImpl: mockFetch, recreate: true })
+
+    expect(sync.put).toBe(2)
+    expect(calls.map(c => c.method)).toEqual(['DELETE', 'PUT', 'POST'])
+    expect(calls[1]?.auth).toBe('Bearer write-k')
+    expect(JSON.parse(calls[1]!.body).text.stem).toBe('german')
+    expect(calls[2]!.body.trim().split('\n')).toHaveLength(2)
+  })
+
+  test('queries SearchHQ directly and falls back cleanly to SQLite when unreachable', async () => {
+    const conn = { baseUrl: 'https://pool.searchhq.org', readKey: 'read-k', ingestKey: 'write-k' }
+
+    const okFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (url.endsWith('/v1/collections'))
+        return new Response(JSON.stringify({ collections: [] }), { status: 200 })
+      const reqBody = JSON.parse(String(init?.body ?? '{}'))
+      expect(reqBody.filter).toContain('birth_year >= 1885')
+      return new Response(JSON.stringify({
+        found: 1,
+        hits: [{ document: { id: '1', surname: 'Kalander', given_name: 'Rudolf', membership_number: 6310369 } }],
+      }), { status: 200 })
+    }) as typeof fetch
+
+    const res = await searchMembers(
+      { ...baseParams, q: 'Kalander', birthYearFrom: 1885 },
+      { database, searchHq: conn, fetchImpl: okFetch },
+    )
+    expect(res.meta.source).toBe('searchhq')
+    expect(res.meta.total).toBe(1)
+    expect(res.data[0]?.surname).toBe('Kalander')
+
+    const prevDriver = process.env.SEARCH_ENGINE_DRIVER
+    process.env.SEARCH_ENGINE_DRIVER = 'searchhq'
+    try {
+      expect((await searchEngineHealth({ searchHq: conn, fetchImpl: okFetch })).ok).toBe(true)
+    }
+    finally {
+      if (prevDriver === undefined) delete process.env.SEARCH_ENGINE_DRIVER
+      else process.env.SEARCH_ENGINE_DRIVER = prevDriver
+    }
+
+    const failingFetch = (async () => new Response('down', { status: 503 })) as typeof fetch
+    const fallback = await searchMembers(
+      { ...baseParams, q: 'Kalander' },
+      { database, searchHq: conn, fetchImpl: failingFetch },
+    )
+    expect(fallback.meta.source).toBe('database')
+    expect(fallback.meta.total).toBe(1)
+    expect(fallback.meta.warning).toContain('database results')
   })
 })

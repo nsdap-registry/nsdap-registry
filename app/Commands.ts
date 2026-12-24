@@ -32,6 +32,7 @@ export default {
   'nsdap:harvest': 'NsdapHarvest',
   'nsdap:extract': 'NsdapExtract',
   'nsdap:index': 'NsdapIndex',
+  'nsdap:search:sync': 'NsdapSearchSync',
   'nsdap:seed': 'NsdapSeed',
   'nsdap:storage:setup': 'NsdapStorage',
   'nsdap:htr:samples': 'NsdapHtrSamples',

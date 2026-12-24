@@ -1,8 +1,7 @@
-import process from 'node:process'
 import { Action } from '@stacksjs/actions'
 import { db } from '@stacksjs/database'
 import { response } from '@stacksjs/router'
-import { typesenseHealth } from '../../Lib/typesense-dev'
+import { searchEngineHealth } from '../../Lib/nsdap-search'
 
 export default new Action({
   name: 'ReadyzAction',
@@ -23,18 +22,18 @@ export default new Action({
       checks.db = 'unavailable'
     }
 
-    if ((process.env.SEARCH_ENGINE_DRIVER || 'typesense') === 'typesense') {
-      try {
-        const ts = await typesenseHealth()
-        checks.typesense = ts.ok ? 'ok' : 'unavailable'
-        if (!ts.ok)
+    try {
+      const search = await searchEngineHealth()
+      if (search.driver !== 'database') {
+        checks[search.driver] = search.ok ? 'ok' : 'unavailable'
+        if (!search.ok)
           ok = false
       }
-      catch (err) {
-        console.error('[readyz] typesense check failed:', err)
-        checks.typesense = 'unavailable'
-        ok = false
-      }
+    }
+    catch (err) {
+      console.error('[readyz] search engine check failed:', err)
+      checks.search = 'unavailable'
+      ok = false
     }
 
     return response.json({ status: ok ? 'ok' : 'degraded', ...checks }, ok ? 200 : 503)
