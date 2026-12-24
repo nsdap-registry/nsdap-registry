@@ -43,6 +43,6 @@ route.get('/readyz', async () => {
 // `routes/api.ts` is already mounted under `/api` by the route registry — do not nest another `/api` prefix.
 route.get('/nsdap/search', 'Actions/Nsdap/SearchMembersAction')
 route.get('/nsdap/suggest', 'Actions/Nsdap/SearchMemberSuggestionsAction')
-route.post('/nsdap/import', 'Actions/Nsdap/ImportMembersAction')
+route.post('/nsdap/import', 'Actions/Nsdap/ImportMembersAction').middleware(['auth', 'role:admin'])
 route.post('/nsdap/disputes', 'Actions/Nsdap/FileDisputeAction')
 route.post('/nsdap/transcriptions', 'Actions/Nsdap/SaveTranscriptionAction')

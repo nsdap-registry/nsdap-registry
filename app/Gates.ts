@@ -1,107 +1,47 @@
 import type { GateUser } from '@stacksjs/auth'
+import { defineGates } from '@stacksjs/auth'
+import { hasAnyRole } from '@stacksjs/auth/rbac'
+
+const ADMIN_ROLES = ['admin', 'superadmin', 'super-admin', 'owner']
+
+async function hasAdminRole(user: GateUser | null): Promise<boolean> {
+  if (!user)
+    return false
+
+  const id = Number(user.id)
+  if (!Number.isInteger(id) || id <= 0)
+    return false
+
+  return await hasAnyRole(user as { id: number }, ADMIN_ROLES)
+}
 
 /**
  * Authorization Gates Configuration
  *
- * Define your application's authorization gates and policy mappings here.
- * Gates provide a simple way to authorize actions, while policies
- * organize authorization logic around particular models.
+ * Registered at boot by `initializeAuthorization()`.
  *
- * @see https://stacksjs.com/docs/security/authorization
+ * @see https://docs.stacksjs.com/security/authorization
  */
+export default defineGates({
+  gates: {
+    'access-admin': async (user: GateUser | null) => {
+      return await hasAdminRole(user)
+    },
 
-/**
- * Gate definitions
- *
- * Simple ability checks that don't require a model.
- *
- * @example
- * // In your code:
- * import { Gate } from '@stacksjs/auth'
- *
- * if (await Gate.allows('edit-settings', user)) {
- *   // User can edit settings
- * }
- */
-export const gates = {
-  /**
-   * Check if user can access admin area
-   */
-  'access-admin': (user: GateUser | null) => {
-    return user?.email?.endsWith('@stacksjs.com') ?? false
+    'edit-settings': async (user: GateUser | null) => {
+      return await hasAdminRole(user)
+    },
+
+    'view-dashboard': (user: GateUser | null) => {
+      return user !== null
+    },
+
+    'manage-quarantine': async (user: GateUser | null) => {
+      return await hasAdminRole(user)
+    },
   },
 
-  /**
-   * Check if user can edit application settings
-   */
-  'edit-settings': (user: GateUser | null) => {
-    // Add your logic here
-    return user !== null
-  },
-
-  /**
-   * Check if user can view dashboard
-   */
-  'view-dashboard': (user: GateUser | null) => {
-    return user !== null
-  },
-
-  // Add more gates here...
-  // 'ability-name': (user, ...args) => boolean,
-}
-
-/**
- * Policy mappings
- *
- * Map model names to their policy classes.
- * Policy files should be in app/Policies/ directory.
- *
- * @example
- * // Simple mapping (uses PostPolicy for Post model)
- * 'Post': 'PostPolicy',
- *
- * // Or with config:
- * 'Post': {
- *   policy: 'PostPolicy',
- *   model: 'Post',
- * },
- */
-export const policies: Record<string, string | { policy: string, model?: string }> = {
-  // 'Post': 'PostPolicy',
-  // 'User': 'UserPolicy',
-  // 'Comment': 'CommentPolicy',
-}
-
-/**
- * Before callbacks
- *
- * Run before any gate/policy check. Return true to allow,
- * false to deny, or null to continue to the actual check.
- *
- * @example
- * // Super admins bypass all checks
- * (user) => user?.role === 'super-admin' ? true : null
- */
-export const before: Array<(user: GateUser | null, ability: string, args: any[]) => boolean | null | Promise<boolean | null>> = [
-  // Example: Super admin bypass
-  // (user, ability) => {
-  //   if (user?.role === 'super-admin') {
-  //     return true // Allow everything for super admins
-  //   }
-  //   return null // Continue to normal checks
-  // },
-]
-
-/**
- * After callbacks
- *
- * Run after gate/policy checks. Can override the result.
- */
-export const after: Array<(user: GateUser | null, ability: string, result: boolean, args: any[]) => boolean | void | Promise<boolean | void>> = [
-  // Example: Log all authorization checks
-  // (user, ability, result) => {
-  //   console.log(`User ${user?.id} ${result ? 'allowed' : 'denied'} for ${ability}`)
-  // },
-]
-
-export default { gates, policies, before, after }
+  policies: {},
+  before: [],
+  after: [],
+})
