@@ -1,23 +1,10 @@
 {
-  // The core tsconfig this used to extend went away with the core unlink, and
-  // tsc fails outright on an unreadable `extends` (TS5083). Options it used to
-  // supply are set explicitly below.
+  "extends": "@stacksjs/defaults/project/storage/framework/tsconfig.app.json",
   "compilerOptions": {
-    // Dependency type declarations are not this project's code to fix. CI
-    // typechecked them because the `extends` above points at a file the core
-    // unlink removed, so no base options applied and errors inside
-    // node_modules/ts-error-handling failed the build — which blocks deploy,
-    // since deploy-prod needs the typecheck job.
-    "skipLibCheck": true,
     "target": "esnext",
-    "module": "preserve",
-    "moduleResolution": "bundler",
-    "strict": true,
-    "esModuleInterop": true,
-    "allowJs": true,
-    "resolveJsonModule": true,
-    "noEmit": true,
     "lib": ["esnext", "dom"],
+    "strict": true,
+    "skipLibCheck": true,
     "paths": {
       "Actions/*": ["./app/Actions/*"],
       "Commands/*": ["./app/Commands/*"],
@@ -25,24 +12,26 @@
       "Middleware/*": ["./app/Middleware/*"],
       "Models/*": ["./app/Models/*"],
       "Notifications/*": ["./app/Notifications/*"],
+      "@stacksjs/defaults/*": ["./storage/framework/defaults/*", "./node_modules/@stacksjs/defaults/*"],
       "~/*": ["./*"],
       "@/*": ["./resources/*"]
     }
   },
   "include": [
-    "*.ts",
-    "*.d.ts",
+    "storage/framework/types/server-auto-imports.d.ts",
     "types/**/*.d.ts",
-    "app/Models/**/*.ts",
-    "app/Services/**/*.ts",
-    "app/Support/**/*.ts"
+    "database/types.d.ts",
+    "app/**/*.ts",
+    "config/**/*.ts",
+    "resources/**/*.ts",
+    "routes/**/*.ts",
+    "scripts/**/*.ts"
   ],
   "exclude": [
     "cloud/**",
     "dist/**",
     "node_modules/**",
     "pantry/**",
-    "storage/framework/**",
     "resources/assets/**"
   ]
 }
