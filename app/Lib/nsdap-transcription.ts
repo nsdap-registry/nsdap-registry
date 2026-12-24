@@ -1,9 +1,9 @@
 import type { Database as SqliteDatabase } from 'bun:sqlite'
-import { Database } from 'bun:sqlite'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
+import { Database } from 'bun:sqlite'
 
 export const TRANSCRIPTION_LEASE_MINUTES = 45
 export const TRANSCRIPTION_DEFER_MINUTES = 15
@@ -52,9 +52,9 @@ export interface SaveTranscriptionOptions extends DatabaseOptions {
   badCropNote?: string
 }
 
-export type SaveTranscriptionResult =
-  | { ok: true, cropKey: string, status: string }
-  | { ok: false, reason: 'invalid' | 'lease_lost' }
+export type SaveTranscriptionResult
+  = | { ok: true, cropKey: string, status: string }
+    | { ok: false, reason: 'invalid' | 'lease_lost' }
 
 function databasePath(): string {
   const configured = process.env.DB_DATABASE_PATH || 'database/stacks.sqlite'
@@ -82,6 +82,31 @@ function isoAfter(now: Date, minutes: number): string {
 
 export function isValidWorkerToken(token: string): boolean {
   return VALID_TOKEN.test(token)
+}
+
+/**
+ * Safely read and URI-decode one cookie from a raw `Cookie` header.
+ * Returns `''` on malformed percent-encoding instead of throwing URIError.
+ */
+export function readCookieFromHeader(cookieHeader: string | null | undefined, name: string): string {
+  if (!cookieHeader)
+    return ''
+
+  const prefix = `${name}=`
+  const found = cookieHeader
+    .split(';')
+    .map(entry => entry.trim())
+    .find(entry => entry.startsWith(prefix))
+
+  if (!found)
+    return ''
+
+  try {
+    return decodeURIComponent(found.slice(prefix.length))
+  }
+  catch {
+    return ''
+  }
 }
 
 /**
@@ -154,9 +179,13 @@ export function readTranscriptionSession(
   options: { now?: Date, sessionSecret?: string } = {},
 ): TranscriptionSession | null {
   const signingSecret = sessionSecret(options.sessionSecret)
-  const [payload = '', signature = ''] = value.split('.')
+  const parts = value.split('.')
 
-  if (!signingSecret || !payload || !signature)
+  if (!signingSecret || parts.length !== 2)
+    return null
+
+  const [payload = '', signature = ''] = parts
+  if (!payload || !signature)
     return null
 
   const expected = createHmac('sha256', signingSecret).update(payload).digest('base64url')
@@ -172,8 +201,14 @@ export function readTranscriptionSession(
     const workerName = contributorName(String(parsed.workerName ?? ''))
     const expiresAt = Number(parsed.expiresAt)
 
-    if (!isValidWorkerToken(workerToken) || !workerName || expiresAt <= (options.now ?? new Date()).getTime())
+    if (
+      !isValidWorkerToken(workerToken)
+      || !workerName
+      || !Number.isFinite(expiresAt)
+      || expiresAt <= (options.now ?? new Date()).getTime()
+    ) {
       return null
+    }
 
     return { workerName, workerToken }
   }
@@ -202,8 +237,9 @@ export function claimTranscription(
     !isValidTranscriptionInvite(options.inviteToken ?? '', options.inviteSecret)
     || !isValidWorkerToken(workerToken)
     || !contributorName(workerName)
-  )
+  ) {
     return null
+  }
 
   const now = options.now ?? new Date()
   const nowIso = now.toISOString()
@@ -243,8 +279,9 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
     || !isValidWorkerToken(options.workerToken)
     || !FINAL_STATUSES.has(status)
     || (status === 'done' && (!text || text.length > 500 || /[\r\n]/.test(text)))
-  )
+  ) {
     return { ok: false, reason: 'invalid' }
+  }
 
   const now = options.now ?? new Date()
   const nowIso = now.toISOString()

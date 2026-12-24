@@ -1,15 +1,18 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
-import { Database } from 'bun:sqlite'
+import { createHmac } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { isSafeFieldPattern } from '../app/Actions/Transcribe/ManageLabelAction'
 import {
   claimTranscription as claimWithInvite,
   createTranscriptionSession,
+  readCookieFromHeader,
   readTranscriptionSession,
   saveTranscription as saveWithInvite,
-  transcriptionProgress,
   transcriptionInviteToken,
+  transcriptionProgress,
 } from '../app/Lib/nsdap-transcription'
 
 const database = new Database(':memory:')
@@ -279,5 +282,36 @@ describe('collaborative transcription leases', () => {
       text: 'x'.repeat(501),
       workerToken: anna,
     })).toEqual({ ok: false, reason: 'invalid' })
+  })
+
+  test('rejects sessions with extra segments or non-finite expiresAt', () => {
+    const valid = createTranscriptionSession(inviteToken, 'Anna', {
+      inviteSecret,
+      now,
+      sessionSecret: inviteSecret,
+    })
+    expect(valid).not.toBeNull()
+    expect(readTranscriptionSession(`${valid}.extra`, { now, sessionSecret: inviteSecret })).toBeNull()
+
+    const badPayload = Buffer.from(JSON.stringify({
+      workerName: 'Anna',
+      workerToken: crypto.randomUUID(),
+      expiresAt: 'not-a-number',
+    })).toString('base64url')
+    const sig = createHmac('sha256', inviteSecret).update(badPayload).digest('base64url')
+    expect(readTranscriptionSession(`${badPayload}.${sig}`, { now, sessionSecret: inviteSecret })).toBeNull()
+  })
+
+  test('reads cookies defensively without throwing on malformed percent-encoding', () => {
+    expect(readCookieFromHeader('a=1; nsdap_transcriber=hello%20world; b=2', 'nsdap_transcriber')).toBe('hello world')
+    expect(readCookieFromHeader('nsdap_transcriber=%E0%A4%A', 'nsdap_transcriber')).toBe('')
+    expect(readCookieFromHeader(null, 'nsdap_transcriber')).toBe('')
+  })
+
+  test('rejects invalid or ReDoS-prone custom HTR field patterns', () => {
+    expect(isSafeFieldPattern('^(?:zu)?name[.:;,]*$')).toBe(true)
+    expect(isSafeFieldPattern('[unclosed')).toBe(false)
+    expect(isSafeFieldPattern('(a+)+$')).toBe(false)
+    expect(isSafeFieldPattern('')).toBe(false)
   })
 })

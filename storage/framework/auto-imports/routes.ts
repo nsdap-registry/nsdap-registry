@@ -8,7 +8,18 @@
 // For more information, please visit: https://stacksjs.com/docs
 export const routeNames = {
   'contact.send': '/api/contact',
+  'email.change': '/email/change/{token}',
+  'email.confirm': '/api/email/confirm',
+  'email.resend': '/email/verification-notification',
   'email.subscribe': '/api/email/subscribe',
   'email.unsubscribe': '/api/email/unsubscribe',
   'email.unsubscribe.oneclick': '/api/email/unsubscribe',
+  'email.verify': '/verify-email/{id}/{token}',
+  'feedback.store': '/api/feedback/{token}',
+  'newsletter.webhooks': '/api/newsletter/webhooks/{provider}',
 } as const
+
+// Every `route.redirect()` and `route.permanentRedirect()` on a page path. The
+// views server answers these before it looks for a page: it never loads the
+// route files, which belong to the API process.
+export const routeRedirects = {} as const

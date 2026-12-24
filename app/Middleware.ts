@@ -1,13 +1,11 @@
-export interface Middleware {
-  [key: string]: string
-}
+import { defineMiddleware } from '@stacksjs/router'
 
 /**
  * The application's middleware aliases.
  *
- * Aliases may be used instead of class names to conveniently assign middleware to routes and groups.
+ * Merged over `@stacksjs/defaults/app/Middleware.ts`.
  */
-export default {
+export default defineMiddleware({
   'maintenance': 'Maintenance',
   'cors': 'Cors',
   'auth': 'Auth',
@@ -29,7 +27,6 @@ export default {
   'permission': 'Permission',
   'verified': 'EnsureEmailIsVerified',
   'csrf': 'Csrf',
+  'same-origin': 'SameOrigin',
   'compress': 'Compress',
-  // Add more middleware aliases here
-  // Note: Use ! prefix for negation (e.g., '!auth', '!env:development')
-} satisfies Middleware
+})

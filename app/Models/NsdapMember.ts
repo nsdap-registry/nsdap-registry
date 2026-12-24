@@ -29,6 +29,7 @@ export default defineModel({
     useApi: {
       uri: 'nsdap-members',
       routes: ['index', 'show'],
+      ownership: false,
     },
     useSearch: {
       displayable: [

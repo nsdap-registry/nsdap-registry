@@ -5,6 +5,7 @@
 // resolves. Values are paths rather than import thunks on purpose: thunks
 // would make every compilation that touches a name resolve every module.
 export const actions = {
+  'Actions/Health/ReadyzAction': '../../../app/Actions/Health/ReadyzAction.ts',
   'Actions/NotifyUser': '../../../app/Actions/NotifyUser.ts',
   'Actions/Nsdap/FileDisputeAction': '../../../app/Actions/Nsdap/FileDisputeAction.ts',
   'Actions/Nsdap/ImportMembersAction': '../../../app/Actions/Nsdap/ImportMembersAction.ts',
@@ -12,6 +13,12 @@ export const actions = {
   'Actions/Nsdap/SearchMemberSuggestionsAction': '../../../app/Actions/Nsdap/SearchMemberSuggestionsAction.ts',
   'Actions/Nsdap/SearchMembersAction': '../../../app/Actions/Nsdap/SearchMembersAction.ts',
   'Actions/SendWelcomeEmail': '../../../app/Actions/SendWelcomeEmail.ts',
+  'Actions/Transcribe/ManageLabelAction': '../../../app/Actions/Transcribe/ManageLabelAction.ts',
+  'Actions/Transcribe/ManageNoteAction': '../../../app/Actions/Transcribe/ManageNoteAction.ts',
+  'Actions/Transcribe/SaveSessionTranscriptionAction': '../../../app/Actions/Transcribe/SaveSessionTranscriptionAction.ts',
+  'Actions/Transcribe/ShowCropAction': '../../../app/Actions/Transcribe/ShowCropAction.ts',
+  'Actions/Transcribe/StartSessionAction': '../../../app/Actions/Transcribe/StartSessionAction.ts',
+  'Actions/Transcribe/UpdateReviewAction': '../../../app/Actions/Transcribe/UpdateReviewAction.ts',
   'Actions/AI/AskAction': '@stacksjs/defaults/app/Actions/AI/AskAction.ts',
   'Actions/AI/CompleteAction': '@stacksjs/defaults/app/Actions/AI/CompleteAction.ts',
   'Actions/AI/SummaryAction': '@stacksjs/defaults/app/Actions/AI/SummaryAction.ts',
