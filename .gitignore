@@ -26,6 +26,7 @@ dist*
 .fleet
 .idea
 .vscode
+.agents/skills
 .cursor
 .zed
 
@@ -103,3 +104,7 @@ storage/framework/stx/
 # multiple GB of machine-specific binaries; it is provisioned by preStart on
 # the box and by `buddy nsdap:htr:setup` locally, never committed.
 storage/htr/
+
+# The framework defaults: a link to node_modules/@stacksjs/defaults, made on
+# boot. `buddy publish:defaults` replaces it with a copy you commit instead.
+/storage/framework/defaults

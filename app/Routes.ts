@@ -6,11 +6,10 @@
  *
  * @see https://docs.stacksjs.com/routing
  */
-
 import type { RouteRegistry } from '@stacksjs/router'
-import defaults from '../storage/framework/defaults/app/Routes'
+import defaults from '@stacksjs/defaults/app/Routes.ts'
 
-export * from '../storage/framework/defaults/app/Routes'
+export * from '@stacksjs/defaults/app/Routes.ts'
 
 export default {
   ...defaults,
