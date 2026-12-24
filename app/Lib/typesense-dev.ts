@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { projectPath } from '@stacksjs/path'
 
 const DEFAULT_PORT = 8108
@@ -64,6 +64,19 @@ async function waitForHealthy(maxMs: number): Promise<boolean> {
   return false
 }
 
+export function stopTypesenseDev(): void {
+  if (child) {
+    try {
+      child.kill()
+    }
+    catch {
+      // Already exited
+    }
+    child = null
+  }
+  startPromise = null
+}
+
 /**
  * Start the Pantry-provisioned Typesense server for local development when
  * SEARCH_ENGINE_DRIVER=typesense and nothing is listening yet.
@@ -85,6 +98,7 @@ export async function ensureTypesenseRunning(): Promise<boolean> {
 
       const { apiKey, port } = typesenseConfig()
       const dataDir = typesenseDataDir()
+      mkdirSync(dataDir, { recursive: true })
 
       child = Bun.spawn([
         binary,
@@ -103,9 +117,15 @@ export async function ensureTypesenseRunning(): Promise<boolean> {
         return true
       }
 
+      stopTypesenseDev()
       console.warn(`[typesense] failed to start within ${STARTUP_WAIT_MS / 1000}s — search will use the database fallback until Typesense is up`)
       return false
     })()
+
+    startPromise.then((ok) => {
+      if (!ok)
+        startPromise = null
+    })
   }
 
   return startPromise

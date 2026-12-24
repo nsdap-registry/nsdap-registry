@@ -1,35 +1,41 @@
+import type { RawNsdapRecord } from '../../Lib/nsdap-normalize'
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
-import type { RequestInstance } from '@stacksjs/types'
-import { normalizeNsdapRecord, type RawNsdapRecord } from '../../Lib/nsdap-normalize'
-import NsdapMember from '../../Models/NsdapMember'
+import { normalizeNsdapRecord } from '../../Lib/nsdap-normalize'
+
+const MAX_IMPORT_BATCH = 500
 
 export default new Action({
   name: 'ImportMembersAction',
   description: 'Bulk-import and normalize raw NARA NSDAP membership records',
   method: 'POST',
 
-  async handle(request: RequestInstance) {
-    const body = await request.json() as { records?: RawNsdapRecord[] }
+  async handle(request) {
+    let body: { records?: RawNsdapRecord[] } | null = null
+    try {
+      body = await request.json() as { records?: RawNsdapRecord[] }
+    }
+    catch {
+      return response.json({ error: 'Request body must be valid JSON.' }, 400)
+    }
+
     const records = Array.isArray(body?.records) ? body.records : []
 
-    if (records.length === 0) {
+    if (records.length === 0)
       return response.json({ error: 'Provide { records: [...] } with at least one entry.' }, 422)
-    }
+
+    if (records.length > MAX_IMPORT_BATCH)
+      return response.json({ error: `Import batch exceeds limit of ${MAX_IMPORT_BATCH} records per request.` }, 422)
 
     const results: Array<{ membership_number: number, status: 'created' | 'updated' | 'error', message?: string }> = []
 
     for (const raw of records) {
       try {
         const normalized = normalizeNsdapRecord(raw)
-        const existing = await NsdapMember.query()
-          .where('membership_number', normalized.membership_number)
-          .first()
+        const existing = await NsdapMember.where('membership_number', normalized.membership_number).first()
 
         if (existing) {
-          await NsdapMember.query()
-            .where('membership_number', normalized.membership_number)
-            .update(normalized)
+          await existing.update(normalized)
           results.push({ membership_number: normalized.membership_number, status: 'updated' })
         }
         else {

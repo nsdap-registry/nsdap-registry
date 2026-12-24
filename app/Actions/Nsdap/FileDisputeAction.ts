@@ -2,17 +2,29 @@ import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
 import { schema } from '@stacksjs/validation'
 
+const DISPUTABLE_FIELDS = new Set([
+  'record',
+  'surname',
+  'given_name',
+  'profession',
+  'birth_date',
+  'birth_place',
+  'admission_date',
+  'application_date',
+  'residence',
+  'local_group',
+  'remarks',
+])
+
+const SIMPLE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 /**
  * Record a claim that a member record misreads its source card.
  *
  * Deliberately open to anyone, with no account and no required contact
- * address. These records name people who are mostly dead and whose
- * descendants are not, and the person best placed to notice that a card was
- * misread is often the one least willing to create an account to say so.
- *
- * Filing never alters the extracted values. It marks the member `disputed`,
- * which the record page surfaces, and leaves the correction to someone who has
- * looked at the scan.
+ * address. Filing never alters the extracted values: it marks the member
+ * `disputed`, which the record page surfaces, and leaves correction to
+ * someone who has looked at the scan.
  */
 export default new Action({
   name: 'FileDispute',
@@ -41,8 +53,16 @@ export default new Action({
     },
   },
 
-  async handle(request: any) {
-    const uuid = request.get('member')
+  async handle(request) {
+    const uuid = String(request.get('member') ?? '').trim()
+    const rawField = String(request.get('field') ?? 'record').trim() || 'record'
+    const contactEmail = String(request.get('contact_email') ?? '').trim()
+
+    if (!DISPUTABLE_FIELDS.has(rawField))
+      return response.json({ error: 'Unknown record field.' }, 422)
+
+    if (contactEmail && !SIMPLE_EMAIL.test(contactEmail))
+      return response.json({ error: 'Please provide a valid email address or leave it blank.' }, 422)
 
     const member = await NsdapMember.where('uuid', uuid).first()
 
@@ -51,18 +71,25 @@ export default new Action({
 
     const dispute = await NsdapDispute.create({
       nsdap_member_id: member.id,
-      field: request.get('field') || 'record',
-      claimed_value: request.get('claimed_value') || null,
-      message: request.get('message'),
-      contact_email: request.get('contact_email') || null,
+      field: rawField,
+      claimed_value: String(request.get('claimed_value') ?? '').trim() || null,
+      message: String(request.get('message') ?? '').trim(),
+      contact_email: contactEmail || null,
       status: 'open',
     })
 
-    // A record already corrected by a person should not be dragged back to
-    // "disputed" by a later filing about the same card; the dispute is still
-    // recorded either way.
+    // A record already corrected or confirmed by a person should not be dragged
+    // back to "disputed" by a later filing; the dispute is still recorded.
     if (member.review_status !== 'corrected' && member.review_status !== 'confirmed')
       await member.update({ review_status: 'disputed' })
+
+    const accept = String(request.headers?.get?.('accept') ?? '')
+    const isHtmlForm = accept.includes('text/html') && !accept.includes('application/json')
+
+    if (isHtmlForm) {
+      const locale = String(request.get('locale') ?? '') === 'en' ? '/en' : ''
+      return response.redirect(`${locale}/members/${member.id}?dispute=recorded`)
+    }
 
     return response.json({
       id: dispute.uuid,
