@@ -17,6 +17,7 @@ interface TrainOptions {
   field: string
   epochs: number
   validation: number
+  minPairs: number
   base?: string
   dryRun: boolean
 }
@@ -43,6 +44,7 @@ export default function (cli: CLI) {
     .option('--field <name>', 'Only train on one field', { default: '' })
     .option('--epochs <n>', 'Training epochs', { default: 50 })
     .option('--validation <n>', 'Percent of pairs held back for validation', { default: 10 })
+    .option('--min-pairs <n>', 'Minimum confirmed pairs required (500 recommended; lower allowed when fine-tuning --base)', { default: MIN_TRAINING_PAIRS })
     .option('--base <path>', 'Fine-tune from an existing model instead of training from scratch')
     .option('--dry-run', 'Export the pairs and report, without training', { default: false })
     .example('buddy nsdap:htr:train --epochs 80')
@@ -121,15 +123,16 @@ export default function (cli: CLI) {
       log.info(`  crop missing        ${missingCrop}`)
       log.info(`  no text             ${emptyText}`)
 
-      if (exported < MIN_TRAINING_PAIRS) {
-        // Not an error in the sense of something being broken — it is the
-        // honest state of the corpus, reported as a number rather than as a
-        // model nobody should trust.
+      const requestedFloor = Math.max(50, Number(options.minPairs) || MIN_TRAINING_PAIRS)
+      const requiredPairs = options.base ? requestedFloor : Math.max(requestedFloor, MIN_TRAINING_PAIRS)
+
+      if (exported < requiredPairs) {
         log.warn('')
-        log.warn(`Not enough to train on: ${exported} of ${MIN_TRAINING_PAIRS} pairs.`)
-        log.info('This is the first evaluation checkpoint, not a claim that the labels are done.')
-        log.info('Train and compare again at 750 and 1,000 confirmed readings.')
-        log.info(`Transcribe more at /transcribe — ${MIN_TRAINING_PAIRS - exported} to go.`)
+        log.warn(`Not enough to train on: ${exported} of ${requiredPairs} pairs.`)
+        if (!options.base && exported >= 150)
+          log.info('Tip: pass `--base <model.mlmodel> --min-pairs 150` to fine-tune an early evaluation checkpoint.')
+        log.info('Train and compare again at 500, 750, and 1,000 confirmed readings.')
+        log.info(`Transcribe more at /transcribe — ${requiredPairs - exported} to go.`)
         await log.flush()
         process.exit(ExitCode.FatalError)
       }

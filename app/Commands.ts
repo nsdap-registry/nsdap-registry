@@ -38,6 +38,7 @@ export default {
   'nsdap:htr:samples': 'NsdapHtrSamples',
   'nsdap:htr:train': 'NsdapHtrTrain',
   'nsdap:htr:read': 'NsdapHtrRead',
+  'nsdap:htr:auto': 'NsdapHtrAuto',
   'nsdap:htr:cite': 'NsdapHtrCite',
   'nsdap:htr:invite': 'NsdapHtrInvite',
 } satisfies CommandRegistry

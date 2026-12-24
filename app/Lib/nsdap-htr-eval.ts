@@ -1,0 +1,202 @@
+import { splitHtrTrainingPairs } from './nsdap-htr'
+
+export interface GroundTruthPair {
+  cropKey: string
+  cropPath: string
+  field: string
+  transcription: string
+  transcribedBy?: string | null
+  transcribedAt?: string | null
+}
+
+export interface EvaluatedPrediction {
+  cropKey: string
+  expected: string
+  predicted: string
+  charErrors: number
+  charLength: number
+  exact: boolean
+  caseInsensitiveExact: boolean
+}
+
+export interface HtrEvalSummary {
+  total: number
+  exactMatches: number
+  exactMatchRate: number
+  caseInsensitiveMatchRate: number
+  cer: number
+  wer: number
+  worstMismatches: EvaluatedPrediction[]
+}
+
+/** Standard Levenshtein edit distance over character or token sequences. */
+export function levenshtein(left: readonly string[], right: readonly string[]): number {
+  const m = left.length
+  const n = right.length
+  if (m === 0) return n
+  if (n === 0) return m
+
+  let prev = Array.from({ length: n + 1 }, (_, j) => j)
+
+  for (let i = 1; i <= m; i++) {
+    const curr = Array.from({ length: n + 1 }, () => 0)
+    curr[0] = i
+    const leftItem = left[i - 1]
+    for (let j = 1; j <= n; j++) {
+      const cost = leftItem === right[j - 1] ? 0 : 1
+      curr[j] = Math.min(
+        (prev[j] ?? 0) + 1,
+        (curr[j - 1] ?? 0) + 1,
+        (prev[j - 1] ?? 0) + cost,
+      )
+    }
+    prev = curr
+  }
+
+  return prev[n] ?? 0
+}
+
+function normalizeSpacing(text: string): string {
+  return text.trim().replace(/\s+/g, ' ')
+}
+
+/** Compute Character Error Rate (CER), Word Error Rate (WER), and exact accuracy. */
+export function evaluateTranscriptions(
+  pairs: Array<{ cropKey: string, expected: string, predicted: string }>,
+): HtrEvalSummary {
+  if (pairs.length === 0) {
+    return {
+      total: 0,
+      exactMatches: 0,
+      exactMatchRate: 0,
+      caseInsensitiveMatchRate: 0,
+      cer: 0,
+      wer: 0,
+      worstMismatches: [],
+    }
+  }
+
+  let exactMatches = 0
+  let ciMatches = 0
+  let totalCharErrors = 0
+  let totalCharLength = 0
+  let totalWordErrors = 0
+  let totalWordLength = 0
+  const results: EvaluatedPrediction[] = []
+
+  for (const pair of pairs) {
+    const expected = normalizeSpacing(pair.expected)
+    const predicted = normalizeSpacing(pair.predicted)
+    const expChars = [...expected]
+    const predChars = [...predicted]
+    const expWords = expected ? expected.split(' ') : []
+    const predWords = predicted ? predicted.split(' ') : []
+
+    const charErrors = levenshtein(expChars, predChars)
+    const wordErrors = levenshtein(expWords, predWords)
+    const exact = expected === predicted
+    const caseInsensitiveExact = expected.toLowerCase() === predicted.toLowerCase()
+
+    if (exact) exactMatches++
+    if (caseInsensitiveExact) ciMatches++
+    totalCharErrors += charErrors
+    totalCharLength += Math.max(expChars.length, 1)
+    totalWordErrors += wordErrors
+    totalWordLength += Math.max(expWords.length, 1)
+
+    results.push({
+      cropKey: pair.cropKey,
+      expected,
+      predicted,
+      charErrors,
+      charLength: Math.max(expChars.length, 1),
+      exact,
+      caseInsensitiveExact,
+    })
+  }
+
+  const worstMismatches = results
+    .filter(item => !item.exact)
+    .sort((a, b) => (b.charErrors / b.charLength) - (a.charErrors / a.charLength))
+    .slice(0, 15)
+
+  return {
+    total: pairs.length,
+    exactMatches,
+    exactMatchRate: Number((exactMatches / pairs.length).toFixed(4)),
+    caseInsensitiveMatchRate: Number((ciMatches / pairs.length).toFixed(4)),
+    cer: Number((totalCharErrors / totalCharLength).toFixed(4)),
+    wer: Number((totalWordErrors / totalWordLength).toFixed(4)),
+    worstMismatches,
+  }
+}
+
+/**
+ * Partition family ground truth deterministically and select diverse few-shot
+ * exemplars strictly from the training side so evaluation metrics stay honest.
+ */
+export function partitionAndSelectExemplars(
+  pairs: GroundTruthPair[],
+  options: { validationPercent?: number, fewShotCount?: number } = {},
+): { training: GroundTruthPair[], evaluation: GroundTruthPair[], exemplars: GroundTruthPair[] } {
+  const validationPercent = options.validationPercent ?? 15
+  const fewShotCount = Math.max(0, Math.min(options.fewShotCount ?? 8, 24))
+  const byKey = new Map(pairs.map(p => [p.cropKey, p]))
+  const split = splitHtrTrainingPairs(pairs.map(p => p.cropKey), validationPercent)
+
+  const training = split
+    ? split.training.map(k => byKey.get(k)!).filter(Boolean)
+    : [...pairs]
+  const evaluation = split
+    ? split.evaluation.map(k => byKey.get(k)!).filter(Boolean)
+    : []
+
+  // Pick evenly spaced exemplars sorted by text length so the VLM sees short,
+  // medium, umlaut/ß, and multi-token readings from the family's own labels.
+  const sorted = [...training].sort((a, b) => a.transcription.length - b.transcription.length)
+  const exemplars: GroundTruthPair[] = []
+  if (fewShotCount > 0 && sorted.length > 0) {
+    const step = sorted.length / Math.min(fewShotCount, sorted.length)
+    for (let i = 0; i < Math.min(fewShotCount, sorted.length); i++) {
+      const candidate = sorted[Math.floor(i * step)]
+      if (candidate)
+        exemplars.push(candidate)
+    }
+  }
+
+  return { training, evaluation, exemplars }
+}
+
+export interface GroundTruthJsonlRow {
+  crop_key: string
+  field: string
+  transcription: string
+  status: string
+  transcribed_by?: string | null
+  transcribed_at?: string | null
+}
+
+export function serializeGroundTruthJsonl(rows: GroundTruthJsonlRow[]): string {
+  return `${rows.map(row => JSON.stringify(row)).join('\n')}\n`
+}
+
+export function parseGroundTruthJsonl(content: string): GroundTruthJsonlRow[] {
+  const out: GroundTruthJsonlRow[] = []
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line)
+      continue
+    const parsed = JSON.parse(line) as Partial<GroundTruthJsonlRow>
+    if (!parsed.crop_key || !parsed.field || !parsed.transcription)
+      continue
+    out.push({
+      crop_key: String(parsed.crop_key).trim(),
+      field: String(parsed.field).trim(),
+      transcription: String(parsed.transcription).trim(),
+      status: String(parsed.status || 'done').trim(),
+      transcribed_by: parsed.transcribed_by ?? null,
+      transcribed_at: parsed.transcribed_at ?? null,
+    })
+  }
+  return out
+}

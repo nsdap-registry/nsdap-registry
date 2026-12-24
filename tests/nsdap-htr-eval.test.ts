@@ -1,0 +1,112 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  evaluateTranscriptions,
+  levenshtein,
+  parseGroundTruthJsonl,
+  partitionAndSelectExemplars,
+  serializeGroundTruthJsonl,
+} from '../app/Lib/nsdap-htr-eval'
+import { parseVisionJson, readCropWithVision } from '../app/Lib/nsdap-htr-vision'
+
+describe('HTR evaluation, exemplars, and vision parsing', () => {
+  test('computes exact match, CER, and WER accurately', () => {
+    expect(levenshtein([...'Müller'], [...'Muller'])).toBe(1)
+
+    const summary = evaluateTranscriptions([
+      { cropKey: '1', expected: 'Zimmer Heinrich', predicted: 'Zimmer Heinrich' },
+      { cropKey: '2', expected: 'Müller Karl', predicted: 'Muller Karl' },
+      { cropKey: '3', expected: 'Gorsler Paul', predicted: 'gorsler paul' },
+    ])
+
+    expect(summary.total).toBe(3)
+    expect(summary.exactMatches).toBe(1)
+    expect(summary.caseInsensitiveMatchRate).toBeCloseTo(2 / 3, 3)
+    expect(summary.cer).toBeGreaterThan(0)
+    expect(summary.cer).toBeLessThan(0.15)
+    expect(summary.worstMismatches.length).toBe(2)
+  })
+
+  test('selects few-shot exemplars strictly from the training side without leaking evaluation pairs', () => {
+    const pairs = Array.from({ length: 100 }, (_, i) => ({
+      cropKey: `crops/1-p${100 + i}-name.png`,
+      cropPath: `/tmp/1-p${100 + i}-name.png`,
+      field: 'name',
+      transcription: `Zimmer ${'A'.repeat((i % 8) + 3)}`,
+    }))
+
+    const { training, evaluation, exemplars } = partitionAndSelectExemplars(pairs, {
+      validationPercent: 15,
+      fewShotCount: 8,
+    })
+
+    expect(training.length + evaluation.length).toBe(100)
+    expect(exemplars.length).toBe(8)
+
+    const evalKeys = new Set(evaluation.map(p => p.cropKey))
+    for (const ex of exemplars)
+      expect(evalKeys.has(ex.cropKey)).toBe(false)
+  })
+
+  test('round-trips family ground truth JSONL cleanly', () => {
+    const jsonl = serializeGroundTruthJsonl([
+      { crop_key: 'crops/1-p1041-name.png', field: 'name', transcription: 'Zimmer Heinz', status: 'done', transcribed_by: 'Oma' },
+      { crop_key: 'crops/1-p1028-name.png', field: 'name', transcription: 'Zimmer Heinrich', status: 'done', transcribed_by: 'Opa' },
+    ])
+    const parsed = parseGroundTruthJsonl(jsonl)
+    expect(parsed).toHaveLength(2)
+    expect(parsed[0]?.transcription).toBe('Zimmer Heinz')
+    expect(parsed[0]?.transcribed_by).toBe('Oma')
+  })
+
+  test('parses structured vision HTR output and handles illegible/bad_crop flags', () => {
+    expect(parseVisionJson('```json\n{"text":"Zimmer Heinz","confidence":96,"script":"handwritten","illegible":false,"bad_crop":false}\n```', 'gemini', 'gemini-2.5-flash')).toEqual({
+      text: 'Zimmer Heinz',
+      confidence: 96,
+      script: 'handwritten',
+      illegible: false,
+      badCrop: false,
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+    })
+
+    const illegible = parseVisionJson('{"text":"maybe","confidence":20,"script":"handwritten","illegible":true,"bad_crop":false}', 'gemini', 'gemini-2.5-flash')
+    expect(illegible?.text).toBe('')
+    expect(illegible?.illegible).toBe(true)
+    expect(illegible?.confidence).toBe(0)
+  })
+
+  test('sends few-shot family exemplars alongside target crop to vision provider', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nsdap-vision-test-'))
+    const exPath = join(dir, 'ex.png')
+    const targetPath = join(dir, 'target.png')
+    writeFileSync(exPath, Buffer.from([137, 80, 78, 71]))
+    writeFileSync(targetPath, Buffer.from([137, 80, 78, 71]))
+
+    let capturedBody = ''
+    const mockFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedBody = String(init?.body ?? '')
+      return new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: '{"text":"Zimmer Heinz","confidence":95,"script":"handwritten","illegible":false,"bad_crop":false}' }] } }],
+      }), { status: 200 })
+    }) as typeof fetch
+
+    try {
+      const reading = await readCropWithVision(targetPath, {
+        provider: 'gemini',
+        apiKey: 'test-key',
+        field: 'name',
+        exemplars: [{ cropKey: 'crops/ex.png', cropPath: exPath, field: 'name', transcription: 'Zimmer Heinrich' }],
+        fetchImpl: mockFetch,
+      })
+      expect(reading?.text).toBe('Zimmer Heinz')
+      expect(reading?.confidence).toBe(95)
+      expect(capturedBody).toContain('Zimmer Heinrich')
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
