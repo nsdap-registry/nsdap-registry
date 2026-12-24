@@ -1,4 +1,11 @@
 <script server>
+const {
+  readTranscriptionSession,
+  TRANSCRIPTION_SESSION_COOKIE,
+} = require('~/app/Lib/nsdap-transcription')
+
+const __stx_skip_cache = true
+
 const pageTitle = t('registry.labels.meta.title')
 const pageDescription = t('registry.labels.meta.description')
 const title = t('registry.labels.title')
@@ -20,107 +27,51 @@ const toggleLabel = t('registry.labels.toggle')
 const stateOn = t('registry.labels.state_on')
 const stateOff = t('registry.labels.state_off')
 const defaultsNote = t('registry.labels.defaults_note')
-
-/*
- * Add, rename and toggle the fields cropped from each card.
- *
- * Saving is a GET on this page's own URL, as everywhere else in this app:
- * routes/ registers in the API process, which on a shared host belongs to a
- * different project and answers 502.
- *
- * The list is assembled into one HTML string here and emitted unescaped,
- * because stx does not carry arrays out of the server block — a mapped list
- * fails with "not iterable" at render time. Every value that reaches that
- * string is escaped first: `pattern` in particular is arbitrary text typed by
- * a person, and interpolating it raw would put markup on the page.
- */
-let rowsHtml = ''
-let fieldCount = 0
+const accessTitle = t('registry.transcribe.access.title')
+const accessLead = t('registry.transcribe.access.lead')
+const accessLabel = t('registry.transcribe.access.label')
+const accessHelp = t('registry.transcribe.access.help')
+const contributorNameLabel = t('registry.transcribe.start.name')
+const contributorNameHelp = t('registry.transcribe.start.name_help')
+const startLabel = t('registry.transcribe.start.submit')
 
 const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
-const addSlug = (search.get('slug') ?? '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '_')
-const addName = (search.get('name') ?? '').trim()
-const addPattern = (search.get('pattern') ?? '').trim()
-const addWidth = Number(search.get('width') ?? '8') || 8
-const addCollection = (search.get('collection') ?? '').trim().toUpperCase()
-const toggleId = (search.get('toggle') ?? '').trim()
+const noticeReason = search.get('notice') ?? ''
+const notice = noticeReason === 'unauthorized'
+  ? t('registry.transcribe.notice.unauthorized')
+  : noticeReason === 'duplicate'
+    ? t('registry.labels.duplicate_notice')
+    : noticeReason === 'invalid'
+      ? t('registry.transcribe.notice.invalid')
+      : ''
 
-const escape = (value) => String(value ?? '')
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
+const sessionCookie = globalThis.requestContext?.cookie?.(TRANSCRIPTION_SESSION_COOKIE)
+  ?? globalThis.__stxServeCookies?.[TRANSCRIPTION_SESSION_COOKIE]
+  ?? ''
+const session = readTranscriptionSession(sessionCookie)
+const authenticated = Boolean(session)
 
-try {
-  if (toggleId) {
-    const target = await HtrField.where('uuid', toggleId).first()
-
-    if (target)
-      await target.update({ enabled: !target.enabled })
+let fields = []
+if (authenticated) {
+  try {
+    const rows = await HtrField.orderBy('id', 'asc').get()
+    fields = (Array.isArray(rows) ? rows : [rows].filter(Boolean)).map(row => toAttrs(row)).filter(Boolean)
   }
-
-  if (addSlug && addName && addPattern) {
-    // A pattern that does not compile would throw inside the sampler on every
-    // page of a 2,958-frame roll, so it is rejected at the point someone can
-    // still see what they typed.
-    let valid = true
-
-    try {
-      void new RegExp(addPattern, 'i')
-    }
-    catch {
-      valid = false
-    }
-
-    const clash = await HtrField.where('slug', addSlug).first()
-
-    if (valid && !clash) {
-      await HtrField.create({
-        slug: addSlug,
-        label: addName,
-        pattern: addPattern,
-        width_factor: addWidth,
-        collection: addCollection,
-        enabled: true,
-      })
-    }
+  catch (error) {
+    console.error('[labels] could not load fields:', error)
+    fields = []
   }
-
-  const fields = await HtrField.orderBy('id', 'asc').get()
-  const list = Array.isArray(fields) ? fields : [fields].filter(Boolean)
-  fieldCount = list.length
-
-  rowsHtml = list.map((field) => {
-    const state = field.enabled
-      ? `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-emerald-900 tracking-widest uppercase bg-emerald-100 rounded">${escape(stateOn)}</span>`
-      : `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">${escape(stateOff)}</span>`
-
-    return `<tr class="border-b border-stone-900/5">
-      <td class="pr-3 py-2 font-semibold text-sm text-stone-900">${escape(field.label)}</td>
-      <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-600">${escape(field.slug)}</td>
-      <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-600">${escape(field.pattern)}</td>
-      <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-500">${escape(field.collection) || '—'}</td>
-      <td class="pr-3 py-2">${state}</td>
-      <td class="py-2 text-right"><a class="font-mono text-[0.72rem] text-red-900 hover:underline" href="/labels?toggle=${escape(field.uuid)}">${escape(toggleLabel)}</a></td>
-    </tr>`
-  }).join('')
 }
-catch (error) {
-  console.error('[labels] could not load fields:', error)
-  rowsHtml = ''
-}
-
-const hasFields = fieldCount > 0
 </script>
 
 @extends('layouts/registry')
 
 @section('title')
-{{ pageTitle }}
+  {{ pageTitle }}
 @endsection
 
 @section('description')
-{{ pageDescription }}
+  {{ pageDescription }}
 @endsection
 
 @section('content')
@@ -128,64 +79,183 @@ const hasFields = fieldCount > 0
     <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
     <p class="mt-3 max-w-[62ch] leading-relaxed text-sm text-stone-600">{{ lead }}</p>
 
-    <div class="mt-8 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg">
-      <h2 class="font-bold font-mono text-[0.68rem] text-stone-900 tracking-widest uppercase">{{ existingLabel }}</h2>
+    @if (notice)
+      <div class="mt-6 p-4 leading-relaxed text-amber-950 text-sm bg-amber-50 border border-amber-900/25 rounded-md" role="status">
+        {{ notice }}
+      </div>
+    @endif
 
-      @if (hasFields)
-        <div class="overflow-x-auto mt-3">
-          <table class="min-w-full text-left border-collapse">
-            <tbody>
-              {!! rowsHtml !!}
-            </tbody>
-          </table>
-        </div>
-      @else
-        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ noneYet }}</p>
-      @endif
+    @if (!authenticated)
+      <div class="mt-8 p-6 max-w-2xl bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg">
+        <strong class="block font-serif text-stone-900 text-xl">{{ accessTitle }}</strong>
+        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ accessLead }}</p>
 
-      <p class="mt-4 leading-relaxed text-[0.72rem] text-stone-500">{{ defaultsNote }}</p>
-    </div>
+        <form class="grid gap-3 mt-5" method="post" action="/transcribe/start">
+          <input type="hidden" name="locale" value="{{ locale }}">
+          <input type="hidden" name="next" value="/labels">
 
-    <form class="grid gap-3 mt-6 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg" method="get" action="/labels">
-      <div class="grid gap-1">
-        <label class="font-semibold text-sm text-stone-900" for="name">{{ nameLabel }}</label>
-        <input class="px-3 min-h-11 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="name" name="name" type="text" required>
-        <span class="text-[0.72rem] text-stone-600">{{ nameHelp }}</span>
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="labels-invite">{{ accessLabel }}</label>
+            <input
+              class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="labels-invite"
+              name="invite"
+              type="password"
+              maxlength="128"
+              autocomplete="one-time-code"
+              required
+              autofocus
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ accessHelp }}</span>
+          </div>
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="labels-name">{{ contributorNameLabel }}</label>
+            <input
+              class="px-3 min-h-12 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="labels-name"
+              name="name"
+              type="text"
+              maxlength="80"
+              autocomplete="name"
+              required
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ contributorNameHelp }}</span>
+          </div>
+
+          <button
+            class="inline-flex items-center justify-center mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+            type="submit"
+          >
+            {{ startLabel }}
+          </button>
+        </form>
+      </div>
+    @else
+      <div class="mt-8 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg">
+        <h2 class="font-bold font-mono text-[0.68rem] text-stone-900 tracking-widest uppercase">{{ existingLabel }}</h2>
+
+        @if (fields.length > 0)
+          <div class="overflow-x-auto mt-3">
+            <table class="min-w-full text-left border-collapse">
+              <tbody>
+                @foreach(fields as field)
+                  <tr class="border-b border-stone-900/5">
+                    <td class="pr-3 py-2 font-semibold text-sm text-stone-900">{{ field.label }}</td>
+                    <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-600">{{ field.slug }}</td>
+                    <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-600">{{ field.pattern }}</td>
+                    <td class="pr-3 py-2 font-mono text-[0.72rem] text-stone-500">{{ field.collection || '—' }}</td>
+                    <td class="pr-3 py-2">
+                      @if (field.enabled)
+                        <span class="px-2 py-0.5 font-bold text-[0.6rem] text-emerald-900 tracking-widest uppercase bg-emerald-100 rounded">{{ stateOn }}</span>
+                      @else
+                        <span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">{{ stateOff }}</span>
+                      @endif
+                    </td>
+                    <td class="py-2 text-right">
+                      <form method="post" action="/labels/manage">
+                        <input type="hidden" name="locale" value="{{ locale }}">
+                        <input type="hidden" name="toggle" value="{{ field.uuid }}">
+                        <button class="font-mono text-[0.72rem] text-red-900 hover:underline bg-transparent border-0 cursor-pointer" type="submit">
+                          {{ toggleLabel }}
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                @endforeach
+              </tbody>
+            </table>
+          </div>
+        @else
+          <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ noneYet }}</p>
+        @endif
+
+        <p class="mt-4 leading-relaxed text-[0.72rem] text-stone-500">{{ defaultsNote }}</p>
       </div>
 
-      <div class="grid gap-1">
-        <label class="font-semibold text-sm text-stone-900" for="slug">{{ slugLabel }}</label>
-        <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="slug" name="slug" type="text" autocapitalize="off" spellcheck="false" required>
-        <span class="text-[0.72rem] text-stone-600">{{ slugHelp }}</span>
-      </div>
+      <form class="grid gap-3 mt-6 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg" method="post" action="/labels/manage">
+        <input type="hidden" name="locale" value="{{ locale }}">
 
-      <div class="grid gap-1">
-        <label class="font-semibold text-sm text-stone-900" for="pattern">{{ patternLabel }}</label>
-        <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="pattern" name="pattern" type="text" autocapitalize="off" spellcheck="false" required>
-        <span class="text-[0.72rem] text-stone-600">{{ patternHelp }}</span>
-      </div>
-
-      <div class="grid gap-3 sm:grid-cols-2">
         <div class="grid gap-1">
-          <label class="font-semibold text-sm text-stone-900" for="width">{{ widthLabel }}</label>
-          <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="width" name="width" type="number" min="1" max="24" value="8">
-          <span class="text-[0.72rem] text-stone-600">{{ widthHelp }}</span>
+          <label class="font-semibold text-sm text-stone-900" for="name">{{ nameLabel }}</label>
+          <input
+            class="px-3 min-h-11 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="name"
+            name="name"
+            type="text"
+            maxlength="64"
+            required
+          >
+          <span class="text-[0.72rem] text-stone-600">{{ nameHelp }}</span>
         </div>
 
         <div class="grid gap-1">
-          <label class="font-semibold text-sm text-stone-900" for="collection">{{ collectionLabel }}</label>
-          <select class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="collection" name="collection">
-            <option value="">—</option>
-            <option value="MFKL">MFKL</option>
-            <option value="MFOK">MFOK</option>
-          </select>
-          <span class="text-[0.72rem] text-stone-600">{{ collectionHelp }}</span>
+          <label class="font-semibold text-sm text-stone-900" for="slug">{{ slugLabel }}</label>
+          <input
+            class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="slug"
+            name="slug"
+            type="text"
+            maxlength="32"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+          >
+          <span class="text-[0.72rem] text-stone-600">{{ slugHelp }}</span>
         </div>
-      </div>
 
-      <button class="inline-flex items-center justify-center justify-self-start mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
-        {{ addLabel }}
-      </button>
-    </form>
+        <div class="grid gap-1">
+          <label class="font-semibold text-sm text-stone-900" for="pattern">{{ patternLabel }}</label>
+          <input
+            class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="pattern"
+            name="pattern"
+            type="text"
+            maxlength="120"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+          >
+          <span class="text-[0.72rem] text-stone-600">{{ patternHelp }}</span>
+        </div>
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="width">{{ widthLabel }}</label>
+            <input
+              class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="width"
+              name="width"
+              type="number"
+              min="1"
+              max="24"
+              value="8"
+            >
+            <span class="text-[0.72rem] text-stone-600">{{ widthHelp }}</span>
+          </div>
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="collection">{{ collectionLabel }}</label>
+            <select
+              class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="collection"
+              name="collection"
+            >
+              <option value="">—</option>
+              <option value="MFKL">MFKL</option>
+              <option value="MFOK">MFOK</option>
+            </select>
+            <span class="text-[0.72rem] text-stone-600">{{ collectionHelp }}</span>
+          </div>
+        </div>
+
+        <button
+          class="inline-flex items-center justify-center justify-self-start mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+          type="submit"
+        >
+          {{ addLabel }}
+        </button>
+      </form>
+    @endif
   </div>
 @endsection

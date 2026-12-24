@@ -1,4 +1,12 @@
 <script server>
+const {
+  readTranscriptionSession,
+  TRANSCRIPTION_SESSION_COOKIE,
+} = require('~/app/Lib/nsdap-transcription')
+const { cropUrl } = require('~/app/Lib/nsdap-htr')
+
+const __stx_skip_cache = true
+
 const pageTitle = t('registry.review.meta.title')
 const pageDescription = t('registry.review.meta.description')
 const title = t('registry.review.title')
@@ -16,67 +24,54 @@ const flagLabel = t('registry.review.flag')
 const helpText = t('registry.review.help')
 const emptyTitle = t('registry.review.empty.title')
 const emptyLead = t('registry.review.empty.lead')
+const accessTitle = t('registry.transcribe.access.title')
+const accessLead = t('registry.transcribe.access.lead')
+const accessLabel = t('registry.transcribe.access.label')
+const accessHelp = t('registry.transcribe.access.help')
+const contributorNameLabel = t('registry.transcribe.start.name')
+const contributorNameHelp = t('registry.transcribe.start.name_help')
+const startLabel = t('registry.transcribe.start.submit')
 
-/*
- * Review one reading at a time, addressed by index.
- *
- * One record rather than a table because stx does not carry arrays out of this
- * block — a mapped list fails server-side with "not iterable" — and because a
- * grid of readings invites skimming down a column. This screen exists to catch
- * the readings that are subtly wrong, which is exactly what skimming misses.
- *
- * Saving is a GET on this page's own URL, the same as /transcribe: routes/
- * registers in the API process, which on a shared host belongs to another
- * project entirely and answers 502.
- */
+const localePrefix = locale === 'en' ? '/en' : ''
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
+const index = Math.max(0, Number(search.get('i') ?? '0') || 0)
+const noticeReason = search.get('notice') ?? ''
+const notice = noticeReason === 'unauthorized'
+  ? t('registry.transcribe.notice.unauthorized')
+  : noticeReason === 'invalid'
+    ? t('registry.transcribe.notice.invalid')
+    : ''
+
+const sessionCookie = globalThis.requestContext?.cookie?.(TRANSCRIPTION_SESSION_COOKIE)
+  ?? globalThis.__stxServeCookies?.[TRANSCRIPTION_SESSION_COOKIE]
+  ?? ''
+const session = readTranscriptionSession(sessionCookie)
+const authenticated = Boolean(session)
+
 let sample = null
 let total = 0
 let sourceRef = ''
 
-const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
-const index = Math.max(0, Number(search.get('i') ?? '0') || 0)
-const saveId = search.get('save') ?? ''
-const saveStatus = search.get('status') ?? ''
-const saveText = (search.get('text') ?? '').trim()
+if (authenticated) {
+  try {
+    total = await HtrSample.count()
+    const clampedIndex = total > 0 ? Math.min(index, total - 1) : 0
+    const rows = await HtrSample.orderBy('id', 'asc').limit(1).offset(clampedIndex).get()
+    sample = toAttrs(Array.isArray(rows) ? rows[0] : rows)
 
-try {
-  if (saveId && saveStatus) {
-    const target = await HtrSample.where('uuid', saveId).first()
+    if (sample?.nara_page_id) {
+      const page = toAttrs(await NaraPage.find(sample.nara_page_id))
+      const asset = page ? toAttrs(await NaraAsset.find(page.nara_asset_id)) : null
+      const roll = asset ? toAttrs(await NaraRoll.find(asset.nara_roll_id)) : null
 
-    // A correction that is blank is not a correction. Refusing it keeps an
-    // empty string out of the training data, where nothing downstream could
-    // tell it apart from a real reading of a blank field.
-    if (target && !(saveStatus === 'done' && !saveText)) {
-      await target.update({
-        transcription: saveStatus === 'done' ? saveText : null,
-        status: saveStatus,
-        transcribed_at: new Date().toISOString(),
-      })
+      if (roll && page)
+        sourceRef = `A3340-${roll.collection}-${roll.roll_label} · p${page.page_number}`
     }
   }
-
-  total = await HtrSample.count()
-
-  // `skip` rather than an array read: only one row is ever needed, and pulling
-  // the whole table to index into it would not survive this block anyway.
-  const rows = await HtrSample.orderBy('id', 'asc').limit(1).offset(index).get()
-  sample = toAttrs(Array.isArray(rows) ? rows[0] : rows)
-
-  if (sample?.nara_page_id) {
-    const page = toAttrs(await NaraPage.find(sample.nara_page_id))
-    const asset = page ? toAttrs(await NaraAsset.find(page.nara_asset_id)) : null
-    const roll = asset ? toAttrs(await NaraRoll.find(asset.nara_roll_id)) : null
-
-    if (roll && page)
-      sourceRef = `A3340-${roll.collection}-${roll.roll_label} · p${page.page_number}`
+  catch (error) {
+    console.error('[review] could not load a reading:', error)
+    sample = null
   }
-}
-catch (error) {
-  // Logged rather than swallowed: an empty state and an outage look identical
-  // to whoever is reading this screen, and that ambiguity has cost real time
-  // on this project already.
-  console.error('[review] could not load a reading:', error)
-  sample = null
 }
 
 const sampleId = sample?.uuid ?? ''
@@ -85,26 +80,24 @@ const sampleStatus = sample?.status ?? ''
 const machineGuess = sample?.machine_guess ?? ''
 const machineText = machineGuess || machineEmpty
 const currentText = sample?.transcription ?? machineGuess ?? ''
-const cropSrc = sample?.crop_key ? `/htr/crops/${String(sample.crop_key).split('/').pop()}` : ''
+const cropSrc = sample?.crop_key ? cropUrl(String(sample.crop_key)) : ''
 
-// Source falls back to the crop key. A sample whose page row does not exist yet
-// still has to be traceable to a frame, or a correction cannot be checked.
 const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() || ''
 const positionText = `${Math.min(index + 1, total)} / ${total}`
 const noteLabel = t('registry.notes.title')
-const noteHref = `/notes?about=${encodeURIComponent(String(sample?.crop_key ?? ''))}`
-const prevHref = `/review?i=${Math.max(0, index - 1)}`
-const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
+const noteHref = `${localePrefix}/notes?about=${encodeURIComponent(String(sample?.crop_key ?? ''))}`
+const prevHref = `${localePrefix}/review?i=${Math.max(0, index - 1)}`
+const nextHref = `${localePrefix}/review?i=${index + 1 < total ? index + 1 : index}`
 </script>
 
 @extends('layouts/registry')
 
 @section('title')
-{{ pageTitle }}
+  {{ pageTitle }}
 @endsection
 
 @section('description')
-{{ pageDescription }}
+  {{ pageDescription }}
 @endsection
 
 @section('content')
@@ -112,7 +105,59 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
     <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
     <p class="mt-3 max-w-[62ch] leading-relaxed text-sm text-stone-600">{{ lead }}</p>
 
-    @if (!sample)
+    @if (notice)
+      <div class="mt-6 p-4 leading-relaxed text-amber-950 text-sm bg-amber-50 border border-amber-900/25 rounded-md" role="status">
+        {{ notice }}
+      </div>
+    @endif
+
+    @if (!authenticated)
+      <div class="mt-8 p-6 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg">
+        <strong class="block font-serif text-stone-900 text-xl">{{ accessTitle }}</strong>
+        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ accessLead }}</p>
+
+        <form class="grid gap-3 mt-5" method="post" action="/transcribe/start">
+          <input type="hidden" name="locale" value="{{ locale }}">
+          <input type="hidden" name="next" value="/review">
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="review-invite">{{ accessLabel }}</label>
+            <input
+              class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="review-invite"
+              name="invite"
+              type="password"
+              maxlength="128"
+              autocomplete="one-time-code"
+              required
+              autofocus
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ accessHelp }}</span>
+          </div>
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="review-name">{{ contributorNameLabel }}</label>
+            <input
+              class="px-3 min-h-12 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="review-name"
+              name="name"
+              type="text"
+              maxlength="80"
+              autocomplete="name"
+              required
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ contributorNameHelp }}</span>
+          </div>
+
+          <button
+            class="inline-flex items-center justify-center mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+            type="submit"
+          >
+            {{ startLabel }}
+          </button>
+        </form>
+      </div>
+    @elseif (!sample)
       <div class="mt-10 p-6 bg-[#fffdf8] border border-stone-900/10 rounded-lg">
         <strong class="block font-serif text-stone-900 text-xl">{{ emptyTitle }}</strong>
         <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ emptyLead }}</p>
@@ -126,12 +171,6 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
           <span class="font-mono text-[0.72rem] text-stone-500">{{ positionLabel }} {{ positionText }}</span>
         </header>
 
-        <!-- The image first and large: the reading is judged against it, not
-            against how plausible the text looks on its own.
-
-            Same horizontal scroller as /transcribe, for the same reason: fitting
-            a 2500px strip to a phone leaves the writing too small to judge a
-            reading against, which would make this screen worse than useless. -->
         <div class="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
           <img
             class="h-44 max-w-none w-auto sm:h-auto sm:w-full bg-white border border-stone-900/10 rounded"
@@ -145,19 +184,18 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
         <p class="mt-4 font-bold font-mono text-[0.68rem] text-stone-500 tracking-widest uppercase">{{ machineLabel }}</p>
         <p class="mt-1 px-3 py-2 font-mono text-base text-stone-900 bg-white border border-stone-900/10 rounded">{{ machineText }}</p>
 
-        <form class="grid gap-2 mt-5" method="get" action="/review">
+        <form class="grid gap-2 mt-5" method="post" action="/review/save">
           <input type="hidden" name="save" value="{{ sampleId }}">
           <input type="hidden" name="i" value="{{ index }}">
+          <input type="hidden" name="locale" value="{{ locale }}">
           <label class="font-semibold text-sm text-stone-900" for="text">{{ yoursLabel }}</label>
-          <!-- Pre-filled with the current reading so a correction is an edit
-              rather than a re-typing, and an already-correct reading can be
-              confirmed with one key. -->
           <input
             class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
             id="text"
             name="text"
             type="text"
             value="{{ currentText }}"
+            maxlength="500"
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
@@ -165,10 +203,20 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
           >
 
           <div class="flex flex-wrap gap-3 mt-3">
-            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit" name="status" value="done">
+            <button
+              class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+              type="submit"
+              name="status"
+              value="done"
+            >
               {{ saveLabel }}
             </button>
-            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" type="submit" name="status" value="illegible">
+            <button
+              class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md"
+              type="submit"
+              name="status"
+              value="illegible"
+            >
               {{ flagLabel }}
             </button>
           </div>
@@ -176,8 +224,6 @@ const nextHref = `/review?i=${index + 1 < total ? index + 1 : index}`
 
         <nav class="flex flex-wrap gap-3 justify-between mt-5 pt-3 border-stone-900/10 border-t">
           <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ prevHref }}">← {{ prevLabel }}</a>
-          <!-- Prefilled with this crop, so noting a problem with what you are
-              looking at does not mean copying an identifier by hand. -->
           <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ noteHref }}">{{ noteLabel }}</a>
           <a class="font-mono text-sm text-stone-600 hover:text-red-900" href="{{ nextHref }}">{{ nextLabel }} →</a>
         </nav>

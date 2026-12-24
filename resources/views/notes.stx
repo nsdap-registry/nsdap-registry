@@ -1,4 +1,11 @@
 <script server>
+const {
+  readTranscriptionSession,
+  TRANSCRIPTION_SESSION_COOKIE,
+} = require('~/app/Lib/nsdap-transcription')
+
+const __stx_skip_cache = true
+
 const pageTitle = t('registry.notes.meta.title')
 const pageDescription = t('registry.notes.meta.description')
 const title = t('registry.notes.title')
@@ -20,39 +27,13 @@ const kindConfirm = t('registry.notes.kind_confirm')
 const kindOther = t('registry.notes.kind_other')
 const statusOpen = t('registry.notes.status_open')
 const statusApplied = t('registry.notes.status_applied')
-
-/*
- * Operator observations that make the pipeline smarter.
- *
- * Separate from /review deliberately. A correction there fixes one card; a note
- * here describes how the machine is reading, which is the thing that scales —
- * "this roll prints Mitgl.-Nr., not a bare Nr." governs thousands of frames and
- * was, until this page existed, only communicable by telling whoever was
- * editing the parser.
- *
- * Notes are evidence, not edits. Nothing here changes a pattern or a crop box
- * automatically: adjusting a regex that governs 3,168 rolls on a single frame's
- * evidence is exactly the mistake that made the membership label wrong for
- * months. They are collected, kept, and acted on deliberately.
- *
- * Saving is a GET on this page's own URL, as everywhere else here: routes/
- * registers in the API process, which on a shared host belongs to a different
- * project and answers 502.
- */
-let rowsHtml = ''
-let noteCount = 0
-
-const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
-const addKind = (search.get('kind') ?? '').trim().slice(0, 32)
-const addBody = (search.get('body') ?? '').trim().slice(0, 2000)
-const addTarget = (search.get('target') ?? '').trim().slice(0, 200)
-const resolveId = (search.get('resolve') ?? '').trim()
-
-const escape = value => String(value ?? '')
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;')
+const accessTitle = t('registry.transcribe.access.title')
+const accessLead = t('registry.transcribe.access.lead')
+const accessLabel = t('registry.transcribe.access.label')
+const accessHelp = t('registry.transcribe.access.help')
+const contributorNameLabel = t('registry.transcribe.start.name')
+const contributorNameHelp = t('registry.transcribe.start.name_help')
+const startLabel = t('registry.transcribe.start.submit')
 
 const KIND_NAMES = {
   label_variant: kindLabelText,
@@ -62,60 +43,49 @@ const KIND_NAMES = {
   other: kindOther,
 }
 
-try {
-  if (resolveId) {
-    const target = await HtrNote.where('uuid', resolveId).first()
-
-    if (target)
-      await target.update({ status: 'applied' })
-  }
-
-  if (addKind && addBody)
-    await HtrNote.create({ kind: addKind, body: addBody, target: addTarget, status: 'open' })
-
-  const notes = await HtrNote.orderBy('id', 'desc').limit(50).get()
-  const list = Array.isArray(notes) ? notes : [notes].filter(Boolean)
-  noteCount = list.length
-
-  rowsHtml = list.map((note) => {
-    const done = note.status === 'applied'
-    const badge = done
-      ? `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">${escape(statusApplied)}</span>`
-      : `<span class="px-2 py-0.5 font-bold text-[0.6rem] text-red-900 tracking-widest uppercase bg-red-100 rounded">${escape(statusOpen)}</span>`
-
-    const action = done
-      ? ''
-      : `<a class="font-mono text-[0.72rem] text-red-900 hover:underline" href="/notes?resolve=${escape(note.uuid)}">${escape(resolveLabel)}</a>`
-
-    return `<article class="grid gap-1 mt-3 p-3 bg-white border border-stone-900/10 rounded">
-      <div class="flex flex-wrap gap-2 items-center justify-between">
-        <span class="font-bold font-mono text-[0.65rem] text-stone-900 tracking-widest uppercase">${escape(KIND_NAMES[note.kind] ?? note.kind)}</span>
-        <span class="flex gap-3 items-center">${badge}${action}</span>
-      </div>
-      <p class="leading-relaxed text-sm text-stone-900">${escape(note.body)}</p>
-      ${note.target ? `<p class="font-mono text-[0.7rem] text-stone-500">${escape(note.target)}</p>` : ''}
-    </article>`
-  }).join('')
-}
-catch (error) {
-  console.error('[notes] could not load notes:', error)
-  rowsHtml = ''
-}
-
-const hasNotes = noteCount > 0
-// Prefilled from /review, so a note about the crop you are looking at does not
-// mean copying an identifier by hand.
+const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
 const prefillTarget = (search.get('about') ?? '').trim().slice(0, 200)
+const noticeReason = search.get('notice') ?? ''
+const notice = noticeReason === 'unauthorized'
+  ? t('registry.transcribe.notice.unauthorized')
+  : noticeReason === 'invalid'
+    ? t('registry.transcribe.notice.invalid')
+    : ''
+
+const sessionCookie = globalThis.requestContext?.cookie?.(TRANSCRIPTION_SESSION_COOKIE)
+  ?? globalThis.__stxServeCookies?.[TRANSCRIPTION_SESSION_COOKIE]
+  ?? ''
+const session = readTranscriptionSession(sessionCookie)
+const authenticated = Boolean(session)
+
+let notes = []
+if (authenticated) {
+  try {
+    const rows = await HtrNote.orderBy('id', 'desc').limit(50).get()
+    notes = (Array.isArray(rows) ? rows : [rows].filter(Boolean))
+      .map(row => toAttrs(row))
+      .filter(Boolean)
+      .map(note => ({
+        ...note,
+        kindDisplay: KIND_NAMES[note.kind] ?? note.kind,
+        isApplied: note.status === 'applied',
+      }))
+  }
+  catch (error) {
+    console.error('[notes] could not load notes:', error)
+    notes = []
+  }
+}
 </script>
 
 @extends('layouts/registry')
 
 @section('title')
-{{ pageTitle }}
+  {{ pageTitle }}
 @endsection
 
 @section('description')
-{{ pageDescription }}
+  {{ pageDescription }}
 @endsection
 
 @section('content')
@@ -123,44 +93,147 @@ const prefillTarget = (search.get('about') ?? '').trim().slice(0, 200)
     <h1 class="font-bold font-serif text-3xl text-stone-900 tracking-tight">{{ title }}</h1>
     <p class="mt-3 max-w-[62ch] leading-relaxed text-sm text-stone-600">{{ lead }}</p>
 
-    <form class="grid gap-3 mt-8 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg" method="get" action="/notes">
-      <div class="grid gap-1">
-        <label class="font-semibold text-sm text-stone-900" for="kind">{{ kindLabel }}</label>
-        <select class="px-3 min-h-11 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="kind" name="kind">
-          <option value="label_variant">{{ kindLabelText }}</option>
-          <option value="crop_geometry">{{ kindCrop }}</option>
-          <option value="misreading">{{ kindMisread }}</option>
-          <option value="confirmation">{{ kindConfirm }}</option>
-          <option value="other">{{ kindOther }}</option>
-        </select>
-        <span class="text-[0.72rem] text-stone-600">{{ kindHelp }}</span>
+    @if (notice)
+      <div class="mt-6 p-4 leading-relaxed text-amber-950 text-sm bg-amber-50 border border-amber-900/25 rounded-md" role="status">
+        {{ notice }}
       </div>
+    @endif
 
-      <div class="grid gap-1">
-        <label class="font-semibold text-sm text-stone-900" for="body">{{ bodyLabel }}</label>
-        <textarea class="px-3 py-2 min-h-24 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="body" name="body" rows="3" required></textarea>
-        <span class="text-[0.72rem] text-stone-600">{{ bodyHelp }}</span>
+    @if (!authenticated)
+      <div class="mt-8 p-6 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg">
+        <strong class="block font-serif text-stone-900 text-xl">{{ accessTitle }}</strong>
+        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ accessLead }}</p>
+
+        <form class="grid gap-3 mt-5" method="post" action="/transcribe/start">
+          <input type="hidden" name="locale" value="{{ locale }}">
+          <input type="hidden" name="next" value="/notes">
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="notes-invite">{{ accessLabel }}</label>
+            <input
+              class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="notes-invite"
+              name="invite"
+              type="password"
+              maxlength="128"
+              autocomplete="one-time-code"
+              required
+              autofocus
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ accessHelp }}</span>
+          </div>
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="notes-name">{{ contributorNameLabel }}</label>
+            <input
+              class="px-3 min-h-12 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="notes-name"
+              name="name"
+              type="text"
+              maxlength="80"
+              autocomplete="name"
+              required
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ contributorNameHelp }}</span>
+          </div>
+
+          <button
+            class="inline-flex items-center justify-center mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+            type="submit"
+          >
+            {{ startLabel }}
+          </button>
+        </form>
       </div>
+    @else
+      <form class="grid gap-3 mt-8 p-5 bg-[#fffdf8] border border-stone-900/10 rounded-lg shadow-lg" method="post" action="/notes/manage">
+        <input type="hidden" name="locale" value="{{ locale }}">
 
-      <div class="grid gap-1">
-        <label class="font-semibold text-sm text-stone-900" for="target">{{ targetLabel }}</label>
-        <input class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md" id="target" name="target" type="text" value="{{ prefillTarget }}" autocapitalize="off" spellcheck="false">
-        <span class="text-[0.72rem] text-stone-600">{{ targetHelp }}</span>
-      </div>
+        <div class="grid gap-1">
+          <label class="font-semibold text-sm text-stone-900" for="kind">{{ kindLabel }}</label>
+          <select
+            class="px-3 min-h-11 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="kind"
+            name="kind"
+          >
+            <option value="label_variant">{{ kindLabelText }}</option>
+            <option value="crop_geometry">{{ kindCrop }}</option>
+            <option value="misreading">{{ kindMisread }}</option>
+            <option value="confirmation">{{ kindConfirm }}</option>
+            <option value="other">{{ kindOther }}</option>
+          </select>
+          <span class="text-[0.72rem] text-stone-600">{{ kindHelp }}</span>
+        </div>
 
-      <button class="inline-flex items-center justify-center justify-self-start mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
-        {{ addLabel }}
-      </button>
-    </form>
+        <div class="grid gap-1">
+          <label class="font-semibold text-sm text-stone-900" for="body">{{ bodyLabel }}</label>
+          <textarea
+            class="px-3 py-2 min-h-24 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="body"
+            name="body"
+            rows="3"
+            maxlength="2000"
+            required
+          ></textarea>
+          <span class="text-[0.72rem] text-stone-600">{{ bodyHelp }}</span>
+        </div>
 
-    <section class="mt-8">
-      <h2 class="font-bold font-mono text-[0.68rem] text-stone-900 tracking-widest uppercase">{{ openList }}</h2>
+        <div class="grid gap-1">
+          <label class="font-semibold text-sm text-stone-900" for="target">{{ targetLabel }}</label>
+          <input
+            class="px-3 min-h-11 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            id="target"
+            name="target"
+            type="text"
+            value="{{ prefillTarget }}"
+            maxlength="200"
+            autocapitalize="off"
+            spellcheck="false"
+          >
+          <span class="text-[0.72rem] text-stone-600">{{ targetHelp }}</span>
+        </div>
 
-      @if (hasNotes)
-        {!! rowsHtml !!}
-      @else
-        <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ noneYet }}</p>
-      @endif
-    </section>
+        <button
+          class="inline-flex items-center justify-center justify-self-start mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+          type="submit"
+        >
+          {{ addLabel }}
+        </button>
+      </form>
+
+      <section class="mt-8">
+        <h2 class="font-bold font-mono text-[0.68rem] text-stone-900 tracking-widest uppercase">{{ openList }}</h2>
+
+        @if (notes.length > 0)
+          @foreach(notes as note)
+            <article class="grid gap-1 mt-3 p-3 bg-white border border-stone-900/10 rounded">
+              <div class="flex flex-wrap gap-2 items-center justify-between">
+                <span class="font-bold font-mono text-[0.65rem] text-stone-900 tracking-widest uppercase">{{ note.kindDisplay }}</span>
+                <span class="flex gap-3 items-center">
+                  @if (note.isApplied)
+                    <span class="px-2 py-0.5 font-bold text-[0.6rem] text-stone-600 tracking-widest uppercase bg-stone-200 rounded">{{ statusApplied }}</span>
+                  @else
+                    <span class="px-2 py-0.5 font-bold text-[0.6rem] text-red-900 tracking-widest uppercase bg-red-100 rounded">{{ statusOpen }}</span>
+                    <form method="post" action="/notes/manage">
+                      <input type="hidden" name="locale" value="{{ locale }}">
+                      <input type="hidden" name="resolve" value="{{ note.uuid }}">
+                      <button class="font-mono text-[0.72rem] text-red-900 hover:underline bg-transparent border-0 cursor-pointer" type="submit">
+                        {{ resolveLabel }}
+                      </button>
+                    </form>
+                  @endif
+                </span>
+              </div>
+              <p class="leading-relaxed text-sm text-stone-900">{{ note.body }}</p>
+              @if (note.target)
+                <p class="font-mono text-[0.7rem] text-stone-500">{{ note.target }}</p>
+              @endif
+            </article>
+          @endforeach
+        @else
+          <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ noneYet }}</p>
+        @endif
+      </section>
+    @endif
   </div>
 @endsection

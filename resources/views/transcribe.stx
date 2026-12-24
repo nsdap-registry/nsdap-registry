@@ -9,9 +9,10 @@ const {
   TRANSCRIPTION_LEASE_MINUTES,
   TRANSCRIPTION_SESSION_COOKIE,
 } = require('~/app/Lib/nsdap-transcription')
-const { MIN_TRAINING_PAIRS } = require('~/app/Lib/nsdap-htr')
+const { cropUrl, MIN_TRAINING_PAIRS } = require('~/app/Lib/nsdap-htr')
 
-// `t` injected per request by stx-serve (locale-prefixed routes)
+const __stx_skip_cache = true
+
 const pageTitle = t('registry.transcribe.meta.title')
 const pageDescription = t('registry.transcribe.meta.description')
 const title = t('registry.transcribe.title')
@@ -25,7 +26,6 @@ const skipLabel = t('registry.transcribe.skip')
 const badCropLabel = t('registry.transcribe.bad_crop')
 const badCropNote = t('registry.transcribe.bad_crop_note')
 const remainingLabel = t('registry.transcribe.remaining')
-const doneLabel = t('registry.transcribe.done')
 const emptyTitle = t('registry.transcribe.empty.title')
 const emptyLead = t('registry.transcribe.empty.lead')
 const sourceLabel = t('registry.transcribe.source')
@@ -49,16 +49,7 @@ const accessTitle = t('registry.transcribe.access.title')
 const accessLead = t('registry.transcribe.access.lead')
 const accessLabel = t('registry.transcribe.access.label')
 const accessHelp = t('registry.transcribe.access.help')
-const accessSubmit = t('registry.transcribe.access.submit')
 
-/**
- * One pending sample, plus how many are left.
- *
- * Deliberately one at a time. A grid of crops invites pattern-matching down a
- * column, and this is the data every later name is judged against: a label
- * typed while skimming is worse than no label, because nothing downstream can
- * tell the two apart.
- */
 let sample = null
 let sourceRef = ''
 let notice = ''
@@ -72,11 +63,6 @@ let progress = {
   badCrops: 0,
 }
 
-/*
- * GET renders and claims; POST saves through the loopback API process. Keeping
- * the reading out of the URL prevents names from entering browser history,
- * access logs, link previews, and accidental GET replays.
- */
 const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
 const inviteToken = search.get('invite') ?? ''
 const sessionCookie = globalThis.requestContext?.cookie?.(TRANSCRIPTION_SESSION_COOKIE)
@@ -87,10 +73,6 @@ const authorized = Boolean(session) || isValidTranscriptionInvite(inviteToken)
 const workerStarted = Boolean(session)
 const workerToken = session?.workerToken ?? ''
 const workerName = contributorName(session?.workerName ?? '')
-const requestPath = globalThis.__stxServeContext?.path ?? '/transcribe'
-const formAction = locale === 'de' || requestPath.startsWith(`/${locale}/`)
-  ? requestPath
-  : `/${locale}${requestPath}`
 
 try {
   const noticeReason = search.get('notice')
@@ -112,20 +94,13 @@ try {
   }
 }
 catch (error) {
-  // A page that cannot reach the database renders its empty state rather than
-  // failing. The reason is logged rather than swallowed: a silent catch here
-  // showed "nothing to transcribe" while nine samples sat pending, and the
-  // empty state is indistinguishable from an outage to whoever is reading it.
   console.error('[transcribe] could not load a sample:', error)
   sample = null
 }
 
 const sampleId = sample?.uuid ?? ''
 const sampleField = sample?.field ?? ''
-// Served straight from public/ by the page process. The old
-// /transcribe/crop/{id} route lives in the API process, which on a shared host
-// is a different project's port — the page rendered while every image 502'd.
-const cropUrl = sample?.crop_key ? `/htr/crops/${String(sample.crop_key).split('/').pop()}` : ''
+const cropSrc = sample?.crop_key ? cropUrl(String(sample.crop_key)) : ''
 const remainingText = `${progress.pending}`
 const confirmedText = `${progress.confirmed} / ${MIN_TRAINING_PAIRS}`
 const inProgressText = `${progress.inProgress}`
@@ -140,11 +115,11 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
 @extends('layouts/registry')
 
 @section('title')
-{{ pageTitle }}
+  {{ pageTitle }}
 @endsection
 
 @section('description')
-{{ pageDescription }}
+  {{ pageDescription }}
 @endsection
 
 @section('content')
@@ -180,21 +155,44 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
         <strong class="block font-serif text-stone-900 text-xl">{{ accessTitle }}</strong>
         <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ accessLead }}</p>
 
-        <form class="grid gap-2 mt-5" method="get" action="{{ formAction }}">
-          <label class="font-semibold text-sm text-stone-900" for="family-invite">{{ accessLabel }}</label>
-          <input
-            class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
-            id="family-invite"
-            name="invite"
-            type="password"
-            maxlength="128"
-            autocomplete="one-time-code"
-            required
-            autofocus
+        <form class="grid gap-3 mt-5" method="post" action="/transcribe/start">
+          <input type="hidden" name="locale" value="{{ locale }}">
+          <input type="hidden" name="next" value="/transcribe">
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="family-invite">{{ accessLabel }}</label>
+            <input
+              class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="family-invite"
+              name="invite"
+              type="password"
+              maxlength="128"
+              autocomplete="one-time-code"
+              required
+              autofocus
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ accessHelp }}</span>
+          </div>
+
+          <div class="grid gap-1">
+            <label class="font-semibold text-sm text-stone-900" for="access-contributor-name">{{ nameLabel }}</label>
+            <input
+              class="px-3 min-h-12 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              id="access-contributor-name"
+              name="name"
+              type="text"
+              maxlength="80"
+              autocomplete="name"
+              required
+            >
+            <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ nameHelp }}</span>
+          </div>
+
+          <button
+            class="inline-flex items-center justify-center mt-2 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+            type="submit"
           >
-          <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ accessHelp }}</span>
-          <button class="inline-flex items-center justify-center mt-3 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
-            {{ accessSubmit }}
+            {{ startLabel }}
           </button>
         </form>
       </div>
@@ -206,6 +204,7 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
         <form class="grid gap-2 mt-5" method="post" action="/transcribe/start">
           <input type="hidden" name="invite" value="{{ inviteToken }}">
           <input type="hidden" name="locale" value="{{ locale }}">
+          <input type="hidden" name="next" value="/transcribe">
           <label class="font-semibold text-sm text-stone-900" for="contributor-name">{{ nameLabel }}</label>
           <input
             class="px-3 min-h-12 text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
@@ -218,7 +217,10 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
             autofocus
           >
           <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ nameHelp }}</span>
-          <button class="inline-flex items-center justify-center mt-3 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit">
+          <button
+            class="inline-flex items-center justify-center mt-3 px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+            type="submit"
+          >
             {{ startLabel }}
           </button>
         </form>
@@ -241,37 +243,16 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
           <span class="font-mono text-[0.72rem] text-stone-500">{{ contributorLabel }}: {{ workerName }}</span>
         </header>
 
-        <!--
-          The crop is shown large and on white. These are 600 DPI strips of
-          cursive on microfilm; anything smaller and the transcriber is
-          guessing, which is the one outcome this whole screen exists to avoid.
-
-          On a phone that rule is what forces the horizontal scroll. A strip is
-          roughly 2500x300, so fitting one to a 375px screen leaves the writing
-          about 25px tall — too small to tell a German cursive N from a U, which
-          is the exact distinction the membership field turned on. Below `sm` the
-          image is pinned to a readable height at its natural width and panned by
-          swiping; from `sm` up there is room to fit the whole strip.
-
-          The negative margin lets the scroller bleed to the screen edges so the
-          full width of the card is usable, while the panel keeps its padding.
-        -->
         <div class="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
           <img
             class="h-44 max-w-none w-auto sm:h-auto sm:w-full bg-white border border-stone-900/10 rounded"
-            src="{{ cropUrl }}"
+            src="{{ cropSrc }}"
             alt="{{ fieldLabel }}: {{ sampleField }}"
             width="1200"
             height="210"
           >
         </div>
 
-        <!--
-          A plain form post, no client script. Enter submits, the three buttons
-          are submit buttons carrying their own status, and the whole screen
-          works with scripting off — which for a data-entry tool someone will
-          sit at for hours is worth more than any interaction polish.
-        -->
         <form class="grid gap-2 mt-5" method="post" action="/transcribe/save">
           <input type="hidden" name="id" value="{{ sampleId }}">
           <input type="hidden" name="locale" value="{{ locale }}">
@@ -291,16 +272,36 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
           <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ inputHelp }}</span>
 
           <div class="flex flex-wrap gap-3 mt-3">
-            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition" type="submit" name="status" value="done">
+            <button
+              class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
+              type="submit"
+              name="status"
+              value="done"
+            >
               {{ saveLabel }}
             </button>
-            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" type="submit" name="status" value="illegible">
+            <button
+              class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md"
+              type="submit"
+              name="status"
+              value="illegible"
+            >
               {{ illegibleLabel }}
             </button>
-            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md" type="submit" name="status" value="skipped">
+            <button
+              class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md"
+              type="submit"
+              name="status"
+              value="skipped"
+            >
               {{ skipLabel }}
             </button>
-            <button class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-amber-900 text-xs tracking-wide uppercase bg-amber-50 border border-amber-900/25 rounded-md" type="submit" name="status" value="bad_crop">
+            <button
+              class="inline-flex items-center justify-center px-4 min-h-11 font-bold text-amber-900 text-xs tracking-wide uppercase bg-amber-50 border border-amber-900/25 rounded-md"
+              type="submit"
+              name="status"
+              value="bad_crop"
+            >
               {{ badCropLabel }}
             </button>
           </div>
