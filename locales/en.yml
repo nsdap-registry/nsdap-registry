@@ -7,7 +7,7 @@ registry:
     about: About the project
   home:
     meta:
-      title: NSDAP Registry — Was your grandfather a Nazi?
+      title: NSDAP Registry - Was your grandfather a Nazi?
       description: Searchable NSDAP central registry membership records from NARA releases. Normalized dates, names, and places for family and historical research.
     kicker: National Archives · Zentralkartei
     title: Make NSDAP membership records searchable
@@ -23,6 +23,7 @@ registry:
       ortsgruppenkartei: Ortsgruppenkartei
       scans: Page scans on those rolls
       indexed: Rolls read into this registry
+      members: Searchable member records
       pending: not started
       note: Counts come from the NARA catalog record for series 12044361, not from an estimate.
     about:
@@ -50,7 +51,7 @@ registry:
     footer: Source NARA · Educational and research use only
   search:
     meta:
-      title: Member search — NSDAP Registry
+      title: Member search - NSDAP Registry
       description: Search the normalized NSDAP central registry.
     title: Filters
     keyword: Keyword
@@ -58,6 +59,9 @@ registry:
     surname: Surname
     given_name: Given name
     birth_place: Birthplace
+    local_group: Local group
+    birth_year_from: Born from
+    birth_year_to: Born to
     membership_number: Membership no.
     sort: Sort
     sort_surname: Surname
@@ -80,7 +84,7 @@ registry:
     col_birth_place: Birthplace
     col_profession: Profession
     col_admission: Admitted
-    footer_note: Historical sources — not glorification
+    footer_note: Historical sources - not glorification
   member:
     not_found: Record not found
     back_search: Back to search
@@ -140,7 +144,7 @@ registry:
     input_help: Type the full line value as written (surname and given name if both appear, e.g. "Abbing Elisabeth"), preserving umlauts and particles like "von". Omit printed form labels like "Name:" or "Vorname:". Do not tidy or expand anything.
     save: Save and next
     illegible: Cannot read it
-    bad_crop: 'Bad crop — skip it'
+    bad_crop: 'Bad crop - skip it'
     bad_crop_note: 'Flagged from the transcribe screen: the crop misses or clips the value.'
     skip: Skip for now
     remaining: Remaining
@@ -178,7 +182,7 @@ registry:
       title: Review OCR readings - NSDAP Registry
       description: Check what the engine read and correct it.
     title: Review a reading
-    lead: Every reading here was produced by a machine. Compare it against the image and correct anything that is wrong — a correction is worth more than a fresh guess, because it tells the model where it failed.
+    lead: Every reading here was produced by a machine. Compare it against the image and correct anything that is wrong - a correction is worth more than a fresh guess, because it tells the model where it failed.
     machine: What the engine read
     machine_empty: The engine returned nothing for this field.
     yours: Your correction
@@ -198,7 +202,7 @@ registry:
       title: 'Card fields - NSDAP Registry'
       description: 'Name the fields cropped from each card.'
     title: 'Name the fields on the card'
-    lead: 'Each field is found by the printed word beside it. The labels stay legible even where the value is cursive, which is why cropping anchors on them. Add the ones worth reading — you know these forms better than the parser does.'
+    lead: 'Each field is found by the printed word beside it. The labels stay legible even where the value is cursive, which is why cropping anchors on them. Add the ones worth reading - you know these forms better than the parser does.'
     existing: 'Fields being cropped'
     none_yet: 'None yet. The built-in three are used until you add your own.'
     name: 'Field name'
@@ -217,7 +221,7 @@ registry:
     state_off: 'off'
     toggle: 'Enable / disable'
     duplicate_notice: 'A field with that short name already exists.'
-    defaults_note: 'With no fields defined, the sampler falls back to its three built-ins — name, birth_place and profession.'
+    defaults_note: 'With no fields defined, the sampler falls back to its three built-ins - name, birth_place and profession.'
   notes:
     meta:
       title: 'Notes for the engine - NSDAP Registry'
@@ -231,7 +235,7 @@ registry:
     body: 'What you noticed'
     body_help: 'Plain words are fine. Quote the card if that is clearest.'
     target: 'What it refers to'
-    target_help: 'Optional. A crop name, a roll, a page — whatever identifies it.'
+    target_help: 'Optional. A crop name, a roll, a page - whatever identifies it.'
     add: 'Save this note'
     resolve: 'Mark handled'
     kind_label: 'Printed label differs'

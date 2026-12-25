@@ -7,12 +7,12 @@ registry:
     about: Über das Projekt
   home:
     meta:
-      title: NSDAP Registry — War dein Opa ein Nazi?
+      title: NSDAP Registry - War dein Opa ein Nazi?
       description: Durchsuchbare NSDAP-Mitgliederkartei aus den von NARA freigegebenen Zentralkartei-Aufzeichnungen. Normalisiert, filterbar, für Familien- und Geschichtsforschung.
     kicker: National Archives · Zentralkartei
     title: NSDAP-Mitgliedschaft nachvollziehbar machen
     subtitle: War dein Opa ein Nazi?
-    lead: Die U.S. National Archives and Records Administration (NARA) haben historische NSDAP-Zentralkartei-Daten veröffentlicht. Dieses Projekt normalisiert Schreibmaschinen-Einträge, Abkürzungen und deutsche Datumsformate — damit Sie Namen, Geburtsorte und Mitgliedsnummern gezielt recherchieren können.
+    lead: Die U.S. National Archives and Records Administration (NARA) haben historische NSDAP-Zentralkartei-Daten veröffentlicht. Dieses Projekt normalisiert Schreibmaschinen-Einträge, Abkürzungen und deutsche Datumsformate, damit Sie Namen, Geburtsorte und Mitgliedsnummern gezielt recherchieren können.
     cta_search: Mitglieder durchsuchen
     cta_about: Wie die Daten entstehen
     holdings:
@@ -23,6 +23,7 @@ registry:
       ortsgruppenkartei: Ortsgruppenkartei
       scans: Aufnahmen auf diesen Rollen
       indexed: In dieses Register eingelesene Rollen
+      members: Durchsuchbare Einträge
       pending: noch nicht begonnen
       note: Die Zahlen stammen aus dem NARA-Katalogeintrag zur Serie 12044361, nicht aus einer Schätzung.
     about:
@@ -50,7 +51,7 @@ registry:
     footer: Quelle NARA · Nur zu Bildungs- und Forschungszwecken
   search:
     meta:
-      title: Mitgliedersuche — NSDAP Registry
+      title: Mitgliedersuche - NSDAP Registry
       description: Durchsuchen Sie die normalisierte NSDAP-Zentralkartei.
     title: Filter
     keyword: Stichwort
@@ -58,6 +59,9 @@ registry:
     surname: Nachname
     given_name: Vorname
     birth_place: Geburtsort
+    local_group: Ortsgruppe
+    birth_year_from: Geboren ab
+    birth_year_to: Geboren bis
     membership_number: Mitglieds-Nr.
     sort: Sortierung
     sort_surname: Nachname
@@ -80,7 +84,7 @@ registry:
     col_birth_place: Geburtsort
     col_profession: Beruf
     col_admission: Aufnahme
-    footer_note: Historische Quellen — keine Verherrlichung
+    footer_note: Historische Quellen - keine Verherrlichung
   member:
     not_found: Eintrag nicht gefunden
     back_search: Zur Suche
@@ -140,13 +144,13 @@ registry:
     input_help: Vollständig wie auf der Zeile geschrieben (Nachname und Vorname, z. B. "Abbing Elisabeth"), mit Umlauten und Namenszusätzen wie "von". Gedruckte Feldnamen wie "Name:" oder "Vorname:" weglassen. Nichts glätten oder ausschreiben.
     save: Speichern und weiter
     illegible: Nicht lesbar
-    bad_crop: 'Zuschnitt falsch — überspringen'
+    bad_crop: 'Zuschnitt falsch - überspringen'
     bad_crop_note: 'Über den Transkriptionsbildschirm gemeldet: Der Zuschnitt verfehlt oder beschneidet den Wert.'
     skip: Vorerst überspringen
     remaining: Verbleibend
     confirmed: Ziel fürs erste Modell
     in_progress: In Bearbeitung
-    training_ready: Das erste Auswertungsziel von 500 bestätigten Lesungen ist erreicht. Jetzt trainieren und messen – und dann bis 750 und 1.000 weitermachen, um zu prüfen, ob die Fehlerquote weiter sinkt.
+    training_ready: Das erste Auswertungsziel von 500 bestätigten Lesungen ist erreicht. Jetzt trainieren und messen - und dann bis 750 und 1.000 weitermachen, um zu prüfen, ob die Fehlerquote weiter sinkt.
     training_needed: 'So viele bestätigte Lesungen fehlen noch bis zum ersten Auswertungsziel von 500:'
     done: Gespeichert
     shortcuts: Enter speichert und lädt die nächste Karte. "Nicht lesbar" ist eine gültige Antwort und nützlicher als eine Vermutung.
@@ -178,7 +182,7 @@ registry:
       title: OCR-Lesungen prüfen - NSDAP Registry
       description: Prüfen, was die Erkennung gelesen hat, und korrigieren.
     title: Lesung prüfen
-    lead: Jede Lesung hier stammt von einer Maschine. Vergleichen Sie sie mit dem Bild und korrigieren Sie, was falsch ist — eine Korrektur ist wertvoller als eine neue Vermutung, weil sie zeigt, wo die Erkennung scheitert.
+    lead: Jede Lesung hier stammt von einer Maschine. Vergleichen Sie sie mit dem Bild und korrigieren Sie, was falsch ist - eine Korrektur ist wertvoller als eine neue Vermutung, weil sie zeigt, wo die Erkennung scheitert.
     machine: Was die Erkennung gelesen hat
     machine_empty: Die Erkennung hat für dieses Feld nichts geliefert.
     yours: Ihre Korrektur
@@ -198,7 +202,7 @@ registry:
       title: 'Kartenfelder - NSDAP Registry'
       description: 'Benennen Sie die Felder, die aus jeder Karte geschnitten werden.'
     title: 'Felder auf der Karte benennen'
-    lead: 'Jedes Feld wird über das gedruckte Wort daneben gefunden. Diese Bezeichnungen bleiben lesbar, auch wo der Wert in Kurrentschrift steht — deshalb orientiert sich der Zuschnitt an ihnen. Fügen Sie hinzu, was sich zu lesen lohnt: Sie kennen diese Formulare besser als der Parser.'
+    lead: 'Jedes Feld wird über das gedruckte Wort daneben gefunden. Diese Bezeichnungen bleiben lesbar, auch wo der Wert in Kurrentschrift steht - deshalb orientiert sich der Zuschnitt an ihnen. Fügen Sie hinzu, was sich zu lesen lohnt: Sie kennen diese Formulare besser als der Parser.'
     existing: 'Erfasste Felder'
     none_yet: 'Noch keine. Bis dahin gelten die drei eingebauten.'
     name: 'Feldname'
@@ -217,13 +221,13 @@ registry:
     state_off: 'aus'
     toggle: 'Aktivieren / deaktivieren'
     duplicate_notice: 'Ein Feld mit diesem Kurznamen existiert bereits.'
-    defaults_note: 'Ohne eigene Felder nutzt der Sampler seine drei eingebauten — name, birth_place und profession.'
+    defaults_note: 'Ohne eigene Felder nutzt der Sampler seine drei eingebauten - name, birth_place und profession.'
   notes:
     meta:
       title: 'Hinweise für die Erkennung - NSDAP Registry'
       description: 'Teilen Sie mit, was die Verarbeitung falsch macht.'
     title: 'Hinweise für die Erkennung'
-    lead: 'Eine Transkription sagt, was auf einer Karte steht. Ein Hinweis sagt etwas darüber, wie die Maschine liest — und das wiegt schwerer: „Die Mitgliedsnummer steht auf dieser Rolle als Mitgl.-Nr., nicht als bloßes Nr.“ ist eine Aussage über ein Formular, das Tausende Aufnahmen betrifft.'
+    lead: 'Eine Transkription sagt, was auf einer Karte steht. Ein Hinweis sagt etwas darüber, wie die Maschine liest - und das wiegt schwerer: „Die Mitgliedsnummer steht auf dieser Rolle als Mitgl.-Nr., nicht als bloßes Nr.“ ist eine Aussage über ein Formular, das Tausende Aufnahmen betrifft.'
     open_list: 'Offene Hinweise'
     none_yet: 'Noch keine Hinweise.'
     kind: 'Art'
@@ -231,7 +235,7 @@ registry:
     body: 'Was Ihnen aufgefallen ist'
     body_help: 'Alltagssprache genügt. Zitieren Sie die Karte, wenn das klarer ist.'
     target: 'Worauf es sich bezieht'
-    target_help: 'Optional. Ein Zuschnitt, eine Rolle, eine Seite — was es identifiziert.'
+    target_help: 'Optional. Ein Zuschnitt, eine Rolle, eine Seite - was es identifiziert.'
     add: 'Hinweis speichern'
     resolve: 'Als erledigt markieren'
     kind_label: 'Gedruckte Bezeichnung weicht ab'

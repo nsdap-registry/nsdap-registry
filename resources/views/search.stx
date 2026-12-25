@@ -12,6 +12,9 @@ const keywordPlaceholder = t('registry.search.keyword_placeholder')
 const surnameLabel = t('registry.search.surname')
 const givenNameLabel = t('registry.search.given_name')
 const birthPlaceLabel = t('registry.search.birth_place')
+const localGroupLabel = t('registry.search.local_group')
+const birthYearFromLabel = t('registry.search.birth_year_from')
+const birthYearToLabel = t('registry.search.birth_year_to')
 const membershipLabel = t('registry.search.membership_number')
 const sortLabel = t('registry.search.sort')
 const sortSurname = t('registry.search.sort_surname')
@@ -63,6 +66,15 @@ const formGivenName = requestUrl
 const formBirthPlace = requestUrl
   ? String(requestUrl.searchParams.get('birthPlace') ?? requestUrl.searchParams.get('birth_place') ?? '').trim()
   : ''
+const formLocalGroup = requestUrl
+  ? String(requestUrl.searchParams.get('localGroup') ?? requestUrl.searchParams.get('local_group') ?? '').trim()
+  : ''
+const formBirthYearFrom = requestUrl
+  ? String(requestUrl.searchParams.get('birthYearFrom') ?? requestUrl.searchParams.get('birth_year_from') ?? '').trim()
+  : ''
+const formBirthYearTo = requestUrl
+  ? String(requestUrl.searchParams.get('birthYearTo') ?? requestUrl.searchParams.get('birth_year_to') ?? '').trim()
+  : ''
 const formMembership = requestUrl
   ? String(requestUrl.searchParams.get('membershipNumber') ?? requestUrl.searchParams.get('membership_number') ?? '').trim()
   : ''
@@ -77,6 +89,9 @@ function buildPageQuery(page) {
   if (formSurname) params.set('surname', formSurname)
   if (formGivenName) params.set('givenName', formGivenName)
   if (formBirthPlace) params.set('birthPlace', formBirthPlace)
+  if (formLocalGroup) params.set('localGroup', formLocalGroup)
+  if (formBirthYearFrom) params.set('birthYearFrom', formBirthYearFrom)
+  if (formBirthYearTo) params.set('birthYearTo', formBirthYearTo)
   if (formMembership) params.set('membershipNumber', formMembership)
   if (formSort && formSort !== 'surname') params.set('sort', formSort)
   if (page > 1) params.set('page', String(page))
@@ -98,8 +113,10 @@ try {
     givenName: formGivenName,
     birthPlace: formBirthPlace,
     profession: '',
-    localGroup: '',
+    localGroup: formLocalGroup,
     membershipNumber: parseOptionalPositiveInt(formMembership),
+    birthYearFrom: parseOptionalPositiveInt(formBirthYearFrom),
+    birthYearTo: parseOptionalPositiveInt(formBirthYearTo),
     sort: formSort,
     limit: perPage,
     page: requestedPage,
@@ -216,6 +233,50 @@ const resultsLabel = totalCount === 0
           </datalist>
         </div>
         <div>
+          <label class="block mb-1 font-bold text-[0.72rem] text-stone-500 tracking-wide uppercase" for="localGroup">{{ localGroupLabel }}</label>
+          <input
+            id="localGroup"
+            name="localGroup"
+            type="text"
+            value="{{ formLocalGroup }}"
+            list="dl-localGroup"
+            autocomplete="off"
+            @input="onSuggest('localGroup', $event.target.value)"
+            class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
+          >
+          <datalist id="dl-localGroup">
+            <option :for="item in localGroupSuggestions()" :key="item" :value="item"></option>
+          </datalist>
+        </div>
+        <div class="grid gap-2 grid-cols-2">
+          <div>
+            <label class="block mb-1 font-bold text-[0.72rem] text-stone-500 tracking-wide uppercase" for="birthYearFrom">{{ birthYearFromLabel }}</label>
+            <input
+              id="birthYearFrom"
+              name="birthYearFrom"
+              type="text"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="1880"
+              value="{{ formBirthYearFrom }}"
+              class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
+            >
+          </div>
+          <div>
+            <label class="block mb-1 font-bold text-[0.72rem] text-stone-500 tracking-wide uppercase" for="birthYearTo">{{ birthYearToLabel }}</label>
+            <input
+              id="birthYearTo"
+              name="birthYearTo"
+              type="text"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="1925"
+              value="{{ formBirthYearTo }}"
+              class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
+            >
+          </div>
+        </div>
+        <div>
           <label class="block mb-1 font-bold text-[0.72rem] text-stone-500 tracking-wide uppercase" for="membership">{{ membershipLabel }}</label>
           <input
             id="membership"
@@ -320,11 +381,11 @@ const resultsLabel = totalCount === 0
                   <td class="px-3 py-2 font-mono">
                     <a class="text-red-900 hover:underline" href="{{ memberBaseHref }}/{{ row.id }}">{{ row.membership_number }}</a>
                   </td>
-                  <td class="px-3 py-2">{{ row.surname }}, {{ row.given_name }}</td>
-                  <td class="px-3 py-2">{{ row.birth_date ?? '—' }}</td>
-                  <td class="px-3 py-2">{{ row.birth_place ?? '—' }}</td>
-                  <td class="px-3 py-2">{{ row.profession ?? '—' }}</td>
-                  <td class="px-3 py-2">{{ row.admission_date ?? '—' }}</td>
+                  <td class="px-3 py-2">{{ row.given_name ? `${row.surname}, ${row.given_name}` : row.surname }}</td>
+                  <td class="px-3 py-2">{{ row.birth_date || '-' }}</td>
+                  <td class="px-3 py-2">{{ row.birth_place || '-' }}</td>
+                  <td class="px-3 py-2">{{ row.profession || '-' }}</td>
+                  <td class="px-3 py-2">{{ row.admission_date || '-' }}</td>
                 </tr>
               @endforeach
             </tbody>
@@ -367,6 +428,7 @@ const qSuggestions = state([])
 const surnameSuggestions = state([])
 const givenNameSuggestions = state([])
 const birthPlaceSuggestions = state([])
+const localGroupSuggestions = state([])
 const membershipSuggestions = state([])
 
 const setters = {
@@ -374,6 +436,7 @@ const setters = {
   surname: surnameSuggestions,
   givenName: givenNameSuggestions,
   birthPlace: birthPlaceSuggestions,
+  localGroup: localGroupSuggestions,
   membershipNumber: membershipSuggestions,
 }
 

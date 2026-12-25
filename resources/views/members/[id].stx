@@ -35,7 +35,10 @@ const backSearchLabel = t('registry.member.back_search')
 const searchAgainLabel = t('registry.member.search_again')
 const disputedBanner = t('registry.member.disputed_banner')
 const disputeRecordedBanner = t('registry.member.dispute_recorded')
-const pageTitle = member ? `${member.surname}, ${member.given_name}` : notFoundTitle
+const displayName = member
+  ? (member.given_name ? `${member.surname}, ${member.given_name}` : member.surname)
+  : notFoundTitle
+const pageTitle = displayName
 const pageDescription = memberKicker
 
 let provenance = null
@@ -96,7 +99,7 @@ const provReview = t('registry.member.provenance.needs_review')
       <span class="inline-flex gap-2 items-center before:content-[''] mb-3 before:h-0.5 before:w-10 font-extrabold text-[0.72rem] text-red-900 tracking-[0.14em] uppercase before:bg-red-900">
         {{ memberKicker }} · {{ member.membership_number }}
       </span>
-      <h1 class="font-bold font-serif text-4xl text-stone-900 tracking-tight">{{ member.surname }}, {{ member.given_name }}</h1>
+      <h1 class="font-bold font-serif text-4xl text-stone-900 tracking-tight">{{ displayName }}</h1>
       <p class="mt-2 text-sm text-stone-600">{{ member.nara_source ?? 'NARA' }}</p>
 
       @if (disputeJustRecorded)
@@ -116,35 +119,35 @@ const provReview = t('registry.member.provenance.needs_review')
         <dl class="grid gap-2 text-sm">
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ professionLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.profession ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.profession || '-' }}</dd>
           </div>
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ birthDateLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.birth_date ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.birth_date || '-' }}</dd>
           </div>
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ birthPlaceLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.birth_place ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.birth_place || '-' }}</dd>
           </div>
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ admissionLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.admission_date ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.admission_date || '-' }}</dd>
           </div>
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ applicationLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.application_date ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.application_date || '-' }}</dd>
           </div>
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ residenceLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.residence ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.residence || '-' }}</dd>
           </div>
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ localGroupLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.local_group ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.local_group || '-' }}</dd>
           </div>
           <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ remarksLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.remarks ?? '—' }}</dd>
+            <dd class="m-0 font-mono">{{ member.remarks || '-' }}</dd>
           </div>
         </dl>
       </aside>
@@ -171,11 +174,11 @@ const provReview = t('registry.member.provenance.needs_review')
             </div>
             <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provConfidence }}</dt>
-              <dd class="m-0 font-mono">{{ provenance.confidence ?? '—' }}% · {{ provenance.driver ?? '—' }}</dd>
+              <dd class="m-0 font-mono">{{ provenance.confidence ?? '-' }}% · {{ provenance.driver || '-' }}</dd>
             </div>
             <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provChecksum }}</dt>
-              <dd class="m-0 break-all font-mono text-[0.72rem] text-stone-500">{{ provenance.sha256 ?? '—' }}</dd>
+              <dd class="m-0 break-all font-mono text-[0.72rem] text-stone-500">{{ provenance.sha256 || '-' }}</dd>
             </div>
           </dl>
 
