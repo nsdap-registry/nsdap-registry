@@ -17,11 +17,15 @@ describe('normalizeGermanDate', () => {
     expect(normalizeGermanDate('8.5.45')).toBe('1945-05-08')
   })
 
-  test('handles German month names and 4-digit years', () => {
+  test('handles German month names, Fraktur OCR month spellings, and 4-digit years', () => {
     expect(normalizeGermanDate('1. Sept. 1942')).toBe('1942-09-01')
     expect(normalizeGermanDate('15. März 33')).toBe('1933-03-15')
     expect(normalizeGermanDate('3. Okt. 98')).toBe('1898-10-03')
     expect(normalizeGermanDate('1938-05-01')).toBe('1938-05-01')
+    expect(normalizeGermanDate('1.San.1940')).toBe('1940-01-01')
+    expect(normalizeGermanDate('1.APRL 1940')).toBe('1940-04-01')
+    expect(normalizeGermanDate('1.Sufi 1940')).toBe('1940-07-01')
+    expect(normalizeGermanDate('1.Ott.1940')).toBe('1940-10-01')
   })
 
   test('keeps unparseable or out-of-range calendar dates verbatim instead of fabricating ISO', () => {

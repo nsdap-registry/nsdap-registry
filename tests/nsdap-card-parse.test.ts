@@ -216,6 +216,73 @@ describe('parseCard', () => {
     const struck = parseCard('Name: Anders Georg\nGeb.-Ort: Salzgitter Gestrihen wegen\nNr.: 8638844', 85, 'MFKL')
     expect(struck?.birth_place).toBe('Salzgitter')
   })
+
+  it('cleans live-production residence bleed, recovers professions, repairs Fraktur cities, and rejects impossible dates & shifted names', () => {
+    // Fraktur OCR admission months + residence cleaning + adjacent-column profession recovery.
+    const alschweig = parseCard([
+      'Name: Alschweig, Kurt',
+      'Geb.-Datum: 7.2.05',
+      'Nr.: 814954 Aufn.: 1.Sufi 1940',
+      'Aufnahme beantragt am: 21.6.40',
+      'Wohnung: C+»... Waschaustr.11 En. Betriebsleit',
+      'Ortsgr.: Cottbus',
+    ].join('\n'), 86, 'MFKL')
+    expect(alschweig?.surname).toBe('Alschweig')
+    expect(alschweig?.given_name).toBe('Kurt')
+    expect(alschweig?.admission_date).toBe('1.Sufi 1940')
+    expect(alschweig?.residence).toBe('Waschaustr. 11')
+    expect(alschweig?.profession).toBe('Betriebsleiter')
+
+    // Reject impossible calendar days (April 31) and post-1945 / pre-1919 party dates.
+    const badDates = parseCard([
+      'Name: Aschendorf Friedrich',
+      'Nr.: 4942 Aufn.: 1.Ott.1949',
+      'Aufnahme beantragt am: 20.12.58',
+      'Wohnung: Wien 87. _ SS.Kaserne',
+    ].join('\n'), 84, 'MFKL')
+    expect(badDates?.admission_date).toBeUndefined()
+    expect(badDates?.application_date).toBeUndefined()
+    expect(badDates?.residence).toBe('Wien 87')
+
+    const apr31 = parseCard('Name: Adlatnig Wen\nNr.: 8100339 Aufn.: 31.APR 1941\nWohnung: &- 4 ZZG EA x', 80, 'MFKL')
+    expect(apr31?.admission_date).toBeUndefined()
+    expect(apr31?.residence).toBeUndefined()
+
+    // Repair Fraktur city typos, reject occupations/fragments in places, reject city/particle given names, and flip unambiguous GivenName Surname.
+    const cities = parseCard([
+      'Name: Allrich Berlin',
+      'Nr.: 829046',
+      'Geb.-Ort: Inngbruck',
+      'Ortsgr.: Krischwitg',
+      'Wohnung: He... Rogätzer Str. 39 a Mitg Fi a \'*r',
+    ].join('\n'), 86, 'MFKL')
+    expect(cities?.given_name).toBe('')
+    expect(cities?.birth_place).toBe('Innsbruck')
+    expect(cities?.local_group).toBe('Krischwitz')
+    expect(cities?.residence).toBe('Rogätzer Str. 39 a')
+
+    const occInPlace = parseCard([
+      'Name: Schlosser Van',
+      'Nr.: 8697711',
+      'Geb.-Ort: Bauingen',
+      'Ortsgr.: Bauer',
+      'Wohnung: 2. Niemeyerstr.1 bu. Rt-Insp',
+    ].join('\n'), 84, 'MFKL')
+    expect(occInPlace?.given_name).toBe('')
+    expect(occInPlace?.birth_place).toBeUndefined()
+    expect(occInPlace?.local_group).toBeUndefined()
+    expect(occInPlace?.residence).toBe('Niemeyerstr. 1')
+    expect(occInPlace?.profession).toBe('Rt-Insp')
+
+    const swapped = parseCard('Name: Egon Ach\nBeruf: Bautechniker\nNr.: 3613089\nWohnung: rent. SAalfenburg Brentanos tr. 17', 90, 'MFKL')
+    expect(swapped?.surname).toBe('Ach')
+    expect(swapped?.given_name).toBe('Egon')
+    expect(swapped?.residence).toBe('Brentanostr. 17')
+
+    const fragPlaces = parseCard('Name: Anderitann Georg\nNr.: 8638844\nGeb.-Ort: Sal Ic\nOrtsgr.: Brei fenstein', 82, 'MFKL')
+    expect(fragPlaces?.birth_place).toBeUndefined()
+    expect(fragPlaces?.local_group).toBeUndefined()
+  })
 })
 
 describe('splitCards', () => {

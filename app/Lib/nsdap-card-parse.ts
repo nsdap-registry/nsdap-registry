@@ -1,5 +1,7 @@
 import type { RawNsdapRecord } from './nsdap-normalize'
+import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { cleanHtrNameReading } from './nsdap-htr'
+import { expandCardYear, isValidCalendarDay, parseGermanMonth } from './nsdap-normalize'
 
 /**
  * Pull card fields out of a page's OCR text.
@@ -63,27 +65,27 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // `[rnu]` covers tesseract reading `Nr` as `Ur` on this film stock, which
     // the same sample shows twice (`Mitgl.-Ur. - 1334192`). Trailing
     // punctuation is loose: `Nr.`, `Nr..`, `Nr.:` and `Nr:` all occur.
-    membership: /(?:^|\n|\s|-)(?:mitgl[a-zä]*\s*[.\-\s]*)?[NU][rnu]\s*[.:\s-]{0,3}\s*([0-9][0-9\s.]{4,10})/im,
+    membership: /(?:^|\n|\s|-)(?:(?:mit[gq]?[l1i][a-zä]*|m\.?)\s*[.\-\s]*(?:[NUM][rnu]|no)|[NU][rnu])\s*[.:\s-]{0,3}\s*([0-9][0-9\s.]{3,10})/im,
     // Not anchored to a line start, and the colon is optional: merging two
     // OCR passes puts the label mid-line and often drops its punctuation
     // (`... Gratwein..7 Name Kalander. Rudolf. SA 8 Wohnung`). Capped at two
     // capitalised tokens so the surrounding form text is not swallowed as a
-    // given name.
-    name: /[MN][ao]me\s*[.:]{0,2}\s*([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
+    // given name; allows a comma separator (`Name: Kalander, Rudolf`).
+    name: /[MN][ao]m[eco]\s*[.:]{0,2}\s*([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.,-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
     profession: /Beruf\s*[.:]{0,2}\s*([^\n]{2,40})/i,
-    birth: /[GB]eb\s*[.\-,]{0,3}\s*Datum\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
+    birth: /[GB]eb\s*[.\-,]{0,3}\s*(?:Datum|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,]\s*(?:[0-9]{1,2}\s*[.,]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})/i,
     birthPlace: /[GB]eb\s*[.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
     // application, and matching `aufnahme` first would swap the two.
-    admission: /Aufn\s*[.:]{1,2}\s*([0-9]{1,2}\s*[.,]?\s*[A-Za-zÄÖÜäöü]{0,4}\s*[.,]?\s*[0-9]{1,4}\s*[0-9]{0,4})/,
+    admission: /Auf(?:n|gen)\s*[.:,\s]{1,3}\s*([0-9]{1,2}\s*[.,]?\s*[A-Za-zÄÖÜäöü]{0,9}\s*[.,]?\s*[0-9]{1,4}(?:\s*[.,]\s*[0-9]{2,4})?)/,
     application: /beantragt\s*am\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
-    localGroup: /Ort?sgr\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
-    residence: /Wohnung\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    localGroup: /Ort?s?gr\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    residence: /Wohnung\s*[.:]{0,2}\s*([^\n,;]{2,60})/i,
   },
   MFOK: {
     // `ur` alongside `nr`: tesseract reads the capital N as U often enough on
     // this film that a sample across rolls caught it twice.
-    membership: /(?:mitgl(?:ieds)?|mitql)\s*[.\s-]*(?:nr|no|hr|ur)\s*[.:\s-]{0,3}\s*([\d\s.]{4,12})/i,
+    membership: /(?:mit[gq]?[l1i](?:ieds)?|m\.?)\s*[.\s-]*(?:nr|no|hr|ur|mr)\s*[.:\s-]{0,3}\s*([\d\s.]{4,12})/i,
     // The `Vor- und` prefix is frequently dropped or lost to OCR; every MFOK
     // frame sampled printed a bare `Zuname`, so requiring the full phrase
     // matched none of them.
@@ -112,7 +114,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -126,34 +128,41 @@ function clean(value: string | undefined): string | undefined {
   return trimmed
 }
 
-function cleanDate(value: string | undefined): string | undefined {
+export function cleanDate(value: string | undefined, kind: 'birth' | 'party' = 'birth'): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
   const compact = cleaned.replace(/\s*\.\s*/g, '.').replace(/\s*,\s*/g, '.')
 
-  // Numeric DD.MM.YY(YY) — validate calendar bounds so OCR noise like `34.98` or `0.4.19` is rejected.
+  const minYear = kind === 'party' ? 1919 : 1840
+  const maxYear = kind === 'party' ? 1945 : 1932
+
+  // Numeric DD.MM.YY(YY) — validate real calendar day-per-month & historical year bounds.
   const numeric = compact.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/)
   if (numeric) {
     const day = Number(numeric[1])
     const month = Number(numeric[2])
     const yearRaw = numeric[3]!
-    if (day < 1 || day > 31 || month < 1 || month > 12 || yearRaw.length === 3)
+    const expanded = expandCardYear(yearRaw)
+    if (!expanded || month < 1 || month > 12)
       return undefined
-    if (yearRaw.length === 4) {
-      const year = Number(yearRaw)
-      if (year < 1840 || year > 1946)
-        return undefined
-    }
+    const year = Number(expanded)
+    if (year < minYear || year > maxYear || !isValidCalendarDay(day, month, year))
+      return undefined
     return compact
   }
 
-  // Named German month date like `1. Sept. 1942` or `15. März 33`.
-  const named = compact.match(/^(\d{1,2})\.\s*([A-Za-zÄÖÜäöü]{3,9})\.?\s*(\d{2,4})$/)
+  // Named German/Fraktur month date like `1. Sept. 1942`, `1.San.1940`, `1.APRL 1940`, `1.Sufi 1940`.
+  const named = compact.match(/^(\d{1,2})\.\s*([A-Za-zÄÖÜäöü]{3,10})\.?\s*(\d{2,4})$/)
   if (named) {
     const day = Number(named[1])
-    const yearRaw = named[3]!
-    if (day < 1 || day > 31 || yearRaw.length === 3)
+    const monthStr = parseGermanMonth(named[2]!)
+    const expanded = expandCardYear(named[3]!)
+    if (!monthStr || !expanded)
+      return undefined
+    const month = Number(monthStr)
+    const year = Number(expanded)
+    if (year < minYear || year > maxYear || !isValidCalendarDay(day, month, year))
       return undefined
     return compact
   }
@@ -181,9 +190,157 @@ function cleanProfession(value: string | undefined): string | undefined {
   return cleaned
 }
 
+/**
+ * Known German occupations that occasionally bleed into `Ortsgr.`/`Geb.-Ort` or
+ * trail behind the street address in `Wohnung:` on MFKL cards.
+ */
+const OCCUPATION_NOUNS = new Set([
+  'angestellter', 'apotheker', 'arbeiter', 'architekt', 'arzt', 'assistent',
+  'bäcker', 'bauer', 'bauingen', 'bauingenieur', 'bautechniker', 'beamter',
+  'betriebsleit', 'betriebsleiter', 'buchhalter', 'direktor', 'dreher',
+  'elektriker', 'fabrikant', 'fleischer', 'gärtner', 'gastwirt', 'geselle',
+  'händler', 'hausfrau', 'heizer', 'ingenieur', 'inspektor', 'jurist',
+  'kaufmann', 'kellner', 'knecht', 'kraftfahrer', 'kutscher', 'landwirt',
+  'lehrer', 'lehrling', 'magd', 'maler', 'maurer', 'mechaniker', 'meister',
+  'metzger', 'obermeister', 'offizier', 'pfarrer', 'prokurist', 'rentner',
+  'schlosser', 'schmied', 'schneider', 'schreiner', 'schuhmacher', 'schüler',
+  'sekretär', 'soldat', 'student', 'techniker', 'tischler', 'verkäufer',
+  'werkmeister', 'wirt', 'witwe', 'zimmermann',
+])
+
+const RESIDENCE_PROFESSION_RE = /\b(Prokurist|Betriebsleiter|Betriebsleit|Krim\.?\s*Oberassist\.?|Rt-?Insp\.?|Gend\.?\s*Insp\.?|Oberinsp\.?|Reg\.?\s*Insp\.?|Kaufmann|Bautechniker|Bauingenieur|Ingenieur|Werkmeister|Obermeister|Schlosser|Tischler|Maurer|Arbeiter|Angestellter|Beamter|Landwirt|Bauer|Lehrer|Mechaniker|Elektriker|Buchhalter|Architekt|Techniker)\b/
+
+/**
+ * Recover an adjacent-column profession that bled into the right half of a
+ * `Wohnung:` OCR line (e.g. `Bra. Wilhelnstr.57. Prokurist GS` -> `Prokurist`,
+ * `C+»... Waschaustr.11 En. Betriebsleit` -> `Betriebsleiter`).
+ */
+export function recoverProfessionFromResidence(rawResidence: string | undefined): string | undefined {
+  if (!rawResidence)
+    return undefined
+  const m = normalizeFraktur(rawResidence).match(RESIDENCE_PROFESSION_RE)
+  if (!m?.[1])
+    return undefined
+  const hit = m[1].trim()
+  if (/^Betriebsleit$/i.test(hit))
+    return 'Betriebsleiter'
+  return cleanProfession(hit)
+}
+
+const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,})?\s*(?:Str\.?|str\.?|straße|strasse|st\.|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof))\s*\.?\s*(\d{1,4}(?:\s*[a-d](?=\b))?|la\b)?/
+
+/**
+ * Clean a `Wohnung:` (residence) OCR field:
+ *  - strips form-line dot-placeholder prefixes (`He...`, `D...`, `C+»...`, `N»`)
+ *  - extracts clean German street + house-number phrases and drops right-column bleed
+ *  - rejects pure OCR symbol/uppercase/fragment gibberish (`&- 4 ZZG EA x`, `ZEFA SEE Bi 0`, etc.)
+ */
+export function cleanResidence(value: string | undefined): string | undefined {
+  if (!value)
+    return undefined
+
+  let text = normalizeFraktur(value)
+    .split(FIELD_STOP)[0] ?? ''
+  // Repair split `str.` (`Brentanos tr. 17` -> `Brentanostr. 17`).
+  text = text.replace(/([a-zäöüß])s\s+tr\./g, '$1str.')
+  // Truncate right-column profession bleed and `SS.Kaserne` / `_ ` noise tails.
+  text = text.replace(/\s+_\s+.*$/, '')
+  const profMatch = text.match(RESIDENCE_PROFESSION_RE)
+  if (profMatch?.index != null && profMatch.index > 4)
+    text = text.slice(0, profMatch.index)
+
+  // Strip leading dot-placeholder/stub debris (`He... `, `D...`, `C+»... `, `2. `, `N» `, `ße `, `r `, `Br `, `Bra. `).
+  text = text
+    .replace(/^\s*(?:[A-Za-zÄÖÜäöüß0-9+».,-]{1,5}\.{2,}\s*)/, '')
+    .replace(/^\s*(?:\d{1,2}\.\s+|[A-ZÄÖÜ]?[»«]+\s+|(?:ße|r|Br|Bra\.|rent\.\s+[A-Za-z]+)\s+)(?=[A-ZÄÖÜ][a-zäöüß]{3,})/u, '')
+    .trim()
+
+  // Fast path: recognized German street address (with or without house number).
+  const streetMatch = text.match(STREET_ADDR_RE)
+  if (streetMatch?.[1]) {
+    let street = streetMatch[1].replace(/\s+/g, ' ').trim()
+    // Reject obvious corrupted prefixes like `ARaabestr.` (two leading capitals).
+    if (/^[A-ZÄÖÜ]{2}/.test(street))
+      return undefined
+    // Ensure a space after `Str.`/`str.`/`st.` when glued to house number, and repair `la` -> `1a`.
+    let house = (streetMatch[2] ?? '').trim()
+    if (house === 'la')
+      house = '1a'
+    if (/[a-zäöüß]str$/i.test(street))
+      street = `${street}.`
+    const full = house ? `${street} ${house}` : street
+    if (full.length >= 6 && !/[£€&<>[\]{}|!?*+=]/.test(full))
+      return full
+    return undefined
+  }
+
+  // Fallback: town/village residence like `Gratwein 7`, `Kühlheim 67`, `Wien 87`, `Baucke`.
+  const cleaned = text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[\s.,;:„"“”‘’'«»-]+|[\s.,;:„"“”‘’'«»-]+$/g, '')
+
+  if (cleaned.length < 4 || cleaned.length > 48)
+    return undefined
+  if (!/^[A-ZÄÖÜ]/.test(cleaned))
+    return undefined
+  if (/[&€£$<>()[\]{}:„"“”‘’«»|!?*+=_/\\]/.test(cleaned) || /\.{2,}/.test(cleaned))
+    return undefined
+  // Reject ALL-CAPS OCR noise (`ZZG`, `CHL`, `ZEFA`, `EUR`, `PX`, `BFänegg`, `TT1Sdorf`).
+  if (/[A-ZÄÖÜ]{2,}/.test(cleaned))
+    return undefined
+  // Reject occupation nouns or stray `Name` masquerading as residence.
+  if (OCCUPATION_NOUNS.has(cleaned.toLowerCase()) || /^name$/i.test(cleaned))
+    return undefined
+
+  const tokens = cleaned.split(/\s+/).filter(Boolean)
+  if (tokens.length > 4)
+    return undefined
+  let letterCount = 0
+  let validCharCount = 0
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (/^\d{1,4}[a-d]?$/i.test(tok)) {
+      // House number is valid after a place token, not as the first token.
+      if (i === 0)
+        return undefined
+      validCharCount += tok.length
+      continue
+    }
+    if (!/^[A-ZÄÖÜ][a-zäöüß-]{2,}$/.test(tok) && !/^(?:am|an|im|in|bei|ob|zu|der|des|dem|a\.|d\.|i\.)$/i.test(tok))
+      return undefined
+    if (!/[aeiouäöüy]/i.test(tok))
+      return undefined
+    letterCount += tok.length
+    validCharCount += tok.length
+  }
+  if (letterCount < 4 || validCharCount / cleaned.replace(/\s+/g, '').length < 0.85)
+    return undefined
+  return cleaned
+}
+
+const FRAKTUR_PLACE_REPAIRS: Record<string, string> = {
+  Inngbruck: 'Innsbruck',
+  Krischwitg: 'Krischwitz',
+  Münehen: 'München',
+  Nürnherg: 'Nürnberg',
+  Düsseldorl: 'Düsseldorf',
+  Harnburg: 'Hamburg',
+  Breslati: 'Breslau',
+  Leipgig: 'Leipzig',
+  Stuttgarl: 'Stuttgart',
+  Franklurt: 'Frankfurt',
+  Künigsberg: 'Königsberg',
+}
+
+const PLACE_PREPOSITIONS = new Set([
+  'a', 'am', 'an', 'auf', 'aus', 'b', 'bei', 'd', 'dem', 'den', 'der', 'des',
+  'i', 'im', 'in', 'ob', 'u', 'und', 'v', 'von', 'vor', 'zu', 'zum', 'zur',
+])
+
 const VALID_TRIPLE_CONSONANT_START = /^(?:Sch|Str|Spr|Pfl|Pfr|Chr|Thr|Khr|Spl|Skr|Sph)/
 
-function cleanPlace(value: string | undefined): string | undefined {
+export function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
@@ -203,6 +360,9 @@ function cleanPlace(value: string | undefined): string | undefined {
   // Reject impossible consonant clusters (`Yrchkesekugit`, `Brchkaär`, `Sylzzfsm`).
   if (/^[Y][bcdfghjklmnpqrstvwxz]{2}/i.test(cleaned))
     return undefined
+  // Reject German occupation nouns leaking from the `Beruf:` column (`Bauer`, `Bauingen`, etc.).
+  if (OCCUPATION_NOUNS.has(cleaned.toLowerCase()))
+    return undefined
   const tokens = cleaned.split(/\s+/).filter(Boolean)
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i]!
@@ -212,12 +372,17 @@ function cleanPlace(value: string | undefined): string | undefined {
       return undefined
     if (/^[A-ZÄÖÜ]{2,}$/.test(tok))
       return undefined
+    // Reject trailing 2-letter capitalized fragments (`Sal Ic`) and broken lowercase word splits (`Brei fenstein`).
+    if (i > 0 && bare.length <= 2 && !PLACE_PREPOSITIONS.has(bare.toLowerCase()))
+      return undefined
+    if (i > 0 && /^[a-zäöüß]{3,}$/.test(bare) && !PLACE_PREPOSITIONS.has(bare.toLowerCase()))
+      return undefined
     if (/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(bare) && !VALID_TRIPLE_CONSONANT_START.test(bare))
       return undefined
   }
   if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined
-  return cleaned
+  return FRAKTUR_PLACE_REPAIRS[cleaned] ?? cleaned
 }
 
 function digits(value: string | undefined): string | undefined {
@@ -258,6 +423,37 @@ function digits(value: string | undefined): string | undefined {
  */
 const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geborene|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|woman|nr)\b/i
 
+const NOBILIARY_PARTICLE_RE = /^(?:von|van|zu|de|v)$/i
+
+/** Major German/Austrian/Reich cities that can leak into `given_name` when OCR shifts columns. */
+const MAJOR_GERMAN_CITIES = new Set([
+  'aachen', 'augsburg', 'berlin', 'bielefeld', 'bochum', 'braunschweig', 'bremen',
+  'breslau', 'brünn', 'chemnitz', 'cottbus', 'danzig', 'dortmund', 'dresden',
+  'duisburg', 'düsseldorf', 'elbing', 'erfurt', 'essen', 'frankfurt', 'freiburg',
+  'gelsenkirchen', 'graz', 'halle', 'hamburg', 'hannover', 'heidelberg', 'innsbruck',
+  'karlsruhe', 'kassel', 'kiel', 'köln', 'königsberg', 'leipzig', 'linz', 'lübeck',
+  'magdeburg', 'mainz', 'mannheim', 'münchen', 'münster', 'nürnberg', 'osnabrück',
+  'posen', 'potsdam', 'prag', 'preßburg', 'regensburg', 'rostock', 'salzburg',
+  'stettin', 'stuttgart', 'ulm', 'wien', 'wiesbaden', 'wuppertal', 'würzburg',
+])
+
+const ALL_GERMAN_GIVEN_NAMES = new Set<string>(HISTORICAL_GERMAN_GIVEN_NAMES)
+
+/**
+ * Given names that are virtually never German surnames — used strictly to
+ * detect reversed `GivenName Surname` cards (e.g. `Egon Ach` -> `Ach, Egon`).
+ */
+const UNAMBIGUOUS_GIVEN_NAMES = new Set([
+  'Achim', 'Anneliese', 'Brigitte', 'Brunhilde', 'Charlotte', 'Christiane', 'Detlef',
+  'Dieter', 'Dorothea', 'Edeltraud', 'Egon', 'Ekkehard', 'Eleonore', 'Elfriede',
+  'Elisabeth', 'Franziska', 'Friederike', 'Gabriele', 'Gertrud', 'Hannelore',
+  'Hartmut', 'Hedwig', 'Henriette', 'Herbert', 'Hildegard', 'Holger', 'Horst',
+  'Ingeborg', 'Irmgard', 'Joachim', 'Josefine', 'Jürgen', 'Karoline', 'Katharina',
+  'Kunigunde', 'Lieselotte', 'Lothar', 'Magdalena', 'Manfred', 'Margarete',
+  'Marianne', 'Mathilde', 'Norbert', 'Philomena', 'Rainer', 'Rüdiger', 'Susanne',
+  'Theresia', 'Volker', 'Waldemar', 'Waltraud', 'Wilhelmine', 'Winfried', 'Wolfgang',
+])
+
 function looksLikeName(value: string): boolean {
   const v = value.trim()
 
@@ -268,14 +464,19 @@ function looksLikeName(value: string): boolean {
     return false
 
   const tokens = v.split(/\s+/).filter(Boolean)
-  if (tokens.length > 2)
+  if (tokens.length === 0 || tokens.length > 2)
+    return false
+
+  // Reject bare nobiliary particles (`Van`, `Von`, `De`, `Zu`) standing alone.
+  const hasContentToken = tokens.some(tok => !NOBILIARY_PARTICLE_RE.test(tok.replace(/[.]+$/, '')))
+  if (!hasContentToken)
     return false
 
   // A capital, then lowercase, at least three letters (plus nobiliary particles
   // like `von` / `v.` and accented German/French characters like `Abé`).
   return tokens.every((tok) => {
     const cleanTok = tok.replace(/[.]+$/, '')
-    if (/^(?:von|van|zu|de|v)$/i.test(cleanTok))
+    if (NOBILIARY_PARTICLE_RE.test(cleanTok))
       return true
     if (cleanTok.length > 26)
       return false
@@ -299,6 +500,22 @@ function looksLikeName(value: string): boolean {
   })
 }
 
+function isValidGivenName(
+  value: string | undefined,
+  context: { birth_place?: string, local_group?: string } = {},
+): value is string {
+  if (!value || !looksLikeName(value))
+    return false
+  const lower = value.trim().toLowerCase()
+  if (MAJOR_GERMAN_CITIES.has(lower))
+    return false
+  if (context.birth_place && context.birth_place.toLowerCase() === lower)
+    return false
+  if (context.local_group && context.local_group.toLowerCase() === lower)
+    return false
+  return true
+}
+
 function splitName(value: string): { surname?: string, given_name?: string } {
   const cleaned = value.replace(/[^A-Za-zÄÖÜäöüßéèê,\s-]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!cleaned)
@@ -312,6 +529,10 @@ function splitName(value: string): { surname?: string, given_name?: string } {
   const parts = cleaned.split(' ').filter(t => t.length > 1)
   if (parts.length === 0)
     return {}
+
+  // Flip unambiguous `GivenName Surname` cards (e.g. `Egon Ach` -> `Ach, Egon`).
+  if (parts.length === 2 && UNAMBIGUOUS_GIVEN_NAMES.has(parts[0]!) && !ALL_GERMAN_GIVEN_NAMES.has(parts[1]!))
+    return { surname: parts[1], given_name: parts[0] }
 
   return { surname: parts[0], given_name: parts.slice(1).join(' ') || undefined }
 }
@@ -414,17 +635,19 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
   if (!surname || !membership_number || !looksLikeName(surname))
     return null
 
+  const rawResidence = matchWithFallback(text, primary, set => set.residence)
   const fields = {
-    profession: cleanProfession(matchWithFallback(text, primary, set => set.profession)),
-    birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth)),
+    profession: cleanProfession(matchWithFallback(text, primary, set => set.profession))
+      || recoverProfessionFromResidence(rawResidence),
+    birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth), 'birth'),
     birth_place: cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
-    admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission)),
-    application_date: cleanDate(matchWithFallback(text, primary, set => set.application)),
+    admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission), 'party'),
+    application_date: cleanDate(matchWithFallback(text, primary, set => set.application), 'party'),
     local_group: cleanPlace(matchWithFallback(text, primary, set => set.localGroup)),
-    residence: clean(matchWithFallback(text, primary, set => set.residence)),
+    residence: cleanResidence(rawResidence),
   }
 
-  const validGivenName = given_name && looksLikeName(given_name) ? given_name : ''
+  const validGivenName = isValidGivenName(given_name, fields) ? given_name : ''
   const supporting = (validGivenName ? 1 : 0) + Object.values(fields).filter(Boolean).length
   const parse_confidence = scoreCardConfidence(ocrConfidence, supporting)
 
@@ -482,14 +705,17 @@ export function parseCardWithHtr(
   if (!surname || !membership_number || !looksLikeName(surname))
     return null
 
+  const rawResidence = matchWithFallback(text, primary, set => set.residence)
   const fields = {
-    profession: cleanProfession(htr.profession) || cleanProfession(matchWithFallback(text, primary, set => set.profession)),
-    birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth)),
+    profession: cleanProfession(htr.profession)
+      || cleanProfession(matchWithFallback(text, primary, set => set.profession))
+      || recoverProfessionFromResidence(rawResidence),
+    birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth), 'birth'),
     birth_place: cleanPlace(htr.birth_place) || cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
-    admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission)),
-    application_date: cleanDate(matchWithFallback(text, primary, set => set.application)),
+    admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission), 'party'),
+    application_date: cleanDate(matchWithFallback(text, primary, set => set.application), 'party'),
     local_group: cleanPlace(matchWithFallback(text, primary, set => set.localGroup)),
-    residence: clean(matchWithFallback(text, primary, set => set.residence)),
+    residence: cleanResidence(rawResidence),
   }
 
   const remarksParts: string[] = []
@@ -498,7 +724,7 @@ export function parseCardWithHtr(
   if (htr.verehelichte?.trim())
     remarksParts.push(`verh. ${htr.verehelichte.trim()}`)
 
-  const validGivenName = given_name && looksLikeName(given_name) ? given_name : ''
+  const validGivenName = isValidGivenName(given_name, fields) ? given_name : ''
   const supporting = (validGivenName ? 1 : 0) + Object.values(fields).filter(Boolean).length
   const parse_confidence = scoreCardConfidence(ocrConfidence, supporting, {
     htrName: Boolean(htrName),

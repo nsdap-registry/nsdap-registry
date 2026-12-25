@@ -4,32 +4,67 @@
 
 const MONTHS: Record<string, string> = {
   jan: '01',
+  janr: '01',
   januar: '01',
+  jän: '01',
+  jaen: '01',
+  jänner: '01',
+  san: '01', // Fraktur capital J -> S (`1.San.1940`)
+  ian: '01',
   feb: '02',
+  febr: '02',
+  febru: '02',
   februar: '02',
   mär: '03',
   mar: '03',
+  marz: '03',
+  maerz: '03',
+  mrz: '03',
   märz: '03',
   apr: '04',
+  aprl: '04',
+  apri: '04',
   april: '04',
   mai: '05',
   jun: '06',
   juni: '06',
+  suni: '06', // Fraktur capital J -> S
   jul: '07',
   juli: '07',
+  suli: '07', // Fraktur capital J -> S
+  sufi: '07', // Fraktur J -> S, l -> f (`1.Sufi 1940`)
+  jufi: '07',
   aug: '08',
+  augt: '08',
+  augst: '08',
   august: '08',
   sep: '09',
   sept: '09',
+  septb: '09',
+  septr: '09',
   september: '09',
   okt: '10',
+  oktb: '10',
+  oktr: '10',
   oct: '10',
+  ott: '10', // Fraktur k -> t (`1.Ott.1940`)
   oktober: '10',
   nov: '11',
+  novb: '11',
+  novr: '11',
+  now: '11',
   november: '11',
   dez: '12',
+  dezb: '12',
+  dezr: '12',
   dec: '12',
   dezember: '12',
+}
+
+/** Resolve a German or Fraktur-OCR month token (e.g. `Sept.`, `San`, `APRL`, `Sufi`, `Ott`) to `'01'`..`'12'`. */
+export function parseGermanMonth(raw: string): string | null {
+  const key = raw.toLowerCase().replace(/\./g, '').trim()
+  return MONTHS[key] ?? null
 }
 
 export interface RawNsdapRecord {
@@ -106,11 +141,10 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
       return input
 
     const dayNum = Number(rawDay)
-    const monthKey = rawMonth.toLowerCase().replace(/\./g, '')
-    const month = MONTHS[monthKey]
-    const year = expandYear(rawYear)
+    const month = parseGermanMonth(rawMonth)
+    const year = expandCardYear(rawYear)
 
-    if (!month || !year || !isValidDay(dayNum, Number(month), Number(year)))
+    if (!month || !year || !isValidCalendarDay(dayNum, Number(month), Number(year)))
       return input
 
     return `${year}-${month}-${rawDay.padStart(2, '0')}`
@@ -124,9 +158,9 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
 
     const dayNum = Number(rawDay)
     const monthNum = Number(rawMonth)
-    const year = expandYear(rawYear)
+    const year = expandCardYear(rawYear)
 
-    if (!year || monthNum < 1 || monthNum > 12 || !isValidDay(dayNum, monthNum, Number(year)))
+    if (!year || monthNum < 1 || monthNum > 12 || !isValidCalendarDay(dayNum, monthNum, Number(year)))
       return input
 
     return `${year}-${rawMonth.padStart(2, '0')}-${rawDay.padStart(2, '0')}`
@@ -142,7 +176,7 @@ function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
 }
 
-function isValidDay(day: number, month: number, year: number): boolean {
+export function isValidCalendarDay(day: number, month: number, year: number): boolean {
   if (!Number.isInteger(day) || day < 1 || day > 31)
     return false
   if (month === 2)
@@ -160,7 +194,7 @@ function isValidDay(day: number, month: number, year: number): boolean {
  * (19th-century births such as `7.4.89` -> `1889-04-07`). Three-digit
  * fragments are rejected as OCR noise.
  */
-function expandYear(fragment: string): string | null {
+export function expandCardYear(fragment: string): string | null {
   if (fragment.length === 4)
     return fragment
   if (fragment.length !== 2)
