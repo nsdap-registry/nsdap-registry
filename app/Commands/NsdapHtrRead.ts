@@ -6,9 +6,11 @@ import { OcrLexicon } from 'zig-ocr'
 import {
   buildFamilyLexicon,
   cropDir,
+  extractRollSurnamesFromPages,
   htrModel,
   readBatchWithRollContext,
   readBatchWithZigOcr,
+  type RollPageSurnameEntry,
 } from '../Lib/nsdap-htr'
 import { resolveLanguageModelPath } from '../Lib/nsdap-ocr'
 
@@ -137,6 +139,36 @@ export default function (cli: CLI) {
         }
       }
 
+      const pageSurnamesByRoll = new Map<string, RollPageSurnameEntry[]>()
+      if (options.rollContext && !lexicon && queue.length > 0) {
+        const rollIds = new Set<number>()
+        for (const item of queue) {
+          const file = String(item.row.crop_key ?? '').split('/').pop() ?? ''
+          const rm = file.match(/^(\d+)-p\d+-/i)
+          if (rm?.[1])
+            rollIds.add(Number(rm[1]))
+        }
+        for (const assetId of rollIds) {
+          try {
+            const pages = await NaraPage.where('nara_asset_id', assetId).get()
+            const pageList = Array.isArray(pages) ? pages : [pages].filter(Boolean)
+            const entries = extractRollSurnamesFromPages(
+              pageList.map((p: any) => ({
+                pageNumber: Number(p.page_number ?? 0),
+                rawText: String(p.raw_text ?? ''),
+              })),
+            )
+            if (entries.length > 0)
+              pageSurnamesByRoll.set(String(assetId), entries)
+          }
+          catch {
+            continue
+          }
+        }
+        if (pageSurnamesByRoll.size > 0)
+          log.info(`roll-context: mined printed surname anchors from nara_pages for ${pageSurnamesByRoll.size} roll(s)`)
+      }
+
       try {
         // When roll-context is active, pass the full queue (up to 1000 crops) so each roll sees
         // all of its own frames together for alphabetical monotonicity and surname harvesting.
@@ -149,6 +181,7 @@ export default function (cli: CLI) {
                 models,
                 preprocess: !options.noPreprocess,
                 confirmedByRoll: confirmedByRoll.size > 0 ? confirmedByRoll : undefined,
+                pageSurnamesByRoll: pageSurnamesByRoll.size > 0 ? pageSurnamesByRoll : undefined,
                 beamWidth,
               })
             : await readBatchWithZigOcr(batchItems, {

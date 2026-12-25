@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
 import {
   cleanHtrNameReading,
+  completeClippedGermanGivenName,
   cropUrl,
+  extractRollSurnamesFromPages,
   krakenModel,
   krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
@@ -114,6 +116,8 @@ describe('HTR training safeguards', () => {
     expect(cleanHtrNameReading('Alscher Ernst Wohnu')).toBe('Alscher Ernst')
     expect(cleanHtrNameReading('Abhöh Paul Wo')).toBe('Abhöh Paul')
     expect(cleanHtrNameReading('Akerman Barbara von')).toBe('Akerman Barbara von')
+    expect(cleanHtrNameReading('Als Alscher Bruno')).toBe('Alscher Bruno')
+    expect(cleanHtrNameReading('Aohatz Achatz Josef')).toBe('Achatz Josef')
 
     expect(isSliverDimensions(79, 403)).toBe(true)
     expect(isSliverDimensions(2071, 403)).toBe(false)
@@ -123,5 +127,41 @@ describe('HTR training safeguards', () => {
     expect(isNoisyGroundTruthLabel('me:')).toBe(true)
     expect(isNoisyGroundTruthLabel('Abe')).toBe(false)
     expect(isNoisyGroundTruthLabel('Abé')).toBe(false)
+  })
+
+  test('mines monotonic zero-label roll surnames from nara_pages while filtering form headers & 1-hit typos', () => {
+    const pages = [
+      { pageNumber: 571, rawText: 'Name: Ackermann Hans | Abgang: 1939' },
+      { pageNumber: 573, rawText: 'Name: Ackermann Fritz | Geb: 1901' },
+      { pageNumber: 575, rawText: 'Name: Ackermann Otto' },
+      { pageNumber: 577, rawText: 'Name: Ackermann Paul' },
+      { pageNumber: 579, rawText: 'Name: Ackermann Karl' },
+      { pageNumber: 581, rawText: 'Name: Ackermann Erich' },
+      { pageNumber: 583, rawText: 'Name: Ackermann Ernst' },
+      { pageNumber: 585, rawText: 'Name: Ackermann Walter' },
+      { pageNumber: 586, rawText: 'Name: Ackermann Kurt' },
+      { pageNumber: 587, rawText: 'Name: Ackermann Max' },
+      { pageNumber: 588, rawText: 'Name: Akkermann Eltje' },
+      { pageNumber: 590, rawText: '---- Akkermann ----' },
+      { pageNumber: 591, rawText: 'Name: Achermann Friedrich' },
+      { pageNumber: 592, rawText: 'Name: Achermann Franz' },
+      { pageNumber: 595, rawText: 'Name: Mekrrger Garbage' },
+    ]
+    const mined = extractRollSurnamesFromPages(pages)
+    const names = new Set(mined.map(e => e.surname))
+    expect(names.has('Ackermann')).toBe(true)
+    expect(names.has('Akkermann')).toBe(true) // co-filed ck/kk spelling preserved!
+    expect(names.has('Achermann')).toBe(false) // subordinate 1-char OCR typo absorbed into Ackermann!
+    expect(names.has('Abgang')).toBe(false)
+    expect(names.has('Geb')).toBe(false)
+    expect(names.has('Mekrrger')).toBe(false)
+  })
+
+  test('completes physically clipped German given names only when unique', () => {
+    expect(completeClippedGermanGivenName('Bernha')).toBe('Bernhard')
+    expect(completeClippedGermanGivenName('Siegfrie')).toBe('Siegfried')
+    expect(completeClippedGermanGivenName('Friedri')).toBe('Friedrich')
+    expect(completeClippedGermanGivenName('Walter')).toBeNull() // already complete
+    expect(completeClippedGermanGivenName('Her')).toBeNull() // too short / ambiguous
   })
 })

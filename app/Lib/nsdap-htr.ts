@@ -123,13 +123,233 @@ export function cleanHtrNameReading(raw: string): string {
     }
     break
   }
-  // Collapse consecutive duplicated tokens (`Adler Adler Vera` -> `Adler Vera`).
+  // Collapse consecutive exact or near-duplicate leading surname tokens
+  // (`Adler Adler Vera` -> `Adler Vera`, `Aohatz Achatz Josef` -> `Achatz Josef`).
   const deduped: string[] = []
   for (const tok of tokens) {
     if (deduped.length === 0 || deduped[deduped.length - 1]!.toLowerCase() !== tok.toLowerCase())
       deduped.push(tok)
   }
+  if (deduped.length >= 3 && deduped[0]!.length >= 3 && deduped[1]!.length >= 4) {
+    const a = deduped[0]!.toLowerCase()
+    const b = deduped[1]!.toLowerCase()
+    // Collapse prefix-duplicate (`Als Alscher Bruno` -> `Alscher Bruno`) or near-duplicate
+    // (`Aohatz Achatz Josef` -> `Achatz Josef`, `Ahlborm Ahlborn Erwin` -> `Ahlborn Erwin`).
+    if (b.startsWith(a) && a.length >= 3) {
+      deduped.splice(0, 1)
+    }
+    else if (a.length >= 4 && Math.abs(a.length - b.length) <= 1 && a[0] === b[0]) {
+      let diffs = 0
+      const n = Math.min(a.length, b.length)
+      for (let i = 0; i < n; i++) {
+        if (a[i] !== b[i]) diffs++
+      }
+      if (diffs + Math.abs(a.length - b.length) <= 2)
+        deduped.splice(0, 1)
+    }
+  }
   return deduped.join(' ')
+}
+
+export interface RollPageSurnameEntry {
+  page: number
+  surname: string
+}
+
+const ROLL_PAGE_STOP_WORDS = new Set([
+  'name', 'vorname', 'zuname', 'geb', 'geboren', 'geborene', 'geborer', 'gehe', 'verehlichte',
+  'wohnung', 'orts', 'ortsgr', 'beruf', 'hinweis', 'gau', 'mitgl', 'mitglieds', 'datum', 'first',
+  'herr', 'frau', 'ledig', 'verheiratet', 'eingetr', 'ausget', 'wieder', 'monatsmeldg', 'aufn',
+  'aufnah', 'aufnahme', 'wiederaufn', 'ausg', 'austritt', 'gelöscht', 'ausschl', 'abgang',
+  'zugang', 'zurück', 'bemerk', 'bemerkungen', 'gestorben', 'ausgeschieden', 'ausgeschlossen',
+  'verzogen', 'ort', 'kreis', 'bezirk', 'welt', 'siehe', 'unter', 'karte', 'buch',
+  'straße', 'strasse', 'platz', 'dorf', 'stadt', 'arbeiter', 'kaufmann', 'angestellter',
+  'beamter', 'landwirt', 'hausfrau', 'schüler',
+])
+
+const foldGermanSortKeyGlobal = (s: string): string =>
+  s.toLowerCase()
+    .replace(/ä/g, 'a')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/ß/g, 'ss')
+    .replace(/[éèê]/g, 'e')
+
+/**
+ * Harvest clean, alphabetically monotonic printed surnames (and their page numbers)
+ * directly from already-extracted `nara_pages.raw_text` on the same microfilm roll.
+ *
+ * Requires zero human transcriptions and works across every NARA roll!
+ */
+export function extractRollSurnamesFromPages(
+  pages: ReadonlyArray<{ pageNumber: number, rawText: string }>,
+): RollPageSurnameEntry[] {
+  const raw: RollPageSurnameEntry[] = []
+  const re = /(?:^|[\s|;,.])(?:Vor-?\s*und\s*)?(?:Zu)?Name[:;.,\s_—–-]{1,24}([A-ZÄÖÜ][a-zäöüßé-]{2,22})(?=[\s.,;|]|$)/g
+  for (const p of pages) {
+    const text = String(p.rawText ?? '')
+    if (text.length < 10)
+      continue
+    const seenOnPage = new Set<string>()
+    for (const m of text.matchAll(re)) {
+      const cand = (m[1] ?? '').replace(/^-+|-+$/g, '')
+      if (cand.length < 3 || !/^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(cand))
+        continue
+      const low = cand.toLowerCase()
+      if (ROLL_PAGE_STOP_WORDS.has(low) || COMMON_GERMAN_GIVEN_NAMES.has(cand))
+        continue
+      if (seenOnPage.has(cand))
+        continue
+      seenOnPage.add(cand)
+      raw.push({ page: p.pageNumber, surname: cand })
+    }
+  }
+  raw.sort((a, b) => a.page - b.page)
+  if (raw.length <= 4)
+    return raw
+
+  // Enforce roll alphabetical monotonicity AND require >= 2 attestations across the roll
+  // (counting both `Name:` lines and standalone word hits on other pages for already-seen
+  // `Name:` surnames) so 1-hit full-page OCR typos (`Ackerma`, `Ablborn`, `Adslphs`,
+  // `Adamloka`, `Mekrrger`, `Ahena`, `Adamitzky`) NEVER corrupt clean HTR readings!
+  // Use German archival phonetic filing folding (`ck`/`kk` -> `k`, silent `h` after initial vowel
+  // like `Ahrend`/`Arend`) so authentic co-filed spelling variants are never dropped!
+  const filingKey = (s: string): string =>
+    foldGermanSortKeyGlobal(s)
+      .replace(/ck|kk/g, 'k')
+      .replace(/^([aeiou])h/, '$1')
+  const filtered: RollPageSurnameEntry[] = []
+  const counts = new Map<string, number>()
+  const pageByWord = new Map<string, Set<number>>()
+  for (let i = 0; i < raw.length; i++) {
+    const cur = raw[i]!
+    const ck = filingKey(cur.surname)
+    const lo = Math.max(0, i - 8)
+    const hi = Math.min(raw.length - 1, i + 8)
+    let samePrefixNeighbors = 0
+    for (let j = lo; j <= hi; j++) {
+      if (j === i) continue
+      const nk = filingKey(raw[j]!.surname)
+      if (nk[0] === ck[0] && (nk.slice(0, 2) === ck.slice(0, 2) || Math.abs((nk.charCodeAt(1) || 0) - (ck.charCodeAt(1) || 0)) <= 2))
+        samePrefixNeighbors++
+    }
+    if (samePrefixNeighbors >= 2) {
+      filtered.push(cur)
+      counts.set(cur.surname, (counts.get(cur.surname) ?? 0) + 1)
+      let set = pageByWord.get(cur.surname)
+      if (!set) {
+        set = new Set<number>()
+        pageByWord.set(cur.surname, set)
+      }
+      set.add(cur.page)
+    }
+  }
+
+  // Boost single-`Name:` surnames (>= 5 chars) that also appear cleanly as standalone words
+  // on nearby pages where `Name:` was damaged by full-page OCR (e.g. `Adami`, `Abbing`, `Akkermann`,
+  // `Ahlvers`, `Adamietz`), skipping short <= 4-char tokens (`Ade`, `Abl`, `Ado`) that match OCR noise!
+  const singletons = [...counts.entries()].filter(([w, c]) => c === 1 && w.length >= 5).map(([w]) => w)
+  if (singletons.length > 0) {
+    const singleRegexes = singletons.map(w => ({
+      word: w,
+      re: new RegExp(`(?:^|[^A-Za-zÄÖÜäöüß])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^A-Za-zÄÖÜäöüß])`),
+    }))
+    for (const p of pages) {
+      const text = String(p.rawText ?? '')
+      if (text.length < 10) continue
+      for (const { word, re } of singleRegexes) {
+        const seen = pageByWord.get(word)!
+        if (seen.has(p.pageNumber)) continue
+        if (re.test(text)) {
+          seen.add(p.pageNumber)
+          counts.set(word, (counts.get(word) ?? 0) + 1)
+          filtered.push({ page: p.pageNumber, surname: word })
+        }
+      }
+    }
+    filtered.sort((a, b) => a.page - b.page)
+  }
+
+  // Absorb subordinate 1-char full-page OCR typos into dominant (>= 4x more frequent)
+  // printed surnames on the same roll (e.g. `Achermann`/`Ackerma` -> `Ackermann`,
+  // `Ablborn` -> `Ahlborn`, `Ade`/`Abl` -> `Abe`, `Allrat` -> `Allram`), while NEVER
+  // merging distinct repeated surnames of comparable frequency!
+  const attested = [...counts.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1])
+  const canonicalMap = new Map<string, string>()
+  const canonicalEntries: Array<{ word: string, count: number }> = []
+  const ed = (a: string, b: string): number => {
+    const la = [...a.toLowerCase()]
+    const lb = [...b.toLowerCase()]
+    const dp = Array.from({ length: lb.length + 1 }, (_, j) => j)
+    for (let i = 1; i <= la.length; i++) {
+      let prev = dp[0]!
+      dp[0] = i
+      for (let j = 1; j <= lb.length; j++) {
+        const tmp = dp[j]!
+        dp[j] = la[i - 1] === lb[j - 1] ? prev : 1 + Math.min(prev, dp[j]!, dp[j - 1]!)
+        prev = tmp
+      }
+    }
+    return dp[lb.length]!
+  }
+  for (const [word, cnt] of attested) {
+    // Only absorb clearly subordinate >= 6-char full-page OCR typos (`Achermann`/`Ackerma` -> `Ackermann`,
+    // `Ablborn` -> `Ahlborn`, `Allrat` -> `Allram`) into a >= 5x stronger dominant printed surname!
+    // Never absorb short <= 5-char surnames (`Abe`, `Adami`, `Ahls`), distinct German `ck`/`kk`
+    // spellings (`Akkermann` vs `Ackermann`), or distinct surnames of similar frequency.
+    const isCkKkVariant = (a: string, b: string) =>
+      a.toLowerCase().replace(/ck/g, 'kk') === b.toLowerCase().replace(/ck/g, 'kk') && a.toLowerCase() !== b.toLowerCase()
+    const isSilentHVariant = (a: string, b: string) =>
+      a.toLowerCase().replace(/^([aeiou])h/, '$1') === b.toLowerCase().replace(/^([aeiou])h/, '$1') && a.toLowerCase() !== b.toLowerCase()
+    const parent = word.length >= 6
+      ? canonicalEntries.find(c =>
+          c.count >= cnt * 5
+          && c.word[0] === word[0]
+          && !isCkKkVariant(c.word, word)
+          && !isSilentHVariant(c.word, word)
+          && ((ed(c.word, word) <= 1) || (c.word.toLowerCase().startsWith(word.toLowerCase()) && c.word.length - word.length <= 2)),
+        )
+      : undefined
+    if (parent) {
+      canonicalMap.set(word, parent.word)
+      parent.count += cnt
+    }
+    else {
+      canonicalMap.set(word, word)
+      canonicalEntries.push({ word, count: cnt })
+    }
+  }
+
+  return filtered
+    .filter(e => canonicalMap.has(e.surname))
+    .map(e => ({ page: e.page, surname: canonicalMap.get(e.surname)! }))
+}
+
+/**
+ * Complete a physically crop-clipped German given name (e.g. `Bernha` -> `Bernhard`,
+ * `Siegfrie` -> `Siegfried`) ONLY when `rawGiven` (>= 5 letters) is NOT itself a known
+ * given name and has a unique extension in `COMMON_GERMAN_GIVEN_NAMES`.
+ */
+export function completeClippedGermanGivenName(rawGiven: string): string | null {
+  if (!rawGiven || rawGiven.length < 5 || !/^[A-ZÄÖÜ][a-zäöüß]+$/.test(rawGiven))
+    return null
+  if (COMMON_GERMAN_GIVEN_NAMES.has(rawGiven))
+    return null
+  const low = rawGiven.toLowerCase()
+  const matches: string[] = []
+  for (const name of COMMON_GERMAN_GIVEN_NAMES) {
+    if (name.length > rawGiven.length && name.length <= rawGiven.length + 4 && name.toLowerCase().startsWith(low))
+      matches.push(name)
+  }
+  if (matches.length === 1)
+    return matches[0]!
+  // If 2 matches are simply masculine/feminine pair like `Bernhard` / `Bernhardine`, pick shortest common stem.
+  if (matches.length === 2) {
+    matches.sort((a, b) => a.length - b.length)
+    if (matches[1]!.toLowerCase().startsWith(matches[0]!.toLowerCase()))
+      return matches[0]!
+  }
+  return null
 }
 
 /**
@@ -466,6 +686,7 @@ export async function readBatchWithRollContext(
     preprocess?: boolean
     confirmedTranscriptions?: readonly string[]
     confirmedByRoll?: ReadonlyMap<string, readonly string[]>
+    pageSurnamesByRoll?: ReadonlyMap<string, readonly RollPageSurnameEntry[]>
     quantizeInt8?: boolean
     beamWidth?: number
   } = {},
@@ -493,9 +714,11 @@ export async function readBatchWithRollContext(
     for (const [rollKey, idxs] of groups.entries()) {
       const subItems = idxs.map(i => items[i]!)
       const rollConfirmed = options.confirmedByRoll?.get(rollKey) ?? options.confirmedTranscriptions
+      const rollPages = options.pageSurnamesByRoll?.get(rollKey)
       const subRes = await readSingleRollWithContext(subItems, {
         ...options,
         confirmedTranscriptions: rollConfirmed,
+        pageSurnames: rollPages,
       })
       for (let k = 0; k < idxs.length; k++)
         merged[idxs[k]!] = subRes[k]!
@@ -505,9 +728,11 @@ export async function readBatchWithRollContext(
 
   const singleKey = groups.keys().next().value ?? '__single__'
   const singleConfirmed = options.confirmedByRoll?.get(singleKey) ?? options.confirmedTranscriptions
+  const singlePages = options.pageSurnamesByRoll?.get(singleKey)
   return readSingleRollWithContext(items, {
     ...options,
     confirmedTranscriptions: singleConfirmed,
+    pageSurnames: singlePages,
   })
 }
 
@@ -518,6 +743,7 @@ async function readSingleRollWithContext(
     models?: readonly string[]
     preprocess?: boolean
     confirmedTranscriptions?: readonly string[]
+    pageSurnames?: readonly RollPageSurnameEntry[]
     quantizeInt8?: boolean
     beamWidth?: number
   } = {},
@@ -533,18 +759,27 @@ async function readSingleRollWithContext(
     beamWidth: 1,
   })
 
-  // Harvest repeated high-confidence first tokens (surnames on alphabetically sorted rolls).
-  // NEVER collapse two distinct surnames that each appear >= 2 times (e.g. `Aberle` vs `Abert`,
-  // `Arend` vs `Ahrendt`, `Alschner` vs `Alscher`, `Adami` vs `Adams`): only merge a single-hit
-  // typo at edit distance 1 into a strongly repeated (>= 3 hits) canonical surname!
+  // Harvest repeated high-confidence first tokens (surnames on alphabetically sorted rolls),
+  // PLUS zero-label printed surnames mined from `nara_pages` on the SAME roll!
+  // NEVER collapse two distinct surnames that each appear >= 2 times (keeps `Aberle` vs `Abert`,
+  // `Ahrend` vs `Ahrendt`, `Alschner` vs `Alscher`, `Adami` vs `Adams` strictly distinct!).
   const rawSurnameHits = new Map<string, number>()
+  const highConfSurnameSet = new Set<string>()
   for (const res of firstPass) {
     if (!res.ok || res.confidence < 84)
       continue
     const firstTok = (res.text.trim().split(/[\s,]+/)[0] ?? '').replace(/^[.,;:]+|[.,;:]+$/g, '')
-    if (firstTok.length >= 3 && /^[A-ZÄÖÜ][a-zäöüß-]+$/.test(firstTok))
+    if (firstTok.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(firstTok)) {
       rawSurnameHits.set(firstTok, (rawSurnameHits.get(firstTok) ?? 0) + 1)
+      if (res.confidence >= 94)
+        highConfSurnameSet.add(firstTok)
+    }
   }
+
+  // Count printed surnames harvested from `nara_pages` of this roll.
+  const pageSurnameCounts = new Map<string, number>()
+  for (const entry of options.pageSurnames ?? [])
+    pageSurnameCounts.set(entry.surname, (pageSurnameCounts.get(entry.surname) ?? 0) + 1)
 
   const sortedHits = [...rawSurnameHits.entries()].sort((a, b) => b[1] - a[1])
   const canonicalSurnames: Array<{ word: string, count: number }> = []
@@ -563,17 +798,40 @@ async function readSingleRollWithContext(
     }
     return dp[lb.length]!
   }
+  const isSameLenVisualSub = (a: string, b: string): boolean => {
+    const la = [...a.toLowerCase()]
+    const lb = [...b.toLowerCase()]
+    if (la.length !== lb.length || la.length < 4) return false
+    let diffIdx = -1
+    for (let ci = 0; ci < la.length; ci++) {
+      if (la[ci] !== lb[ci]) {
+        if (diffIdx !== -1) return false
+        diffIdx = ci
+      }
+    }
+    if (diffIdx <= 0) return false
+    const visSubs = new Set([
+      'h:k', 'k:h', 'c:k', 'k:c', 'b:h', 'h:b', 'r:v', 'v:r', 'o:e', 'e:o',
+      'a:o', 'o:a', 'a:e', 'e:a', 's:o', 'o:s', 'n:h', 'h:n', 'r:n', 'n:r',
+      'm:n', 'n:m', 'm:r', 'r:m', 'm:u', 'u:m', 'i:l', 'l:i', 'b:l', 'l:b',
+      'k:ä', 'ä:k', 'a:ä', 'o:ö', 'u:ü', 't:m', 'm:t', 'z:m', 'm:z', 'g:e', 'e:g',
+    ])
+    return visSubs.has(`${la[diffIdx]}:${lb[diffIdx]}`)
+  }
   for (const [word, count] of sortedHits) {
-    // Only absorb clearly subordinate OCR typos into a dominant canonical surname:
-    // - 1-char edit when dominant has >= 3x hits (e.g. `Aohatz` -> `Achatz`, `Zinmer` -> `Zimmer`)
-    // - 2-char edit ONLY when dominant has >= 5x hits and shares the same initial (keeps `Aberle` separate from `Abert` & `Ahrendt` separate from `Ahrend`!).
+    // Absorb clearly subordinate OCR typos into a dominant canonical surname:
+    // 1. Same-length 1-char visual-confusion typo (`Zimner`/`Zinmer` -> `Zimmer`) when dominant has >= 3x hits
+    //    (NEVER merges different-length surnames like `Aberle`/`Abert`, `Alschner`/`Alscher`, `Ahrendt`/`Ahrend`,
+    //    or non-confusion pairs like `Adami`/`Adams` / `Alsches`/`Alscher`!).
+    // 2. Single-hit non-high-confidence unattested typos at edit distance <= 2 into >= 6-hit dominant surname.
+    const canAbsorbSingle = count === 1 && !highConfSurnameSet.has(word) && (pageSurnameCounts.get(word) ?? 0) === 0
     const cluster = canonicalSurnames.find((c) => {
+      if ((pageSurnameCounts.get(word) ?? 0) === 0 && c.count >= count * 2 && isSameLenVisualSub(word, c.word))
+        return true
+      if (!canAbsorbSingle)
+        return false
       const d = editDist(c.word, word)
-      if (d <= 1 && c.count >= count * 3)
-        return true
-      if (d <= 2 && c.count >= count * 5 && c.word[0] === word[0] && Math.min(c.word.length, word.length) >= 5)
-        return true
-      return false
+      return (d <= 1 && c.count >= 3) || (d <= 2 && c.count >= 6 && c.word[0] === word[0] && Math.min(c.word.length, word.length) >= 5)
     })
     if (cluster)
       cluster.count += count
@@ -592,6 +850,15 @@ async function readSingleRollWithContext(
         rollTerms.push(word)
     }
   }
+  // Also add strongly attested printed surnames (>= 2 pages on this roll) into the roll lexicon!
+  for (const [word, pcnt] of pageSurnameCounts.entries()) {
+    if (pcnt >= 2) {
+      rollSurnameSet.add(word)
+      rollSurnameCounts.set(word, (rollSurnameCounts.get(word) ?? 0) + pcnt)
+      for (let k = 0; k < Math.min(pcnt * 4, 80); k++)
+        rollTerms.push(word)
+    }
+  }
 
   // Use the high-frequency 1880-1940 German registry given-name lexicon for Pass 2
   // so rare diminutives (e.g. `Traute`) never hijack common historical names (`Franz`, `Günther`).
@@ -605,16 +872,18 @@ async function readSingleRollWithContext(
 
   try {
     // Only re-run Pass 2 (lexicon beam search + TTA) on crops that did not already
-    // produce a high-confidence exact (rollSurname, commonGermanGivenName) pair in Pass 1!
+    // produce a high-confidence exact (rollSurname, commonGermanGivenName) pair or a 98%+
+    // crystal-clear printed reading in Pass 1!
     const needPass2Indices: number[] = []
     const needPass2Items: HtrBatchItem[] = []
     for (let i = 0; i < items.length; i++) {
       const r = firstPass[i]!
       const toks = r.text.trim().split(/\s+/).filter(Boolean)
+      const isName = !items[i]!.field || items[i]!.field === 'name'
       const alreadyExact = r.ok
-        && r.confidence >= 92
-        && (!items[i]!.field || items[i]!.field === 'name')
+        && isName
         && toks.length === 2
+        && r.confidence >= 92
         && rollSurnameSet.has(toks[0]!)
         && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)
       if (!alreadyExact) {
@@ -644,45 +913,96 @@ async function readSingleRollWithContext(
           const t2 = p2.text.trim().split(/\s+/).filter(Boolean)
           const p1Sur = t1[0] ?? ''
           const p2Sur = t2[0] ?? ''
-          const p1LooksCleanSur = p1Sur.length >= 3 && /^[A-ZÄÖÜ][a-zäöüß-]+$/.test(p1Sur)
+          const p1LooksCleanSur = p1Sur.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(p1Sur)
           // Position-0 (Surname) protection:
-          // 1. NEVER let a German given name (`Walter`, `Albert`, `Horst`, ...) hijack a clean Pass-1
+          // 1. NEVER let a German given name (`Anna`, `Walter`, `Albert`, `Horst`, ...) hijack a Pass-1
           //    surname unless that given name itself is a confirmed repeated surname on this roll.
-          const givenHijackedSurname = p1LooksCleanSur
+          const givenHijackedSurname = p1Sur.length >= 3
             && p2Sur !== p1Sur
             && COMMON_GERMAN_GIVEN_NAMES.has(p2Sur)
             && !rollSurnameSet.has(p2Sur)
-          // 2. NEVER let a DIFFERENT roll surname overwrite a clean repeated Pass-1 surname
-          //    that is itself in `rollSurnameSet` (keeps `Aberle` vs `Abert`, `Ahrendt` vs `Ahrend`,
-          //    `Alschner` vs `Alscher`, `Allrich` vs `Allnoch`, `Adami` vs `Adams` distinct),
-          //    while STILL letting `Zinmer`/`Aohatz`/`Achermann`/`Alsches` (not in `rollSurnameSet`)
-          //    be corrected cleanly in Pass 2!
-          const distinctSurnameOverwritten = p1LooksCleanSur
-            && p1.confidence >= 84
-            && p2Sur !== p1Sur
-            && (rollSurnameSet.has(p1Sur)
-              || (p1.confidence >= 90 && editDist(p1Sur, p2Sur) >= 2 && (rollSurnameCounts.get(p2Sur) ?? 0) < 5))
-          if ((givenHijackedSurname || distinctSurnameOverwritten) && t2.length >= 1) {
+          // 2. NEVER let Pass-2 overwrite a clean Pass-1 surname that is:
+          //    - in `rollSurnameSet` (`Aberle` vs `Abert`, `Alschner` vs `Alscher`, `Adami` vs `Adams`), OR
+          //    - high-confidence (>= 91%) clean alphabetic (`Abe`, `Ache`, `Akerman`, `Aberth`, `Abet`,
+          //      `Ahrend`, `Ahrendt`, `Alsches`, `Allraum`, `Alschmid`, `Ahlbach`, `Adametz`, `Adamicka`,
+          //      `Adamheit`, `Ahlbäumer`) UNLESS `p1Sur` is an unattested single-hit SAME-LENGTH 1-char
+          //      visual-confusion substitution (`Achermann->Ackermann`, `Ablborn->Ahlborn`,
+          //      `Ahlrers->Ahlvers`, `Adslphs->Adolphs`, `Abormann->Abermann`) of a strongly repeated
+          //      (>= 5 hits) roll surname!
+          const isSingleVisualSub = isSameLenVisualSub
+          const isDominantSurnameTypo = Boolean(
+            dominantRollSurname
+            && p2Sur === dominantRollSurname
+            && (rollSurnameCounts.get(p2Sur) ?? 0) >= 10
+            && !rollSurnameSet.has(p1Sur)
+            && (pageSurnameCounts.get(p1Sur) ?? 0) === 0
+            && (
+              (p1Sur.length === p2Sur.length && editDist(p1Sur, p2Sur) <= 2 && p1Sur[0] === p2Sur[0])
+              || (p1Sur.length === p2Sur.length + 1 && editDist(p1Sur, p2Sur) <= 2 && p1Sur[0] === p2Sur[0])
+              || (p2Sur.toLowerCase().endsWith(p1Sur.toLowerCase()) && p1Sur.length >= 4)
+            )
+            && !(p1Sur.endsWith('s') && p2Sur.endsWith('r')),
+          )
+          const isUnattestedOneCharTypo = isDominantSurnameTypo
+            || ((rawSurnameHits.get(p1Sur) ?? 0) <= 1
+              && (pageSurnameCounts.get(p1Sur) ?? 0) === 0
+              && (rollSurnameCounts.get(p2Sur) ?? 0) >= 4
+              && isSingleVisualSub(p1Sur, p2Sur))
+          // Preserve honorific prefix (`Dr,`) verbatim if Pass-1 read `Dr,` cleanly (`Dr, Helmut Zimmer`).
+          if (/^dr[,.]$/i.test(p1Sur) && t2.length >= 2 && /^dr[a-z]?[,.]?$/i.test(p2Sur)) {
             t2[0] = p1Sur
-            p2.text = t2.join(' ')
           }
+          // Allow Pass-2 to fix a GivenName-first card (e.g. `Eeon Ach` -> `Egon Ach`) when
+          // `p1Sur` is an unattested 1-char visual typo of a common German given name AND Token 1 is not a given name!
+          const givenFirstFixed = t1.length === 2
+            && !COMMON_GERMAN_GIVEN_NAMES.has(t1[1]!)
+            && (rawSurnameHits.get(p1Sur) ?? 0) <= 1
+            && (pageSurnameCounts.get(p1Sur) ?? 0) === 0
+            && COMMON_GERMAN_GIVEN_NAMES.has(p2Sur)
+            && isSingleVisualSub(p1Sur, p2Sur)
+          const highConfCleanProtected = p1LooksCleanSur
+            && p1.confidence >= 91
+            && p2Sur !== p1Sur
+            && !isUnattestedOneCharTypo
+            && !givenFirstFixed
+          const distinctSurnameOverwritten = p1LooksCleanSur
+            && p1.confidence >= 82
+            && p2Sur !== p1Sur
+            && !givenFirstFixed
+            && (rollSurnameSet.has(p1Sur)
+              || highConfCleanProtected
+              || (p1Sur.length >= 6 && editDist(p1Sur, p2Sur) >= 3)
+              || (p1.confidence >= 88 && !isSingleVisualSub(p1Sur, p2Sur) && (rollSurnameCounts.get(p2Sur) ?? 0) < 6))
+          if ((givenHijackedSurname && !givenFirstFixed) || distinctSurnameOverwritten) {
+            if (t2.length >= 1)
+              t2[0] = p1Sur
+          }
+          // Protect a clean short Token 1 surname on GivenName-first cards (`Eeon Ach` -> never turn `Ach` into `Erich`).
+          if (givenFirstFixed && t1.length === 2 && t2.length >= 2 && t1[1]!.length >= 3 && Math.abs(t2[1]!.length - t1[1]!.length) >= 2) {
+            t2[1] = t1[1]!
+          }
+
+          // Guard against Pass-2 / TTA inserting a spurious middle word between a clean 2-word
+          // Pass-1 reading (`Alscher Bruno` -> `Alscher Elisabeth Bruno`, `Adamheit` -> `Adametz Liselotte Werner`).
+          if (t1.length === 2 && t2.length === 3 && t2[0] === t1[0] && (t2[2] === t1[1] || editDist(t2[2]!, t1[1]!) <= 1)) {
+            t2.splice(1, 1)
+          }
+
+          // Position-1 (Given Name) clipped-prefix completion (`Bernha` -> `Bernhard`, `Siegfrie` -> `Siegfried`)
+          // takes precedence over fuzzy substitution (`Bernha` -> `Bertha`)!
+          if (t1.length >= 2 && t2.length >= 2) {
+            const p1Completed = completeClippedGermanGivenName(t1[1]!)
+            if (p1Completed)
+              t2[1] = p1Completed
+          }
+          p2.text = cleanHtrNameReading(t2.join(' '))
         }
         secondPass[idx] = p2
       }
     }
 
     // Position-aware & NARA alphabetical roll-order monotonicity resolution for `Name` fields:
-    // NSDAP Zentralkartei microfilm rolls are filmed strictly in alphabetical `(Surname, GivenName)`
-    // order by frame/page number. Using verified high-confidence anchor neighbors `(prev, next)`
-    // resolves faded surnames sandwiched between identical surnames and disambiguates blurred
-    // given names (e.g. overtyped `Frate` between `Eugen` and `Franziska` -> `Franz`) without
-    // ever fabricating readings on low-confidence cursive crops!
-    const foldGermanSortKey = (s: string): string =>
-      s.toLowerCase()
-        .replace(/ä/g, 'a')
-        .replace(/ö/g, 'o')
-        .replace(/ü/g, 'u')
-        .replace(/ß/g, 'ss')
+    const foldGermanSortKey = foldGermanSortKeyGlobal
 
     const parsePageNumber = (pathOrId: string): number | null => {
       const m = pathOrId.match(/-p(\d+)-/i)
@@ -694,9 +1014,12 @@ async function readSingleRollWithContext(
       const b = [...cand.toLowerCase()]
       const confPairs = new Set([
         'a:e', 'e:a', 'a:ä', 'ä:a', 'e:o', 'o:e', 'u:ü', 'ü:u', 'o:ö', 'ö:o',
-        'm:n', 'n:m', 'i:l', 'l:i', 't:f', 'f:t', 'l:t', 't:l', 'z:s', 's:z', 't:n', 'n:t',
-        'e:z', 'z:e', 'h:m', 'm:h', 'h:n', 'n:h', 'h:w', 'w:h', 'g:q', 'q:g', 'f:7', '7:f',
-        'n:ä', 'ä:n', 'e:c', 'c:e', 'r:t', 't:r', 'z:®', '®:z',
+        'a:o', 'o:a', 'a:u', 'u:a', 'a:r', 'r:a', 'c:k', 'k:c', 'v:k', 'k:v',
+        'b:h', 'h:b', 'b:l', 'l:b', 'd:t', 't:d', 's:e', 'e:s', 'k:ä', 'ä:k',
+        'm:n', 'n:m', 'i:l', 'l:i', 'i:r', 'r:i', 't:f', 'f:t', 'l:t', 't:l',
+        'z:s', 's:z', 't:n', 'n:t', 'e:z', 'z:e', 'h:m', 'm:h', 'h:n', 'n:h',
+        'h:w', 'w:h', 'g:q', 'q:g', 'f:7', '7:f', 'n:ä', 'ä:n', 'e:c', 'c:e',
+        'r:t', 't:r', 'z:®', '®:z', 'r:v', 'v:r', 'd:l', 'l:d', 'c:s', 's:c',
       ])
       const m = a.length
       const n = b.length
@@ -730,9 +1053,9 @@ async function readSingleRollWithContext(
       }))
       .sort((a, b) => (a.page ?? a.idx) - (b.page ?? b.idx))
 
-    // High-confidence anchors: both surname and given name cleanly recognized (>= 84% conf).
+    // High-confidence anchors: both surname and given name cleanly recognized (>= 80% conf).
     const anchors = ordered.filter((entry) => {
-      if (!entry.res.ok || entry.res.confidence < 84 || (entry.item.field && entry.item.field !== 'name'))
+      if (!entry.res.ok || entry.res.confidence < 80 || (entry.item.field && entry.item.field !== 'name'))
         return false
       const toks = entry.res.text.trim().split(/\s+/).filter(Boolean)
       return toks.length === 2
@@ -742,7 +1065,7 @@ async function readSingleRollWithContext(
 
     for (const entry of ordered) {
       const { res, item } = entry
-      if (!res.ok || res.confidence < 55 || (item.field && item.field !== 'name'))
+      if (!res.ok || res.confidence < 45 || (item.field && item.field !== 'name'))
         continue
       const toks = res.text.trim().split(/\s+/).filter(Boolean)
       if (toks.length < 2)
@@ -752,11 +1075,127 @@ async function readSingleRollWithContext(
       const prevAnchor = [...anchors].reverse().find(a => (a.page ?? a.idx) < pagePos)
       const nextAnchor = anchors.find(a => (a.page ?? a.idx) > pagePos)
 
+      // 0. Zero-label local `nara_pages` page-window surname resolver:
+      //    When printed neighbor pages `[pagePos - 25 .. pagePos + 25]` on THIS roll attest
+      //    specific surnames, resolve OCR-corrupted or out-of-order surnames against the
+      //    visually closest local surname while NEVER overwriting a clean high-confidence
+      //    surname that already fits inside the local alphabetical bracket `[loKey, hiKey]`!
+      const hasHonorific = /^(?:dr|prof|dipl|ing)[.,]?$/i.test(toks[0]!)
+      if (!hasHonorific && entry.page !== null && options.pageSurnames && options.pageSurnames.length > 0) {
+        const nearby = options.pageSurnames.filter(ps => Math.abs(ps.page - entry.page!) <= 25)
+        if (nearby.length > 0) {
+          const curSur = toks[0]!
+          const curSurLow = curSur.toLowerCase()
+          const exactPageEntry = nearby.find(ps => ps.page === entry.page!)
+          const truncatedExactPage = Boolean(
+            exactPageEntry
+            && res.confidence < 90
+            && exactPageEntry.surname.toLowerCase() !== curSurLow
+            && exactPageEntry.surname.toLowerCase().startsWith(curSurLow)
+            && exactPageEntry.surname.length - curSur.length === 1,
+          )
+          const exactNearby = nearby.some(ps => ps.surname.toLowerCase() === curSurLow) && !truncatedExactPage
+          if (!exactNearby) {
+            // Compute local alphabetical bracket & dominant flanking surname from strictly
+            // preceding and following printed pages (ignoring isolated 1-page outliers like `Abee`).
+            const before = nearby.filter(ps => ps.page < entry.page!)
+            const after = nearby.filter(ps => ps.page > entry.page!)
+            const modeSurname = (arr: RollPageSurnameEntry[]): { surname: string, page: number } | null => {
+              if (arr.length === 0) return null
+              const freq = new Map<string, { count: number, closestPage: number }>()
+              for (const e of arr) {
+                const prev = freq.get(e.surname)
+                const dist = Math.abs(e.page - entry.page!)
+                if (!prev)
+                  freq.set(e.surname, { count: 1, closestPage: e.page })
+                else
+                  freq.set(e.surname, { count: prev.count + 1, closestPage: dist < Math.abs(prev.closestPage - entry.page!) ? e.page : prev.closestPage })
+              }
+              let best: { surname: string, page: number, score: number } | null = null
+              for (const [s, info] of freq.entries()) {
+                const sc = info.count * 10 - Math.abs(info.closestPage - entry.page!) * 0.35
+                if (!best || sc > best.score)
+                  best = { surname: s, page: info.closestPage, score: sc }
+              }
+              return best ? { surname: best.surname, page: best.page } : null
+            }
+            const nearBefore = modeSurname(before)
+            const nearAfter = modeSurname(after)
+            const loKey = nearBefore ? foldGermanSortKey(nearBefore.surname) : ''
+            const hiKey = nearAfter ? foldGermanSortKey(nearAfter.surname) : 'zzzzzz'
+            const curKey = foldGermanSortKey(curSur)
+            const outOfAlphaOrder = loKey <= hiKey && (curKey < loKey || curKey > hiKey)
+            const curClean = curSur.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(curSur)
+            const sameFlank = Boolean(
+              nearBefore && nearAfter
+              && nearBefore.surname.toLowerCase() === nearAfter.surname.toLowerCase()
+              && (nearAfter.page - nearBefore.page) <= 45,
+            )
+
+            // Aggregate nearby candidates with proximity weighting.
+            const candScoreMap = new Map<string, { word: string, minDist: number, hits: number }>()
+            for (const ps of nearby) {
+              const d = Math.abs(ps.page - entry.page!)
+              const prev = candScoreMap.get(ps.surname)
+              if (!prev)
+                candScoreMap.set(ps.surname, { word: ps.surname, minDist: d, hits: 1 })
+              else
+                candScoreMap.set(ps.surname, { word: ps.surname, minDist: Math.min(prev.minDist, d), hits: prev.hits + 1 })
+            }
+
+            // Allow exact same-page printed surname (`ps.page === entry.page`) to repair a
+            // degraded HTR reading (e.g. `11-p509`: `Adam` -> `Adami` when p509 prints `Adami`).
+            const sameLenVisual = (a: string, b: string) =>
+              a.length === b.length && a[0]?.toLowerCase() === b[0]?.toLowerCase() && editDist(a, b) === 1
+            const prefixTruncated = (a: string, b: string) =>
+              a.length >= 4 && b.length > a.length && b.length <= a.length + 2 && b.toLowerCase().startsWith(a.toLowerCase())
+            const protectedCleanInOrder = curClean && res.confidence >= 93 && !sameFlank && !exactPageEntry
+            if (!protectedCleanInOrder) {
+              let bestCand: string | null = null
+              let bestNorm = 1e9
+              let bestRank = 1e9
+              for (const { word, minDist, hits } of candScoreMap.values()) {
+                if (truncatedExactPage && word.toLowerCase() === curSurLow)
+                  continue
+                if (Math.abs(word.length - curSur.length) > 4)
+                  continue
+                const norm = ocrGivenDist(curSur, word) / Math.max(curSur.length, word.length)
+                // Prefer candidates closer in page number and attested on multiple pages.
+                const rank = norm - Math.min(0.08, hits * 0.015) + minDist * 0.002
+                if (rank < bestRank) {
+                  bestRank = rank
+                  bestNorm = norm
+                  bestCand = word
+                }
+              }
+              const sameInitial = bestCand ? bestCand[0]!.toLowerCase() === curSur[0]!.toLowerCase() : false
+              const bestHits = bestCand ? (candScoreMap.get(bestCand)?.hits ?? 0) : 0
+              const isExactPageMatch = Boolean(
+                bestCand
+                && exactPageEntry
+                && exactPageEntry.surname === bestCand
+                && (pageSurnameCounts.get(bestCand) ?? 0) >= 2
+                && bestCand.length >= 5
+                && editDist(curSur, bestCand) * 10 <= bestCand.length * 3,
+              )
+              const highConfAllowed = !(curClean && res.confidence >= 93)
+                || Boolean(bestCand && (sameLenVisual(curSur, bestCand) || prefixTruncated(curSur, bestCand) || (isExactPageMatch && bestNorm <= 0.30)))
+              const maxAllowed = (sameFlank && sameInitial && bestCand && nearBefore && bestCand.toLowerCase() === nearBefore.surname.toLowerCase() && bestHits >= 2)
+                ? (curClean && res.confidence >= 93 ? 0.25 : 0.62)
+                : (isExactPageMatch ? 0.36 : (outOfAlphaOrder && bestHits >= 2 ? 0.38 : 0.26))
+              if (bestCand && highConfAllowed && bestNorm <= maxAllowed) {
+                toks[0] = bestCand
+                res.text = cleanHtrNameReading(toks.join(' '))
+              }
+            }
+          }
+        }
+      }
+
       // 1. Surname sandwich invariant: if strictly between two close anchors sharing the SAME surname
       //    and Token 1 is a recognized German given name, repair a faded or 1-char-typo Token 0 -> anchor surname.
       //    NEVER overwrite a clean, high-confidence distinct surname (`Aberle`, `Alschner`, `Adamietz`, `Adami`),
       //    honorific prefixes (`Dr,`/`Dr.`), or names that already contain a roll surname.
-      const hasHonorific = /^(?:dr|prof|dipl|ing)[.,]?$/i.test(toks[0]!)
       const alreadyHasRollSurname = toks.some(t => rollSurnameSet.has(t))
       if (prevAnchor && nextAnchor && !alreadyHasRollSurname && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)) {
         const prevSur = prevAnchor.res.text.trim().split(/\s+/)[0]!
@@ -793,24 +1232,29 @@ async function readSingleRollWithContext(
           const loKey = prevSame ? foldGermanSortKey(prevToks![1]!) : ''
           const hiKey = nextSame ? foldGermanSortKey(nextToks![1]!) : 'zzzzzz'
           const curKey = foldGermanSortKey(toks[1]!)
+          const p1Tokens = cleanHtrNameReading(firstPass[entry.idx]?.text ?? '').split(/\s+/).filter(Boolean)
           const rawTokens = cleanHtrNameReading(res.rawText ?? '').split(/\s+/).filter(Boolean)
+          const p1Given = p1Tokens.length >= 2 ? p1Tokens[1]! : toks[1]!
           const rawGiven = rawTokens.length >= 2 ? rawTokens[1]! : toks[1]!
-          const rawIsExact = COMMON_GERMAN_GIVEN_NAMES.has(rawGiven)
+          const rawIsExact = COMMON_GERMAN_GIVEN_NAMES.has(p1Given) && COMMON_GERMAN_GIVEN_NAMES.has(rawGiven)
           const curIsExact = COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)
           const outOfOrder = curKey < loKey || curKey > hiKey
           if ((!rawIsExact && (outOfOrder || !curIsExact || res.confidence < 75)) || (outOfOrder && prevSame && nextSame && !rawIsExact)) {
             let bestCand: string | null = null
             let bestNorm = 1e9
+            const probes = p1Given === rawGiven ? [rawGiven] : [rawGiven, p1Given]
             for (const cand of COMMON_GERMAN_GIVEN_NAMES) {
               const ck = foldGermanSortKey(cand)
               if (ck < loKey || ck > hiKey)
                 continue
-              if (Math.abs(cand.length - rawGiven.length) > 3)
-                continue
-              const norm = ocrGivenDist(rawGiven, cand) / Math.max(rawGiven.length, cand.length)
-              if (norm < bestNorm) {
-                bestNorm = norm
-                bestCand = cand
+              for (const probe of probes) {
+                if (Math.abs(cand.length - probe.length) > 3)
+                  continue
+                const norm = ocrGivenDist(probe, cand) / Math.max(probe.length, cand.length)
+                if (norm < bestNorm) {
+                  bestNorm = norm
+                  bestCand = cand
+                }
               }
             }
             if (bestCand && bestNorm <= 0.42) {

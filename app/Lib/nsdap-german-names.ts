@@ -4,10 +4,10 @@
  */
 export const COMMON_GERMAN_GIVEN_NAMES: ReadonlySet<string> = new Set([
   'Adolf', 'Albert', 'Alfred', 'Alois', 'Andreas', 'Anton', 'Arthur', 'August',
-  'Bernhard', 'Bruno', 'Christian', 'Dietrich', 'Edmund', 'Eduard', 'Edwin', 'Emil', 'Erhard', 'Erich',
+  'Bernhard', 'Bruno', 'Christian', 'Dietrich', 'Edmund', 'Eduard', 'Edwin', 'Egon', 'Emil', 'Erhard', 'Erich',
   'Ernst', 'Erwin', 'Eugen', 'Ewald', 'Ferdinand', 'Franz', 'Friedrich', 'Fritz',
   'Georg', 'Gerhard', 'Gert', 'Gottfried', 'Gregor', 'Günther', 'Gustav', 'Hans', 'Heinrich',
-  'Heinz', 'Helmut', 'Herbert', 'Hermann', 'Horst', 'Hubert', 'Hugo', 'Ignaz', 'Jakob',
+  'Heinz', 'Helmut', 'Herbert', 'Hermann', 'Horst', 'Hubert', 'Hugo', 'Ignatz', 'Ignaz', 'Jakob', 'Jgnatz',
   'Joachim', 'Johann', 'Johannes', 'Josef', 'Julius', 'Karl', 'Konrad', 'Kurt',
   'Ludwig', 'Manfred', 'Martin', 'Matthias', 'Max', 'Michael', 'Nikolaus', 'Oskar', 'Otmar',
   'Otto', 'Paul', 'Peter', 'Philipp', 'Reinhard', 'Reinhold', 'Richard', 'Robert',
