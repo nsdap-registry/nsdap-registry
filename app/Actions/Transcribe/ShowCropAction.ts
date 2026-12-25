@@ -13,7 +13,11 @@ export default new Action({
   method: 'GET',
 
   async handle(request) {
-    const sample = await HtrSample.where('uuid', String(request.getParam('id') ?? '')).first()
+    const id = String(request.getParam('id') ?? '').trim()
+    if (!id || id.length > 64 || !/^[a-z0-9-]+$/i.test(id))
+      return response.json({ error: 'No such sample.' }, 404)
+
+    const sample = await HtrSample.where('uuid', id).first()
 
     if (!sample)
       return response.json({ error: 'No such sample.' }, 404)
@@ -37,6 +41,7 @@ export default new Action({
           headers: {
             'Content-Type': 'image/png',
             'Cache-Control': 'private, max-age=3600',
+            'X-Content-Type-Options': 'nosniff',
           },
         })
       }
