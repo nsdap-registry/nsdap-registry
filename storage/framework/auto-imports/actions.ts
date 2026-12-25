@@ -6,6 +6,7 @@
 // would make every compilation that touches a name resolve every module.
 export const actions = {
   'Actions/Health/ReadyzAction': '../../../app/Actions/Health/ReadyzAction.ts',
+  'Actions/Nsdap/ExportMembersAction': '../../../app/Actions/Nsdap/ExportMembersAction.ts',
   'Actions/Nsdap/FileDisputeAction': '../../../app/Actions/Nsdap/FileDisputeAction.ts',
   'Actions/Nsdap/ImportMembersAction': '../../../app/Actions/Nsdap/ImportMembersAction.ts',
   'Actions/Nsdap/RegistryStatsAction': '../../../app/Actions/Nsdap/RegistryStatsAction.ts',
