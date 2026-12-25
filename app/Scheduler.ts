@@ -10,17 +10,7 @@ import { schedule } from '@stacksjs/scheduler'
  * @see https://docs.stacksjs.com/scheduling
  */
 export default function () {
-  // Run the Inspire job every hour
-  schedule
-    .job('Inspire')
-    .hourly()
-    .setTimeZone('America/Los_Angeles')
-
-  // Run a custom action every five minutes
-  // schedule.action('CleanupTempFiles').everyFiveMinutes()
-
-  // Run a shell command daily at midnight
-  // schedule.command('echo "Daily maintenance complete"').daily()
+  // Scheduled registry maintenance tasks belong here (e.g., periodic SearchHQ sync).
 }
 
 process.on('SIGINT', () => {

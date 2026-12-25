@@ -49,12 +49,7 @@ export default {
   /**
    * The token expiry time in milliseconds (default: 30 days).
    */
-  tokenExpiry: env.AUTH_TOKEN_EXPIRY ||30 * 24 * 60 * 60 * 1000,
-
-  /**
-   * The token rotation time in hours (default: 24 hours).
-   */
-  tokenRotation: env.AUTH_TOKEN_ROTATION ||24,
+  tokenExpiry: env.AUTH_TOKEN_EXPIRY || 30 * 24 * 60 * 60 * 1000,
 
   /**
    * The token abilities that are granted by default.

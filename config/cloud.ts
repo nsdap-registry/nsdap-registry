@@ -126,8 +126,9 @@ export const tsCloud: TsCloudConfig = {
       root: '.',
       path: '/',
       domain: 'nsdap.stacksjs.com',
-      start: 'bun storage/framework/runtime/production/serve.js',
+      start: 'bun node_modules/@stacksjs/buddy/dist/serve-entry.js',
       port: PORT_MAIN,
+      healthCheck: { path: '/api/health' },
       /*
        * State the app writes and must keep across releases.
        *
@@ -158,8 +159,6 @@ export const tsCloud: TsCloudConfig = {
         ENSURE_INSTALL_BUN,
         INSTALL_DEPS,
         INSTALL_OCR_TOOLS,
-        'mkdir -p storage/framework/runtime/production',
-        'bun build --production --target=bun --packages=external app/ProductionServer.ts --outfile storage/framework/runtime/production/serve.js',
         // The database lives outside the release, so its directory has to
         // exist before migrate runs; on a fresh box nothing else creates it.
         `mkdir -p ${SHARED_ROOT}/database`,
@@ -168,6 +167,7 @@ export const tsCloud: TsCloudConfig = {
       env: {
         APP_ENV: 'production',
         NODE_ENV: 'production',
+        PORT: String(PORT_MAIN),
         PORT_API: String(PORT_API),
         API_URL: `http://127.0.0.1:${PORT_API}`,
         DB_DATABASE_PATH: SHARED_DATABASE,
@@ -183,6 +183,7 @@ export const tsCloud: TsCloudConfig = {
       root: '.',
       start: 'bun node_modules/@stacksjs/actions/dist/serve/api.js',
       port: PORT_API,
+      healthCheck: { path: '/api/health' },
       preStart: [
         LINK_ENV_KEYS,
         INSTALL_DEPS,

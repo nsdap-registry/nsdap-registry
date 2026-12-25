@@ -1,6 +1,5 @@
 /**
- * Crosswind (utility CSS) — content globs for STX views.
- * @see https://github.com/cwcss/crosswind
+ * Utility CSS (ts-css) configuration for STX views.
  */
 export default {
   content: [

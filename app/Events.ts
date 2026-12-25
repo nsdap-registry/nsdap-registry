@@ -8,7 +8,5 @@ import type { Events } from '@stacksjs/types'
  * have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
 export default {
-  // eventName: ['Listener1', 'Listener2'] -> listeners default to ./app/actions/*
-  'user:registered': ['SendWelcomeEmail'],
-  'user:created': ['NotifyUser'],
+  // Register application domain events here.
 } satisfies Events

@@ -22,7 +22,7 @@ function listenEvents(type: keyof typeof events, event: any) {
   if (!eventTypes.has(type as string))
     return
 
-  const eventListeners = events[type]
+  const eventListeners = (events as Record<string, string[] | undefined>)[type as string]
   if (!eventListeners || eventListeners.length === 0)
     return
 
