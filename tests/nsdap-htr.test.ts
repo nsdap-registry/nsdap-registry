@@ -169,12 +169,17 @@ describe('HTR training safeguards', () => {
     expect(completeClippedGermanGivenName('Her')).toBeNull() // too short / ambiguous
   })
 
-  test('detects blank geborene/verehelichte lower-row bleed (Geb.-Ort / cities / dates)', () => {
+  test('detects blank geborene/verehelichte lower-row bleed (Geb.-Ort / cities / dates / dotted-line loops)', () => {
     expect(isBlankMarriedFieldBleed('Geb.-Ort: Berlin', 'Berlin')).toBe(true)
     expect(isBlankMarriedFieldBleed('Geb.-Ort: Frankfurt/M.', 'Frankfurt/M.')).toBe(true)
     expect(isBlankMarriedFieldBleed('Geb.-Datum: 12.4.1901', '12.4.1901')).toBe(true)
     expect(isBlankMarriedFieldBleed('Frankfurt/M.', 'Frankfurt/M.')).toBe(true)
+    expect(isBlankMarriedFieldBleed('AlehssEsEGGFe Eressereegereisteerioo', 'AlehssEsEGGFe Eressereegereisteerioo')).toBe(true)
+    expect(isBlankMarriedFieldBleed('Zimmieersegeeriieiiiiiiirniann', 'Zimmieersegeeriieiiiiiiirniann')).toBe(true)
+    expect(isBlankMarriedFieldBleed('ARbAr', 'ARbAr')).toBe(true)
+    expect(isBlankMarriedFieldBleed('3 j 5 Er 3', '3 j 5 Er 3')).toBe(true)
     expect(isBlankMarriedFieldBleed('Geborene: Rohfleisch', 'Rohfleisch')).toBe(false)
     expect(isBlankMarriedFieldBleed('Verehelichte: Müller', 'Müller')).toBe(false)
+    expect(isBlankMarriedFieldBleed('Hoffmann', 'Hoffmann')).toBe(false)
   })
 })

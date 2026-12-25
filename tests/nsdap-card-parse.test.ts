@@ -349,6 +349,19 @@ describe('splitCards', () => {
     expect(splitCards(mergedPasses)).toHaveLength(1)
   })
 
+  it('keeps a single MFKL card whole when two merged OCR passes repeat Mitgl.-Nr. with digit-drop noise', () => {
+    const mergedPasses = [
+      'Name: Ackermann Antje | Wohnung: Westerende 8 | Ortsgr.: Leer Gau Weser-Ems Geb.-Datum: 4.9.01',
+      'Mitgl.-Nr.: 90 0 1 6 18 Aufn.: 1. Okt. 1941 Aufnahme beantragt am: 9.9.41',
+      'Mitgl.-Nr: 9JUO 1618 Aufn.: 1. Okt. 1941 Aufnahme beantragt am: 9.9.41',
+    ].join('\n')
+    expect(splitCards(mergedPasses)).toHaveLength(1)
+    const parsed = parseCard(mergedPasses, 78, 'MFKL')
+    expect(parsed?.surname).toBe('Ackermann')
+    expect(parsed?.given_name).toBe('Antje')
+    expect(parsed?.membership_number).toBe('9001618')
+  })
+
   it('leaves a single card whole', () => {
     expect(splitCards('Name: Kalander Rudolf\nNr.: 6310369 Aufn.: 1.5.1938\nWohnung: Gratwein 7').length).toBe(1)
   })

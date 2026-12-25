@@ -213,6 +213,12 @@ const OCCUPATION_NOUNS = new Set([
   'werkmeister', 'wirt', 'witwe', 'zimmermann',
 ])
 
+const NON_SURNAME_OCCUPATIONS = new Set([
+  'angestellter', 'arbeiter', 'arbeiterin', 'bausfrau', 'beamter', 'betriebsleiter',
+  'ehefrau', 'hausfrau', 'kraftfahrer', 'landwirt', 'lehrling', 'rentner', 'schüler',
+  'soldat', 'student', 'witwe',
+])
+
 const RESIDENCE_PROFESSION_RE = /\b(Prokurist|Betriebsleiter|Betriebsleit|Krim\.?\s*Oberassist\.?|Rt-?Insp\.?|Gend\.?\s*Insp\.?|Oberinsp\.?|Reg\.?\s*Insp\.?|Kaufmann|Bautechniker|Bauingenieur|Ingenieur|Werkmeister|Obermeister|Schlosser|Tischler|Maurer|Arbeiter|Angestellter|Beamter|Landwirt|Bauer|Lehrer|Mechaniker|Elektriker|Buchhalter|Architekt|Techniker)\b/
 
 /**
@@ -394,7 +400,11 @@ export function cleanPlace(value: string | undefined): string | undefined {
   }
   if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined
-  return FRAKTUR_PLACE_REPAIRS[cleaned] ?? cleaned
+  // Strip trailing Fraktur `Gau` misread as `Bau` (`Velbert Bau` -> `Velbert`) and reject mid-word uppercase (`ReäChenbach`).
+  const deBau = cleaned.replace(/\s+Bau$/, '').trim()
+  if (!deBau || /[a-zäöüß][A-ZÄÖÜ]/.test(deBau))
+    return undefined
+  return FRAKTUR_PLACE_REPAIRS[deBau] ?? deBau
 }
 
 function digits(value: string | undefined): string | undefined {
@@ -663,6 +673,11 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
   }
 
   const validGivenName = isValidGivenName(given_name, fields) ? given_name : ''
+  // For pure-OCR surname-only matches (no verified given name), refuse non-surname occupation
+  // words (`Hausfrau`, `Bausfrau`, `Arbeiter`, `Angestellter`, `Rentner`, `Witwe`) or unambiguous
+  // given names (`Julius`) that leaked into `Name:` (keeping real German surnames like `Schlosser`).
+  if (!validGivenName && (NON_SURNAME_OCCUPATIONS.has(surname.toLowerCase()) || UNAMBIGUOUS_GIVEN_NAMES.has(surname)))
+    return null
   const supporting = (validGivenName ? 1 : 0) + Object.values(fields).filter(Boolean).length
   const parse_confidence = scoreCardConfidence(ocrConfidence, supporting)
 
@@ -753,6 +768,10 @@ export function parseCardWithHtr(
     remarksParts.push(`verh. ${htr.verehelichte.trim()}`)
 
   const validGivenName = isValidGivenName(given_name, fields) ? given_name : ''
+  // For pure-OCR surname-only matches (no human-confirmed HTR name and no verified given name),
+  // refuse non-surname occupation words (`Hausfrau`, `Bausfrau`, `Arbeiter`) or unambiguous given names (`Julius`).
+  if (!htrName && !validGivenName && (NON_SURNAME_OCCUPATIONS.has(surname.toLowerCase()) || UNAMBIGUOUS_GIVEN_NAMES.has(surname)))
+    return null
   const supporting = (validGivenName ? 1 : 0) + Object.values(fields).filter(Boolean).length
   const parse_confidence = scoreCardConfidence(ocrConfidence, supporting, {
     htrName: Boolean(htrName),
@@ -770,14 +789,30 @@ export function parseCardWithHtr(
   }
 }
 
+function isOcrNumberVariant(a: string, b: string): boolean {
+  if (a === b)
+    return true
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a]
+  if (longer.length - shorter.length > 3 || shorter.length < 4)
+    return false
+  if (longer.startsWith(shorter) || longer.endsWith(shorter))
+    return true
+  let si = 0
+  for (let li = 0; li < longer.length && si < shorter.length; li++) {
+    if (longer[li] === shorter[si])
+      si++
+  }
+  return si === shorter.length
+}
+
 /**
  * Cards per page.
  *
  * A frame usually holds one card (sometimes represented by two merged OCR
  * passes of that same card) and occasionally two distinct cards. Only split
- * when a repeated card header separates chunks carrying distinct membership
- * numbers; otherwise keep the frame whole so `Name:` at the top and
- * `Mitgl.-Nr.:` at the bottom of a single MFKL card are never severed.
+ * when a repeated card header separates chunks carrying genuinely distinct
+ * membership numbers (not OCR digit-drop variants of the same number) AND
+ * never sever a leading `Name:` top half from its `Mitgl.-Nr.:` bottom half.
  */
 export function splitCards(rawText: string): string[] {
   if (!rawText)
@@ -793,12 +828,20 @@ export function splitCards(rawText: string): string[] {
     const parts = rawText.split(boundary).filter(p => p.trim().length > 20)
     if (parts.length < 2)
       continue
-    const numbers = parts.map(extractNumber).filter(Boolean)
-    const uniqueNumbers = new Set(numbers)
-    // Only treat as a multi-card frame when at least two chunks carry distinct
-    // membership numbers (rules out two OCR passes of the same single card and
-    // rules out splitting an MFKL card between its Name: and Mitgl.-Nr.: lines).
-    if (uniqueNumbers.size >= 2)
+    const partNumbers = parts.map(extractNumber)
+    // Never sever an MFKL top half (`Name: ...` without a membership number) from
+    // repeated `Mitgl.-Nr.:` OCR passes below it.
+    if (!partNumbers[0] && /[MN][ao]m[eco]\s*[.:]{0,2}\s*[A-ZÄÖÜ]/i.test(parts[0]!))
+      continue
+
+    const distinctNumbers: string[] = []
+    for (const num of partNumbers) {
+      if (!num)
+        continue
+      if (!distinctNumbers.some(prev => isOcrNumberVariant(prev, num)))
+        distinctNumbers.push(num)
+    }
+    if (distinctNumbers.length >= 2)
       return parts
   }
 

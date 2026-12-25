@@ -38,9 +38,10 @@ export function ocrCliPath(): string | null {
 }
 
 /**
- * Detect blank `geborene` / `verehelichte` crops on male cards where the crop
- * window drops down into the next printed row (`Geb.-Ort: Berlin`, `Geb.-Dat:`,
- * `Wohnung:`, `Ortsgr.:`, etc.) instead of containing a maiden/married surname.
+ * Detect blank `geborene` / `verehelichte` crops on male cards where either:
+ *  - the crop window drops down into the next printed row (`Geb.-Ort: Berlin`, `Geb.-Dat:`, etc.), or
+ *  - the neural net emits a repeating dotted-baseline CTC hallucination (`Eressereegereisteerioo`,
+ *    `AlehssEsEGGFe`, `ARbAr`, `Aith bttt`, `3 j 5 Er 3`, `28i`).
  */
 export function isBlankMarriedFieldBleed(rawText: string | undefined, cleanText?: string): boolean {
   const raw = String(rawText ?? '').trim()
@@ -53,6 +54,22 @@ export function isBlankMarriedFieldBleed(rawText: string | undefined, cleanText?
     return true
   if (/^[A-ZÄÖÜ][a-zäöüß]{2,}\/[A-ZÄÖÜ]/.test(text))
     return true
+  // Digits, 3+ identical repeated characters (`bttt`, `eeee`, `iiiiii`), or erratic mid-word caps (`ARbAr`, `BermaNN`, `AlehssEsEGGFe`).
+  if (/\d/.test(text))
+    return true
+  if (/(.)\1{2,}/i.test(text))
+    return true
+  if (/[a-zäöüß][A-ZÄÖÜ]{2,}|[A-ZÄÖÜ]{2}[a-zäöüß]+[A-ZÄÖÜ]|[A-ZÄÖÜ][a-zäöüß]+[A-ZÄÖÜ][a-zäöüß]+[A-ZÄÖÜ]/.test(text))
+    return true
+  // Long dotted-line CTC stroke loops (`Eressereegereisteerioo`, `Eeheseessesnsteesisebis`, `Essateguerenness`).
+  const tokens = text.split(/\s+/).filter(Boolean)
+  for (const tok of tokens) {
+    if (tok.length >= 14) {
+      const loopChars = (tok.match(/[eirsnuac]/gi) ?? []).length
+      if (loopChars / tok.length >= 0.65)
+        return true
+    }
+  }
   return false
 }
 
