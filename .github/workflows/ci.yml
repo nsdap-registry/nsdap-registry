@@ -165,6 +165,9 @@ jobs:
     needs: [lint, typecheck, test, release-check]
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
 
     steps:
       - name: Checkout Code
