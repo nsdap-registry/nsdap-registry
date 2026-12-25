@@ -1,6 +1,7 @@
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
 import { schema } from '@stacksjs/validation'
+import { upsertMembersInSearchHQ } from '../../Lib/nsdap-search'
 
 const DISPUTABLE_FIELDS = new Set([
   'record',
@@ -80,8 +81,11 @@ export default new Action({
 
     // A record already corrected or confirmed by a person should not be dragged
     // back to "disputed" by a later filing; the dispute is still recorded.
-    if (member.review_status !== 'corrected' && member.review_status !== 'confirmed')
+    if (member.review_status !== 'corrected' && member.review_status !== 'confirmed') {
       await member.update({ review_status: 'disputed' })
+      const plain = typeof (member as any).toJSON === 'function' ? (member as any).toJSON() : { ...member }
+      await upsertMembersInSearchHQ([{ ...plain, review_status: 'disputed' }])
+    }
 
     const accept = String(request.headers?.get?.('accept') ?? '')
     const isHtmlForm = accept.includes('text/html') && !accept.includes('application/json')

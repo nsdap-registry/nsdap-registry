@@ -413,6 +413,31 @@ export async function syncMembersToSearchHQ(
   }
 }
 
+/**
+ * Best-effort incremental upsert of one or more member rows into SearchHQ
+ * after writes (imports, disputes). Never throws so primary SQLite writes stay
+ * authoritative when SearchHQ is unconfigured or transiently unavailable.
+ */
+export async function upsertMembersInSearchHQ(
+  rows: Array<Record<string, unknown>>,
+  options: { fetchImpl?: typeof fetch, searchHq?: SearchHqConnection | null } = {},
+): Promise<boolean> {
+  if (rows.length === 0)
+    return false
+  const conn = options.searchHq !== undefined ? options.searchHq : resolveSearchHqConnection()
+  if (!conn?.ingestKey || activeSearchDriver() !== 'searchhq')
+    return false
+
+  try {
+    await syncMembersToSearchHQ(rows, conn, { fetchImpl: options.fetchImpl })
+    return true
+  }
+  catch (err) {
+    console.warn('[nsdap-search] incremental SearchHQ upsert failed:', err)
+    return false
+  }
+}
+
 export async function searchEngineHealth(
   options: { fetchImpl?: typeof fetch, searchHq?: SearchHqConnection | null } = {},
 ): Promise<{ ok: boolean, driver: string, message?: string }> {

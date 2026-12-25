@@ -12,6 +12,7 @@ interface IndexOptions {
   limit?: number
   minConfidence: number
   reindex: boolean
+  prune: boolean
   dryRun: boolean
 }
 
@@ -31,9 +32,11 @@ export default function (cli: CLI) {
     .option('--limit <n>', 'Stop after this many pages')
     .option('--min-confidence <n>', 'Skip cards parsed below this confidence', { default: REVIEW_THRESHOLD })
     .option('--reindex', 'Re-parse pages that already produced records', { default: false })
+    .option('--prune', 'Remove unreviewed records that no longer pass the parser on --reindex', { default: false })
     .option('--dry-run', 'Report what would be written without writing', { default: false })
     .example('buddy nsdap:index --dry-run')
     .example('buddy nsdap:index --asset 1')
+    .example('buddy nsdap:index --reindex --prune')
     .action(async (options: IndexOptions) => {
       const minConfidence = Number(options.minConfidence)
 
@@ -59,8 +62,10 @@ export default function (cli: CLI) {
 
       let created = 0
       let updated = 0
+      let pruned = 0
       let unparsed = 0
       let belowThreshold = 0
+      const seenMembershipNumbers = new Set<number>()
 
       // Which form a card is on comes from the roll, not from its text.
       //
@@ -162,6 +167,7 @@ export default function (cli: CLI) {
           }
 
           parsedOnPage++
+          seenMembershipNumbers.add(normalized.membership_number)
 
           const attrs = {
             ...normalized,
@@ -176,9 +182,11 @@ export default function (cli: CLI) {
           const existing = await NsdapMember.where('membership_number', normalized.membership_number).first()
 
           if (existing) {
-            // Only let a better reading overwrite a worse one, otherwise the
-            // last roll processed wins regardless of how legible it was.
-            if ((existing.extraction_confidence ?? 0) < parsed.parse_confidence) {
+            // Preserve human-reviewed/disputed statuses; refresh unreviewed rows
+            // on --reindex or whenever a higher-confidence reading arrives.
+            const isHumanReviewed = existing.review_status === 'confirmed' || existing.review_status === 'corrected' || existing.review_status === 'disputed'
+            const shouldUpdate = !isHumanReviewed && (options.reindex || (existing.extraction_confidence ?? 0) < parsed.parse_confidence)
+            if (shouldUpdate) {
               if (!options.dryRun)
                 await existing.update(attrs)
               updated++
@@ -195,9 +203,25 @@ export default function (cli: CLI) {
           await page.update({ card_count: parsedOnPage })
       }
 
+      // On a full `--reindex --prune`, remove stale unreviewed records that no
+      // longer pass the tightened parser (never touching confirmed, corrected,
+      // or disputed rows).
+      if (options.reindex && options.prune && !options.asset && !options.limit) {
+        const allMembers = await NsdapMember.where('review_status', 'unreviewed').get()
+        for (const row of Array.isArray(allMembers) ? allMembers : [allMembers].filter(Boolean)) {
+          if (!seenMembershipNumbers.has(Number(row.membership_number))) {
+            if (!options.dryRun)
+              await NsdapMember.delete(row.id)
+            pruned++
+          }
+        }
+      }
+
       log.info('')
       log.info(`  created           ${created}`)
       log.info(`  updated           ${updated}`)
+      if (options.prune)
+        log.info(`  pruned            ${pruned} (stale unreviewed rows removed)`)
       log.info(`  below confidence  ${belowThreshold} (not recorded; the page keeps its raw text and scan)`)
       log.info(`  no card found     ${unparsed} (leaders and blank frames are normal)`)
 

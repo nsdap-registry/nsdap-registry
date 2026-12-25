@@ -27,10 +27,13 @@ export default new Action({
       readCookieFromHeader(request.headers?.get?.('cookie'), TRANSCRIPTION_SESSION_COOKIE),
     )
 
+    if (!session)
+      return response.redirect(`${transcribePath(request)}?notice=unauthorized`)
+
     const saved = saveTranscription({
       id: String(request.get('id') ?? ''),
       inviteToken: transcriptionInviteToken(),
-      workerToken: session?.workerToken ?? '',
+      workerToken: session.workerToken,
       status,
       text,
       badCropNote: String(request.get('bad_crop_note') ?? ''),

@@ -2,6 +2,7 @@ import type { RawNsdapRecord } from '../../Lib/nsdap-normalize'
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
 import { normalizeNsdapRecord } from '../../Lib/nsdap-normalize'
+import { upsertMembersInSearchHQ } from '../../Lib/nsdap-search'
 
 const MAX_IMPORT_BATCH = 500
 
@@ -28,6 +29,7 @@ export default new Action({
       return response.json({ error: `Import batch exceeds limit of ${MAX_IMPORT_BATCH} records per request.` }, 422)
 
     const results: Array<{ membership_number: number, status: 'created' | 'updated' | 'error', message?: string }> = []
+    const syncedRows: Array<Record<string, unknown>> = []
 
     for (const raw of records) {
       try {
@@ -36,10 +38,14 @@ export default new Action({
 
         if (existing) {
           await existing.update(normalized)
+          const plain = typeof (existing as any).toJSON === 'function' ? (existing as any).toJSON() : { ...existing }
+          syncedRows.push({ ...plain, ...normalized })
           results.push({ membership_number: normalized.membership_number, status: 'updated' })
         }
         else {
-          await NsdapMember.create(normalized)
+          const created = await NsdapMember.create(normalized)
+          const plain = typeof (created as any).toJSON === 'function' ? (created as any).toJSON() : { ...created }
+          syncedRows.push(plain)
           results.push({ membership_number: normalized.membership_number, status: 'created' })
         }
       }
@@ -51,6 +57,8 @@ export default new Action({
         })
       }
     }
+
+    await upsertMembersInSearchHQ(syncedRows)
 
     const summary = {
       total: results.length,
