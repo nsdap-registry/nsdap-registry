@@ -5,12 +5,14 @@ import { projectPath } from '@stacksjs/path'
 import {
   OcrModel,
   ocrBinaryPath,
+  recognizeBatchBytesWithModels,
   recognizeBytesWithModels,
   recognizeFileWithModels,
   trimFilmEdge,
+  trimFilmEdgeBytes,
   type PageSegModeName,
 } from 'zig-ocr'
-import { isSliverDimensions, readPngDimensions } from './nsdap-htr-preprocess'
+import { isSliverDimensions, readPngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 
 /**
  * Reading text off a filmed NSDAP index card.
@@ -526,6 +528,42 @@ export async function recognizePageWordsBytes(
   }
 }
 
+/**
+ * Run resident `zig-ocr` across a batch of in-memory encoded page images in parallel
+ * on native Zig worker threads in a single zero-disk FFI call.
+ */
+export async function recognizeBatchPageWordsBytes(
+  pages: readonly Uint8Array[],
+  languages: string,
+  psm = '4',
+  options: OcrExecutionOptions = {},
+): Promise<Array<{ words: OcrWord[], text: string, confidence: number, error: string }>> {
+  if (pages.length === 0)
+    return []
+  try {
+    const models = loadResidentModels(languages)
+    if (models.length === 0) {
+      const errMsg = `no zig-ocr language models found for "${languages}" in ${ocrModelDir()}`
+      return pages.map(() => ({ words: [], text: '', confidence: 0, error: errMsg }))
+    }
+    const readings = recognizeBatchBytesWithModels(models, pages, {
+      mode: psmToMode(psm),
+      threads: options.threads,
+      autoDeskew: options.autoDeskew,
+    })
+    return readings.map(r => ({
+      words: r.words,
+      text: r.text,
+      confidence: r.confidence,
+      error: r.ok ? '' : (r.error ?? 'recognition failed'),
+    }))
+  }
+  catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err)
+    return pages.map(() => ({ words: [], text: '', confidence: 0, error: errMsg }))
+  }
+}
+
 /** Compatibility helper returning TSV-formatted output via `zig-ocr` in-process FFI. */
 export async function tesseractTsv(
   imagePath: string,
@@ -609,6 +647,58 @@ export async function readFieldStrip(
   const w = Math.round(label.width * (options.widthFactor ?? 6) * scale) + padLeft
   const h = Math.round(label.height * scale) + padTop + padBottom
 
+  const geometry = { x, y, w, h }
+
+  // Zero-disk fast path: stream the crop PNG from pdftoppm stdout, trim dark
+  // microfilm borders and reject narrow label slivers in memory before ever
+  // touching disk!
+  const streamed = await runBytes([
+    renderer.path,
+    '-png',
+    '-gray',
+    '-r',
+    String(readDpi),
+    '-x',
+    String(x),
+    '-y',
+    String(y),
+    '-W',
+    String(w),
+    '-H',
+    String(h),
+    '-f',
+    String(page),
+    '-l',
+    String(page),
+    pdfPath,
+  ])
+
+  if (streamed.ok && isPngBytes(streamed.stdout)) {
+    let pngBytes = streamed.stdout
+    try {
+      const trimmed = trimFilmEdgeBytes(pngBytes)
+      if (trimmed.trimmed && trimmed.png) {
+        pngBytes = trimmed.png
+        if (trimmed.width > 0)
+          geometry.w = trimmed.width
+      }
+    }
+    catch {
+      // Non-fatal: keep untrimmed PNG if edge probe cannot run.
+    }
+
+    const dims = readPngDimensionsFromBytes(pngBytes)
+    if (dims && isSliverDimensions(dims.width, dims.height))
+      return fail(`crop is a narrow label sliver (${dims.width}x${dims.height})`, geometry)
+
+    await Bun.write(options.outPath, pngBytes)
+    const res = await recognizePageWordsBytes(pngBytes, 'deu', '7')
+    if (res.error)
+      return { ok: true, text: '', confidence: 0, path: options.outPath, reason: res.error, geometry }
+    return { ok: true, text: res.text, confidence: res.confidence, path: options.outPath, reason: '', geometry }
+  }
+
+  // Fallback for pdftoppm builds that require an output prefix path on disk.
   const prefix = options.outPath.replace(/\.png$/, '')
   const { ok, stderr } = await run([
     renderer.path,
@@ -631,8 +721,6 @@ export async function readFieldStrip(
     pdfPath,
     prefix,
   ])
-
-  const geometry = { x, y, w, h }
 
   if (!ok)
     return fail(`pdftoppm failed: ${stderr.trim().split('\n')[0] || 'no stderr'}`, geometry)
@@ -743,6 +831,39 @@ export async function extractWithOcrBytes(
     confidence: reading.confidence,
     script: langs,
   }
+}
+
+/**
+ * Parallel zero-disk batch variant of `extractWithOcrBytes`: recognizes multiple
+ * rendered PDF pages concurrently across native Zig worker threads in a single FFI call!
+ */
+export async function extractBatchWithOcrBytes(
+  pages: readonly Uint8Array[],
+  languages?: string,
+  options: OcrExecutionOptions = {},
+): Promise<Array<OcrResult | null>> {
+  if (pages.length === 0)
+    return []
+  const langs = languages ?? ocrLanguages(await availableLanguages())
+  const models = loadResidentModels(langs)
+  if (models.length === 0)
+    return pages.map(() => null)
+
+  const readings = recognizeBatchBytesWithModels(models, pages, {
+    mode: 'multi',
+    threads: options.threads,
+    autoDeskew: options.autoDeskew,
+  })
+  return readings.map((reading) => {
+    if (!reading.ok || !reading.text.trim())
+      return null
+    return {
+      driver: 'zig-ocr' as const,
+      text: reading.text,
+      confidence: reading.confidence,
+      script: langs,
+    }
+  })
 }
 
 /** Compatibility alias for `extractWithOcr`. */

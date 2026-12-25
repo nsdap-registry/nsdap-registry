@@ -9,9 +9,9 @@ import { downloadRoll } from '../Lib/nara-storage'
 import {
   availableLanguages,
   decide,
+  extractBatchWithOcrBytes,
   extractTextLayer,
   extractWithOcr,
-  extractWithOcrBytes,
   findRenderer,
   ocrModelDir,
   pageCountViaPdfinfo,
@@ -28,6 +28,7 @@ interface ExtractOptions {
   pages?: number
   start?: number
   dpi: number
+  batch: number
   threads: number
   deskew: boolean
   retry: boolean
@@ -54,7 +55,8 @@ export default function (cli: CLI) {
     .option('--pages <n>', 'Only read N pages of each roll (for a bounded trial)')
     .option('--start <n>', 'First page to read. Roll leaders occupy the first frames.', { default: 1 })
     .option('--dpi <n>', 'Rasterization DPI for OCR', { default: 300 })
-    .option('--threads <n>', 'Worker threads per page for multi-line OCR (0 = auto)', { default: 0 })
+    .option('--batch <n>', 'Pages per parallel in-memory OCR batch (default 4)', { default: 4 })
+    .option('--threads <n>', 'Worker threads for parallel OCR (0 = auto)', { default: 0 })
     .option('--deskew', 'Automatically deskew microfilm frames before segmentation', { default: false })
     .option('--retry', 'Also retry assets that previously failed', { default: false })
     .example('buddy nsdap:extract --limit 1 --start 400 --pages 25')
@@ -183,76 +185,94 @@ export default function (cli: CLI) {
             threads: Math.max(0, Number(options.threads) || 0),
             autoDeskew: Boolean(options.deskew),
           }
+          const batchSize = Math.max(1, Math.min(Number(options.batch) || 4, 16))
 
-          // Collect pending page numbers in order so we can overlap PDF rasterization of page `k+1`
-          // with neural OCR of page `k` (1-page bounded render-ahead pipeline, ~1.5-2x faster!).
+          // Collect pending page numbers in order so we can rasterize and OCR
+          // mini-batches in parallel across native Zig worker threads (overlapping
+          // render of batch `k+1` while native zig-ocr runs batch `k`!).
           const pendingPages: number[] = []
           for (let page = first; page <= last; page++) {
             if (!done.has(page))
               pendingPages.push(page)
           }
 
-          let prefetchedPage = -1
-          let prefetchedPng: Promise<Uint8Array | null> | null = null
+          const renderBatch = (chunk: number[]) =>
+            Promise.all(chunk.map(async (p) => {
+              const textLayer = await extractTextLayer(localPdf, p)
+              if (textLayer)
+                return { page: p, textLayer, pngBytes: null as Uint8Array | null }
+              return { page: p, textLayer: null, pngBytes: await renderPageBytes(localPdf, p, dpi) }
+            }))
 
-          for (let pi = 0; pi < pendingPages.length; pi++) {
-            const page = pendingPages[pi]!
-            const nextPage = pi + 1 < pendingPages.length ? pendingPages[pi + 1]! : -1
+          let prefetched: ReturnType<typeof renderBatch> | null = null
 
-            const textLayer = await extractTextLayer(localPdf, page)
+          for (let offset = 0; offset < pendingPages.length; offset += batchSize) {
+            const chunk = pendingPages.slice(offset, offset + batchSize)
+            const nextChunk = pendingPages.slice(offset + batchSize, offset + 2 * batchSize)
 
-            let ocr = null
-            if (!textLayer) {
-              const pngBytes = (prefetchedPage === page && prefetchedPng)
-                ? await prefetchedPng
-                : await renderPageBytes(localPdf, page, dpi)
-              prefetchedPage = -1
-              prefetchedPng = null
+            const rendered = prefetched ? await prefetched : await renderBatch(chunk)
+            prefetched = nextChunk.length > 0 ? renderBatch(nextChunk) : null
 
-              // Kick off next page's rasterization asynchronously while zig-ocr recognizes this page!
-              if (nextPage > 0) {
-                prefetchedPage = nextPage
-                prefetchedPng = renderPageBytes(localPdf, nextPage, dpi)
+            // Collect all in-memory PNG pages that need OCR and run ONE parallel native batch call!
+            const ocrIndices: number[] = []
+            const ocrImages: Uint8Array[] = []
+            for (let i = 0; i < rendered.length; i++) {
+              const item = rendered[i]!
+              if (!item.textLayer && item.pngBytes) {
+                ocrIndices.push(i)
+                ocrImages.push(item.pngBytes)
+              }
+            }
+
+            const batchOcr = ocrImages.length > 0
+              ? await extractBatchWithOcrBytes(ocrImages, undefined, ocrOpts)
+              : []
+            const ocrByIndex = new Map<number, Awaited<ReturnType<typeof extractWithOcr>>>()
+            for (let k = 0; k < ocrIndices.length; k++)
+              ocrByIndex.set(ocrIndices[k]!, batchOcr[k] ?? null)
+
+            for (let i = 0; i < rendered.length; i++) {
+              const item = rendered[i]!
+              const page = item.page
+              let ocr = ocrByIndex.get(i) ?? null
+
+              // Fallback for renderers (e.g. Ghostscript) that cannot stream PNG to stdout.
+              if (!item.textLayer && !item.pngBytes && await renderPage(localPdf, page, pageImage, dpi))
+                ocr = await extractWithOcr(pageImage, undefined, ocrOpts)
+
+              const { result, status } = decide([item.textLayer, ocr])
+
+              // Upsert rather than insert: a stub from the sampler is filled in
+              // here instead of becoming a second row for the same frame.
+              const stub = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
+
+              const pageAttrs = {
+                nara_asset_id: asset.id,
+                page_number: page,
+                ocr_driver: result?.driver ?? null,
+                ocr_confidence: result?.confidence ?? null,
+                raw_text: result?.text ?? null,
+                script: result?.script ?? null,
+                card_count: 0,
+                extracted_at: new Date().toISOString(),
+                status,
               }
 
-              if (pngBytes)
-                ocr = await extractWithOcrBytes(pngBytes, undefined, ocrOpts)
-              else if (await renderPage(localPdf, page, pageImage, dpi))
-                ocr = await extractWithOcr(pageImage, undefined, ocrOpts)
+              if (stub)
+                await stub.update(pageAttrs)
+              else
+                await NaraPage.create(pageAttrs)
+
+              extractedThisPass++
+              pagesRead++
+              if (status === 'needs_review')
+                needsReview++
+              if (!result)
+                blank++
+
+              if (page % 100 === 0)
+                log.info(`  page ${page}/${last}`)
             }
-
-            const { result, status } = decide([textLayer, ocr])
-
-            // Upsert rather than insert: a stub from the sampler is filled in
-            // here instead of becoming a second row for the same frame.
-            const stub = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
-
-            const pageAttrs = {
-              nara_asset_id: asset.id,
-              page_number: page,
-              ocr_driver: result?.driver ?? null,
-              ocr_confidence: result?.confidence ?? null,
-              raw_text: result?.text ?? null,
-              script: result?.script ?? null,
-              card_count: 0,
-              extracted_at: new Date().toISOString(),
-              status,
-            }
-
-            if (stub)
-              await stub.update(pageAttrs)
-            else
-              await NaraPage.create(pageAttrs)
-
-            extractedThisPass++
-            pagesRead++
-            if (status === 'needs_review')
-              needsReview++
-            if (!result)
-              blank++
-
-            if (page % 100 === 0)
-              log.info(`  page ${page}/${last}`)
           }
 
           // `extracted` means every frame of the roll has been read across
