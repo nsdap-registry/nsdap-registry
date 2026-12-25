@@ -100,10 +100,10 @@ storage/cloud/
 # for the same reason.
 storage/framework/stx/
 
-# Handwriting-recognition venv and models. Kraken pulls torch, so this is
-# multiple GB of machine-specific binaries; it is provisioned by preStart on
-# the box and by `buddy nsdap:htr:setup` locally, never committed.
+# OCR & HTR language/handwriting model weights and training pairs
+# Provisioned by `buddy nsdap:ocr:setup --int8` / `buddy nsdap:htr:train`, never committed.
 storage/htr/
+storage/ocr/
 
 # The framework defaults: a link to node_modules/@stacksjs/defaults, made on
 # boot. `buddy publish:defaults` replaces it with a copy you commit instead.
