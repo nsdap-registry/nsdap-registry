@@ -14,7 +14,9 @@ import {
   pageCountViaPdfinfo,
   readFieldStrip,
   recognizePageWords,
+  recognizePageWordsBytes,
   renderPage,
+  renderPageBytes,
 } from '../Lib/nsdap-ocr'
 
 interface SampleOptions {
@@ -184,7 +186,8 @@ export default function (cli: CLI) {
       const available = await availableLanguages()
       if (!available.includes('deu')) {
         log.error(`Missing zig-ocr "deu" model in ${ocrModelDir()}.`)
-        log.info(`Download it with: bunx ocr models get deu deu_latf -o ${ocrModelDir()}`)
+        log.info('Download it with: buddy nsdap:ocr:setup --int8')
+        log.info(`(or manually: bunx ocr models get deu deu_latf -o ${ocrModelDir()})`)
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
@@ -265,16 +268,25 @@ export default function (cli: CLI) {
             continue
           }
 
-          const detectPng = join(scratch, `detect-${page}.png`)
+          const detectDpi = Number(options.dpi)
+          const memPng = await renderPageBytes(localPdf, page, detectDpi)
+          let result
+          let pngBytes = 0
 
-          if (!await renderPage(localPdf, page, detectPng, Number(options.dpi))) {
-            renderFailed++
-            continue
+          if (memPng) {
+            pngBytes = memPng.byteLength
+            result = await recognizePageWordsBytes(memPng, langs, '4')
           }
-
-          const result = await recognizePageWords(detectPng, langs, '4')
-          const pngBytes = Bun.file(detectPng).size
-          await rm(detectPng, { force: true })
+          else {
+            const detectPng = join(scratch, `detect-${page}.png`)
+            if (!await renderPage(localPdf, page, detectPng, detectDpi)) {
+              renderFailed++
+              continue
+            }
+            result = await recognizePageWords(detectPng, langs, '4')
+            pngBytes = Bun.file(detectPng).size
+            await rm(detectPng, { force: true })
+          }
 
           if (result.error) {
             log.error(`zig-ocr failed on page ${page} (-l ${langs})`)

@@ -11,11 +11,13 @@ import {
   decide,
   extractTextLayer,
   extractWithOcr,
+  extractWithOcrBytes,
   findRenderer,
   ocrModelDir,
   pageCountViaPdfinfo,
   rendererPath,
   renderPage,
+  renderPageBytes,
   REQUIRED_LANGUAGES,
 } from '../Lib/nsdap-ocr'
 
@@ -26,6 +28,8 @@ interface ExtractOptions {
   pages?: number
   start?: number
   dpi: number
+  threads: number
+  deskew: boolean
   retry: boolean
 }
 
@@ -50,6 +54,8 @@ export default function (cli: CLI) {
     .option('--pages <n>', 'Only read N pages of each roll (for a bounded trial)')
     .option('--start <n>', 'First page to read. Roll leaders occupy the first frames.', { default: 1 })
     .option('--dpi <n>', 'Rasterization DPI for OCR', { default: 300 })
+    .option('--threads <n>', 'Worker threads per page for multi-line OCR (0 = auto)', { default: 0 })
+    .option('--deskew', 'Automatically deskew microfilm frames before segmentation', { default: false })
     .option('--retry', 'Also retry assets that previously failed', { default: false })
     .example('buddy nsdap:extract --limit 1 --start 400 --pages 25')
     .example('buddy nsdap:extract --collection MFKL')
@@ -73,7 +79,8 @@ export default function (cli: CLI) {
           log.info(`  ${lang}  ${REQUIRED_LANGUAGES[lang]}`)
 
         log.info('')
-        log.info(`Download them with: bunx ocr models get deu deu_latf -o ${ocrModelDir()}`)
+        log.info('Download them with: buddy nsdap:ocr:setup --int8')
+        log.info(`(or manually: bunx ocr models get deu deu_latf -o ${ocrModelDir()})`)
         log.info(`Currently available: ${languages.join(', ') || 'none'}`)
         await log.flush()
         process.exit(ExitCode.FatalError)
@@ -172,6 +179,11 @@ export default function (cli: CLI) {
 
           let extractedThisPass = 0
 
+          const ocrOpts = {
+            threads: Math.max(0, Number(options.threads) || 0),
+            autoDeskew: Boolean(options.deskew),
+          }
+
           for (let page = first; page <= last; page++) {
             if (done.has(page))
               continue
@@ -179,8 +191,13 @@ export default function (cli: CLI) {
             const textLayer = await extractTextLayer(localPdf, page)
 
             let ocr = null
-            if (!textLayer && await renderPage(localPdf, page, pageImage, dpi))
-              ocr = await extractWithOcr(pageImage)
+            if (!textLayer) {
+              const pngBytes = await renderPageBytes(localPdf, page, dpi)
+              if (pngBytes)
+                ocr = await extractWithOcrBytes(pngBytes, undefined, ocrOpts)
+              else if (await renderPage(localPdf, page, pageImage, dpi))
+                ocr = await extractWithOcr(pageImage, undefined, ocrOpts)
+            }
 
             const { result, status } = decide([textLayer, ocr])
 

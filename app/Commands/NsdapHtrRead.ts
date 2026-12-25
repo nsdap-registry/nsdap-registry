@@ -2,7 +2,9 @@ import type { CLI } from '@stacksjs/types'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
+import { OcrLexicon } from 'zig-ocr'
 import {
+  buildFamilyLexicon,
   cropDir,
   htrModel,
   readBatchWithZigOcr,
@@ -14,6 +16,9 @@ interface ReadOptions {
   all: boolean
   batchSize: number
   beamWidth: number
+  lexicon?: string
+  useConfirmedLexicon: boolean
+  lexiconWeight: number
   noPreprocess: boolean
 }
 
@@ -29,8 +34,12 @@ export default function (cli: CLI) {
     .option('--all', 'Also re-read crops that already carry a guess', { default: false })
     .option('--batch-size <n>', 'Crops per progress chunk', { default: 100 })
     .option('--beam-width <n>', 'CTC prefix beam search width (1 = greedy)', { default: 5 })
+    .option('--lexicon <path>', 'Optional word list or TSV (word\\tcount) for CTC lexicon shallow fusion')
+    .option('--use-confirmed-lexicon', 'Build a resident frequency-weighted lexicon from confirmed family transcriptions', { default: false })
+    .option('--lexicon-weight <n>', 'Lexicon shallow-fusion weight', { default: 0.35 })
     .option('--no-preprocess', 'Read raw crops without single-line preprocessing', { default: false })
     .example('buddy nsdap:htr:read --limit 500')
+    .example('buddy nsdap:htr:read --limit 500 --use-confirmed-lexicon')
     .action(async (options: ReadOptions) => {
       const model = htrModel()
 
@@ -79,35 +88,61 @@ export default function (cli: CLI) {
 
       const chunkSize = Math.max(1, Math.min(Number(options.batchSize) || 100, 500))
       const beamWidth = Math.max(1, Number(options.beamWidth) || 5)
+      const lexiconWeight = Number.isFinite(Number(options.lexiconWeight)) ? Number(options.lexiconWeight) : 0.35
 
-      for (let i = 0; i < queue.length; i += chunkSize) {
-        const chunk = queue.slice(i, i + chunkSize)
-        const batchResults = await readBatchWithZigOcr(
-          chunk.map((item, idx) => ({ id: idx, path: item.path, field: item.field })),
-          { model, preprocess: !options.noPreprocess, beamWidth },
-        )
-
-        for (let idx = 0; idx < chunk.length; idx++) {
-          const item = chunk[idx]!
-          const res = batchResults[idx]
-
-          if (res?.reason === 'sliver') {
-            slivers++
-            continue
-          }
-
-          const text = res?.text?.trim() ?? ''
-          if (!text) {
-            empty++
-            continue
-          }
-
-          await item.row.update({ machine_guess: text })
-          read++
+      let lexicon: OcrLexicon | undefined
+      if (options.lexicon) {
+        lexicon = OcrLexicon.load(options.lexicon)
+        log.info(`lexicon: ${options.lexicon} (weight=${lexiconWeight})`)
+      }
+      else if (options.useConfirmedLexicon) {
+        let confirmedQuery = HtrSample.where('status', 'done')
+        if (options.field)
+          confirmedQuery = confirmedQuery.where('field', options.field)
+        const confirmed = await confirmedQuery.get()
+        const confirmedList = Array.isArray(confirmed) ? confirmed : [confirmed].filter(Boolean)
+        const transcriptions = confirmedList
+          .map((row: any) => String(row.transcription ?? '').trim())
+          .filter(Boolean)
+        if (transcriptions.length > 0) {
+          lexicon = buildFamilyLexicon(transcriptions)
+          log.info(`lexicon: built from ${transcriptions.length} confirmed transcription(s) (weight=${lexiconWeight})`)
         }
+      }
 
-        if (read > 0)
-          log.info(`  progress: ${Math.min(i + chunk.length, queue.length)}/${queue.length} (${read} read)`)
+      try {
+        for (let i = 0; i < queue.length; i += chunkSize) {
+          const chunk = queue.slice(i, i + chunkSize)
+          const batchResults = await readBatchWithZigOcr(
+            chunk.map((item, idx) => ({ id: idx, path: item.path, field: item.field })),
+            { model, preprocess: !options.noPreprocess, beamWidth, lexicon, lexiconWeight },
+          )
+
+          for (let idx = 0; idx < chunk.length; idx++) {
+            const item = chunk[idx]!
+            const res = batchResults[idx]
+
+            if (res?.reason === 'sliver') {
+              slivers++
+              continue
+            }
+
+            const text = res?.text?.trim() ?? ''
+            if (!text) {
+              empty++
+              continue
+            }
+
+            await item.row.update({ machine_guess: text })
+            read++
+          }
+
+          if (read > 0)
+            log.info(`  progress: ${Math.min(i + chunk.length, queue.length)}/${queue.length} (${read} read)`)
+        }
+      }
+      finally {
+        lexicon?.close()
       }
 
       log.info('')
