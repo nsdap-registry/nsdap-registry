@@ -73,4 +73,16 @@ describe('splitGermanName & normalizeMembershipNumber', () => {
     expect(normalized.birth_place).toBe('Gratwein')
     expect(normalized.nara_source).toBe('NARA Zentralkartei')
   })
+
+  test('accepts surname-only records with empty given_name while rejecting missing surname', () => {
+    const surnameOnly = normalizeNsdapRecord({
+      membership_number: '8800856',
+      surname: 'Ackermann',
+      given_name: '',
+    })
+    expect(surnameOnly.membership_number).toBe(8800856)
+    expect(surnameOnly.surname).toBe('Ackermann')
+    expect(surnameOnly.given_name).toBe('')
+    expect(() => normalizeNsdapRecord({ membership_number: '8800856', surname: '', given_name: 'Erich' })).toThrow()
+  })
 })

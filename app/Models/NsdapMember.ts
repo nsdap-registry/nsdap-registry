@@ -72,7 +72,7 @@ export default defineModel({
     given_name: {
       order: 3,
       fillable: true,
-      validation: { rule: schema.string().required().max(120) },
+      validation: { rule: schema.string().max(120) },
     },
 
     profession: {

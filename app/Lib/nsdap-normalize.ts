@@ -250,8 +250,8 @@ export function normalizeNsdapRecord(raw: RawNsdapRecord): NormalizedNsdapMember
     given_name = given_name || split.given_name
   }
 
-  if (!surname || !given_name)
-    throw new Error('Record requires surname and given_name (or name)')
+  if (!surname)
+    throw new Error('Record requires surname (or name)')
 
   const membership_number = normalizeMembershipNumber(raw.membership_number)
 
