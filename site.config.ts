@@ -1,13 +1,17 @@
+import process from 'node:process'
 import { defineSiteConfig } from '@stacksjs/stx'
 
+const rawSiteUrl = (process.env.STX_SITE_URL || process.env.APP_URL || 'https://nsdap.stacksjs.com').trim()
+const siteUrl = /^https?:\/\//i.test(rawSiteUrl) ? rawSiteUrl.replace(/\/+$/, '') : `https://${rawSiteUrl.replace(/\/+$/, '')}`
+
 /**
- * STX dev-server i18n — locale-prefixed routes (`/en/search`) and the
- * `#lang-picker` SPA switcher. Server-side `t()` in `.stx` files uses the
- * same `locales/*.yml` files via `@stacksjs/i18n`.
+ * STX site configuration — locale-prefixed routes (`/en/search`), canonical
+ * SEO URLs, and the `#lang-picker` SPA switcher. Server-side `t()` in `.stx`
+ * files uses the same `locales/*.yml` files via `@stacksjs/i18n`.
  */
 export default defineSiteConfig({
   name: 'NSDAP Registry',
-  url: 'https://nsdap-registry.localhost',
+  url: siteUrl,
   router: {
     interceptAllLinks: true,
     container: 'main',
