@@ -112,7 +112,36 @@ describe('parseCard', () => {
     expect(merged!.given_name).toBe('Hermann')
     expect(merged!.membership_number).toBe('2746351')
     expect(merged!.remarks).toBe('geb. Müller')
-    expect(merged!.parse_confidence).toBeGreaterThanOrEqual(40)
+    expect(merged!.parse_confidence).toBeGreaterThanOrEqual(70)
+  })
+
+  it('truncates trailing form labels on merged single-line OCR fields', () => {
+    const line = [
+      'Name: Alschner',
+      'Geb.-Datum: 12.12.1900 Geb.-Ort: Stettin Nr.: 9367829 Aufn.: 1.5.1937',
+      'Ortsgr.: Stettin Monatsmeldg. Gau Pommern',
+    ].join('\n')
+    const parsed = parseCard(line, 81, 'MFKL')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.birth_place).toBe('Stettin')
+    expect(parsed!.local_group).toBe('Stettin')
+  })
+
+  it('rejects horizontal-rule OCR hallucinations and invalid membership numbers', () => {
+    expect(parseCard('Name: Snnnanmmunsannannossnorenaeane\nNr.: 349412', 78)).toBeNull()
+    expect(parseCard('Name: Arnmurnmn\nNr.: 1148652', 75)).toBeNull()
+    expect(parseCard('Name: Kalander Rudolf\nNr.: 00020000000', 85)).toBeNull()
+    expect(parseCard('Name: Kalander Rudolf\nNr.: 175891043', 85)).toBeNull()
+  })
+
+  it('falls back to MFKL labels on interleaved cards inside MFOK rolls', () => {
+    const interleaved = 'Name: ab43 Elfriede\nWohnung: Veckenstedt\nOrtsgr.: Veckenstedt Gau: Magdeburg\nGeb.-Datum: 12.4.1902\nNr.: 9240127'
+    const parsed = parseCardWithHtr(interleaved, 72, { name: 'Abel Elfriede' }, 'MFOK')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.surname).toBe('Abel')
+    expect(parsed!.given_name).toBe('Elfriede')
+    expect(parsed!.membership_number).toBe('9240127')
+    expect(parsed!.parse_confidence).toBeGreaterThanOrEqual(70)
   })
 })
 
@@ -125,6 +154,16 @@ describe('splitCards', () => {
     expect(cards.length).toBe(2)
     expect(parseCard(cards[0], 90)?.surname).toBe('Gorsler')
     expect(parseCard(cards[1], 90)?.surname).toBe('Hoffmann')
+  })
+
+  it('keeps a single MFKL card with both Name: and Mitgl.-Nr.: whole', () => {
+    const single = 'Name: Abbrecher Anna\nWohnung: Kumrowitz\nGeb.-Datum: 6.5.88 Geb.-Ort: Kumrowitz\nMitgl.-Nr.: 6061532 Aufnahme beantragt am: 23.9.39'
+    expect(splitCards(single)).toHaveLength(1)
+  })
+
+  it('keeps two merged OCR passes of the same card whole', () => {
+    const mergedPasses = 'Name: Ahrendt\nNr.: 5232662 Geb.-Ort: Stettin\nName: Ahrendt\nMitgl.-Nr.: 5232662'
+    expect(splitCards(mergedPasses)).toHaveLength(1)
   })
 
   it('leaves a single card whole', () => {

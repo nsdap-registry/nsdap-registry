@@ -103,12 +103,29 @@ export interface ParsedCard extends RawNsdapRecord {
   parse_confidence: number
 }
 
+/** Trailing form labels that bleed into field values on single-line merged OCR passes. */
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|monatsmeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|wohnung|ortsgr\.?|gau\b|beruf|vorname|zuname|eingetr|ausgetr|lt\.?\s*rl\.?)))/i
+
 function clean(value: string | undefined): string | undefined {
   if (!value)
     return undefined
 
-  const trimmed = value.replace(/\s+/g, ' ').trim().replace(/[.,;:]+$/, '')
-  return trimmed || undefined
+  const truncated = value.split(FIELD_STOP)[0] ?? value
+  const trimmed = truncated.replace(/\s+/g, ' ').trim().replace(/^[\s.,;:„"'-]+|[\s.,;:„"'-]+$/g, '')
+  if (trimmed.length < 2 || !/[A-Za-zÄÖÜäöüß0-9]/.test(trimmed))
+    return undefined
+  return trimmed
+}
+
+function cleanPlace(value: string | undefined): string | undefined {
+  const cleaned = clean(value)
+  if (!cleaned)
+    return undefined
+  // Reject obvious OCR noise like "P + it Rt" or single-letter stubs.
+  const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
+  if (letters < 3 || letters / cleaned.length < 0.6)
+    return undefined
+  return cleaned
 }
 
 function digits(value: string | undefined): string | undefined {
@@ -116,7 +133,11 @@ function digits(value: string | undefined): string | undefined {
     return undefined
 
   const only = value.replace(/\D/g, '')
-  return only.length >= 4 ? only : undefined
+  // Real NSDAP membership numbers ran from 1 up to ~10.2 million (max 8 digits)
+  // and never begin with zero; 9+ digit strings or leading zeros are OCR merges.
+  if (only.length < 4 || only.length > 8 || only.startsWith('0'))
+    return undefined
+  return only
 }
 
 /**
@@ -140,7 +161,7 @@ function digits(value: string | undefined): string | undefined {
  * particle. Anything carrying form vocabulary, digits, or more than two
  * tokens is the form bleeding into the value.
  */
-const FORM_WORDS = /\b(wohnung|ortsgr|gau|beruf|geboren|geb|ort|eingetr|ausgetr|mitgl|name|zuname|verhe|ledig|aufn|nr)\b/i
+const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geb|ort|eingetr|ausgetr|mitgl|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|nr)\b/i
 
 function looksLikeName(value: string): boolean {
   const v = value.trim()
@@ -161,6 +182,15 @@ function looksLikeName(value: string): boolean {
     const cleanTok = tok.replace(/[.]+$/, '')
     if (/^(?:von|van|zu|de|v)$/i.test(cleanTok))
       return true
+    if (cleanTok.length > 26)
+      return false
+    // Reject horizontal-rule OCR hallucinations ("Snnnanmmunsann...", "Arnmurnmn")
+    // composed almost entirely of stroke letters n/m/u/r or lacking vowels.
+    if (cleanTok.length >= 8) {
+      const strokeLetters = (cleanTok.match(/[nmur]/gi) ?? []).length
+      if (strokeLetters / cleanTok.length >= 0.65)
+        return false
+    }
     return /^[A-ZÄÖÜ][a-zäöüßéèê][A-Za-zÄÖÜäöüßéèê-]+$/.test(cleanTok)
   })
 }
@@ -226,6 +256,38 @@ export function detectProfile(text: string): CardProfile {
   return score('MFOK') > score('MFKL') ? 'MFOK' : 'MFKL'
 }
 
+function matchWithFallback(text: string, primary: CardProfile, getter: (set: LabelSet) => RegExp | undefined): string | undefined {
+  const primaryRe = getter(PROFILES[primary])
+  const hit = primaryRe ? text.match(primaryRe)?.[1] : undefined
+  if (hit)
+    return hit
+  const alt: CardProfile = primary === 'MFOK' ? 'MFKL' : 'MFOK'
+  const altRe = getter(PROFILES[alt])
+  return altRe ? text.match(altRe)?.[1] : undefined
+}
+
+function scoreCardConfidence(
+  ocrConfidence: number,
+  supportingFieldCount: number,
+  options: { htrName?: boolean, htrMembership?: boolean } = {},
+): number {
+  if (options.htrName && options.htrMembership)
+    return Math.min(98, Math.max(ocrConfidence, 92))
+  if (options.htrName) {
+    // Human-confirmed HTR name plus a printed membership number read from the
+    // frame: scale from 70% baseline up to 100% as supporting fields confirm
+    // the card (3+ supporting fields reaches full base confidence).
+    const base = Math.max(ocrConfidence, 92)
+    const completeness = 0.70 + 0.30 * (Math.min(supportingFieldCount, 3) / 3)
+    return Math.round(base * completeness)
+  }
+  // Pure OCR: require both legible OCR and supporting fields beyond bare
+  // surname + number (4 supporting fields reaches full OCR confidence; sparse
+  // 2-field matches drop to ~55-66% so weak OCR stays below REVIEW_THRESHOLD).
+  const completeness = 0.55 + 0.45 * (Math.min(supportingFieldCount, 4) / 4)
+  return Math.round(ocrConfidence * completeness)
+}
+
 /**
  * Parse one card. Returns null when there is not enough to identify a person.
  *
@@ -237,11 +299,11 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     return null
 
   const text = rawText.replace(/\u00A0/g, ' ')
-  const labels = PROFILES[profile ?? detectProfile(text)]
+  const primary = profile ?? detectProfile(text)
 
-  const nameRaw = labels.name ? text.match(labels.name)?.[1] : undefined
+  const nameRaw = matchWithFallback(text, primary, set => set.name)
   const { surname, given_name } = nameRaw ? splitName(nameRaw) : {}
-  const membership_number = digits(text.match(labels.membership)?.[1])
+  const membership_number = digits(matchWithFallback(text, primary, set => set.membership))
 
   // A membership number with an unreadable name is not a record about anyone.
   // Refusing here keeps the page and its raw text for a later, better pass.
@@ -249,22 +311,18 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     return null
 
   const fields = {
-    profession: clean(text.match(labels.profession)?.[1]),
-    birth_date: clean(text.match(labels.birth)?.[1]),
-    birth_place: clean(text.match(labels.birthPlace)?.[1]),
-    admission_date: clean(text.match(labels.admission)?.[1]),
-    application_date: clean(text.match(labels.application)?.[1]),
-    local_group: clean(text.match(labels.localGroup)?.[1]),
-    residence: clean(text.match(labels.residence)?.[1]),
+    profession: clean(matchWithFallback(text, primary, set => set.profession)),
+    birth_date: clean(matchWithFallback(text, primary, set => set.birth)),
+    birth_place: cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
+    admission_date: clean(matchWithFallback(text, primary, set => set.admission)),
+    application_date: clean(matchWithFallback(text, primary, set => set.application)),
+    local_group: cleanPlace(matchWithFallback(text, primary, set => set.localGroup)),
+    residence: clean(matchWithFallback(text, primary, set => set.residence)),
   }
 
-  // Confidence is the OCR's view of legibility scaled by how much of the form
-  // was actually recovered. A crisp scan of a card where only two fields
-  // parsed is not a high-confidence record, and the page score alone would
-  // claim it was.
-  const optional = Object.values(fields).filter(Boolean).length
-  const completeness = (2 + optional) / (2 + Object.keys(fields).length)
-  const parse_confidence = Math.round(ocrConfidence * completeness)
+  const validGivenName = given_name && looksLikeName(given_name) ? given_name : ''
+  const supporting = (validGivenName ? 1 : 0) + Object.values(fields).filter(Boolean).length
+  const parse_confidence = scoreCardConfidence(ocrConfidence, supporting)
 
   return {
     membership_number,
@@ -272,7 +330,7 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     // A given name that does not read as one is dropped rather than stored:
     // the surname and number are what identify the record, and a field of
     // form vocabulary is worse than an empty one.
-    given_name: given_name && looksLikeName(given_name) ? given_name : '',
+    given_name: validGivenName,
     ...fields,
     nara_source: 'NARA RG 242, series 12044361',
     parse_confidence,
@@ -308,26 +366,26 @@ export function parseCardWithHtr(
     return parseCard(rawText, ocrConfidence, profile)
 
   const text = (rawText || '').replace(/\u00A0/g, ' ')
-  const labels = PROFILES[profile ?? detectProfile(text)]
+  const primary = profile ?? detectProfile(text)
 
   const htrName = htr.name ? cleanHtrNameReading(htr.name) : ''
-  const nameRaw = htrName || (labels.name ? text.match(labels.name)?.[1] : undefined)
+  const nameRaw = htrName || matchWithFallback(text, primary, set => set.name)
   const { surname, given_name } = nameRaw ? splitName(nameRaw) : {}
 
   const htrMembership = htr.membership ? digits(htr.membership) : undefined
-  const membership_number = htrMembership || digits(text.match(labels.membership)?.[1])
+  const membership_number = htrMembership || digits(matchWithFallback(text, primary, set => set.membership))
 
   if (!surname || !membership_number || !looksLikeName(surname))
     return null
 
   const fields = {
-    profession: clean(htr.profession) || clean(text.match(labels.profession)?.[1]),
-    birth_date: clean(text.match(labels.birth)?.[1]),
-    birth_place: clean(htr.birth_place) || clean(text.match(labels.birthPlace)?.[1]),
-    admission_date: clean(text.match(labels.admission)?.[1]),
-    application_date: clean(text.match(labels.application)?.[1]),
-    local_group: clean(text.match(labels.localGroup)?.[1]),
-    residence: clean(text.match(labels.residence)?.[1]),
+    profession: clean(htr.profession) || clean(matchWithFallback(text, primary, set => set.profession)),
+    birth_date: clean(matchWithFallback(text, primary, set => set.birth)),
+    birth_place: cleanPlace(htr.birth_place) || cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
+    admission_date: clean(matchWithFallback(text, primary, set => set.admission)),
+    application_date: clean(matchWithFallback(text, primary, set => set.application)),
+    local_group: cleanPlace(matchWithFallback(text, primary, set => set.localGroup)),
+    residence: clean(matchWithFallback(text, primary, set => set.residence)),
   }
 
   const remarksParts: string[] = []
@@ -336,17 +394,17 @@ export function parseCardWithHtr(
   if (htr.verehelichte?.trim())
     remarksParts.push(`verh. ${htr.verehelichte.trim()}`)
 
-  const optional = Object.values(fields).filter(Boolean).length
-  const completeness = (2 + optional) / (2 + Object.keys(fields).length)
-  // Human-confirmed HTR fields carry higher reliability than raw Tesseract OCR
-  // on cursive frames, while still reflecting overall card completeness.
-  const effectiveBase = htrName ? Math.max(ocrConfidence, 90) : ocrConfidence
-  const parse_confidence = Math.round(effectiveBase * completeness)
+  const validGivenName = given_name && looksLikeName(given_name) ? given_name : ''
+  const supporting = (validGivenName ? 1 : 0) + Object.values(fields).filter(Boolean).length
+  const parse_confidence = scoreCardConfidence(ocrConfidence, supporting, {
+    htrName: Boolean(htrName),
+    htrMembership: Boolean(htrMembership),
+  })
 
   return {
     membership_number,
     surname,
-    given_name: given_name && looksLikeName(given_name) ? given_name : '',
+    given_name: validGivenName,
     ...fields,
     ...(remarksParts.length > 0 ? { remarks: remarksParts.join('; ') } : {}),
     nara_source: 'NARA RG 242, series 12044361',
@@ -357,18 +415,34 @@ export function parseCardWithHtr(
 /**
  * Cards per page.
  *
- * A frame usually holds one card but sometimes two, split where a new card's
- * membership-number label starts. Splitting on that rather than on whitespace
- * keeps a two-card frame from merging into one person with fields from both.
+ * A frame usually holds one card (sometimes represented by two merged OCR
+ * passes of that same card) and occasionally two distinct cards. Only split
+ * when a repeated card header separates chunks carrying distinct membership
+ * numbers; otherwise keep the frame whole so `Name:` at the top and
+ * `Mitgl.-Nr.:` at the bottom of a single MFKL card are never severed.
  */
 export function splitCards(rawText: string): string[] {
   if (!rawText)
     return []
 
-  // Split where a new card's identifying label begins: `Mitglieds Nr.` on the
-  // Ortsgruppenkartei form, `Name:` on the Zentralkartei one.
-  const boundary = /(?=(?:mitgl(?:ieds)?[.\s-]*(?:nr|no))|(?:^|\n)\s*[MN][ao]me\s*[.:])/i
-  const parts = rawText.split(boundary).filter(p => p.trim().length > 20)
+  const extractNumber = (chunk: string): string | undefined =>
+    digits(matchWithFallback(chunk, detectProfile(chunk), set => set.membership))
 
-  return parts.length > 0 ? parts : [rawText]
+  for (const boundary of [
+    /(?=mitgl(?:ieds)?[.\s-]*(?:nr|no))/i,
+    /(?=(?:^|\n)\s*[MN][ao]me\s*[.:])/i,
+  ]) {
+    const parts = rawText.split(boundary).filter(p => p.trim().length > 20)
+    if (parts.length < 2)
+      continue
+    const numbers = parts.map(extractNumber).filter(Boolean)
+    const uniqueNumbers = new Set(numbers)
+    // Only treat as a multi-card frame when at least two chunks carry distinct
+    // membership numbers (rules out two OCR passes of the same single card and
+    // rules out splitting an MFKL card between its Name: and Mitgl.-Nr.: lines).
+    if (uniqueNumbers.size >= 2)
+      return parts
+  }
+
+  return [rawText]
 }
