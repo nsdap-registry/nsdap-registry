@@ -3,15 +3,18 @@ import app from './app'
 
 /**
  * STX Configuration for Stacks
- * Note: Dashboard mode overrides these settings via serve() options
+ *
+ * `defaultViews: false` disables unused framework scaffold views (login,
+ * pricing, subscribe, etc.) so this public archival registry only mounts and
+ * warms its own views under `resources/views/`.
  */
 export default {
   root: 'resources',
   pagesDir: 'views',
   componentsDir: 'components',
   layoutsDir: 'views/layouts',
-  partialsDir: 'partials',
   stateDir: 'storage/framework/stx',
+  defaultViews: false,
   strict: true,
   inlineGeneratedCssBytes: 200_000,
   lazyIslandRuntime: true,

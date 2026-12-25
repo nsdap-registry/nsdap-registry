@@ -1,7 +1,6 @@
 import { Action } from '@stacksjs/actions'
-import { db } from '@stacksjs/database'
 import { response } from '@stacksjs/router'
-import { searchEngineHealth } from '../../Lib/nsdap-search'
+import { getReadDatabase, searchEngineHealth } from '../../Lib/nsdap-search'
 
 export default new Action({
   name: 'ReadyzAction',
@@ -9,12 +8,14 @@ export default new Action({
   method: 'GET',
 
   async handle() {
-    const checks: Record<string, string> = {}
+    const started = performance.now()
+    const checks: Record<string, string | number> = {}
     let ok = true
 
     try {
-      await db.selectFrom('nsdap_members').select(['id']).limit(1).execute()
+      const row = getReadDatabase().query<{ total: number }, []>('SELECT COUNT(*) AS total FROM nsdap_members').get()
       checks.db = 'ok'
+      checks.members = Number(row?.total ?? 0)
     }
     catch (err) {
       ok = false
@@ -36,6 +37,13 @@ export default new Action({
       ok = false
     }
 
-    return response.json({ status: ok ? 'ok' : 'degraded', ...checks }, ok ? 200 : 503)
+    checks.latency_ms = Number((performance.now() - started).toFixed(1))
+
+    return response.json({ status: ok ? 'ok' : 'degraded', ...checks }, {
+      status: ok ? 200 : 503,
+      headers: {
+        'Cache-Control': 'no-store',
+      },
+    })
   },
 })

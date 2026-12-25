@@ -1,7 +1,7 @@
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
 import { schema } from '@stacksjs/validation'
-import { upsertMembersInSearchHQ } from '../../Lib/nsdap-search'
+import { clearSearchCache, upsertMembersInSearchHQ } from '../../Lib/nsdap-search'
 
 const DISPUTABLE_FIELDS = new Set([
   'record',
@@ -58,12 +58,21 @@ export default new Action({
     const uuid = String(request.get('member') ?? '').trim()
     const rawField = String(request.get('field') ?? 'record').trim() || 'record'
     const contactEmail = String(request.get('contact_email') ?? '').trim()
+    const accept = String(request.headers?.get?.('accept') ?? '')
+    const isHtmlForm = accept.includes('text/html') && !accept.includes('application/json')
+    const localePrefix = String(request.get('locale') ?? '') === 'en' ? '/en' : ''
 
-    if (!DISPUTABLE_FIELDS.has(rawField))
+    if (!DISPUTABLE_FIELDS.has(rawField)) {
+      if (isHtmlForm && uuid)
+        return response.redirect(`${localePrefix}/disputes/new?member=${encodeURIComponent(uuid)}&error=field`)
       return response.json({ error: 'Unknown record field.' }, 422)
+    }
 
-    if (contactEmail && !SIMPLE_EMAIL.test(contactEmail))
+    if (contactEmail && !SIMPLE_EMAIL.test(contactEmail)) {
+      if (isHtmlForm && uuid)
+        return response.redirect(`${localePrefix}/disputes/new?member=${encodeURIComponent(uuid)}&error=email`)
       return response.json({ error: 'Please provide a valid email address or leave it blank.' }, 422)
+    }
 
     const member = await NsdapMember.where('uuid', uuid).first()
 
@@ -86,14 +95,12 @@ export default new Action({
       const plain = typeof (member as any).toJSON === 'function' ? (member as any).toJSON() : { ...member }
       await upsertMembersInSearchHQ([{ ...plain, review_status: 'disputed' }])
     }
-
-    const accept = String(request.headers?.get?.('accept') ?? '')
-    const isHtmlForm = accept.includes('text/html') && !accept.includes('application/json')
-
-    if (isHtmlForm) {
-      const locale = String(request.get('locale') ?? '') === 'en' ? '/en' : ''
-      return response.redirect(`${locale}/members/${member.id}?dispute=recorded`)
+    else {
+      clearSearchCache()
     }
+
+    if (isHtmlForm)
+      return response.redirect(`${localePrefix}/members/${member.id}?dispute=recorded`)
 
     return response.json({
       id: dispute.uuid,
