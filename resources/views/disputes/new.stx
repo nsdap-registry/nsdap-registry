@@ -35,19 +35,23 @@ const backLabel = t('registry.dispute.back')
 const missing = t('registry.dispute.missing')
 const privacy = t('registry.dispute.privacy')
 
+const displayName = member
+  ? (member.given_name ? `${member.surname}, ${member.given_name}` : member.surname)
+  : ''
+
 /** The fields a reader can contest, matching what the record page displays. */
 const fields = [
-  'record',
-  'surname',
-  'given_name',
-  'profession',
-  'birth_date',
-  'birth_place',
-  'admission_date',
-  'application_date',
-  'residence',
-  'local_group',
-  'remarks',
+  { value: 'record', label: t('registry.dispute.field_record') },
+  { value: 'surname', label: t('registry.search.surname') },
+  { value: 'given_name', label: t('registry.search.given_name') },
+  { value: 'profession', label: t('registry.member.profession') },
+  { value: 'birth_date', label: t('registry.member.birth_date') },
+  { value: 'birth_place', label: t('registry.member.birth_place') },
+  { value: 'admission_date', label: t('registry.member.admission') },
+  { value: 'application_date', label: t('registry.member.application') },
+  { value: 'residence', label: t('registry.member.residence') },
+  { value: 'local_group', label: t('registry.member.local_group') },
+  { value: 'remarks', label: t('registry.member.remarks') },
 ]
 </script>
 
@@ -59,6 +63,10 @@ const fields = [
 
 @section('description')
   {{ pageDescription }}
+@endsection
+
+@section('head')
+  <meta name="robots" content="noindex, nofollow">
 @endsection
 
 @section('content')
@@ -80,7 +88,7 @@ const fields = [
 
       <p class="mt-5 px-4 py-3 text-sm text-stone-700 bg-stone-900/[0.03] border-l-[3px] border-stone-900/20">
         {{ aboutRecord }}
-        <strong class="font-semibold">{{ member.surname }}, {{ member.given_name }}</strong>
+        <strong class="font-semibold">{{ displayName }}</strong>
         <span class="font-mono text-stone-500">· {{ member.membership_number }}</span>
       </p>
 
@@ -96,7 +104,7 @@ const fields = [
             name="field"
           >
             @foreach(fields as f)
-              <option value="{{ f }}">{{ f }}</option>
+              <option value="{{ f.value }}">{{ f.label }}</option>
             @endforeach
           </select>
           <span class="text-[0.78rem] text-stone-600">{{ fieldHelp }}</span>

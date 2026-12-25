@@ -50,12 +50,13 @@ const authenticated = Boolean(session)
 
 let sample = null
 let total = 0
+let clampedIndex = 0
 let sourceRef = ''
 
 if (authenticated) {
   try {
     total = await HtrSample.count()
-    const clampedIndex = total > 0 ? Math.min(index, total - 1) : 0
+    clampedIndex = total > 0 ? Math.min(index, total - 1) : 0
     const rows = await HtrSample.orderBy('id', 'asc').limit(1).offset(clampedIndex).get()
     sample = toAttrs(Array.isArray(rows) ? rows[0] : rows)
 
@@ -83,11 +84,11 @@ const currentText = sample?.transcription ?? machineGuess ?? ''
 const cropSrc = sample?.crop_key ? cropUrl(String(sample.crop_key)) : ''
 
 const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() || ''
-const positionText = `${Math.min(index + 1, total)} / ${total}`
+const positionText = `${total > 0 ? clampedIndex + 1 : 0} / ${total}`
 const noteLabel = t('registry.notes.title')
 const noteHref = `${localePrefix}/notes?about=${encodeURIComponent(String(sample?.crop_key ?? ''))}`
-const prevHref = `${localePrefix}/review?i=${Math.max(0, index - 1)}`
-const nextHref = `${localePrefix}/review?i=${index + 1 < total ? index + 1 : index}`
+const prevHref = `${localePrefix}/review?i=${Math.max(0, clampedIndex - 1)}`
+const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedIndex + 1 : clampedIndex}`
 </script>
 
 @extends('layouts/registry')
@@ -98,6 +99,10 @@ const nextHref = `${localePrefix}/review?i=${index + 1 < total ? index + 1 : ind
 
 @section('description')
   {{ pageDescription }}
+@endsection
+
+@section('head')
+  <meta name="robots" content="noindex, nofollow">
 @endsection
 
 @section('content')
@@ -186,7 +191,7 @@ const nextHref = `${localePrefix}/review?i=${index + 1 < total ? index + 1 : ind
 
         <form class="grid gap-2 mt-5" method="post" action="/review/save">
           <input type="hidden" name="save" value="{{ sampleId }}">
-          <input type="hidden" name="i" value="{{ index }}">
+          <input type="hidden" name="i" value="{{ clampedIndex }}">
           <input type="hidden" name="locale" value="{{ locale }}">
           <label class="font-semibold text-sm text-stone-900" for="text">{{ yoursLabel }}</label>
           <input

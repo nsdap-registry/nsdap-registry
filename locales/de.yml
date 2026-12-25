@@ -120,7 +120,8 @@ registry:
     lead: Die Einträge hier sind maschinelle Lesungen fotografierter Karteikarten. Eine Lesung kann falsch sein, wo die Karte es nicht ist. Schildern Sie, was nicht stimmt, und es wird am Scan überprüft.
     about_record: Diese Meldung betrifft
     field: Welcher Teil stimmt nicht
-    field_help: Feld auswählen, oder auf record stehen lassen, wenn der ganze Eintrag falsch ist.
+    field_record: Gesamter Eintrag
+    field_help: Feld auswählen, oder auf Gesamter Eintrag stehen lassen, wenn der ganze Eintrag falsch ist.
     claimed: Was auf der Karte tatsächlich steht
     claimed_help: Optional. Leer lassen, wenn Sie sich nicht sicher sind.
     message: Was ist falsch

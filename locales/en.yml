@@ -120,7 +120,8 @@ registry:
     lead: Records here are machine readings of photographed index cards, and a reading can be wrong where the card is not. Tell us what looks wrong and it will be checked against the scan.
     about_record: This report is about
     field: Which part looks wrong
-    field_help: Choose the field, or leave it on record if the whole entry is wrong.
+    field_record: Entire record
+    field_help: Choose the field, or leave it on entire record if the whole entry is wrong.
     claimed: What the card actually says
     claimed_help: Optional. Leave blank if you are not sure what it should read.
     message: What is wrong

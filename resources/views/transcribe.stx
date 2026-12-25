@@ -43,6 +43,7 @@ const readyLabel = t('registry.transcribe.training_ready')
 const neededLabel = t('registry.transcribe.training_needed')
 const conflictNotice = t('registry.transcribe.notice.conflict')
 const invalidNotice = t('registry.transcribe.notice.invalid')
+const unauthorizedNotice = t('registry.transcribe.notice.unauthorized')
 const busyTitle = t('registry.transcribe.busy.title')
 const busyLead = t('registry.transcribe.busy.lead')
 const accessTitle = t('registry.transcribe.access.title')
@@ -76,8 +77,12 @@ const workerName = contributorName(session?.workerName ?? '')
 
 try {
   const noticeReason = search.get('notice')
-  if (noticeReason)
-    notice = noticeReason === 'lease_lost' ? conflictNotice : invalidNotice
+  if (noticeReason === 'lease_lost')
+    notice = conflictNotice
+  else if (noticeReason === 'unauthorized')
+    notice = unauthorizedNotice
+  else if (noticeReason === 'invalid')
+    notice = invalidNotice
 
   if (workerStarted)
     sample = claimTranscription(workerToken, workerName, { inviteToken: transcriptionInviteToken() })
@@ -120,6 +125,10 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
 
 @section('description')
   {{ pageDescription }}
+@endsection
+
+@section('head')
+  <meta name="robots" content="noindex, nofollow">
 @endsection
 
 @section('content')

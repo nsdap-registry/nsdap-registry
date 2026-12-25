@@ -25,6 +25,7 @@ const enHref = `${normalizedPath === '/' ? '/en' : `/en${normalizedPath}`}${sear
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="@yield('description')">
+    @yield('head')
     <title>@yield('title')</title>
     <link rel="stylesheet" href="/assets/styles/registry.css">
     @stack('styles')
