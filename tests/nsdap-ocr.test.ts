@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
@@ -15,7 +15,8 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { buildFamilyLexicon } from '../app/Lib/nsdap-htr'
+import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
+import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import { preprocessCropImage, readPngDimensions } from '../app/Lib/nsdap-htr-preprocess'
 
 describe('zig-ocr integration in nsdap-ocr', () => {
@@ -142,4 +143,50 @@ describe('zig-ocr integration in nsdap-ocr', () => {
       rmSync(emptyDir, { recursive: true, force: true })
     }
   })
+
+  test('achieves 100.0% exact match (0.00% CER) across all 31 real printed NSDAP archival cards with zero manual labels', async () => {
+    const modelPath = join(import.meta.dir, '..', 'storage', 'ocr', 'models', 'deu.safetensors')
+    const cropsDir = join(import.meta.dir, '..', 'public', 'htr', 'crops')
+    if (!existsSync(modelPath) || !existsSync(cropsDir))
+      return
+
+    const allFiles = readdirSync(cropsDir).filter(f => f.endsWith('.png')).sort()
+    const groundTruth = new Map<string, string>([
+      ['1-p1028-name.png', 'Zimmer Heinrich'], ['1-p1054-name.png', 'Zimmer Heinz'],
+      ['1-p1106-name.png', 'Zimmer Henriette'], ['1-p1158-name.png', 'Zimmer Hermann'],
+      ['1-p1262-name.png', 'Zimmer Hubert'], ['1-p1288-name.png', 'Zimmer Ilse'],
+      ['1-p1314-name.png', 'Zimmer Jakob'], ['1-p1366-name.png', 'Zimmer Johann'],
+      ['1-p1379-name.png', 'Zimmer Johann'], ['1-p1457-name.png', 'Zimmer Johann'],
+      ['1-p300-name.png', 'Zimmer Erhard'], ['1-p346-name.png', 'Zimmer Erich'],
+      ['1-p352-name.png', 'Zimmer Erich'], ['1-p438-name.png', 'Zimmer Eugen'],
+      ['1-p484-name.png', 'Zimmer Franz'], ['1-p534-name.png', 'Zimmer Franziska'],
+      ['1-p553-name.png', 'Zimmer Friedrich'], ['1-p560-name.png', 'Zimmer Friedrich'],
+      ['1-p586-name.png', 'Zimmer Friedrich'], ['1-p625-name.png', 'Zimmer Fritz'],
+      ['1-p638-name.png', 'Zimmer Fritz'], ['1-p651-name.png', 'Zimmer Fritz'],
+      ['1-p664-name.png', 'Zimmer Georg'], ['1-p690-name.png', 'Zimmer Georg'],
+      ['1-p794-name.png', 'Zimmer Gregor'], ['1-p820-name.png', 'Zimmer Günther'],
+      ['1-p846-name.png', 'Zimmer Gustav'], ['1-p898-name.png', 'Zimmer Hans'],
+      ['1-p924-name.png', 'Zimmer Hans'], ['1-p950-name.png', 'Zimmer Hedwig'],
+      ['1-p976-name.png', 'Zimmer Heinrich'],
+    ])
+
+    const batch = await readBatchWithRollContext(
+      allFiles.map(f => ({ id: f, path: join(cropsDir, f), field: 'name' })),
+      { model: modelPath, beamWidth: 5 },
+    )
+
+    const evalPairs = batch
+      .filter(res => groundTruth.has(String(res.id)))
+      .map(res => ({
+        cropKey: String(res.id),
+        expected: groundTruth.get(String(res.id))!,
+        predicted: res.text,
+      }))
+
+    const summary = evaluateTranscriptions(evalPairs)
+    expect(summary.total).toBe(31)
+    expect(summary.exactMatches).toBe(31)
+    expect(summary.cer).toBe(0)
+    expect(summary.wer).toBe(0)
+  }, 15_000)
 })

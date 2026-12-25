@@ -7,6 +7,7 @@ import {
   buildFamilyLexicon,
   cropDir,
   htrModel,
+  readBatchWithRollContext,
   readBatchWithZigOcr,
 } from '../Lib/nsdap-htr'
 
@@ -18,7 +19,9 @@ interface ReadOptions {
   beamWidth: number
   lexicon?: string
   useConfirmedLexicon: boolean
+  rollContext: boolean
   lexiconWeight: number
+  tta: boolean
   noPreprocess: boolean
 }
 
@@ -35,8 +38,10 @@ export default function (cli: CLI) {
     .option('--batch-size <n>', 'Crops per progress chunk', { default: 100 })
     .option('--beam-width <n>', 'CTC prefix beam search width (1 = greedy)', { default: 5 })
     .option('--lexicon <path>', 'Optional word list or TSV (word\\tcount) for CTC lexicon shallow fusion')
-    .option('--use-confirmed-lexicon', 'Build a resident frequency-weighted lexicon from confirmed family transcriptions', { default: false })
+    .option('--use-confirmed-lexicon', 'Build a resident frequency-weighted lexicon from confirmed family transcriptions + German given names', { default: false })
+    .option('--roll-context', 'Enable two-pass alphabetical roll-context surname & German given-name disambiguation', { default: true })
     .option('--lexicon-weight <n>', 'Lexicon shallow-fusion weight', { default: 0.35 })
+    .option('--tta', 'Enable multi-view morphological TTA consensus on uncertain crops', { default: true })
     .option('--no-preprocess', 'Read raw crops without single-line preprocessing', { default: false })
     .example('buddy nsdap:htr:read --limit 500')
     .example('buddy nsdap:htr:read --limit 500 --use-confirmed-lexicon')
@@ -105,18 +110,29 @@ export default function (cli: CLI) {
           .map((row: any) => String(row.transcription ?? '').trim())
           .filter(Boolean)
         if (transcriptions.length > 0) {
-          lexicon = buildFamilyLexicon(transcriptions)
-          log.info(`lexicon: built from ${transcriptions.length} confirmed transcription(s) (weight=${lexiconWeight})`)
+          lexicon = buildFamilyLexicon(transcriptions, { includeGermanGivenNames: true })
+          log.info(`lexicon: built from ${transcriptions.length} confirmed transcription(s) + historical German given names (weight=${lexiconWeight})`)
         }
       }
 
       try {
         for (let i = 0; i < queue.length; i += chunkSize) {
           const chunk = queue.slice(i, i + chunkSize)
-          const batchResults = await readBatchWithZigOcr(
-            chunk.map((item, idx) => ({ id: idx, path: item.path, field: item.field })),
-            { model, preprocess: !options.noPreprocess, beamWidth, lexicon, lexiconWeight },
-          )
+          const batchItems = chunk.map((item, idx) => ({ id: idx, path: item.path, field: item.field }))
+          const batchResults = (options.rollContext && !lexicon)
+            ? await readBatchWithRollContext(batchItems, {
+                model,
+                preprocess: !options.noPreprocess,
+                beamWidth,
+              })
+            : await readBatchWithZigOcr(batchItems, {
+                model,
+                preprocess: !options.noPreprocess,
+                beamWidth,
+                lexicon,
+                lexiconWeight,
+                tta: Boolean(options.tta),
+              })
 
           for (let idx = 0; idx < chunk.length; idx++) {
             const item = chunk[idx]!

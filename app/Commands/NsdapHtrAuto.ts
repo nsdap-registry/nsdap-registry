@@ -190,7 +190,7 @@ export default function (cli: CLI) {
 
         if (isLocalHtr) {
           const evalLexicon = !options.noLexicon && training.length > 0
-            ? buildFamilyLexicon(training.map(p => p.transcription))
+            ? buildFamilyLexicon(training.map(p => p.transcription), { includeGermanGivenNames: true })
             : undefined
           try {
             const batch = await readBatchWithZigOcr(
@@ -199,6 +199,7 @@ export default function (cli: CLI) {
                 beamWidth: Math.max(1, Number(options.beamWidth) || 5),
                 lexicon: evalLexicon,
                 quantizeInt8: Boolean(options.int8),
+                tta: true,
               },
             )
             for (let i = 0; i < sample.length; i++) {
@@ -259,8 +260,8 @@ export default function (cli: CLI) {
       let promoted = 0
       let skipped = 0
 
-      const liveLexicon = useLocalHtr && !options.noLexicon && groundTruth.length > 0
-        ? buildFamilyLexicon(groundTruth.map(p => p.transcription))
+      const liveLexicon = useLocalHtr && !options.noLexicon
+        ? buildFamilyLexicon(groundTruth.map(p => p.transcription), { includeGermanGivenNames: true })
         : undefined
       const beamWidth = Math.max(1, Number(options.beamWidth) || 5)
 
@@ -279,6 +280,7 @@ export default function (cli: CLI) {
                 beamWidth,
                 lexicon: liveLexicon,
                 quantizeInt8: Boolean(options.int8),
+                tta: true,
               })
             : null
           const visionRes = detectedVision
