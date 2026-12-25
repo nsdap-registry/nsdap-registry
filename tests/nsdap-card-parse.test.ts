@@ -173,6 +173,49 @@ describe('parseCard', () => {
     expect(valid?.surname).toBe('Schulze-Boysen')
     expect(valid?.profession).toBe('Gend.Insp')
   })
+
+  it('scrubs remaining OCR bleed variants (Gestrihen, Nonatsmeldg, Scborene, glued Gau, vowelless tokens)', () => {
+    const noisy = [
+      'Name: Albrecht Krb',
+      'Beruf: Scborene si',
+      'Geb.-Datum: 18.3.1923 Geb.-Ort: Beuler. Nonatsmeldg',
+      'Nr.: 9746475',
+      'Ortsgr.: Rimschweiler GauWestmarf',
+    ].join('\n')
+    const parsed = parseCard(noisy, 82, 'MFKL')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.surname).toBe('Albrecht')
+    // Vowelless OCR fragment `Krb` is dropped as given name.
+    expect(parsed!.given_name).toBe('')
+    expect(parsed!.profession).toBeUndefined()
+    expect(parsed!.birth_place).toBe('Beuler')
+    expect(parsed!.local_group).toBe('Rimschweiler')
+
+    // Reject vowelless surnames, triple-consonant gibberish, and long stroke hallucinations.
+    expect(parseCard('Name: Ldw Krie\nNr.: 7619225', 80, 'MFKL')).toBeNull()
+    expect(parseCard('Name: Nlgeldinger Otto\nNr.: 646949', 80, 'MFKL')).toBeNull()
+    const strokeGiven = parseCard('Name: Adler Enrannnonnaunsener\nNr.: 1413758\nOrtsgr.: Hagen', 80, 'MFKL')
+    expect(strokeGiven?.surname).toBe('Adler')
+    expect(strokeGiven?.given_name).toBe('')
+
+    // Reject noisy places (`Jer v`, `Dresden IH`, `Yrchkesekugit`, `Brchkaär`) and dotted profession noise.
+    const places = parseCard([
+      'Name: Ahrens Johann',
+      'Beruf: Buehbäinder.... nn',
+      'Geb.-Ort: Jer v',
+      'Ortsgr.: Yrchkesekugit',
+      'Nr.: 9281',
+    ].join('\n'), 85, 'MFKL')
+    expect(places?.profession).toBeUndefined()
+    expect(places?.birth_place).toBeUndefined()
+    expect(places?.local_group).toBeUndefined()
+
+    // Truncate `Gestrihen` and trim curly apostrophe.
+    const gestrihen = parseCard('Name: Sun Assel\nGeb.-Ort: Drackensted ’\nNr.: 8067138', 85, 'MFKL')
+    expect(gestrihen?.birth_place).toBe('Drackensted')
+    const struck = parseCard('Name: Anders Georg\nGeb.-Ort: Salzgitter Gestrihen wegen\nNr.: 8638844', 85, 'MFKL')
+    expect(struck?.birth_place).toBe('Salzgitter')
+  })
 })
 
 describe('splitCards', () => {

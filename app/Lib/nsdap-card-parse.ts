@@ -112,7 +112,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|monat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|veborene?|erborene?|gebere?|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|dttsgr\.?|gau\b|gat\b|sau[!:\s]|beruf|stand\s*:|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrichen|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -120,7 +120,7 @@ function clean(value: string | undefined): string | undefined {
 
   const normalized = normalizeFraktur(value)
   const truncated = normalized.split(FIELD_STOP)[0] ?? normalized
-  const trimmed = truncated.replace(/\s+/g, ' ').trim().replace(/^[\s.,;:„"'-]+|[\s.,;:„"'-]+$/g, '')
+  const trimmed = truncated.replace(/\s+/g, ' ').trim().replace(/^[\s.,;:„"“”‘’'«»-]+|[\s.,;:„"“”‘’'«»-]+$/g, '')
   if (trimmed.length < 2 || !/[A-Za-zÄÖÜäöüß0-9]/.test(trimmed))
     return undefined
   return trimmed
@@ -165,7 +165,7 @@ function cleanProfession(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  if (/[<>()[\]{}:„"|]/.test(cleaned))
+  if (/[<>()[\]{}:„"“”‘’«»|]/.test(cleaned) || /\.{2,}/.test(cleaned))
     return undefined
   // German professions are nouns (capitalized) or standard abbreviations like `Kfm.`, `Gend.Insp.`.
   if (!/^[A-ZÄÖÜ]/.test(cleaned))
@@ -175,18 +175,20 @@ function cleanProfession(value: string | undefined): string | undefined {
   const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
   if (letters < 3 || letters / cleaned.length < 0.72)
     return undefined
-  // Reject 2-letter stubs (`Sb`, `Pt`) and pure label remnants (`Geber`, `Gebor`).
-  if (/^(?:geber|gebor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned))
+  // Reject 2-letter stubs (`Sb`, `Pt`) and pure label remnants (`Geber`, `Gebor`, `Scborene`, `Seborene`).
+  if (/^(?:geber|gebor|[sg]c?bor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned))
     return undefined
   return cleaned
 }
+
+const VALID_TRIPLE_CONSONANT_START = /^(?:Sch|Str|Spr|Pfl|Pfr|Chr|Thr|Khr|Spl|Skr|Sph)/
 
 function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  // Must start with an uppercase letter and contain no bracket/colon/quote debris.
-  if (!/^[A-ZÄÖÜ]/.test(cleaned) || /[<>()[\]{}:„"|!?*]/.test(cleaned))
+  // Must start with an uppercase letter and contain no bracket/colon/quote/guillemet debris.
+  if (!/^[A-ZÄÖÜ]/.test(cleaned) || /[<>()[\]{}:„"“”‘’«»|!?*]/.test(cleaned))
     return undefined
   // Reject ALL-CAPS gibberish (`ASCAENAILLELMI`, `KAT`, `RES`) and stray digits.
   if (/[A-ZÄÖÜ]{4,}/.test(cleaned) || /\d/.test(cleaned))
@@ -198,10 +200,21 @@ function cleanPlace(value: string | undefined): string | undefined {
   // Reject glued-dot fragments (`Sgr.t`) or all-consonant / low-vowel gibberish (`Ssgr`).
   if (/\.[a-zäöüß]/i.test(cleaned) || !/[aeiouäöüy]/i.test(cleaned))
     return undefined
-  // Reject if a majority of tokens are 1-2 char fragments ("Ga a", "Ne M", "Sr eH", "Jer v").
-  const tokens = cleaned.split(/\s+/).filter(Boolean)
-  if (tokens.some(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length === 1 && !/^(?:a|d|i|v)\.?$/i.test(t)))
+  // Reject impossible consonant clusters (`Yrchkesekugit`, `Brchkaär`, `Sylzzfsm`).
+  if (/^[Y][bcdfghjklmnpqrstvwxz]{2}/i.test(cleaned))
     return undefined
+  const tokens = cleaned.split(/\s+/).filter(Boolean)
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    const bare = tok.replace(/[^A-Za-zÄÖÜäöüß]/g, '')
+    // Reject trailing single-letter fragments (`Jer v`) and bare 2+ letter ALL-CAPS noise (`Dresden IH`).
+    if (bare.length === 1 && (i === tokens.length - 1 || !/^(?:a|d|i|v)\.?$/i.test(tok)))
+      return undefined
+    if (/^[A-ZÄÖÜ]{2,}$/.test(tok))
+      return undefined
+    if (/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(bare) && !VALID_TRIPLE_CONSONANT_START.test(bare))
+      return undefined
+  }
   if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined
   return cleaned
@@ -266,19 +279,22 @@ function looksLikeName(value: string): boolean {
       return true
     if (cleanTok.length > 26)
       return false
-    // Reject horizontal-rule OCR hallucinations ("Snnnanmmunsann...", "Arnmurnmn")
-    // composed almost entirely of stroke letters n/m/u/r.
+    // Reject horizontal-rule OCR hallucinations ("Snnnanmmunsann...", "Arnmurnmn",
+    // "Enrannnonnaunsener") composed largely of stroke letters n/m/u/r.
     if (cleanTok.length >= 8) {
       const strokeLetters = (cleanTok.match(/[nmur]/gi) ?? []).length
-      if (strokeLetters / cleanTok.length >= 0.65)
+      const threshold = cleanTok.length >= 10 ? 0.60 : 0.65
+      if (strokeLetters / cleanTok.length >= threshold)
         return false
     }
     // Reject impossible German OCR glitches: `Aährendt`, `Iibreeht`, `Saaoo`,
-    // and mid-word capitals without a hyphen (`AlScher`).
+    // `Nlgeldinger`, and mid-word capitals without a hyphen (`AlScher`).
     if (/^[A-Z][äöü]|^Ii|[aeiouäöü]{3,}/i.test(cleanTok))
       return false
     return cleanTok.split('-').every(part =>
-      /^[A-ZÄÖÜ][a-zäöüßéèê][a-zäöüßéèê]+$/.test(part),
+      /^[A-ZÄÖÜ][a-zäöüßéèê][a-zäöüßéèê]+$/.test(part)
+      && /[aeiouäöüy]/i.test(part)
+      && !(/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(part) && !VALID_TRIPLE_CONSONANT_START.test(part)),
     )
   })
 }
