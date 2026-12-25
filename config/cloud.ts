@@ -183,10 +183,6 @@ export const tsCloud: TsCloudConfig = {
         PORT_API: String(PORT_API),
         API_URL: `http://127.0.0.1:${PORT_API}`,
         DB_DATABASE_PATH: SHARED_DATABASE,
-        // Typesense is not provisioned on the shared box, so search falls back
-        // to the database. Setting this explicitly stops the app probing a
-        // port that on a shared box could answer from another tenant.
-        SEARCH_ENGINE_DRIVER: 'database',
       },
     },
 
@@ -208,7 +204,6 @@ export const tsCloud: TsCloudConfig = {
         APP_ENV: 'production',
         NODE_ENV: 'production',
         DB_DATABASE_PATH: SHARED_DATABASE,
-        SEARCH_ENGINE_DRIVER: 'database',
       },
     },
   },

@@ -148,7 +148,7 @@ function looksLikeName(value: string): boolean {
   if (v.length < 2 || v.length > 40)
     return false
 
-  if (/\d/.test(v) || FORM_WORDS.test(v))
+  if (/\d/.test(v) || FORM_WORDS.test(v) || /(.)\1{3,}/i.test(v))
     return false
 
   const tokens = v.split(/\s+/).filter(Boolean)
