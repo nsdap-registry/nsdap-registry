@@ -167,6 +167,7 @@ export const tsCloud: TsCloudConfig = {
       env: {
         APP_ENV: 'production',
         NODE_ENV: 'production',
+        APP_URL: 'https://nsdap.stacksjs.com',
         PORT: String(PORT_MAIN),
         PORT_API: String(PORT_API),
         API_URL: `http://127.0.0.1:${PORT_API}`,
@@ -192,6 +193,7 @@ export const tsCloud: TsCloudConfig = {
         HOST: '127.0.0.1',
         APP_ENV: 'production',
         NODE_ENV: 'production',
+        APP_URL: 'https://nsdap.stacksjs.com',
         DB_DATABASE_PATH: SHARED_DATABASE,
       },
     },
