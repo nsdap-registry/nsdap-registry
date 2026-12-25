@@ -163,9 +163,6 @@ export default function (cli: CLI) {
 
           parsedOnPage++
 
-          if (options.dryRun)
-            continue
-
           const attrs = {
             ...normalized,
             nara_page_id: page.id,
@@ -182,12 +179,14 @@ export default function (cli: CLI) {
             // Only let a better reading overwrite a worse one, otherwise the
             // last roll processed wins regardless of how legible it was.
             if ((existing.extraction_confidence ?? 0) < parsed.parse_confidence) {
-              await existing.update(attrs)
+              if (!options.dryRun)
+                await existing.update(attrs)
               updated++
             }
           }
           else {
-            await NsdapMember.create(attrs)
+            if (!options.dryRun)
+              await NsdapMember.create(attrs)
             created++
           }
         }

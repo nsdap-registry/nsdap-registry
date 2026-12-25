@@ -104,7 +104,7 @@ export interface ParsedCard extends RawNsdapRecord {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|monatsmeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|wohnung|ortsgr\.?|gau\b|beruf|vorname|zuname|eingetr|ausgetr|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|wiederaufn\.?|monat[a-zäöü]*m(?:eld[a-z]*)?\.?|geb\.?-?(?:dat(?:um)?|ort)|wohnung|ortsgr\.?|gau\b|sau[!:\s]|beruf|stand\s*:|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrichen|zurückgen|verehlicht|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -117,13 +117,24 @@ function clean(value: string | undefined): string | undefined {
   return trimmed
 }
 
+function cleanDate(value: string | undefined): string | undefined {
+  const cleaned = clean(value)
+  if (!cleaned)
+    return undefined
+  return cleaned.replace(/\s*\.\s*/g, '.').replace(/\s*,\s*/g, '.')
+}
+
 function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  // Reject obvious OCR noise like "P + it Rt" or single-letter stubs.
+  // Reject obvious OCR noise like "P + it Rt", "Ga a", or single-letter stubs.
   const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
-  if (letters < 3 || letters / cleaned.length < 0.6)
+  if (letters < 4 || letters / cleaned.length < 0.7)
+    return undefined
+  // Reject if a majority of tokens are 1-2 char fragments ("Ga a", "Ne M", "Sr eH").
+  const tokens = cleaned.split(/\s+/).filter(Boolean)
+  if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined
   return cleaned
 }
@@ -161,7 +172,7 @@ function digits(value: string | undefined): string | undefined {
  * particle. Anything carrying form vocabulary, digits, or more than two
  * tokens is the form bleeding into the value.
  */
-const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geb|ort|eingetr|ausgetr|mitgl|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|nr)\b/i
+const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|nr)\b/i
 
 function looksLikeName(value: string): boolean {
   const v = value.trim()
@@ -312,10 +323,10 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
 
   const fields = {
     profession: clean(matchWithFallback(text, primary, set => set.profession)),
-    birth_date: clean(matchWithFallback(text, primary, set => set.birth)),
+    birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth)),
     birth_place: cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
-    admission_date: clean(matchWithFallback(text, primary, set => set.admission)),
-    application_date: clean(matchWithFallback(text, primary, set => set.application)),
+    admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission)),
+    application_date: cleanDate(matchWithFallback(text, primary, set => set.application)),
     local_group: cleanPlace(matchWithFallback(text, primary, set => set.localGroup)),
     residence: clean(matchWithFallback(text, primary, set => set.residence)),
   }
@@ -380,10 +391,10 @@ export function parseCardWithHtr(
 
   const fields = {
     profession: clean(htr.profession) || clean(matchWithFallback(text, primary, set => set.profession)),
-    birth_date: clean(matchWithFallback(text, primary, set => set.birth)),
+    birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth)),
     birth_place: cleanPlace(htr.birth_place) || cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
-    admission_date: clean(matchWithFallback(text, primary, set => set.admission)),
-    application_date: clean(matchWithFallback(text, primary, set => set.application)),
+    admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission)),
+    application_date: cleanDate(matchWithFallback(text, primary, set => set.application)),
     local_group: cleanPlace(matchWithFallback(text, primary, set => set.localGroup)),
     residence: clean(matchWithFallback(text, primary, set => set.residence)),
   }
