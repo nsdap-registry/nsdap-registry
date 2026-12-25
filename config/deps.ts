@@ -24,15 +24,10 @@ export const config: PantryConfig = {
     // renderer here and it installs cleanly; mupdf.com does not, because its
     // jbig2dec.com and harfbuzz.org dependencies have no downloadable build.
     //
-    // tesseract still needs its German models, which ship separately from the
-    // binary: `deu` and `deu_latf` from tesseract-ocr/tessdata_best. Note the
-    // name: `deu_frak` exists only in the legacy tessdata repo and 404s.
-    // Python 3.13 specifically, for the handwriting model runtime. Kraken
-    // requires <3.14 and Pantry's default python is 3.14, so pinning the minor
-    // version here is what makes `pantry install` produce a usable interpreter.
-    'python.org': '^3.13.12',
+    // OCR and HTR (both printed German/Fraktur and cursive handwriting) run
+    // natively in-process via our pure-Zig `zig-ocr` package (zero Python,
+    // zero Kraken venv, zero libtesseract).
     'poppler.freedesktop.org': '^26.3.0',
-    'tesseract-ocr.github.io': '^5.5.4',
     // `craft` is not a system package — it ships as the `craft-native` npm
     // package (which provides the `craft` binary) and is declared in
     // package.json. Listing it here made Pantry look for `craft-native.org`

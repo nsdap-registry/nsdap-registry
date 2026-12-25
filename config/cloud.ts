@@ -73,29 +73,17 @@ const INSTALL_DEPS = `${INSTALL_BUN} install --frozen-lockfile`
  * so a missing model surfaces there rather than as a failed release.
  */
 /**
- * The OCR toolchain, from Ubuntu rather than Pantry.
+ * The PDF rasterization toolchain (`poppler-utils`), from Ubuntu rather than
+ * Pantry. OCR and HTR run natively via our pure-Zig `zig-ocr` package with
+ * zero Tesseract or Python dependencies.
  *
- * Pantry can fetch the binaries but not their shared libraries on this box:
- * 20 of its packages fail to download, and the `pdfinfo` it installs then dies
- * on a missing `libLerc.so.4`. Present but unrunnable is the worst outcome —
- * it looks installed.
- *
- * Ubuntu 24.04 ships all of it, libraries included, and `tesseract-ocr-frk`
- * carries the Fraktur model that reads the printed field labels. Note the
- * name: Debian calls it `frk` where tessdata_best calls it `deu_latf`, which
- * is why the extractor accepts either.
- *
- * Idempotent, and non-fatal: a site that cannot OCR should still serve, and
- * `buddy nsdap:extract` refuses with a clear message when the tools are
- * absent, so the failure surfaces where it matters instead of failing a
- * deploy.
+ * Idempotent, and non-fatal: a site that cannot rasterize PDFs should still
+ * serve, and `buddy nsdap:extract` refuses with a clear message when `pdftoppm`
+ * is absent.
  */
-const INSTALL_OCR_TOOLS = 'command -v pdftoppm >/dev/null 2>&1 && command -v tesseract >/dev/null 2>&1 '
-  + '|| DEBIAN_FRONTEND=noninteractive apt-get install -y -qq poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-frk '
-  + '|| echo "[deploy] OCR toolchain install failed; nsdap:extract will report what is missing"'
-
-// Language models come from apt above (tesseract-ocr-deu, tesseract-ocr-frk),
-// so there is nothing to fetch from GitHub at deploy time.
+const INSTALL_OCR_TOOLS = 'command -v pdftoppm >/dev/null 2>&1 '
+  + '|| DEBIAN_FRONTEND=noninteractive apt-get install -y -qq poppler-utils '
+  + '|| echo "[deploy] PDF renderer install failed; nsdap:extract will report what is missing"'
 
 export const tsCloud: TsCloudConfig = {
   project: {

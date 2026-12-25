@@ -69,7 +69,8 @@
     "sqlite": "^3.47.2"
   },
   "dependencies": {
-    "stacks": "^0.76.8"
+    "stacks": "^0.76.8",
+    "zig-ocr": "https://pantry.dev/packages/zig-ocr/0.1.0/tarball"
   },
   "devDependencies": {
     "better-dx": "^0.2.25"
