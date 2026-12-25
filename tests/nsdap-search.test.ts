@@ -2,11 +2,13 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import {
   buildSearchHqFilter,
+  clearSearchCache,
   escapeSqlLike,
   extractYearInt,
   NSDAP_SEARCHHQ_SCHEMA,
   parseBoundedInt,
   parseOptionalPositiveInt,
+  resolveSortKey,
   searchEngineHealth,
   searchMembers,
   suggestMembers,
@@ -36,6 +38,7 @@ database.run(`
 `)
 
 function seed(): void {
+  clearSearchCache()
   database.run('DELETE FROM nsdap_members')
   const insert = database.prepare(`
     INSERT INTO nsdap_members (
@@ -46,6 +49,7 @@ function seed(): void {
   insert.run('u-1', 6310369, 'Kalander', 'Rudolf', 'Gend.Insp.', '1889-04-07', 'Gratwein', '1938-05-01', 'Gratwein 7', 'Gratwein', null, '2026-01-01')
   insert.run('u-2', 1867173, 'Gorsler', 'Paul', 'Schlosser', '1896-09-25', 'Roehrsheim', '1933-05-01', 'Halberstadt', 'Halberstadt', '100% geprüft', '2026-01-02')
   insert.run('u-3', 1914297, 'Hoffmann', 'Karl', 'Lehrer', '1903-09-23', 'Chemnitz', '1937-05-01', 'Chemnitz', 'Chemnitz-West', null, '2026-01-03')
+  insert.run('u-4', 829046, 'Abel', 'Otto', 'Bautechniker', null, 'Berlin', null, 'Berlin', 'Berlin', null, '2026-01-04')
 }
 
 const baseParams = {
@@ -64,7 +68,7 @@ describe('nsdap-search database queries and suggestions', () => {
   beforeEach(() => seed())
   afterAll(() => database.close())
 
-  test('parses query integers defensively', () => {
+  test('parses query integers defensively and resolves sort keys', () => {
     expect(parseOptionalPositiveInt('6310369')).toBe(6310369)
     expect(parseOptionalPositiveInt('abc')).toBeUndefined()
     expect(parseOptionalPositiveInt('-5')).toBeUndefined()
@@ -72,6 +76,10 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(parseBoundedInt('abc', 25, 1, 200)).toBe(25)
     expect(parseBoundedInt('-10', 25, 1, 200)).toBe(1)
     expect(parseBoundedInt('999', 25, 1, 200)).toBe(200)
+    expect(resolveSortKey('', true)).toBe('relevance')
+    expect(resolveSortKey('', false)).toBe('surname')
+    expect(resolveSortKey('relevance', false)).toBe('surname')
+    expect(resolveSortKey('birth', true)).toBe('birth')
   })
 
   test('searches across keyword columns including membership number and escapes LIKE wildcards', async () => {
@@ -90,17 +98,33 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(literalPercent.data[0]?.surname).toBe('Gorsler')
   })
 
-  test('filters by birth year range, exact membership number, and sorts safely', async () => {
+  test('filters by birth year range, sorts NULL dates last, and computes SQLite facets', async () => {
     const range = await searchMembers({ ...baseParams, birthYearFrom: 1890, birthYearTo: 1900 }, { database })
     expect(range.meta.total).toBe(1)
     expect(range.data[0]?.surname).toBe('Gorsler')
 
+    // Upper-bound-only birth year excludes undated rows in SQLite too.
+    const upperOnly = await searchMembers({ ...baseParams, birthYearTo: 1900 }, { database })
+    expect(upperOnly.data.map(r => r.surname)).toEqual(['Gorsler', 'Kalander'])
+
+    // Sorting by birth puts real dates first and undated rows last.
+    const byBirth = await searchMembers({ ...baseParams, sort: 'birth' }, { database })
+    expect(byBirth.data.map(r => r.surname)).toEqual(['Kalander', 'Gorsler', 'Hoffmann', 'Abel'])
+
+    // Sorting by admission puts newest admissions first and undated rows last.
+    const byAdmission = await searchMembers({ ...baseParams, sort: 'admission' }, { database })
+    expect(byAdmission.data.map(r => r.surname)).toEqual(['Kalander', 'Hoffmann', 'Gorsler', 'Abel'])
+
     const sortedByNumber = await searchMembers({ ...baseParams, sort: 'number' }, { database })
-    expect(sortedByNumber.data.map(r => r.membership_number)).toEqual([1867173, 1914297, 6310369])
+    expect(sortedByNumber.data.map(r => r.membership_number)).toEqual([829046, 1867173, 1914297, 6310369])
 
     const invalidSort = await searchMembers({ ...baseParams, sort: 'DROP TABLE nsdap_members' }, { database })
     expect(invalidSort.meta.sort).toBe('surname')
-    expect(invalidSort.data.map(r => r.surname)).toEqual(['Gorsler', 'Hoffmann', 'Kalander'])
+    expect(invalidSort.data.map(r => r.surname)).toEqual(['Abel', 'Gorsler', 'Hoffmann', 'Kalander'])
+
+    const withFacets = await searchMembers({ ...baseParams }, { database, includeFacets: true })
+    expect(withFacets.facets?.birth_place?.length).toBe(4)
+    expect(withFacets.facets?.profession?.some(b => b.value === 'Bautechniker' && b.count === 1)).toBe(true)
   })
 
   test('provides typeahead suggestions from SQLite including membership number prefixes', async () => {
@@ -112,6 +136,7 @@ describe('nsdap-search database queries and suggestions', () => {
 
   test('shapes member rows and syncs NDJSON batches into SearchHQ with German stemming', async () => {
     expect(NSDAP_SEARCHHQ_SCHEMA.text.stem).toBe('de')
+    expect(NSDAP_SEARCHHQ_SCHEMA.fields).toContain('membership_number_text')
     expect(extractYearInt('1889-04-07')).toBe(1889)
     expect(extractYearInt('invalid')).toBeNull()
 
@@ -126,7 +151,10 @@ describe('nsdap-search database queries and suggestions', () => {
     })
     expect(doc.birth_year).toBe(1889)
     expect(doc.birth_year_asc).toBe(1889)
+    expect(doc.surname_lc).toBe('kalander')
+    expect(doc.given_name_lc).toBe('rudolf')
     expect(doc.birth_place_lc).toBe('gratwein')
+    expect(doc.membership_number_text).toBe('6310369')
     expect(doc.admission_year).toBe(1938)
     expect(doc.surname_sort).toBe('kalander')
 
@@ -163,34 +191,78 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(calls[2]!.body.trim().split('\n')).toHaveLength(2)
   })
 
-  test('queries SearchHQ directly and falls back cleanly to SQLite when unreachable', async () => {
+  test('queries SearchHQ with CONTAINS filters, BM25 relevance, facets, field-scoped suggest, caching, and fallback', async () => {
     const conn = { baseUrl: 'https://pool.searchhq.org', readKey: 'read-k', ingestKey: 'write-k' }
+    let fetchCount = 0
 
     const okFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      fetchCount++
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       if (url.endsWith('/v1/collections'))
         return new Response(JSON.stringify({ collections: [] }), { status: 200 })
       const reqBody = JSON.parse(String(init?.body ?? '{}'))
-      expect(reqBody.filter).toBe('birth_place_lc = "gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
-      expect(reqBody.sort).toBe('surname_sort')
+      if (reqBody.fields) {
+        expect(reqBody.fields).toBe('surname')
+        expect(reqBody.prefix).toBe(true)
+        return new Response(JSON.stringify({
+          hits: [{ document: { surname: 'Kalander' } }],
+        }), { status: 200 })
+      }
+      expect(reqBody.q).toBe('Kalander')
+      expect(reqBody.count).toBe(true)
+      expect(reqBody.bm25).toBe(true)
+      expect(reqBody.sort).toBeUndefined()
+      expect(reqBody.facets).toBe('birth_place,local_group,profession')
+      expect(reqBody.filter).toBe('surname_lc CONTAINS "kal" AND birth_place_lc CONTAINS "grat" AND birth_year >= 1885 AND birth_year <= 1905')
       return new Response(JSON.stringify({
         found: 1,
         hits: [{ document: { id: '1', surname: 'Kalander', given_name: 'Rudolf', membership_number: 6310369 } }],
+        facets: [
+          { column: 'birth_place', values: [{ value: '', count: 5 }, { value: 'Gratwein', count: 1 }] },
+          { column: 'profession', values: [{ value: 'Gend.Insp.', count: 1 }] },
+        ],
       }), { status: 200 })
     }) as typeof fetch
 
-    const res = await searchMembers(
-      { ...baseParams, q: 'Kalander', birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Gratwein' },
-      { database, searchHq: conn, fetchImpl: okFetch },
+    expect(buildSearchHqFilter({
+      ...baseParams,
+      surname: 'Kal',
+      givenName: 'Rud',
+      birthPlace: 'Grat',
+      profession: 'Gend',
+      localGroup: 'Grat',
+      birthYearFrom: 1885,
+      birthYearTo: 1905,
+    })).toBe(
+      'surname_lc CONTAINS "kal" AND given_name_lc CONTAINS "rud" AND birth_place_lc CONTAINS "grat" AND profession_lc CONTAINS "gend" AND local_group_lc CONTAINS "grat" AND birth_year >= 1885 AND birth_year <= 1905',
     )
-    expect(buildSearchHqFilter({ ...baseParams, birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Gratwein' }))
-      .toBe('birth_place_lc = "gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
     // Upper-bound-only birth year excludes missing birth_date rows (`birth_year = 0`).
     expect(buildSearchHqFilter({ ...baseParams, birthYearTo: 1910 }))
       .toBe('birth_year >= 1800 AND birth_year <= 1910')
+
+    const res = await searchMembers(
+      { ...baseParams, q: 'Kalander', surname: 'Kal', birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Grat', sort: '' },
+      { database, searchHq: conn, fetchImpl: okFetch, includeFacets: true, useCache: true },
+    )
     expect(res.meta.source).toBe('searchhq')
+    expect(res.meta.sort).toBe('relevance')
     expect(res.meta.total).toBe(1)
+    expect(res.meta.cached).toBe(false)
     expect(res.data[0]?.surname).toBe('Kalander')
+    // Empty facet buckets are filtered out automatically.
+    expect(res.facets?.birth_place).toEqual([{ value: 'Gratwein', count: 1 }])
+
+    // Second identical call serves from LRU cache without hitting network.
+    const cachedRes = await searchMembers(
+      { ...baseParams, q: 'Kalander', surname: 'Kal', birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Grat', sort: '' },
+      { database, searchHq: conn, fetchImpl: okFetch, includeFacets: true, useCache: true },
+    )
+    expect(cachedRes.meta.cached).toBe(true)
+    expect(fetchCount).toBe(1)
+
+    // Field-scoped SearchHQ suggest passes `fields: "surname"`.
+    const suggestions = await suggestMembers('surname', 'kal', 10, { database, searchHq: conn, fetchImpl: okFetch })
+    expect(suggestions).toEqual(['Kalander'])
 
     const prevDriver = process.env.SEARCH_ENGINE_DRIVER
     process.env.SEARCH_ENGINE_DRIVER = 'searchhq'

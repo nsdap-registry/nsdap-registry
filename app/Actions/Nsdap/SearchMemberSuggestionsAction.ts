@@ -19,8 +19,15 @@ export default new Action({
       return response.json({ suggestions: [] })
 
     try {
+      const started = performance.now()
       const suggestions = await suggestMembers(fieldKey, q, limit)
-      return response.json({ suggestions })
+      const dur = Number((performance.now() - started).toFixed(1))
+      return response.json({ suggestions }, {
+        headers: {
+          'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+          'Server-Timing': `suggest;dur=${dur}`,
+        },
+      })
     }
     catch (err) {
       console.warn('[nsdap-suggest] suggestion query failed:', err)

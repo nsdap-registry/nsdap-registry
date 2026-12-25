@@ -8,6 +8,18 @@ import { Database } from 'bun:sqlite'
 
 export const NSDAP_SEARCH_COLLECTION = 'nsdap_members'
 const DEFAULT_SEARCHHQ_POOL_URL = 'https://pool.searchhq.org'
+const SEARCHHQ_FACET_COLUMNS = ['birth_place', 'local_group', 'profession'] as const
+const SEARCHHQ_FIELD_WEIGHTS = [4.0, 3.0, 2.0, 2.0, 1.5, 1.0, 0.5, 3.5] as const
+const SEARCH_CACHE_TTL_MS = 15_000
+const SEARCH_CACHE_MAX_ENTRIES = 256
+const MAX_FACET_VALUES = 8
+
+export interface SearchFacetBucket {
+  value: string
+  count: number
+}
+
+export type SearchFacets = Record<string, SearchFacetBucket[]>
 
 export interface MemberSearchParams {
   q: string
@@ -26,6 +38,7 @@ export interface MemberSearchParams {
 
 export interface MemberSearchResult {
   data: Record<string, unknown>[]
+  facets?: SearchFacets
   meta: {
     total: number
     limit: number
@@ -33,6 +46,8 @@ export interface MemberSearchResult {
     page: number
     sort: string
     source?: 'searchhq' | 'typesense' | 'database'
+    took_ms?: number
+    cached?: boolean
     warning?: string
   }
 }
@@ -41,6 +56,8 @@ export interface SearchDatabaseOptions {
   database?: SqliteDatabase
   fetchImpl?: typeof fetch
   searchHq?: SearchHqConnection | null
+  includeFacets?: boolean
+  useCache?: boolean
 }
 
 export interface SearchHqConnection {
@@ -59,7 +76,8 @@ export interface SearchHqSyncResult {
   errors: unknown[]
 }
 
-const SORT_MAP: Record<string, { column: string, dir: 'ASC' | 'DESC', searchHqSort: string }> = {
+const SORT_MAP: Record<string, { column: string, dir: 'ASC' | 'DESC', searchHqSort?: string }> = {
+  relevance: { column: 'surname', dir: 'ASC' },
   surname: { column: 'surname', dir: 'ASC', searchHqSort: 'surname_sort' },
   admission: { column: 'admission_date', dir: 'DESC', searchHqSort: '-admission_year' },
   birth: { column: 'birth_date', dir: 'ASC', searchHqSort: 'birth_year_asc' },
@@ -87,11 +105,12 @@ export const NSDAP_SEARCHHQ_SCHEMA = {
   fields: [
     'surname',
     'given_name',
-    'profession',
     'birth_place',
-    'residence',
     'local_group',
+    'profession',
+    'residence',
     'remarks',
+    'membership_number_text',
   ],
   text: { stem: 'de' },
   columns: [
@@ -101,6 +120,8 @@ export const NSDAP_SEARCHHQ_SCHEMA = {
     { name: 'admission_year', type: 'int' },
     { name: 'extraction_confidence', type: 'int' },
     { name: 'surname_sort', type: 'keyword' },
+    { name: 'surname_lc', type: 'keyword' },
+    { name: 'given_name_lc', type: 'keyword' },
     { name: 'birth_date', type: 'keyword' },
     { name: 'admission_date', type: 'keyword' },
     { name: 'birth_place', type: 'keyword' },
@@ -112,6 +133,45 @@ export const NSDAP_SEARCHHQ_SCHEMA = {
     { name: 'review_status', type: 'keyword' },
   ],
 } as const
+
+interface CacheEntry<T> {
+  value: T
+  expiresAt: number
+}
+
+const searchResponseCache = new Map<string, CacheEntry<MemberSearchResult>>()
+const suggestResponseCache = new Map<string, CacheEntry<string[]>>()
+const readDatabases = new Map<string, SqliteDatabase>()
+
+function getCached<T>(store: Map<string, CacheEntry<T>>, key: string): T | null {
+  const entry = store.get(key)
+  if (!entry)
+    return null
+  if (Date.now() > entry.expiresAt) {
+    store.delete(key)
+    return null
+  }
+  // Refresh LRU order on hit.
+  store.delete(key)
+  store.set(key, entry)
+  return entry.value
+}
+
+function setCached<T>(store: Map<string, CacheEntry<T>>, key: string, value: T): void {
+  if (store.has(key))
+    store.delete(key)
+  else if (store.size >= SEARCH_CACHE_MAX_ENTRIES) {
+    const oldest = store.keys().next().value
+    if (oldest !== undefined)
+      store.delete(oldest)
+  }
+  store.set(key, { value, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS })
+}
+
+export function clearSearchCache(): void {
+  searchResponseCache.clear()
+  suggestResponseCache.clear()
+}
 
 export function isKnownSuggestField(field: string): boolean {
   return Object.hasOwn(SUGGEST_COLUMNS, field)
@@ -138,6 +198,17 @@ export function parseBoundedInt(raw: unknown, fallback: number, min: number, max
   return Math.min(Math.max(Math.trunc(parsed), min), max)
 }
 
+export function resolveSortKey(rawSort: string | undefined, hasQuery: boolean): string {
+  const trimmed = String(rawSort ?? '').trim().toLowerCase()
+  if (!trimmed)
+    return hasQuery ? 'relevance' : 'surname'
+  if (!Object.hasOwn(SORT_MAP, trimmed))
+    return hasQuery ? 'relevance' : 'surname'
+  if (trimmed === 'relevance' && !hasQuery)
+    return 'surname'
+  return trimmed
+}
+
 export function extractYearInt(isoOrRawDate: unknown): number | null {
   if (!isoOrRawDate)
     return null
@@ -153,6 +224,7 @@ export function toSearchDocument(row: Record<string, unknown>): Record<string, u
   const surname = String(row.surname ?? '').trim()
   const givenName = String(row.given_name ?? '').trim()
   const membershipNumber = Number(row.membership_number)
+  const validMembershipNumber = Number.isFinite(membershipNumber) && membershipNumber > 0 ? membershipNumber : 0
   const birthYear = extractYearInt(row.birth_date)
   const admissionYear = extractYearInt(row.admission_date)
 
@@ -161,12 +233,15 @@ export function toSearchDocument(row: Record<string, unknown>): Record<string, u
   const localGroup = row.local_group ? String(row.local_group).trim() : ''
 
   return {
-    id: String(row.id ?? membershipNumber),
+    id: String(row.id ?? validMembershipNumber),
     uuid: row.uuid ? String(row.uuid) : undefined,
-    membership_number: Number.isFinite(membershipNumber) ? membershipNumber : 0,
+    membership_number: validMembershipNumber,
+    membership_number_text: validMembershipNumber > 0 ? String(validMembershipNumber) : '',
     surname,
     surname_sort: surname.toLowerCase(),
+    surname_lc: surname.toLowerCase(),
     given_name: givenName,
+    given_name_lc: givenName.toLowerCase(),
     profession,
     profession_lc: profession.toLowerCase(),
     birth_date: row.birth_date ? String(row.birth_date) : '',
@@ -251,12 +326,16 @@ export function buildSearchHqFilter(params: MemberSearchParams): string | undefi
 
   if (params.membershipNumber != null && Number.isSafeInteger(params.membershipNumber) && params.membershipNumber > 0)
     clauses.push(`membership_number = ${params.membershipNumber}`)
+  if (params.surname.trim())
+    clauses.push(`surname_lc CONTAINS "${escapeFilterValue(params.surname.trim().toLowerCase())}"`)
+  if (params.givenName.trim())
+    clauses.push(`given_name_lc CONTAINS "${escapeFilterValue(params.givenName.trim().toLowerCase())}"`)
   if (params.birthPlace.trim())
-    clauses.push(`birth_place_lc = "${escapeFilterValue(params.birthPlace.trim().toLowerCase())}"`)
+    clauses.push(`birth_place_lc CONTAINS "${escapeFilterValue(params.birthPlace.trim().toLowerCase())}"`)
   if (params.profession.trim())
-    clauses.push(`profession_lc = "${escapeFilterValue(params.profession.trim().toLowerCase())}"`)
+    clauses.push(`profession_lc CONTAINS "${escapeFilterValue(params.profession.trim().toLowerCase())}"`)
   if (params.localGroup.trim())
-    clauses.push(`local_group_lc = "${escapeFilterValue(params.localGroup.trim().toLowerCase())}"`)
+    clauses.push(`local_group_lc CONTAINS "${escapeFilterValue(params.localGroup.trim().toLowerCase())}"`)
   if (params.birthYearFrom != null && Number.isInteger(params.birthYearFrom)) {
     clauses.push(`birth_year >= ${params.birthYearFrom}`)
   }
@@ -270,48 +349,113 @@ export function buildSearchHqFilter(params: MemberSearchParams): string | undefi
   return clauses.length > 0 ? clauses.join(' AND ') : undefined
 }
 
+function normalizeSearchHqFacets(
+  rawFacets: Array<{ column?: string, values?: Array<{ value?: unknown, count?: unknown }> }> | undefined,
+): SearchFacets | undefined {
+  if (!Array.isArray(rawFacets) || rawFacets.length === 0)
+    return undefined
+
+  const out: SearchFacets = {}
+  for (const facet of rawFacets) {
+    const column = String(facet.column ?? '').trim()
+    if (!column)
+      continue
+    const buckets: SearchFacetBucket[] = []
+    for (const item of facet.values ?? []) {
+      const value = String(item.value ?? '').trim()
+      const count = Number(item.count ?? 0)
+      if (!value || count <= 0)
+        continue
+      buckets.push({ value, count })
+      if (buckets.length >= MAX_FACET_VALUES)
+        break
+    }
+    if (buckets.length > 0)
+      out[column] = buckets
+  }
+
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 export async function searchMembersViaSearchHQ(
   rawParams: MemberSearchParams,
   conn: SearchHqConnection,
   fetchImpl: typeof fetch = fetch,
+  options: { includeFacets?: boolean, useCache?: boolean } = {},
 ): Promise<MemberSearchResult> {
+  const started = performance.now()
   const limit = parseBoundedInt(rawParams.limit, 25, 1, 200)
   const page = parseBoundedInt(rawParams.page, 1, 1, 100_000)
   const offset = (page - 1) * limit
-  const sortKey = Object.hasOwn(SORT_MAP, rawParams.sort) ? rawParams.sort : 'surname'
+  const q = rawParams.q.trim()
+  const sortKey = resolveSortKey(rawParams.sort, q.length > 0)
   const sort = SORT_MAP[sortKey] ?? SORT_MAP.surname!
-
-  const queryParts = [rawParams.q, rawParams.surname, rawParams.givenName].map(s => s.trim()).filter(Boolean)
-  const q = queryParts.join(' ')
   const filter = buildSearchHqFilter(rawParams)
+  const includeFacets = Boolean(options.includeFacets)
+  const canUseCache = options.useCache ?? (fetchImpl === fetch)
+
+  const bodyObj: Record<string, unknown> = {
+    q,
+    limit,
+    offset,
+    typos: 1,
+    prefix: true,
+    count: true,
+  }
+  if (filter)
+    bodyObj.filter = filter
+  if (sortKey === 'relevance' && q) {
+    bodyObj.bm25 = true
+    bodyObj.field_weights = [...SEARCHHQ_FIELD_WEIGHTS]
+  }
+  else if (sort.searchHqSort) {
+    bodyObj.sort = sort.searchHqSort
+  }
+  if (includeFacets)
+    bodyObj.facets = SEARCHHQ_FACET_COLUMNS.join(',')
+
+  const bodyJson = JSON.stringify(bodyObj)
+  const cacheKey = `${conn.baseUrl}|${conn.namespace ?? ''}|${bodyJson}`
+
+  if (canUseCache) {
+    const cached = getCached(searchResponseCache, cacheKey)
+    if (cached) {
+      return {
+        ...cached,
+        meta: {
+          ...cached.meta,
+          took_ms: Number((performance.now() - started).toFixed(1)),
+          cached: true,
+        },
+      }
+    }
+  }
 
   const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
     method: 'POST',
     headers: searchHqHeaders(conn, 'read'),
-    body: JSON.stringify({
-      q,
-      limit,
-      offset,
-      typos: 1,
-      ...(filter ? { filter } : {}),
-      sort: sort.searchHqSort,
-    }),
+    body: bodyJson,
     signal: AbortSignal.timeout(5000),
   })
 
-  if (!res.ok)
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {})
     throw new Error(`SearchHQ search failed (${res.status})`)
+  }
 
   const payload = await res.json() as {
     found?: number
     hits?: Array<{ document?: Record<string, unknown> }>
+    facets?: Array<{ column?: string, values?: Array<{ value?: unknown, count?: unknown }> }>
   }
 
   const hits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
   const total = Number(payload.found ?? hits.length)
+  const facets = includeFacets ? normalizeSearchHqFacets(payload.facets) : undefined
 
-  return {
+  const result: MemberSearchResult = {
     data: hits,
+    ...(facets ? { facets } : {}),
     meta: {
       total,
       limit,
@@ -319,8 +463,15 @@ export async function searchMembersViaSearchHQ(
       page,
       sort: sortKey,
       source: 'searchhq',
+      took_ms: Number((performance.now() - started).toFixed(1)),
+      cached: false,
     },
   }
+
+  if (canUseCache)
+    setCached(searchResponseCache, cacheKey, result)
+
+  return result
 }
 
 export async function ensureNsdapSearchCollection(
@@ -339,8 +490,11 @@ export async function ensureNsdapSearchCollection(
       headers: searchHqHeaders(conn, 'write'),
       signal: AbortSignal.timeout(10_000),
     })
-    if (!del.ok && del.status !== 404)
+    if (!del.ok && del.status !== 404) {
+      await del.body?.cancel().catch(() => {})
       throw new Error(`SearchHQ collection delete failed (${del.status})`)
+    }
+    await del.body?.cancel().catch(() => {})
   }
 
   const res = await fetchImpl(url, {
@@ -355,6 +509,7 @@ export async function ensureNsdapSearchCollection(
     const body = await res.text().catch(() => '')
     throw new Error(`SearchHQ collection setup failed (${res.status}): ${body.slice(0, 200)}`)
   }
+  await res.body?.cancel().catch(() => {})
 }
 
 export async function syncMembersToSearchHQ(
@@ -403,6 +558,8 @@ export async function syncMembersToSearchHQ(
       errors.push(...result.errors)
   }
 
+  clearSearchCache()
+
   return {
     collection: NSDAP_SEARCH_COLLECTION,
     total: rows.length,
@@ -424,6 +581,7 @@ export async function upsertMembersInSearchHQ(
 ): Promise<boolean> {
   if (rows.length === 0)
     return false
+  clearSearchCache()
   const conn = options.searchHq !== undefined ? options.searchHq : resolveSearchHqConnection()
   if (!conn?.ingestKey || activeSearchDriver() !== 'searchhq')
     return false
@@ -457,6 +615,7 @@ export async function searchEngineHealth(
         headers: searchHqHeaders(conn, 'read'),
         signal: AbortSignal.timeout(3000),
       })
+      await res.body?.cancel().catch(() => {})
       return res.ok
         ? { ok: true, driver: 'searchhq' }
         : { ok: false, driver: 'searchhq', message: `SearchHQ responded ${res.status}` }
@@ -471,23 +630,28 @@ export async function searchEngineHealth(
   return { ok: ts.ok, driver: 'typesense', message: ts.message }
 }
 
-function databasePath(): string {
+export function resolveDatabasePath(): string {
   const configured = process.env.DB_DATABASE_PATH || 'database/stacks.sqlite'
   return isAbsolute(configured) ? configured : projectPath(configured)
 }
 
-function withReadDatabase<T>(provided: SqliteDatabase | undefined, operation: (database: SqliteDatabase) => T): T {
-  const database = provided ?? new Database(databasePath(), { readonly: true, create: false })
-  if (!provided)
-    database.run('PRAGMA busy_timeout = 5000')
+/**
+ * Shared read-only SQLite connection per database file path.
+ * Avoids repeated file-open + schema-parse overhead on read-heavy endpoints.
+ */
+export function getReadDatabase(dbPath = resolveDatabasePath()): SqliteDatabase {
+  const existing = readDatabases.get(dbPath)
+  if (existing)
+    return existing
+  const database = new Database(dbPath, { readonly: true, create: false })
+  database.run('PRAGMA busy_timeout = 5000')
+  readDatabases.set(dbPath, database)
+  return database
+}
 
-  try {
-    return operation(database)
-  }
-  finally {
-    if (!provided)
-      database.close()
-  }
+function withReadDatabase<T>(provided: SqliteDatabase | undefined, operation: (database: SqliteDatabase) => T): T {
+  const database = provided ?? getReadDatabase()
+  return operation(database)
 }
 
 function buildWhereClause(params: MemberSearchParams): { whereSql: string, bindings: Array<string | number> } {
@@ -535,7 +699,7 @@ function buildWhereClause(params: MemberSearchParams): { whereSql: string, bindi
   }
 
   if (params.birthYearTo != null && Number.isInteger(params.birthYearTo)) {
-    clauses.push('birth_date <= ?')
+    clauses.push('birth_date IS NOT NULL AND birth_date != \'\' AND birth_date <= ?')
     bindings.push(`${String(params.birthYearTo).padStart(4, '0')}-12-31`)
   }
 
@@ -545,17 +709,74 @@ function buildWhereClause(params: MemberSearchParams): { whereSql: string, bindi
   }
 }
 
+function buildOrderBySql(sortKey: string, q: string): { sql: string, bindings: Array<string | number> } {
+  if (sortKey === 'birth') {
+    return {
+      sql: 'CASE WHEN birth_date IS NULL OR birth_date = \'\' THEN 1 ELSE 0 END ASC, birth_date ASC, id ASC',
+      bindings: [],
+    }
+  }
+  if (sortKey === 'admission') {
+    return {
+      sql: 'CASE WHEN admission_date IS NULL OR admission_date = \'\' THEN 1 ELSE 0 END ASC, admission_date DESC, id ASC',
+      bindings: [],
+    }
+  }
+  if (sortKey === 'relevance' && q) {
+    const escaped = escapeSqlLike(q)
+    return {
+      sql: `CASE
+        WHEN LOWER(surname) = LOWER(?) THEN 0
+        WHEN surname LIKE ? ESCAPE '\\' THEN 1
+        WHEN given_name LIKE ? ESCAPE '\\' THEN 2
+        ELSE 3
+      END ASC, surname ASC, id ASC`,
+      bindings: [q, `${escaped}%`, `${escaped}%`],
+    }
+  }
+  const sort = SORT_MAP[sortKey] ?? SORT_MAP.surname!
+  return { sql: `${sort.column} ${sort.dir}, id ASC`, bindings: [] }
+}
+
+function queryDatabaseFacets(
+  database: SqliteDatabase,
+  whereSql: string,
+  bindings: Array<string | number>,
+): SearchFacets | undefined {
+  const out: SearchFacets = {}
+  for (const column of SEARCHHQ_FACET_COLUMNS) {
+    const nonEmptyClause = `${column} IS NOT NULL AND TRIM(${column}) != ''`
+    const fullWhere = whereSql ? `${whereSql} AND ${nonEmptyClause}` : `WHERE ${nonEmptyClause}`
+    const rows = database
+      .query<{ value: string, count: number }, Array<string | number>>(`
+        SELECT ${column} AS value, COUNT(*) AS count
+        FROM nsdap_members
+        ${fullWhere}
+        GROUP BY ${column}
+        ORDER BY count DESC, ${column} ASC
+        LIMIT ${MAX_FACET_VALUES}
+      `)
+      .all(...bindings)
+
+    if (rows.length > 0)
+      out[column] = rows.map(row => ({ value: String(row.value), count: Number(row.count) }))
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 export function searchMembersViaDatabase(
   rawParams: MemberSearchParams,
   options: SearchDatabaseOptions = {},
 ): MemberSearchResult {
+  const started = performance.now()
   const limit = parseBoundedInt(rawParams.limit, 25, 1, 200)
   const page = parseBoundedInt(rawParams.page, 1, 1, 100_000)
   const offset = (page - 1) * limit
-  const sortKey = Object.hasOwn(SORT_MAP, rawParams.sort) ? rawParams.sort : 'surname'
-  const sort = SORT_MAP[sortKey] ?? { column: 'surname', dir: 'ASC' as const }
+  const q = rawParams.q.trim()
+  const sortKey = resolveSortKey(rawParams.sort, q.length > 0)
 
   const { whereSql, bindings } = buildWhereClause(rawParams)
+  const orderBy = buildOrderBySql(sortKey, q)
 
   return withReadDatabase(options.database, (database) => {
     const countRow = database
@@ -568,13 +789,16 @@ export function searchMembersViaDatabase(
         SELECT *
         FROM nsdap_members
         ${whereSql}
-        ORDER BY ${sort.column} ${sort.dir}, id ASC
+        ORDER BY ${orderBy.sql}
         LIMIT ? OFFSET ?
       `)
-      .all(...bindings, limit, offset)
+      .all(...bindings, ...orderBy.bindings, limit, offset)
+
+    const facets = options.includeFacets ? queryDatabaseFacets(database, whereSql, bindings) : undefined
 
     return {
       data: rows,
+      ...(facets ? { facets } : {}),
       meta: {
         total,
         limit,
@@ -582,15 +806,19 @@ export function searchMembersViaDatabase(
         page,
         sort: sortKey,
         source: 'database',
+        took_ms: Number((performance.now() - started).toFixed(1)),
+        cached: false,
       },
     }
   })
 }
 
 async function searchViaTypesense(rawParams: MemberSearchParams): Promise<MemberSearchResult> {
+  const started = performance.now()
   const limit = parseBoundedInt(rawParams.limit, 25, 1, 200)
   const page = parseBoundedInt(rawParams.page, 1, 1, 100_000)
-  const sortKey = Object.hasOwn(SORT_MAP, rawParams.sort) ? rawParams.sort : 'surname'
+  const q = rawParams.q.trim()
+  const sortKey = resolveSortKey(rawParams.sort, q.length > 0)
 
   const filterParts: string[] = []
   if (rawParams.membershipNumber != null)
@@ -625,7 +853,7 @@ async function searchViaTypesense(rawParams: MemberSearchParams): Promise<Member
     perPage: limit,
     queryBy,
     filter_by: filterParts.length ? filterParts.join(' && ') : undefined,
-    sort: sortMap[sortKey] ?? sortMap.surname,
+    ...(sortKey !== 'relevance' ? { sort: sortMap[sortKey] ?? sortMap.surname } : {}),
   })
 
   const hits = result.hits ?? []
@@ -641,6 +869,8 @@ async function searchViaTypesense(rawParams: MemberSearchParams): Promise<Member
       page,
       sort: sortKey,
       source: 'typesense',
+      took_ms: Number((performance.now() - started).toFixed(1)),
+      cached: false,
     },
   }
 }
@@ -654,7 +884,10 @@ export async function searchMembers(
 
   if (driver === 'searchhq' && searchHqConn && (!options.database || options.searchHq)) {
     try {
-      return await searchMembersViaSearchHQ(params, searchHqConn, options.fetchImpl)
+      return await searchMembersViaSearchHQ(params, searchHqConn, options.fetchImpl, {
+        includeFacets: options.includeFacets,
+        useCache: options.useCache,
+      })
     }
     catch (err) {
       console.warn('[nsdap-search] SearchHQ unavailable; falling back to SQLite:', err)
@@ -725,21 +958,36 @@ async function suggestViaSearchHQ(
   limit: number,
   conn: SearchHqConnection,
   fetchImpl: typeof fetch = fetch,
+  useCache?: boolean,
 ): Promise<string[]> {
+  const searchFields = columns.map(col => col === 'membership_number' ? 'membership_number_text' : col)
+  const canUseCache = useCache ?? (fetchImpl === fetch)
+  const cacheKey = `${conn.baseUrl}|${conn.namespace ?? ''}|${searchFields.join(',')}|${q.toLowerCase()}|${limit}`
+
+  if (canUseCache) {
+    const cached = getCached(suggestResponseCache, cacheKey)
+    if (cached)
+      return cached
+  }
+
   const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
     method: 'POST',
     headers: searchHqHeaders(conn, 'read'),
     body: JSON.stringify({
       q,
+      fields: searchFields.join(','),
+      prefix: true,
       limit: Math.min(limit * 4, 60),
       offset: 0,
-      typos: 1,
+      typos: columns.includes('membership_number') ? 0 : 1,
     }),
     signal: AbortSignal.timeout(3000),
   })
 
-  if (!res.ok)
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {})
     throw new Error(`SearchHQ suggest failed (${res.status})`)
+  }
 
   const result = await res.json() as { hits?: Array<{ document?: Record<string, unknown> }> }
   const values: string[] = []
@@ -753,7 +1001,10 @@ async function suggestViaSearchHQ(
     }
   }
 
-  return rankSuggestions(values, q, limit)
+  const ranked = rankSuggestions(values, q, limit)
+  if (canUseCache)
+    setCached(suggestResponseCache, cacheKey, ranked)
+  return ranked
 }
 
 function typesenseHttpConfig() {
@@ -782,8 +1033,10 @@ async function suggestViaTypesense(columns: readonly string[], q: string, limit:
     signal: AbortSignal.timeout(3000),
   })
 
-  if (!res.ok)
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {})
     throw new Error(`Typesense suggest failed (${res.status})`)
+  }
 
   const result = await res.json() as { hits?: Array<{ document?: Record<string, unknown> }> }
   const lower = q.toLowerCase()
@@ -872,9 +1125,9 @@ export async function suggestMembers(
   const searchHqConn = options.searchHq !== undefined ? options.searchHq : resolveSearchHqConnection()
   const driver = options.searchHq ? 'searchhq' : activeSearchDriver()
 
-  if (driver === 'searchhq' && searchHqConn && !isNumericField && (!options.database || options.searchHq)) {
+  if (driver === 'searchhq' && searchHqConn && (!options.database || options.searchHq)) {
     try {
-      return await suggestViaSearchHQ(columns, trimmed, limit, searchHqConn, options.fetchImpl)
+      return await suggestViaSearchHQ(columns, trimmed, limit, searchHqConn, options.fetchImpl, options.useCache)
     }
     catch (err) {
       console.warn('[nsdap-search] SearchHQ suggest unavailable; falling back to SQLite:', err)
