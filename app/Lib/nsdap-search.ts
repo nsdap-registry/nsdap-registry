@@ -60,11 +60,11 @@ export interface SearchHqSyncResult {
 }
 
 const SORT_MAP: Record<string, { column: string, dir: 'ASC' | 'DESC', searchHqSort: string }> = {
-  surname: { column: 'surname', dir: 'ASC', searchHqSort: 'surname_sort:asc' },
-  admission: { column: 'admission_date', dir: 'DESC', searchHqSort: 'admission_year:desc' },
-  birth: { column: 'birth_date', dir: 'ASC', searchHqSort: 'birth_year:asc' },
-  number: { column: 'membership_number', dir: 'ASC', searchHqSort: 'membership_number:asc' },
-  newest: { column: 'created_at', dir: 'DESC', searchHqSort: 'membership_number:desc' },
+  surname: { column: 'surname', dir: 'ASC', searchHqSort: 'surname_sort' },
+  admission: { column: 'admission_date', dir: 'DESC', searchHqSort: '-admission_year' },
+  birth: { column: 'birth_date', dir: 'ASC', searchHqSort: 'birth_year' },
+  number: { column: 'membership_number', dir: 'ASC', searchHqSort: 'membership_number' },
+  newest: { column: 'created_at', dir: 'DESC', searchHqSort: '-membership_number' },
 }
 
 const SUGGEST_COLUMNS: Record<string, readonly string[]> = {
@@ -91,7 +91,7 @@ export const NSDAP_SEARCHHQ_SCHEMA = {
     'local_group',
     'remarks',
   ],
-  text: { stem: 'german' },
+  text: { stem: 'de' },
   columns: [
     { name: 'membership_number', type: 'int' },
     { name: 'birth_year', type: 'int' },
@@ -232,7 +232,7 @@ function escapeFilterValue(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
-function buildSearchHqFilter(params: MemberSearchParams): string | undefined {
+export function buildSearchHqFilter(params: MemberSearchParams): string | undefined {
   const clauses: string[] = []
 
   if (params.membershipNumber != null && Number.isSafeInteger(params.membershipNumber) && params.membershipNumber > 0)
@@ -248,7 +248,7 @@ function buildSearchHqFilter(params: MemberSearchParams): string | undefined {
   if (params.birthYearTo != null && Number.isInteger(params.birthYearTo))
     clauses.push(`birth_year <= ${params.birthYearTo}`)
 
-  return clauses.length > 0 ? clauses.join(' && ') : undefined
+  return clauses.length > 0 ? clauses.join(' AND ') : undefined
 }
 
 export async function searchMembersViaSearchHQ(

@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import {
+  buildSearchHqFilter,
   escapeSqlLike,
   extractYearInt,
   NSDAP_SEARCHHQ_SCHEMA,
@@ -110,7 +111,7 @@ describe('nsdap-search database queries and suggestions', () => {
   })
 
   test('shapes member rows and syncs NDJSON batches into SearchHQ with German stemming', async () => {
-    expect(NSDAP_SEARCHHQ_SCHEMA.text.stem).toBe('german')
+    expect(NSDAP_SEARCHHQ_SCHEMA.text.stem).toBe('de')
     expect(extractYearInt('1889-04-07')).toBe(1889)
     expect(extractYearInt('invalid')).toBeNull()
 
@@ -150,7 +151,7 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(sync.put).toBe(2)
     expect(calls.map(c => c.method)).toEqual(['DELETE', 'PUT', 'POST'])
     expect(calls[1]?.auth).toBe('Bearer write-k')
-    expect(JSON.parse(calls[1]!.body).text.stem).toBe('german')
+    expect(JSON.parse(calls[1]!.body).text.stem).toBe('de')
     expect(calls[2]!.body.trim().split('\n')).toHaveLength(2)
   })
 
@@ -162,7 +163,8 @@ describe('nsdap-search database queries and suggestions', () => {
       if (url.endsWith('/v1/collections'))
         return new Response(JSON.stringify({ collections: [] }), { status: 200 })
       const reqBody = JSON.parse(String(init?.body ?? '{}'))
-      expect(reqBody.filter).toContain('birth_year >= 1885')
+      expect(reqBody.filter).toBe('birth_place = "Gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
+      expect(reqBody.sort).toBe('surname_sort')
       return new Response(JSON.stringify({
         found: 1,
         hits: [{ document: { id: '1', surname: 'Kalander', given_name: 'Rudolf', membership_number: 6310369 } }],
@@ -170,9 +172,11 @@ describe('nsdap-search database queries and suggestions', () => {
     }) as typeof fetch
 
     const res = await searchMembers(
-      { ...baseParams, q: 'Kalander', birthYearFrom: 1885 },
+      { ...baseParams, q: 'Kalander', birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Gratwein' },
       { database, searchHq: conn, fetchImpl: okFetch },
     )
+    expect(buildSearchHqFilter({ ...baseParams, birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Gratwein' }))
+      .toBe('birth_place = "Gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
     expect(res.meta.source).toBe('searchhq')
     expect(res.meta.total).toBe(1)
     expect(res.data[0]?.surname).toBe('Kalander')
