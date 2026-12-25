@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { parseCard, splitCards } from '../app/Lib/nsdap-card-parse'
+import { parseCard, parseCardWithHtr, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -93,6 +93,26 @@ describe('parseCard', () => {
    */
   it('does not mistake a place for the surname', () => {
     expect(parseCard(card, 90)!.surname).not.toBe('Gratwein')
+  })
+
+  it('merges confirmed HTR readings onto cards where Tesseract mangled cursive names', () => {
+    const rawCursiveFrame = 'Mitglieds Nr.. 2746351\nVor- und Zuname Fc 7 /\nGeboren 12.4.01 Ort Münster'
+    // Raw OCR alone fails because the handwritten name is garbage.
+    expect(parseCard(rawCursiveFrame, 60, 'MFOK')).toBeNull()
+
+    // With confirmed HTR name from `htr_samples`, the card parses cleanly.
+    const merged = parseCardWithHtr(
+      rawCursiveFrame,
+      60,
+      { name: 'Abbing Vorname: Hermann', geborene: 'Müller' },
+      'MFOK',
+    )
+    expect(merged).not.toBeNull()
+    expect(merged!.surname).toBe('Abbing')
+    expect(merged!.given_name).toBe('Hermann')
+    expect(merged!.membership_number).toBe('2746351')
+    expect(merged!.remarks).toBe('geb. Müller')
+    expect(merged!.parse_confidence).toBeGreaterThanOrEqual(40)
   })
 })
 

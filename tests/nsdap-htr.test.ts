@@ -3,12 +3,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
 import {
+  cleanHtrNameReading,
   cropUrl,
   krakenModel,
   krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
   splitHtrTrainingPairs,
 } from '../app/Lib/nsdap-htr'
+import {
+  isNoisyGroundTruthLabel,
+  isSliverDimensions,
+} from '../app/Lib/nsdap-htr-preprocess'
 
 describe('HTR training safeguards', () => {
   test('uses a substantive first evaluation checkpoint', () => {
@@ -73,5 +78,49 @@ describe('HTR training safeguards', () => {
     expect(cropUrl('crops/12-p300-name.png')).toBe('/htr/crops/12-p300-name.png')
     expect(cropUrl('crops/..')).toBe('')
     expect(cropUrl('')).toBe('')
+  })
+
+  test('prefers _best.safetensors checkpoints over legacy .mlmodel files', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nsdap-htr-st-'))
+    const models = join(root, 'models')
+    mkdirSync(models, { recursive: true })
+    const epochFile = join(models, 'nsdap_10.safetensors')
+    const bestFile = join(models, 'nsdap_best.safetensors')
+    writeFileSync(epochFile, 'epoch-weights')
+    writeFileSync(bestFile, 'best-weights')
+    utimesSync(bestFile, new Date('2026-01-01T00:00:00Z'), new Date('2026-01-01T00:00:00Z'))
+    utimesSync(epochFile, new Date('2026-06-01T00:00:00Z'), new Date('2026-06-01T00:00:00Z'))
+
+    const prevRoot = process.env.NSDAP_HTR_ROOT
+    const prevModel = process.env.NSDAP_HTR_MODEL
+    try {
+      process.env.NSDAP_HTR_ROOT = root
+      delete process.env.NSDAP_HTR_MODEL
+      expect(krakenModel()).toBe(bestFile)
+    }
+    finally {
+      if (prevRoot === undefined) delete process.env.NSDAP_HTR_ROOT
+      else process.env.NSDAP_HTR_ROOT = prevRoot
+      if (prevModel === undefined) delete process.env.NSDAP_HTR_MODEL
+      else process.env.NSDAP_HTR_MODEL = prevModel
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('cleans printed form furniture from HTR readings and filters slivers/stub labels', () => {
+    expect(cleanHtrNameReading('me: Abbing Vorname: Elisabeth')).toBe('Abbing Elisabeth')
+    expect(cleanHtrNameReading('Achatz First name')).toBe('Achatz')
+    expect(cleanHtrNameReading('Alscher Ernst Wohnu')).toBe('Alscher Ernst')
+    expect(cleanHtrNameReading('Abhöh Paul Wo')).toBe('Abhöh Paul')
+    expect(cleanHtrNameReading('Akerman Barbara von')).toBe('Akerman Barbara von')
+
+    expect(isSliverDimensions(79, 403)).toBe(true)
+    expect(isSliverDimensions(2071, 403)).toBe(false)
+
+    expect(isNoisyGroundTruthLabel('e')).toBe(true)
+    expect(isNoisyGroundTruthLabel('e:')).toBe(true)
+    expect(isNoisyGroundTruthLabel('me:')).toBe(true)
+    expect(isNoisyGroundTruthLabel('Abe')).toBe(false)
+    expect(isNoisyGroundTruthLabel('Abé')).toBe(false)
   })
 })

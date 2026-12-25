@@ -1,4 +1,5 @@
 import type { RawNsdapRecord } from './nsdap-normalize'
+import { cleanHtrNameReading } from './nsdap-htr'
 
 /**
  * Pull card fields out of a page's OCR text.
@@ -154,15 +155,18 @@ function looksLikeName(value: string): boolean {
   if (tokens.length > 2)
     return false
 
-  // A capital, then lowercase, at least three letters. `Kalander` reads as a
-  // name; `AL`, `A ß` and `Ly` are OCR debris. Three is the floor because
-  // genuine short German surnames exist (`Ott`, `Ehm`) and a two-letter
-  // fragment is far more often noise than a name.
-  return tokens.every(tok => /^[A-ZÄÖÜ][a-zäöüß][A-Za-zÄÖÜäöüß-]+$/.test(tok.replace(/[.]+$/, '')))
+  // A capital, then lowercase, at least three letters (plus nobiliary particles
+  // like `von` / `v.` and accented German/French characters like `Abé`).
+  return tokens.every((tok) => {
+    const cleanTok = tok.replace(/[.]+$/, '')
+    if (/^(?:von|van|zu|de|v)$/i.test(cleanTok))
+      return true
+    return /^[A-ZÄÖÜ][a-zäöüßéèê][A-Za-zÄÖÜäöüßéèê-]+$/.test(cleanTok)
+  })
 }
 
 function splitName(value: string): { surname?: string, given_name?: string } {
-  const cleaned = value.replace(/[^A-Za-zÄÖÜäöüß,\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+  const cleaned = value.replace(/[^A-Za-zÄÖÜäöüßéèê,\s-]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!cleaned)
     return {}
 
@@ -270,6 +274,81 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     // form vocabulary is worse than an empty one.
     given_name: given_name && looksLikeName(given_name) ? given_name : '',
     ...fields,
+    nara_source: 'NARA RG 242, series 12044361',
+    parse_confidence,
+  }
+}
+
+export interface ConfirmedHtrFields {
+  name?: string
+  membership?: string
+  birth_place?: string
+  profession?: string
+  geborene?: string
+  verehelichte?: string
+}
+
+/**
+ * Parse one card combining full-page OCR text with confirmed HTR field
+ * transcriptions (`htr_samples` rows linked to the same `nara_page_id`).
+ *
+ * Confirmed HTR readings override garbled Tesseract guesses for cursive fields
+ * (especially `name`), allowing handwritten Ortsgruppenkartei cards whose
+ * printed membership number Tesseract read cleanly to become searchable
+ * `nsdap_members` records.
+ */
+export function parseCardWithHtr(
+  rawText: string,
+  ocrConfidence: number,
+  htr: ConfirmedHtrFields,
+  profile?: CardProfile,
+): ParsedCard | null {
+  const hasHtr = Object.values(htr).some(v => Boolean(String(v ?? '').trim()))
+  if (!hasHtr)
+    return parseCard(rawText, ocrConfidence, profile)
+
+  const text = (rawText || '').replace(/\u00A0/g, ' ')
+  const labels = PROFILES[profile ?? detectProfile(text)]
+
+  const htrName = htr.name ? cleanHtrNameReading(htr.name) : ''
+  const nameRaw = htrName || (labels.name ? text.match(labels.name)?.[1] : undefined)
+  const { surname, given_name } = nameRaw ? splitName(nameRaw) : {}
+
+  const htrMembership = htr.membership ? digits(htr.membership) : undefined
+  const membership_number = htrMembership || digits(text.match(labels.membership)?.[1])
+
+  if (!surname || !membership_number || !looksLikeName(surname))
+    return null
+
+  const fields = {
+    profession: clean(htr.profession) || clean(text.match(labels.profession)?.[1]),
+    birth_date: clean(text.match(labels.birth)?.[1]),
+    birth_place: clean(htr.birth_place) || clean(text.match(labels.birthPlace)?.[1]),
+    admission_date: clean(text.match(labels.admission)?.[1]),
+    application_date: clean(text.match(labels.application)?.[1]),
+    local_group: clean(text.match(labels.localGroup)?.[1]),
+    residence: clean(text.match(labels.residence)?.[1]),
+  }
+
+  const remarksParts: string[] = []
+  if (htr.geborene?.trim())
+    remarksParts.push(`geb. ${htr.geborene.trim()}`)
+  if (htr.verehelichte?.trim())
+    remarksParts.push(`verh. ${htr.verehelichte.trim()}`)
+
+  const optional = Object.values(fields).filter(Boolean).length
+  const completeness = (2 + optional) / (2 + Object.keys(fields).length)
+  // Human-confirmed HTR fields carry higher reliability than raw Tesseract OCR
+  // on cursive frames, while still reflecting overall card completeness.
+  const effectiveBase = htrName ? Math.max(ocrConfidence, 90) : ocrConfidence
+  const parse_confidence = Math.round(effectiveBase * completeness)
+
+  return {
+    membership_number,
+    surname,
+    given_name: given_name && looksLikeName(given_name) ? given_name : '',
+    ...fields,
+    ...(remarksParts.length > 0 ? { remarks: remarksParts.join('; ') } : {}),
     nara_source: 'NARA RG 242, series 12044361',
     parse_confidence,
   }

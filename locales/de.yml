@@ -137,7 +137,7 @@ registry:
     source: Quelle
     contributor: Beitrag von
     input: Was steht dort?
-    input_help: Genau wie geschrieben, mit Umlauten, Namenszusätzen wie "von" und ungewöhnlichen Schreibweisen. Nichts glätten oder ausschreiben.
+    input_help: Vollständig wie auf der Zeile geschrieben (Nachname und Vorname, z. B. "Abbing Elisabeth"), mit Umlauten und Namenszusätzen wie "von". Gedruckte Feldnamen wie "Name:" oder "Vorname:" weglassen. Nichts glätten oder ausschreiben.
     save: Speichern und weiter
     illegible: Nicht lesbar
     bad_crop: 'Zuschnitt falsch — überspringen'

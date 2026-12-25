@@ -13,14 +13,11 @@ import { projectPath } from '@stacksjs/path'
  * value of `Gorsler Paul`. That is a model capability gap, not a preprocessing
  * one, so it needs a model trained on handwriting.
  *
- * Kraken is that model's runtime. It is the one third-party dependency this
- * project takes beyond the first-party stack, scoped to OCR alone, and it runs
- * locally: no per-page API cost and no page images leaving the machine, which
- * matters for a corpus naming people whose descendants are alive.
+ * Kraken is that model's runtime. It runs locally on CPU with no per-page API
+ * cost and no card images leaving the host, which matters for a corpus naming
+ * people whose descendants are alive.
  *
- * Kept out of the release entirely. Kraken pulls torch, so the venv is
- * multiple GB of machine-specific binaries; `buddy nsdap:htr:setup` provisions
- * it and `preStart` does the same on the box.
+ * Kept out of the release entirely under `storage/htr` (shared across deploys).
  */
 
 /** Where the venv lives. Outside the release, so a deploy does not replace it. */
@@ -28,19 +25,7 @@ export function htrRoot(): string {
   return process.env.NSDAP_HTR_ROOT || projectPath('storage/htr')
 }
 
-/**
- * Where field crops are written, and the URL they are served from.
- *
- * Under `public/` deliberately. The crops used to be served by a route in
- * `routes/`, which lives in the API process — a different process from the one
- * rendering the page, and on a shared host that port belongs to another
- * project entirely. The page rendered while every image on it returned 502.
- *
- * As static files the page server serves them itself: no proxy declaration, no
- * cross-process hop, and identical behaviour in dev and production. They are
- * derived images of published NARA scans, so there is nothing here that needed
- * an authenticated route in the first place.
- */
+/** Where field crops are written, and the URL they are served from. */
 export function cropDir(): string {
   return process.env.NSDAP_CROP_DIR || projectPath('public/htr/crops')
 }
@@ -64,19 +49,13 @@ export function trainingDir(): string {
   return `${htrRoot()}/training`
 }
 
-/** Where trained models land. `krakenModel()` picks the newest from here. */
+/** Where trained models land. `krakenModel()` picks the best/newest from here. */
 export function modelDir(): string {
   return `${htrRoot()}/models`
 }
 
 /**
  * The first useful evaluation checkpoint, not a claim that labelling is done.
- *
- * At 500 confirmed lines, the default 90/10 split leaves roughly 450 training
- * examples and 50 validation examples. That is enough to measure whether a
- * fine-tune generalises at all. The corpus should still be trained and compared
- * again at 750 and 1,000 lines; its measured error rate, not this constant,
- * decides when the model is dependable.
  */
 export const MIN_TRAINING_PAIRS = 500
 
@@ -96,9 +75,8 @@ export interface HtrTrainingSplit {
 /**
  * Assign each crop permanently to training or evaluation by its file name.
  *
- * A random split makes metrics from the 500, 750, and 1,000 checkpoints
- * incomparable. Hash bucketing keeps an existing crop in the same side when
- * more labels are added, while remaining independent of database/export order.
+ * Hash bucketing keeps an existing crop on the same side as labels are added,
+ * making checkpoint metrics directly comparable across training runs.
  */
 export function splitHtrTrainingPairs(paths: string[], validationPercent: number): HtrTrainingSplit | null {
   const trainingPartition = krakenTrainingPartition(validationPercent)
@@ -126,27 +104,53 @@ export function krakenPath(): string | null {
   return Bun.file(bin).size > 0 ? bin : null
 }
 
-/** The recognition model. Picks explicit NSDAP_HTR_MODEL or the newest `.mlmodel`. */
+/**
+ * Strip printed NSDAP form furniture (`Vorname:`, `First name`, trailing
+ * `Wohnung:`/`Wohn`/`Wo`, leading `me:`/`e:`) from a raw HTR line reading
+ * while preserving German umlauts, `ß`, and nobiliary particles.
+ */
+export function cleanHtrNameReading(raw: string): string {
+  return String(raw ?? '')
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:(?:na|a)?me|e)\s*[:.;,]+\s*/i, '')
+    .replace(/\b(?:vorname|first\s+name)\s*[:.;,]?\s*/gi, ' ')
+    .replace(/\s+(?:wohn(?:ung|un|u)?|ortsgr\.?|wo)\s*[:.;,]*$/i, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '')
+}
+
+/**
+ * The recognition model. Picks explicit `NSDAP_HTR_MODEL`, or scans `models/`
+ * for Kraken 7 `.safetensors` and legacy `.mlmodel` weights (preferring
+ * `*_best.*` checkpoints over numbered epoch files when mtimes tie, and
+ * otherwise picking the newest file by mtime).
+ */
 export function krakenModel(): string | null {
   const explicit = process.env.NSDAP_HTR_MODEL
   if (explicit && Bun.file(explicit).size > 0)
     return explicit
 
-  let newestPath: string | null = null
-  let newestMtime = -1
+  const candidates: Array<{ path: string, mtime: number, isBest: boolean }> = []
 
   try {
-    for (const rel of new Bun.Glob('models/*.mlmodel').scanSync({ cwd: htrRoot() })) {
-      const full = `${htrRoot()}/${rel}`
-      try {
-        const stat = statSync(full)
-        if (stat.size > 0 && stat.mtimeMs > newestMtime) {
-          newestMtime = stat.mtimeMs
-          newestPath = full
+    for (const pattern of ['models/**/*.safetensors', 'models/**/*.mlmodel']) {
+      for (const rel of new Bun.Glob(pattern).scanSync({ cwd: htrRoot() })) {
+        const full = `${htrRoot()}/${rel}`
+        try {
+          const stat = statSync(full)
+          if (stat.size > 0) {
+            candidates.push({
+              path: full,
+              mtime: stat.mtimeMs,
+              isBest: /(?:^|\/|_)best\.(?:safetensors|mlmodel)$/i.test(rel),
+            })
+          }
         }
-      }
-      catch {
-        continue
+        catch {
+          continue
+        }
       }
     }
   }
@@ -154,29 +158,143 @@ export function krakenModel(): string | null {
     return null
   }
 
-  return newestPath
+  if (candidates.length === 0)
+    return null
+
+  // Prefer the newest `_best.*` checkpoint if one exists; otherwise newest overall.
+  const bestOnly = candidates.filter(c => c.isBest)
+  const pool = bestOnly.length > 0 ? bestOnly : candidates
+  pool.sort((a, b) => b.mtime - a.mtime)
+  return pool[0]?.path ?? null
 }
 
 export interface HtrResult {
   text: string
-  /** Integer percent, 0-100. Kraken reports per-line confidence. */
+  rawText?: string
+  /** Integer percent, 0-100, from Kraken CTC character probabilities. */
   confidence: number
   model: string
+  ms?: number
+}
+
+export interface HtrBatchItem {
+  id?: string | number
+  path: string
+  field?: string
+}
+
+export interface HtrBatchResult extends HtrResult {
+  id?: string | number
+  path: string
+  ok: boolean
+  reason?: string
+}
+
+function htrReaderScript(): string {
+  return projectPath('scripts/htr-read.py')
+}
+
+function htrVenvPython(): string | null {
+  const bin = `${htrRoot()}/venv/bin/python`
+  return Bun.file(bin).size > 0 ? bin : null
 }
 
 /**
- * Read one already-cropped field image.
+ * Read a batch of cropped field images in a single Python/Kraken process.
  *
- * Given a strip rather than a page: kraken segments and recognises, and a full
- * card of mixed print and cursive gives its layout model a much harder problem
- * than a single field does. `readFieldStrip` in nsdap-ocr.ts produces exactly
- * the input this wants.
+ * Loading the neural network once and skipping layout segmentation yields
+ * ~10-50x higher throughput than spawning `kraken` per image, and returns
+ * calibrated per-character CTC confidence scores instead of a placeholder.
  */
-export async function readWithKraken(imagePath: string): Promise<HtrResult | null> {
-  const kraken = krakenPath()
-  const model = krakenModel()
+export async function readBatchWithKraken(
+  items: HtrBatchItem[],
+  options: { model?: string, preprocess?: boolean, rawText?: boolean } = {},
+): Promise<HtrBatchResult[]> {
+  if (items.length === 0)
+    return []
 
-  if (!kraken || !model)
+  const python = htrVenvPython()
+  const model = options.model || krakenModel()
+  const script = htrReaderScript()
+
+  if (!python || !model || !(await Bun.file(script).exists()))
+    return items.map(item => ({ id: item.id, path: item.path, ok: false, text: '', confidence: 0, model: '', reason: 'kraken reader unavailable' }))
+
+  const manifest = `${htrRoot()}/read-batch-${crypto.randomUUID().slice(0, 8)}.jsonl`
+  await Bun.write(manifest, `${items.map(item => JSON.stringify(item)).join('\n')}\n`)
+
+  try {
+    const args = [python, script, '--model', model, '--batch', manifest]
+    if (options.preprocess === false)
+      args.push('--no-preprocess')
+    if (options.rawText)
+      args.push('--raw-text')
+
+    const proc = Bun.spawn(args, {
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: { ...process.env, OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || '4' },
+    })
+
+    const stdout = await new Response(proc.stdout).text()
+    const code = await proc.exited
+    if (code !== 0)
+      return items.map(item => ({ id: item.id, path: item.path, ok: false, text: '', confidence: 0, model: model.split('/').pop() ?? 'kraken', reason: `reader exited ${code}` }))
+
+    const parsed = JSON.parse(stdout.trim()) as { model?: string, results?: Array<Record<string, unknown>> }
+    const modelName = parsed.model ?? (model.split('/').pop() ?? 'kraken')
+
+    return (parsed.results ?? []).map(r => ({
+      id: r.id as string | number | undefined,
+      path: String(r.path ?? ''),
+      ok: Boolean(r.ok),
+      text: String(r.text ?? ''),
+      rawText: String(r.raw_text ?? ''),
+      confidence: Number(r.confidence ?? 0) || 0,
+      model: modelName,
+      ms: typeof r.ms === 'number' ? r.ms : undefined,
+      reason: r.reason ? String(r.reason) : undefined,
+    }))
+  }
+  finally {
+    await Bun.file(manifest).delete().catch(() => {})
+  }
+}
+
+/**
+ * Read one already-cropped field image using the fast direct-line Kraken
+ * reader (`scripts/htr-read.py`), falling back to the legacy CLI if absent.
+ */
+export async function readWithKraken(
+  imagePath: string,
+  options: { model?: string, preprocess?: boolean, field?: string } = {},
+): Promise<HtrResult | null> {
+  const model = options.model || krakenModel()
+  if (!model)
+    return null
+
+  const python = htrVenvPython()
+  const script = htrReaderScript()
+
+  if (python && await Bun.file(script).exists()) {
+    const [first] = await readBatchWithKraken(
+      [{ path: imagePath, field: options.field ?? 'name' }],
+      { model, preprocess: options.preprocess },
+    )
+    if (!first || !first.ok || !first.text)
+      return null
+
+    return {
+      text: first.text,
+      rawText: first.rawText,
+      confidence: first.confidence,
+      model: first.model,
+      ms: first.ms,
+    }
+  }
+
+  const kraken = krakenPath()
+  if (!kraken)
     return null
 
   const out = `${imagePath.replace(/\.[a-z]+$/i, '')}.${crypto.randomUUID().slice(0, 8)}.htr.txt`
@@ -195,15 +313,12 @@ export async function readWithKraken(imagePath: string): Promise<HtrResult | nul
     if (!(await file.exists()))
       return null
 
-    const text = (await file.text()).trim()
+    const raw = (await file.text()).trim()
+    const text = options.field === 'name' || !options.field ? cleanHtrNameReading(raw) : raw
     if (!text)
       return null
 
-    // Kraken's plain-text output carries no per-word score. Confidence is left
-    // deliberately modest so an HTR reading never clears the review threshold on
-    // its own: this is the hardest material in the corpus and a machine reading
-    // of cursive is a lead for a human, not a fact about a named person.
-    return { text, confidence: 60, model: model.split('/').pop() ?? 'kraken' }
+    return { text, rawText: raw, confidence: 60, model: model.split('/').pop() ?? 'kraken' }
   }
   finally {
     await Bun.file(out).delete().catch(() => {})

@@ -1,8 +1,9 @@
+import type { ConfirmedHtrFields } from '../Lib/nsdap-card-parse'
 import type { CLI } from '@stacksjs/types'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { parseCard, splitCards } from '../Lib/nsdap-card-parse'
+import { parseCardWithHtr, splitCards } from '../Lib/nsdap-card-parse'
 import { normalizeNsdapRecord } from '../Lib/nsdap-normalize'
 import { REVIEW_THRESHOLD } from '../Lib/nsdap-ocr'
 
@@ -86,13 +87,39 @@ export default function (cli: CLI) {
         return collection
       }
 
+      // Load confirmed HTR transcriptions indexed by nara_page_id so handwritten
+      // cards read by family volunteers (or promoted after review) complete
+      // pages where Tesseract could only read the printed membership number.
+      const htrByPage = new Map<number, ConfirmedHtrFields>()
+      const doneSamples = await HtrSample.where('status', 'done').get()
+      for (const sample of Array.isArray(doneSamples) ? doneSamples : [doneSamples].filter(Boolean)) {
+        const pageId = Number(sample.nara_page_id)
+        const text = String(sample.transcription ?? '').trim()
+        const field = String(sample.field ?? '').trim()
+        if (!pageId || !text || !field)
+          continue
+        const bucket = htrByPage.get(pageId) ?? {}
+        if (field === 'name' || field === 'membership' || field === 'birth_place' || field === 'profession' || field === 'geborene' || field === 'verehelichte')
+          bucket[field] = text
+        htrByPage.set(pageId, bucket)
+      }
+
       for (const page of pages) {
         const cards = splitCards(page.raw_text)
         const profile = await profileFor(Number(page.nara_asset_id))
+        const htrFields = htrByPage.get(Number(page.id)) ?? {}
         let parsedOnPage = 0
 
-        for (const card of cards) {
-          const parsed = parseCard(card, page.ocr_confidence ?? 0, profile)
+        for (let cardIndex = 0; cardIndex < cards.length; cardIndex++) {
+          const card = cards[cardIndex]!
+          // Only apply page-level HTR samples to the first card on a page when
+          // a single card is present so two-card frames never cross-contaminate.
+          const parsed = parseCardWithHtr(
+            card,
+            page.ocr_confidence ?? 0,
+            cards.length === 1 ? htrFields : {},
+            profile,
+          )
 
           if (!parsed) {
             unparsed++

@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
+import { isSliverDimensions, readPngDimensions } from './nsdap-htr-preprocess'
 
 /**
  * Reading text off a filmed NSDAP index card.
@@ -678,6 +679,14 @@ export async function readFieldStrip(
     await Bun.write(options.outPath, Bun.file(strip))
     await Bun.file(strip).delete().catch(() => {})
     strip = options.outPath
+  }
+
+  // Reject narrow label slivers (e.g. 70x403px showing only `e:` of `Name:`)
+  // before they waste family transcription time or pollute HTR training data.
+  const dims = await readPngDimensions(strip)
+  if (dims && isSliverDimensions(dims.width, dims.height)) {
+    await Bun.file(strip).delete().catch(() => {})
+    return fail(`crop is a narrow label sliver (${dims.width}x${dims.height})`, geometry)
   }
 
   // psm 7 reads the crop as a single text line, which is what a field is.

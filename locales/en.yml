@@ -137,7 +137,7 @@ registry:
     source: Source
     contributor: Contributor
     input: What does it say?
-    input_help: Exactly as written, including umlauts, particles like "von", and unusual spellings. Do not tidy or expand anything.
+    input_help: Type the full line value as written (surname and given name if both appear, e.g. "Abbing Elisabeth"), preserving umlauts and particles like "von". Omit printed form labels like "Name:" or "Vorname:". Do not tidy or expand anything.
     save: Save and next
     illegible: Cannot read it
     bad_crop: 'Bad crop — skip it'

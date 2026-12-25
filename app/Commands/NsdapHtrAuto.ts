@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { cropDir, krakenModel, krakenPath, readWithKraken } from '../Lib/nsdap-htr'
+import { cropDir, krakenModel, krakenPath, readBatchWithKraken, readWithKraken } from '../Lib/nsdap-htr'
 import {
   evaluateTranscriptions,
   parseGroundTruthJsonl,
@@ -181,20 +181,28 @@ export default function (cli: CLI) {
         const sample = evaluation.slice(0, Math.max(1, Number(options.limit) || 100))
         const scored: Array<{ cropKey: string, expected: string, predicted: string }> = []
 
-        for (const pair of sample) {
-          let predicted = ''
-          if (options.provider === 'kraken') {
-            predicted = (await readWithKraken(pair.cropPath))?.text ?? ''
+        if (options.provider === 'kraken') {
+          const batch = await readBatchWithKraken(
+            sample.map((pair, idx) => ({ id: idx, path: pair.cropPath, field: pair.field })),
+          )
+          for (let i = 0; i < sample.length; i++) {
+            const pair = sample[i]!
+            const predicted = batch[i]?.ok ? batch[i]!.text : ((await readWithKraken(pair.cropPath))?.text ?? '')
+            scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
           }
-          else if (detectedVision) {
-            predicted = (await readCropWithVision(pair.cropPath, {
-              provider: detectedVision.provider,
-              model: options.model,
-              field: pair.field,
-              exemplars,
-            }))?.text ?? ''
+        }
+        else {
+          for (const pair of sample) {
+            const predicted = detectedVision
+              ? (await readCropWithVision(pair.cropPath, {
+                  provider: detectedVision.provider,
+                  model: options.model,
+                  field: pair.field,
+                  exemplars,
+                }))?.text ?? ''
+              : ''
+            scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
           }
-          scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
         }
 
         const summary = evaluateTranscriptions(scored)

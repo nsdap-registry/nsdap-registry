@@ -2,29 +2,28 @@ import type { CLI } from '@stacksjs/types'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { cropDir, krakenModel, krakenPath, readWithKraken } from '../Lib/nsdap-htr'
+import {
+  cropDir,
+  krakenModel,
+  krakenPath,
+  readBatchWithKraken,
+  readWithKraken,
+} from '../Lib/nsdap-htr'
 
 interface ReadOptions {
   limit: number
   field: string
   all: boolean
+  batchSize: number
+  noPreprocess: boolean
 }
 
 /**
- * Read unconfirmed crops with the trained model.
+ * Read unconfirmed crops with the trained handwriting model.
  *
- * This is what closes the loop. `nsdap:htr:samples` cuts the fields, a person
- * reads some at /transcribe, `nsdap:htr:train` learns the hand from those, and
- * this applies what was learned to every card nobody has looked at yet.
- *
- * The reading is stored as `machine_guess`, never as `transcription`. It shows
- * up at /review as the engine's attempt with the image beside it, so a person
- * confirms or corrects rather than types from scratch — and each correction is
- * a new training pair that is worth more than a fresh label, because it marks
- * exactly where the model is still wrong.
- *
- * A machine reading of cursive is a lead, not a fact about a named person, and
- * nothing here ever promotes one into the registry on its own.
+ * Uses batch single-line Kraken inference (`scripts/htr-read.py`) so the
+ * neural network loads once per batch instead of per crop, storing the
+ * prediction in `machine_guess` so a human confirms or corrects it at /review.
  */
 export default function (cli: CLI) {
   cli
@@ -32,6 +31,8 @@ export default function (cli: CLI) {
     .option('--limit <n>', 'Stop after this many crops', { default: 200 })
     .option('--field <name>', 'Only read one field', { default: '' })
     .option('--all', 'Also re-read crops that already carry a guess', { default: false })
+    .option('--batch-size <n>', 'Crops per model load', { default: 100 })
+    .option('--no-preprocess', 'Read raw crops without single-line preprocessing', { default: false })
     .example('buddy nsdap:htr:read --limit 500')
     .action(async (options: ReadOptions) => {
       const kraken = krakenPath()
@@ -44,19 +45,15 @@ export default function (cli: CLI) {
       }
 
       if (!model) {
-        // A missing model is the normal state before the first training run,
-        // so it is explained rather than just refused.
         log.error('No handwriting model found.')
         log.info('Train one with `buddy nsdap:htr:train` once enough cards have been read')
-        log.info('at /transcribe, or point NSDAP_HTR_MODEL at an existing .mlmodel.')
+        log.info('at /transcribe, or point NSDAP_HTR_MODEL at an existing .safetensors or .mlmodel.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
 
       log.info(`model: ${model.split('/').pop()}`)
 
-      // Only cards a person has not settled. A confirmed reading is ground
-      // truth and must never be overwritten by a machine.
       let query = HtrSample.where('status', 'pending')
 
       if (options.field)
@@ -69,6 +66,9 @@ export default function (cli: CLI) {
       let empty = 0
       let skipped = 0
       let missing = 0
+      let slivers = 0
+
+      const queue: Array<{ row: any, path: string, field: string }> = []
 
       for (const row of rows) {
         if (!options.all && String(row.machine_guess ?? '').trim()) {
@@ -84,28 +84,51 @@ export default function (cli: CLI) {
           continue
         }
 
-        const result = await readWithKraken(path)
+        queue.push({ row, path, field: String(row.field ?? 'name') })
+      }
 
-        if (!result?.text) {
-          // Counted, not silent: a model that returns nothing for most crops is
-          // a model that needs more training data, and that only shows up as a
-          // number here.
-          empty++
-          continue
+      const chunkSize = Math.max(1, Math.min(Number(options.batchSize) || 100, 500))
+
+      for (let i = 0; i < queue.length; i += chunkSize) {
+        const chunk = queue.slice(i, i + chunkSize)
+        const batchResults = await readBatchWithKraken(
+          chunk.map((item, idx) => ({ id: idx, path: item.path, field: item.field })),
+          { model, preprocess: !options.noPreprocess },
+        )
+
+        const usedBatch = batchResults.length === chunk.length && batchResults.some(r => r.reason !== 'kraken reader unavailable')
+
+        for (let idx = 0; idx < chunk.length; idx++) {
+          const item = chunk[idx]!
+          const res = usedBatch
+            ? batchResults[idx]
+            : await readWithKraken(item.path, { model, preprocess: !options.noPreprocess, field: item.field })
+
+          if (res && 'reason' in res && res.reason === 'sliver') {
+            slivers++
+            continue
+          }
+
+          const text = res?.text?.trim() ?? ''
+          if (!text) {
+            empty++
+            continue
+          }
+
+          await item.row.update({ machine_guess: text })
+          read++
         }
 
-        await row.update({ machine_guess: result.text })
-        read++
-
-        if (read % 25 === 0)
-          log.info(`  read ${read}`)
+        if (read > 0)
+          log.info(`  progress: ${Math.min(i + chunk.length, queue.length)}/${queue.length} (${read} read)`)
       }
 
       log.info('')
-      log.info(`  read           ${read}`)
-      log.info(`  returned empty ${empty}`)
+      log.info(`  read            ${read}`)
+      log.info(`  returned empty  ${empty}`)
+      log.info(`  slivers skipped ${slivers}`)
       log.info(`  already guessed ${skipped}`)
-      log.info(`  crop missing   ${missing}`)
+      log.info(`  crop missing    ${missing}`)
 
       if (read === 0) {
         log.warn('Nothing was read. The model produced no text for any crop it was given.')
