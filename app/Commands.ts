@@ -34,6 +34,7 @@ export default {
   'nsdap:search:sync': 'NsdapSearchSync',
   'nsdap:seed': 'NsdapSeed',
   'nsdap:storage:setup': 'NsdapStorage',
+  'nsdap:ocr:setup': 'NsdapOcrSetup',
   'nsdap:htr:samples': 'NsdapHtrSamples',
   'nsdap:htr:train': 'NsdapHtrTrain',
   'nsdap:htr:read': 'NsdapHtrRead',
