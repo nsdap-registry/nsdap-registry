@@ -26,6 +26,7 @@ from PIL import Image
 from kraken import rpred
 from kraken.containers import BBoxLine, BaselineLine, Segmentation
 from kraken.lib import models
+from kraken.models import load_models
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PREPROCESS_PATH = SCRIPT_DIR / "htr-preprocess.py"
@@ -42,7 +43,7 @@ def _load_preprocessor():
     return mod
 
 
-FORM_LABEL_PREFIX = re.compile(r"^(?:(?:na|a)?me|e)\s*[:.;,]+\s*", re.IGNORECASE)
+FORM_LABEL_PREFIX = re.compile(r"^(?:(?:na|a)?me|[a-zäöü]{1,2})\s*[:;,]+\s*", re.IGNORECASE)
 INLINE_VORNAME = re.compile(r"\b(?:vorname|first\s+name)\s*[:.;,]?\s*", re.IGNORECASE)
 TRAILING_COLUMN = re.compile(r"\s+(?:wohn(?:ung|un|u)?|ortsgr\.?|wo)\s*[:.;,]*$", re.IGNORECASE)
 
@@ -145,6 +146,19 @@ def recognize_one(net, image_path: str, prep_mod, preprocess: bool, target_heigh
                 pass
 
 
+def load_recognizer(model_path: str):
+    """Load either CoreML (.mlmodel) or Kraken 7 (.safetensors) recognition weights."""
+    try:
+        return models.load_any(model_path, device="cpu")
+    except Exception:
+        loaded = load_models(model_path)
+        if not loaded:
+            raise RuntimeError(f"No models found inside {model_path}")
+        nn = loaded[0]
+        nn.eval()
+        return models.TorchSeqRecognizer(nn, device="cpu")
+
+
 def main(argv: list[str]) -> int:
     model_path = None
     batch_path = None
@@ -183,7 +197,7 @@ def main(argv: list[str]) -> int:
         return 2
 
     t_load = time.perf_counter()
-    net = models.load_any(model_path, device="cpu")
+    net = load_recognizer(model_path)
     load_ms = round((time.perf_counter() - t_load) * 1000, 1)
     prep_mod = _load_preprocessor() if preprocess else None
 

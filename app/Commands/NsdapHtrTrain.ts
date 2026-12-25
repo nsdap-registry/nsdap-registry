@@ -27,6 +27,7 @@ interface TrainOptions {
   batchSize: number
   lrate: number
   workers: number
+  threads: number
   base?: string
   raw: boolean
   dryRun: boolean
@@ -44,12 +45,13 @@ export default function (cli: CLI) {
   cli
     .command('nsdap:htr:train', 'Train or fine-tune a handwriting model on confirmed readings')
     .option('--field <name>', 'Only train on one field', { default: '' })
-    .option('--epochs <n>', 'Training epochs', { default: 35 })
+    .option('--epochs <n>', 'Training epochs', { default: 20 })
     .option('--validation <n>', 'Percent of pairs held back for validation', { default: 15 })
     .option('--min-pairs <n>', 'Minimum confirmed pairs required (500 recommended; lower allowed when fine-tuning --base)', { default: MIN_TRAINING_PAIRS })
     .option('--batch-size <n>', 'Mini-batch size', { default: 4 })
-    .option('--lrate <n>', 'Learning rate (0.0005 recommended when fine-tuning --base)', { default: 0.0005 })
+    .option('--lrate <n>', 'Learning rate (0.0002 recommended when fine-tuning --base)', { default: 0.0002 })
     .option('--workers <n>', 'Data loader workers (0 keeps RAM low on shared hosts)', { default: 0 })
+    .option('--threads <n>', 'OpenMP/BLAS thread pool size', { default: 4 })
     .option('--base <path>', 'Fine-tune from an existing .mlmodel or .safetensors model')
     .option('--raw', 'Skip crop preprocessing and export raw strips directly', { default: false })
     .option('--dry-run', 'Export the pairs and report, without training', { default: false })
@@ -208,16 +210,19 @@ export default function (cli: CLI) {
 
       await mkdir(modelDir(), { recursive: true })
 
-      const epochs = Math.max(5, Number(options.epochs) || 35)
+      const epochs = Math.max(5, Number(options.epochs) || 20)
       const batchSize = Math.max(1, Number(options.batchSize) || 4)
-      const lrate = Number(options.lrate) || (options.base ? 0.0005 : 0.001)
+      const lrate = Number(options.lrate) || (options.base ? 0.0002 : 0.001)
       const workers = Number.isFinite(Number(options.workers)) ? Math.max(0, Number(options.workers)) : 0
+      const threads = Math.max(1, Number(options.threads) || 4)
       const output = `${modelDir()}/nsdap`
 
       const args = [
         ketos as string,
         '--workers',
         String(workers),
+        '--threads',
+        String(threads),
         '--device',
         'cpu',
         'train',
@@ -227,18 +232,22 @@ export default function (cli: CLI) {
         'bbox',
         '-u',
         'NFC',
+        '--weights-format',
+        'coreml',
         '-o',
         output,
         '-N',
         String(epochs),
         '--lag',
-        '10',
+        '6',
         '-B',
         String(batchSize),
         '-r',
         String(lrate),
+        '-w',
+        '0.0001',
         '--warmup',
-        '15',
+        '25',
         '--schedule',
         'cosine',
         '--cos-max',
@@ -252,9 +261,10 @@ export default function (cli: CLI) {
 
       // Fine-tuning from a general handwriting model needs far fewer labels
       // than training from scratch; Kraken 7 uses `--resize union` to keep the
-      // base alphabet while adding any German characters in the training set.
+      // base alphabet while adding any German characters in the training set,
+      // and briefly freezes the backbone while the CTC head adapts.
       if (options.base)
-        args.push('-i', options.base, '--resize', 'union')
+        args.push('-i', options.base, '--resize', 'union', '--freeze-backbone', '250')
 
       log.info('')
       log.info(`Training on ${split.training.length} pairs for ${epochs} epochs; evaluating on ${split.evaluation.length}.`)

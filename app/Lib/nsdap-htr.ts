@@ -114,7 +114,7 @@ export function cleanHtrNameReading(raw: string): string {
     .normalize('NFC')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^(?:(?:na|a)?me|e)\s*[:.;,]+\s*/i, '')
+    .replace(/^(?:(?:na|a)?me|[a-zäöü]{1,2})\s*[:;,]+\s*/i, '')
     .replace(/\b(?:vorname|first\s+name)\s*[:.;,]?\s*/gi, ' ')
     .replace(/\s+(?:wohn(?:ung|un|u)?|ortsgr\.?|wo)\s*[:.;,]*$/i, '')
     .replace(/\s+/g, ' ')
@@ -144,7 +144,7 @@ export function krakenModel(): string | null {
             candidates.push({
               path: full,
               mtime: stat.mtimeMs,
-              isBest: /(?:^|\/|_)best\.(?:safetensors|mlmodel)$/i.test(rel),
+              isBest: /(?:^|\/|_)best(?:[_.-][\d.]+)?\.(?:safetensors|mlmodel)$/i.test(rel),
             })
           }
         }

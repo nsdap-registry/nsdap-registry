@@ -80,12 +80,12 @@ describe('HTR training safeguards', () => {
     expect(cropUrl('')).toBe('')
   })
 
-  test('prefers _best.safetensors checkpoints over legacy .mlmodel files', () => {
+  test('prefers best*.safetensors checkpoints over legacy .mlmodel files', () => {
     const root = mkdtempSync(join(tmpdir(), 'nsdap-htr-st-'))
-    const models = join(root, 'models')
+    const models = join(root, 'models', 'nsdap')
     mkdirSync(models, { recursive: true })
     const epochFile = join(models, 'nsdap_10.safetensors')
-    const bestFile = join(models, 'nsdap_best.safetensors')
+    const bestFile = join(models, 'best_0.9027.safetensors')
     writeFileSync(epochFile, 'epoch-weights')
     writeFileSync(bestFile, 'best-weights')
     utimesSync(bestFile, new Date('2026-01-01T00:00:00Z'), new Date('2026-01-01T00:00:00Z'))
@@ -109,6 +109,7 @@ describe('HTR training safeguards', () => {
 
   test('cleans printed form furniture from HTR readings and filters slivers/stub labels', () => {
     expect(cleanHtrNameReading('me: Abbing Vorname: Elisabeth')).toBe('Abbing Elisabeth')
+    expect(cleanHtrNameReading('Ae: Arend Hermann')).toBe('Arend Hermann')
     expect(cleanHtrNameReading('Achatz First name')).toBe('Achatz')
     expect(cleanHtrNameReading('Alscher Ernst Wohnu')).toBe('Alscher Ernst')
     expect(cleanHtrNameReading('Abhöh Paul Wo')).toBe('Abhöh Paul')
