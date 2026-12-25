@@ -85,6 +85,14 @@ const INSTALL_OCR_TOOLS = 'command -v pdftoppm >/dev/null 2>&1 '
   + '|| DEBIAN_FRONTEND=noninteractive apt-get install -y -qq poppler-utils '
   + '|| echo "[deploy] PDF renderer install failed; nsdap:extract will report what is missing"'
 
+/**
+ * Compact INT8 German + Fraktur `zig-ocr` models (`storage/ocr/models/*.safetensors`).
+ * Stored in `sharedPaths` so deploys reuse them without re-downloading; idempotent and non-fatal.
+ */
+const ENSURE_OCR_MODELS = 'test -f storage/ocr/models/deu.safetensors '
+  + '|| bun node_modules/@stacksjs/buddy/dist/cli.js nsdap:ocr:setup --int8 '
+  + '|| echo "[deploy] zig-ocr model setup failed; run buddy nsdap:ocr:setup --int8 manually"'
+
 export const tsCloud: TsCloudConfig = {
   project: {
     name: 'nsdap-registry',
@@ -153,12 +161,14 @@ export const tsCloud: TsCloudConfig = {
         // sat one table behind, close enough to look right in a spot check.
         'public/htr/crops',
         'storage/htr',
+        'storage/ocr',
       ],
       preStart: [
         LINK_ENV_KEYS,
         ENSURE_INSTALL_BUN,
         INSTALL_DEPS,
         INSTALL_OCR_TOOLS,
+        ENSURE_OCR_MODELS,
         // The database lives outside the release, so its directory has to
         // exist before migrate runs; on a fresh box nothing else creates it.
         `mkdir -p ${SHARED_ROOT}/database`,
