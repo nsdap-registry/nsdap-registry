@@ -143,6 +143,36 @@ describe('parseCard', () => {
     expect(parsed!.membership_number).toBe('9240127')
     expect(parsed!.parse_confidence).toBeGreaterThanOrEqual(70)
   })
+
+  it('scrubs adjacent-column form labels from profession, Fraktur places, impossible dates, and >10.5M numbers', () => {
+    const noisy = [
+      'Name: Abel Albert',
+      'Beruf: Geborene: Ledig, verheiratet, verw.',
+      'Geb.-Datum: 12.4.01 Geb.-Ort: Leiferde Monatemeldg',
+      'Nr.: 1283192 Aufn.: 34.98',
+      'Ortsgr.: Gat: Gelöſcht',
+    ].join('\n')
+    const parsed = parseCard(noisy, 82, 'MFKL')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.profession).toBeUndefined()
+    expect(parsed!.birth_place).toBe('Leiferde')
+    expect(parsed!.admission_date).toBeUndefined()
+    expect(parsed!.local_group).toBeUndefined()
+
+    // Impossible >10.5M membership numbers (OCR digit merges) are rejected.
+    expect(parseCard('Name: Adam Eugen\nNr.: 41439112\nGeb.-Ort: Obergrombach', 85, 'MFKL')).toBeNull()
+    expect(parseCard('Name: Abe Rudolf\nNr.: 60434094\nGeb.-Ort: Erfurt', 85, 'MFKL')).toBeNull()
+
+    // Mid-word caps and impossible OCR letter sequences are rejected as names.
+    expect(parseCard('Name: AlScher Eugen\nNr.: 6671896', 85, 'MFKL')).toBeNull()
+    expect(parseCard('Name: Aährendt Hermann\nNr.: 791846', 85, 'MFKL')).toBeNull()
+    expect(parseCard('Name: Iibreeht Britz\nNr.: 4830419', 85, 'MFKL')).toBeNull()
+
+    // Real hyphenated German surnames and valid professions stay accepted.
+    const valid = parseCard('Name: Schulze-Boysen Harro\nBeruf: Gend.Insp.\nGeb.-Datum: 2.9.09 Geb.-Ort: Kiel\nNr.: 123456', 88, 'MFKL')
+    expect(valid?.surname).toBe('Schulze-Boysen')
+    expect(valid?.profession).toBe('Gend.Insp')
+  })
 })
 
 describe('splitCards', () => {

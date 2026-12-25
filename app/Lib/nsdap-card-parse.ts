@@ -103,14 +103,23 @@ export interface ParsedCard extends RawNsdapRecord {
   parse_confidence: number
 }
 
+/** Historical upper bound on issued NSDAP membership numbers (~10.2M through May 1945). */
+const MAX_MEMBERSHIP_NUMBER = 10_500_000
+
+/** Normalize Fraktur long-s (`ſ`) so stop-word and form-label guards catch Fraktur OCR. */
+function normalizeFraktur(value: string): string {
+  return value.replace(/ſ/g, 's')
+}
+
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|wiederaufn\.?|monat[a-zäöü]*m(?:eld[a-z]*)?\.?|geb\.?-?(?:dat(?:um)?|ort)|wohnung|ortsgr\.?|gau\b|sau[!:\s]|beruf|stand\s*:|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrichen|zurückgen|verehlicht|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|monat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|veborene?|erborene?|gebere?|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|dttsgr\.?|gau\b|gat\b|sau[!:\s]|beruf|stand\s*:|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrichen|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
     return undefined
 
-  const truncated = value.split(FIELD_STOP)[0] ?? value
+  const normalized = normalizeFraktur(value)
+  const truncated = normalized.split(FIELD_STOP)[0] ?? normalized
   const trimmed = truncated.replace(/\s+/g, ' ').trim().replace(/^[\s.,;:„"'-]+|[\s.,;:„"'-]+$/g, '')
   if (trimmed.length < 2 || !/[A-Za-zÄÖÜäöüß0-9]/.test(trimmed))
     return undefined
@@ -121,19 +130,78 @@ function cleanDate(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  return cleaned.replace(/\s*\.\s*/g, '.').replace(/\s*,\s*/g, '.')
+  const compact = cleaned.replace(/\s*\.\s*/g, '.').replace(/\s*,\s*/g, '.')
+
+  // Numeric DD.MM.YY(YY) — validate calendar bounds so OCR noise like `34.98` or `0.4.19` is rejected.
+  const numeric = compact.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/)
+  if (numeric) {
+    const day = Number(numeric[1])
+    const month = Number(numeric[2])
+    const yearRaw = numeric[3]!
+    if (day < 1 || day > 31 || month < 1 || month > 12 || yearRaw.length === 3)
+      return undefined
+    if (yearRaw.length === 4) {
+      const year = Number(yearRaw)
+      if (year < 1840 || year > 1946)
+        return undefined
+    }
+    return compact
+  }
+
+  // Named German month date like `1. Sept. 1942` or `15. März 33`.
+  const named = compact.match(/^(\d{1,2})\.\s*([A-Za-zÄÖÜäöü]{3,9})\.?\s*(\d{2,4})$/)
+  if (named) {
+    const day = Number(named[1])
+    const yearRaw = named[3]!
+    if (day < 1 || day > 31 || yearRaw.length === 3)
+      return undefined
+    return compact
+  }
+
+  return undefined
+}
+
+function cleanProfession(value: string | undefined): string | undefined {
+  const cleaned = clean(value)
+  if (!cleaned)
+    return undefined
+  if (/[<>()[\]{}:„"|]/.test(cleaned))
+    return undefined
+  // German professions are nouns (capitalized) or standard abbreviations like `Kfm.`, `Gend.Insp.`.
+  if (!/^[A-ZÄÖÜ]/.test(cleaned))
+    return undefined
+  if (/[A-ZÄÖÜ]{4,}/.test(cleaned))
+    return undefined
+  const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
+  if (letters < 3 || letters / cleaned.length < 0.72)
+    return undefined
+  // Reject 2-letter stubs (`Sb`, `Pt`) and pure label remnants (`Geber`, `Gebor`).
+  if (/^(?:geber|gebor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned))
+    return undefined
+  return cleaned
 }
 
 function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  // Reject obvious OCR noise like "P + it Rt", "Ga a", or single-letter stubs.
-  const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
-  if (letters < 4 || letters / cleaned.length < 0.7)
+  // Must start with an uppercase letter and contain no bracket/colon/quote debris.
+  if (!/^[A-ZÄÖÜ]/.test(cleaned) || /[<>()[\]{}:„"|!?*]/.test(cleaned))
     return undefined
-  // Reject if a majority of tokens are 1-2 char fragments ("Ga a", "Ne M", "Sr eH").
+  // Reject ALL-CAPS gibberish (`ASCAENAILLELMI`, `KAT`, `RES`) and stray digits.
+  if (/[A-ZÄÖÜ]{4,}/.test(cleaned) || /\d/.test(cleaned))
+    return undefined
+  // Reject obvious OCR noise like "P + it Rt", "Sgr.t", "Ssgr", "Ga a", or single-letter stubs.
+  const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
+  if (letters < 4 || letters / cleaned.length < 0.78)
+    return undefined
+  // Reject glued-dot fragments (`Sgr.t`) or all-consonant / low-vowel gibberish (`Ssgr`).
+  if (/\.[a-zäöüß]/i.test(cleaned) || !/[aeiouäöüy]/i.test(cleaned))
+    return undefined
+  // Reject if a majority of tokens are 1-2 char fragments ("Ga a", "Ne M", "Sr eH", "Jer v").
   const tokens = cleaned.split(/\s+/).filter(Boolean)
+  if (tokens.some(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length === 1 && !/^(?:a|d|i|v)\.?$/i.test(t)))
+    return undefined
   if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined
   return cleaned
@@ -145,8 +213,11 @@ function digits(value: string | undefined): string | undefined {
 
   const only = value.replace(/\D/g, '')
   // Real NSDAP membership numbers ran from 1 up to ~10.2 million (max 8 digits)
-  // and never begin with zero; 9+ digit strings or leading zeros are OCR merges.
+  // and never begin with zero; 9+ digit strings or values > 10.5M are OCR merges.
   if (only.length < 4 || only.length > 8 || only.startsWith('0'))
+    return undefined
+  const num = Number(only)
+  if (!Number.isSafeInteger(num) || num > MAX_MEMBERSHIP_NUMBER)
     return undefined
   return only
 }
@@ -172,7 +243,7 @@ function digits(value: string | undefined): string | undefined {
  * particle. Anything carrying form vocabulary, digits, or more than two
  * tokens is the form bleeding into the value.
  */
-const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|nr)\b/i
+const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geborene|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|woman|nr)\b/i
 
 function looksLikeName(value: string): boolean {
   const v = value.trim()
@@ -196,13 +267,19 @@ function looksLikeName(value: string): boolean {
     if (cleanTok.length > 26)
       return false
     // Reject horizontal-rule OCR hallucinations ("Snnnanmmunsann...", "Arnmurnmn")
-    // composed almost entirely of stroke letters n/m/u/r or lacking vowels.
+    // composed almost entirely of stroke letters n/m/u/r.
     if (cleanTok.length >= 8) {
       const strokeLetters = (cleanTok.match(/[nmur]/gi) ?? []).length
       if (strokeLetters / cleanTok.length >= 0.65)
         return false
     }
-    return /^[A-ZÄÖÜ][a-zäöüßéèê][A-Za-zÄÖÜäöüßéèê-]+$/.test(cleanTok)
+    // Reject impossible German OCR glitches: `Aährendt`, `Iibreeht`, `Saaoo`,
+    // and mid-word capitals without a hyphen (`AlScher`).
+    if (/^[A-Z][äöü]|^Ii|[aeiouäöü]{3,}/i.test(cleanTok))
+      return false
+    return cleanTok.split('-').every(part =>
+      /^[A-ZÄÖÜ][a-zäöüßéèê][a-zäöüßéèê]+$/.test(part),
+    )
   })
 }
 
@@ -322,7 +399,7 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     return null
 
   const fields = {
-    profession: clean(matchWithFallback(text, primary, set => set.profession)),
+    profession: cleanProfession(matchWithFallback(text, primary, set => set.profession)),
     birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth)),
     birth_place: cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
     admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission)),
@@ -390,7 +467,7 @@ export function parseCardWithHtr(
     return null
 
   const fields = {
-    profession: clean(htr.profession) || clean(matchWithFallback(text, primary, set => set.profession)),
+    profession: cleanProfession(htr.profession) || cleanProfession(matchWithFallback(text, primary, set => set.profession)),
     birth_date: cleanDate(matchWithFallback(text, primary, set => set.birth)),
     birth_place: cleanPlace(htr.birth_place) || cleanPlace(matchWithFallback(text, primary, set => set.birthPlace)),
     admission_date: cleanDate(matchWithFallback(text, primary, set => set.admission)),
