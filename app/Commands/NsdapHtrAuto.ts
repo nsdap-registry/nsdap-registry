@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { cropDir, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
+import { buildFamilyLexicon, cropDir, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import {
   evaluateTranscriptions,
   parseGroundTruthJsonl,
@@ -23,6 +23,9 @@ interface AutoOptions {
   validation: number
   limit: number
   field: string
+  beamWidth: number
+  int8: boolean
+  noLexicon: boolean
   promoteMinConfidence?: number
   dryRun: boolean
 }
@@ -73,6 +76,9 @@ export default function (cli: CLI) {
     .option('--validation <n>', 'Held-out validation percent for --eval', { default: 15 })
     .option('--limit <n>', 'Maximum pending crops to auto-transcribe', { default: 100 })
     .option('--field <name>', 'Filter to one field', { default: '' })
+    .option('--beam-width <n>', 'CTC prefix beam width for zig-ocr', { default: 5 })
+    .option('--int8', 'Quantize zig-ocr weights to INT8 in-place for faster CPU inference', { default: false })
+    .option('--no-lexicon', 'Disable automatic training-split OcrLexicon shallow fusion', { default: false })
     .option('--promote-min-confidence <n>', 'Auto-confirm readings at or above this confidence (0-100)')
     .option('--dry-run', 'Show what would be written without modifying the database', { default: false })
     .example('buddy nsdap:htr:auto --eval --provider gemini')
@@ -146,7 +152,7 @@ export default function (cli: CLI) {
       }
 
       const groundTruth = await loadConfirmedGroundTruth(options.field)
-      const { exemplars, evaluation } = partitionAndSelectExemplars(groundTruth, {
+      const { training, exemplars, evaluation } = partitionAndSelectExemplars(groundTruth, {
         validationPercent: Number(options.validation) || 15,
         fewShotCount: Number(options.fewShot) || 8,
       })
@@ -183,13 +189,26 @@ export default function (cli: CLI) {
         const scored: Array<{ cropKey: string, expected: string, predicted: string }> = []
 
         if (isLocalHtr) {
-          const batch = await readBatchWithZigOcr(
-            sample.map((pair, idx) => ({ id: idx, path: pair.cropPath, field: pair.field })),
-          )
-          for (let i = 0; i < sample.length; i++) {
-            const pair = sample[i]!
-            const predicted = batch[i]?.ok ? batch[i]!.text : ''
-            scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
+          const evalLexicon = !options.noLexicon && training.length > 0
+            ? buildFamilyLexicon(training.map(p => p.transcription))
+            : undefined
+          try {
+            const batch = await readBatchWithZigOcr(
+              sample.map((pair, idx) => ({ id: idx, path: pair.cropPath, field: pair.field })),
+              {
+                beamWidth: Math.max(1, Number(options.beamWidth) || 5),
+                lexicon: evalLexicon,
+                quantizeInt8: Boolean(options.int8),
+              },
+            )
+            for (let i = 0; i < sample.length; i++) {
+              const pair = sample[i]!
+              const predicted = batch[i]?.ok ? batch[i]!.text : ''
+              scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
+            }
+          }
+          finally {
+            evalLexicon?.close()
           }
         }
         else {
@@ -240,59 +259,76 @@ export default function (cli: CLI) {
       let promoted = 0
       let skipped = 0
 
-      for (const row of pending) {
-        const file = String(row.crop_key ?? '').split('/').pop() ?? ''
-        const cropPath = file ? `${cropDir()}/${file}` : ''
-        if (!cropPath || !(await Bun.file(cropPath).exists())) {
-          skipped++
-          continue
-        }
+      const liveLexicon = useLocalHtr && !options.noLexicon && groundTruth.length > 0
+        ? buildFamilyLexicon(groundTruth.map(p => p.transcription))
+        : undefined
+      const beamWidth = Math.max(1, Number(options.beamWidth) || 5)
 
-        const localHtrRes = useLocalHtr ? await readWithZigOcr(cropPath) : null
-        const visionRes = detectedVision
-          ? await readCropWithVision(cropPath, {
-              provider: detectedVision.provider,
-              model: options.model,
-              field: String(row.field ?? 'name'),
-              exemplars,
-            })
-          : null
-
-        const text = visionRes?.text || localHtrRes?.text || ''
-        if (!text) {
-          skipped++
-          continue
-        }
-
-        const ensembleAgree = Boolean(
-          localHtrRes?.text
-          && visionRes?.text
-          && localHtrRes.text.trim() === visionRes.text.trim(),
-        )
-        const shouldPromote = promoteFloor !== null && (
-          ensembleAgree
-          || (visionRes !== null && !visionRes.illegible && !visionRes.badCrop && visionRes.confidence >= promoteFloor)
-        )
-
-        if (!options.dryRun) {
-          if (shouldPromote) {
-            await row.update({
-              machine_guess: text,
-              transcription: text,
-              status: 'done',
-              transcribed_at: new Date().toISOString(),
-              transcribed_by: ensembleAgree
-                ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
-                : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`,
-            })
+      try {
+        for (const row of pending) {
+          const file = String(row.crop_key ?? '').split('/').pop() ?? ''
+          const cropPath = file ? `${cropDir()}/${file}` : ''
+          if (!cropPath || !(await Bun.file(cropPath).exists())) {
+            skipped++
+            continue
           }
-          else {
-            await row.update({ machine_guess: text })
-          }
-        }
 
-        if (shouldPromote) promoted++
-        else guessed++
+          const localHtrRes = useLocalHtr
+            ? await readWithZigOcr(cropPath, {
+                field: String(row.field ?? 'name'),
+                beamWidth,
+                lexicon: liveLexicon,
+                quantizeInt8: Boolean(options.int8),
+              })
+            : null
+          const visionRes = detectedVision
+            ? await readCropWithVision(cropPath, {
+                provider: detectedVision.provider,
+                model: options.model,
+                field: String(row.field ?? 'name'),
+                exemplars,
+              })
+            : null
+
+          const text = visionRes?.text || localHtrRes?.text || ''
+          if (!text) {
+            skipped++
+            continue
+          }
+
+          const ensembleAgree = Boolean(
+            localHtrRes?.text
+            && visionRes?.text
+            && localHtrRes.text.trim() === visionRes.text.trim(),
+          )
+          const shouldPromote = promoteFloor !== null && (
+            ensembleAgree
+            || (visionRes !== null && !visionRes.illegible && !visionRes.badCrop && visionRes.confidence >= promoteFloor)
+          )
+
+          if (!options.dryRun) {
+            if (shouldPromote) {
+              await row.update({
+                machine_guess: text,
+                transcription: text,
+                status: 'done',
+                transcribed_at: new Date().toISOString(),
+                transcribed_by: ensembleAgree
+                  ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
+                  : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`,
+              })
+            }
+            else {
+              await row.update({ machine_guess: text })
+            }
+          }
+
+          if (shouldPromote) promoted++
+          else guessed++
+        }
+      }
+      finally {
+        liveLexicon?.close()
       }
 
       log.info('')

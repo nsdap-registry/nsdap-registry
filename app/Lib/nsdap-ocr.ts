@@ -208,8 +208,9 @@ export function clearResidentOcrModels(): void {
   residentModels.clear()
 }
 
-export function loadResidentModels(languages: string): OcrModel[] {
+export function loadResidentModels(languages: string, options: { quantizeInt8?: boolean } = {}): OcrModel[] {
   const langs = languages.split('+').map(s => s.trim()).filter(Boolean)
+  const wantInt8 = options.quantizeInt8 ?? (process.env.NSDAP_OCR_INT8 === '1' || process.env.NSDAP_OCR_INT8 === 'true')
   const loaded: OcrModel[] = []
   for (const lang of langs) {
     const modelPath = resolveLanguageModelPath(lang)
@@ -218,12 +219,16 @@ export function loadResidentModels(languages: string): OcrModel[] {
     const mtimeMs = statSync(modelPath).mtimeMs
     const cached = residentModels.get(modelPath)
     if (cached && cached.mtimeMs === mtimeMs) {
+      if (wantInt8 && !cached.model.info().quantized)
+        cached.model.quantizeInt8()
       loaded.push(cached.model)
       continue
     }
     if (cached)
       cached.model.close()
     const model = OcrModel.load(modelPath)
+    if (wantInt8 && !model.info().quantized)
+      model.quantizeInt8()
     residentModels.set(modelPath, { model, mtimeMs })
     loaded.push(model)
   }

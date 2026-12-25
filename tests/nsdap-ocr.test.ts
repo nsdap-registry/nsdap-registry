@@ -73,6 +73,13 @@ describe('zig-ocr integration in nsdap-ocr', () => {
     expect(parseTesseractTsv(tsv)).toEqual({ text: 'Name: Zimmer', confidence: 96 })
   })
 
+  test('preserves Dr, honorifics and strips Woh/punctuation debris in cleanHtrNameReading', async () => {
+    const { cleanHtrNameReading } = await import('../app/Lib/nsdap-htr')
+    expect(cleanHtrNameReading('Dr, Helmut Zimmer')).toBe('Dr, Helmut Zimmer')
+    expect(cleanHtrNameReading('=& Zimmer Henriette ‘—')).toBe('Zimmer Henriette')
+    expect(cleanHtrNameReading('Zimmer Erhard 2—— Woh')).toBe('Zimmer Erhard')
+  })
+
   test('preprocesses a real NSDAP archival crop in-process via zig-ocr FFI', async () => {
     const sample = join(import.meta.dir, '..', 'public', 'htr', 'crops', '1-p1028-name.png')
     if (!existsSync(sample))

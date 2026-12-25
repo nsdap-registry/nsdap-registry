@@ -185,14 +185,20 @@ export function clearResidentHtrModels(): void {
   residentHtrModels.clear()
 }
 
-function getResidentHtrModel(modelPath: string): OcrModel {
+function getResidentHtrModel(modelPath: string, quantizeInt8 = false): OcrModel {
+  const wantInt8 = quantizeInt8 || process.env.NSDAP_OCR_INT8 === '1' || process.env.NSDAP_OCR_INT8 === 'true'
   const mtimeMs = statSync(modelPath).mtimeMs
   const cached = residentHtrModels.get(modelPath)
-  if (cached && cached.mtimeMs === mtimeMs)
+  if (cached && cached.mtimeMs === mtimeMs) {
+    if (wantInt8 && !cached.model.info().quantized)
+      cached.model.quantizeInt8()
     return cached.model
+  }
   if (cached)
     cached.model.close()
   const model = OcrModel.load(modelPath)
+  if (wantInt8 && !model.info().quantized)
+    model.quantizeInt8()
   residentHtrModels.set(modelPath, { model, mtimeMs })
   return model
 }
@@ -232,6 +238,7 @@ export async function readBatchWithZigOcr(
     beamWidth?: number
     lexicon?: OcrLexicon
     lexiconWeight?: number
+    quantizeInt8?: boolean
   } = {},
 ): Promise<HtrBatchResult[]> {
   if (items.length === 0)
@@ -253,7 +260,7 @@ export async function readBatchWithZigOcr(
   const modelName = modelPath.split('/').pop() ?? 'zig-ocr'
   let model: OcrModel
   try {
-    model = getResidentHtrModel(modelPath)
+    model = getResidentHtrModel(modelPath, options.quantizeInt8 === true)
   }
   catch (err) {
     const reason = err instanceof Error ? err.message : String(err)
@@ -339,6 +346,7 @@ export async function readWithZigOcr(
     beamWidth?: number
     lexicon?: OcrLexicon
     lexiconWeight?: number
+    quantizeInt8?: boolean
   } = {},
 ): Promise<HtrResult | null> {
   const [first] = await readBatchWithZigOcr(
@@ -349,6 +357,7 @@ export async function readWithZigOcr(
       beamWidth: options.beamWidth,
       lexicon: options.lexicon,
       lexiconWeight: options.lexiconWeight,
+      quantizeInt8: options.quantizeInt8,
     },
   )
   if (!first || !first.ok || !first.text)
