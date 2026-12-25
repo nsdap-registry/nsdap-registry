@@ -70,7 +70,7 @@
   },
   "dependencies": {
     "stacks": "^0.76.8",
-    "zig-ocr": "https://pantry.dev/packages/zig-ocr/0.8.5/tarball"
+    "zig-ocr": "https://pantry.dev/packages/zig-ocr/0.8.6/tarball"
   },
   "devDependencies": {
     "better-dx": "^0.2.25"
