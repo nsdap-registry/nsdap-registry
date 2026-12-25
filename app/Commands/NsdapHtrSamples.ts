@@ -10,12 +10,11 @@ import { cropDir } from '../Lib/nsdap-htr'
 import {
   availableLanguages,
   ocrLanguages,
-  parseTesseractWords,
+  ocrModelDir,
   pageCountViaPdfinfo,
   readFieldStrip,
+  recognizePageWords,
   renderPage,
-  tesseractPath,
-  tesseractTsv,
 } from '../Lib/nsdap-ocr'
 
 interface SampleOptions {
@@ -182,9 +181,10 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      const tesseract = tesseractPath()
-      if (!tesseract) {
-        log.error('tesseract not found. Run `pantry install`, or apt-get install tesseract-ocr.')
+      const available = await availableLanguages()
+      if (!available.includes('deu')) {
+        log.error(`Missing zig-ocr "deu" model in ${ocrModelDir()}.`)
+        log.info(`Download it with: bunx ocr models get deu deu_latf -o ${ocrModelDir()}`)
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
@@ -200,7 +200,7 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      const langs = ocrLanguages(await availableLanguages())
+      const langs = ocrLanguages(available)
       const scratch = join(tmpdir(), 'nsdap-htr')
       const localPdf = join(scratch, `${asset.id}.pdf`)
       await mkdir(cropDir(), { recursive: true })
@@ -272,34 +272,24 @@ export default function (cli: CLI) {
             continue
           }
 
-          const result = await tesseractTsv(detectPng, langs, '4')
+          const result = await recognizePageWords(detectPng, langs, '4')
           const pngBytes = Bun.file(detectPng).size
           await rm(detectPng, { force: true })
 
-          // A failing tesseract writes nothing to stdout, which is byte for byte
-          // what a blank frame produces. Counting that as "no label found" is
-          // how six pages reported as empty leaders while the real cause — a
-          // Pantry library the spawn could not load — was never printed.
-          if (!result || result.error) {
-            log.error(`tesseract failed on page ${page} (-l ${langs})`)
-            log.error(result?.error.split('\n').slice(0, 4).join('\n') ?? 'tesseract binary not found')
+          if (result.error) {
+            log.error(`zig-ocr failed on page ${page} (-l ${langs})`)
+            log.error(result.error.split('\n').slice(0, 4).join('\n'))
             await log.flush()
             process.exit(ExitCode.FatalError)
           }
 
-          const tsv = result.tsv
-
-          const label = parseTesseractWords(tsv).find(word => labelPattern.test(word.text))
+          const label = result.words.find(word => labelPattern.test(word.text))
 
           if (!label) {
             noLabel++
 
-            // Show what the page actually held the first time detection fails.
-            // A bare count cannot distinguish "this frame is a blank leader"
-            // from "the label is there and the pattern is wrong", and those
-            // need opposite fixes.
             if (noLabel === 1) {
-              const seen = parseTesseractWords(tsv).filter(w => w.text.length > 2).slice(0, 24)
+              const seen = result.words.filter(w => w.text.length > 2).slice(0, 24)
               log.info(`  p${page}: no "${options.field}" label. Rendered ${(pngBytes / 1024).toFixed(0)}KB PNG, -l ${langs}.`)
               log.info(`  OCR saw ${seen.length} words:`)
               log.info(`    ${seen.map(w => w.text).join(' ') || '(nothing — blank or unreadable frame)'}`)

@@ -10,14 +10,13 @@ import {
   availableLanguages,
   decide,
   extractTextLayer,
-  extractWithTesseract,
+  extractWithOcr,
   findRenderer,
+  ocrModelDir,
   pageCountViaPdfinfo,
   rendererPath,
   renderPage,
   REQUIRED_LANGUAGES,
-  tessdataPrefix,
-  tesseractPath,
 } from '../Lib/nsdap-ocr'
 
 interface ExtractOptions {
@@ -65,28 +64,16 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      if (!tesseractPath()) {
-        log.error('tesseract not found. Run `pantry install` (tesseract-ocr.github.io is declared in deps.yaml).')
-        await log.flush()
-        process.exit(ExitCode.FatalError)
-      }
-
-      // Tesseract does not fail when a requested model is missing, it falls
-      // back and reads German cards with whatever it has. That produces
-      // confident nonsense rather than an error, which is the worst possible
-      // outcome for a registry of names, so the check happens before any page
-      // is read rather than being discovered in the output.
       const languages = await availableLanguages()
       const missing = Object.keys(REQUIRED_LANGUAGES).filter(lang => !languages.includes(lang))
 
       if (missing.length > 0) {
-        log.error(`Missing Tesseract language model(s): ${missing.join(', ')}`)
+        log.error(`Missing zig-ocr language model(s): ${missing.join(', ')}`)
         for (const lang of missing)
           log.info(`  ${lang}  ${REQUIRED_LANGUAGES[lang]}`)
 
         log.info('')
-        log.info(`Install them into ${tessdataPrefix() ?? 'the tessdata directory'} from`)
-        log.info('https://github.com/tesseract-ocr/tessdata_best, then re-run.')
+        log.info(`Download them with: bunx ocr models get deu deu_latf -o ${ocrModelDir()}`)
         log.info(`Currently available: ${languages.join(', ') || 'none'}`)
         await log.flush()
         process.exit(ExitCode.FatalError)
@@ -193,7 +180,7 @@ export default function (cli: CLI) {
 
             let ocr = null
             if (!textLayer && await renderPage(localPdf, page, pageImage, dpi))
-              ocr = await extractWithTesseract(pageImage)
+              ocr = await extractWithOcr(pageImage)
 
             const { result, status } = decide([textLayer, ocr])
 

@@ -5,10 +5,10 @@ import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import {
   cropDir,
-  ketosPath,
   krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
   modelDir,
+  ocrCliPath,
   splitHtrTrainingPairs,
   trainingDir,
 } from '../Lib/nsdap-htr'
@@ -57,7 +57,7 @@ export default function (cli: CLI) {
     .option('--dry-run', 'Export the pairs and report, without training', { default: false })
     .example('buddy nsdap:htr:train --base storage/htr/base_models/McCATMuS_nfd_nofix_V1.mlmodel --min-pairs 150')
     .action(async (options: TrainOptions) => {
-      const ketos = ketosPath()
+      const ocrBin = ocrCliPath()
       const validationPercent = Number(options.validation)
       const trainingPartition = krakenTrainingPartition(validationPercent)
 
@@ -67,10 +67,8 @@ export default function (cli: CLI) {
         process.exit(ExitCode.InvalidArgument)
       }
 
-      if (!ketos && !options.dryRun) {
-        log.error('ketos not found. Kraken is not installed.')
-        log.info(`Expected at ${trainingDir().replace('/training', '')}/venv/bin/ketos`)
-        log.info('Install it with: python3 -m venv storage/htr/venv && storage/htr/venv/bin/pip install kraken')
+      if (!ocrBin && !options.dryRun) {
+        log.error('zig-ocr `ocr` binary not found. Run `pantry install` / `bun install` to install zig-ocr.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
@@ -213,71 +211,53 @@ export default function (cli: CLI) {
       const epochs = Math.max(5, Number(options.epochs) || 20)
       const batchSize = Math.max(1, Number(options.batchSize) || 4)
       const lrate = Number(options.lrate) || (options.base ? 0.0002 : 0.001)
-      const workers = Number.isFinite(Number(options.workers)) ? Math.max(0, Number(options.workers)) : 0
       const threads = Math.max(1, Number(options.threads) || 4)
       const output = `${modelDir()}/nsdap`
 
       const args = [
-        ketos as string,
-        '--workers',
-        String(workers),
-        '--threads',
-        String(threads),
-        '--device',
-        'cpu',
+        ocrBin as string,
         'train',
-        '-f',
-        'path',
-        '--linetype',
-        'bbox',
-        '-u',
-        'NFC',
-        '--weights-format',
-        'coreml',
+        '-t',
+        trainingManifest,
+        '-e',
+        evaluationManifest,
         '-o',
         output,
-        '-N',
+        '--epochs',
         String(epochs),
-        '--lag',
-        '6',
-        '-B',
+        '--batch-size',
         String(batchSize),
-        '-r',
+        '--lrate',
         String(lrate),
-        '-w',
+        '--weight-decay',
         '0.0001',
         '--warmup',
         '25',
         '--schedule',
         'cosine',
-        '--cos-max',
-        String(epochs),
-        '-t',
-        trainingManifest,
-        '-e',
-        evaluationManifest,
+        '--ema',
+        '0.999',
+        '--lag',
+        '6',
+        '--threads',
+        String(threads),
         '--augment',
       ]
 
-      // Fine-tuning from a general handwriting model needs far fewer labels
-      // than training from scratch; Kraken 7 uses `--resize union` to keep the
-      // base alphabet while adding any German characters in the training set,
-      // and briefly freezes the backbone while the CTC head adapts.
       if (options.base)
-        args.push('-i', options.base, '--resize', 'union', '--freeze-backbone', '250')
+        args.push('--base', options.base, '--resize', 'union', '--freeze-backbone', '250')
 
       log.info('')
-      log.info(`Training on ${split.training.length} pairs for ${epochs} epochs; evaluating on ${split.evaluation.length}.`)
+      log.info(`Training with zig-ocr on ${split.training.length} pairs for ${epochs} epochs; evaluating on ${split.evaluation.length}.`)
 
       const proc = Bun.spawn(args, {
         stdout: 'inherit',
         stderr: 'inherit',
-        env: { ...process.env, OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || '4' },
       })
       const code = await proc.exited
 
       if (code !== 0) {
-        log.error(`ketos exited ${code}. The model was not written.`)
+        log.error(`ocr train exited ${code}. The model was not written.`)
         await log.flush()
         process.exit(ExitCode.FatalError)
       }

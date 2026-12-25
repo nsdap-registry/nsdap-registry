@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { cropDir, krakenModel, krakenPath, readBatchWithKraken, readWithKraken } from '../Lib/nsdap-htr'
+import { cropDir, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import {
   evaluateTranscriptions,
   parseGroundTruthJsonl,
@@ -63,11 +63,11 @@ async function loadConfirmedGroundTruth(field: string): Promise<GroundTruthPair[
  */
 export default function (cli: CLI) {
   cli
-    .command('nsdap:htr:auto', 'Evaluate and run few-shot vision / Kraken HTR auto-transcription')
+    .command('nsdap:htr:auto', 'Evaluate and run few-shot vision / zig-ocr HTR auto-transcription')
     .option('--eval', 'Measure CER, WER, and exact accuracy on the held-out family validation split', { default: false })
     .option('--export <path>', 'Export confirmed family transcriptions to JSONL')
     .option('--import <path>', 'Import confirmed family transcriptions from JSONL into htr_samples')
-    .option('--provider <name>', 'auto | gemini | anthropic | openai | kraken | ensemble', { default: 'auto' })
+    .option('--provider <name>', 'auto | gemini | anthropic | openai | zig-ocr | ensemble', { default: 'auto' })
     .option('--model <id>', 'Override the vision model id')
     .option('--few-shot <n>', 'Family-confirmed exemplars included per vision request', { default: 8 })
     .option('--validation <n>', 'Held-out validation percent for --eval', { default: 15 })
@@ -151,20 +151,21 @@ export default function (cli: CLI) {
         fewShotCount: Number(options.fewShot) || 8,
       })
 
-      const useKraken = options.provider === 'kraken' || options.provider === 'ensemble'
+      const isLocalHtr = options.provider === 'zig-ocr' || options.provider === 'kraken'
+      const useLocalHtr = isLocalHtr || options.provider === 'ensemble'
       const visionPreference = (options.provider === 'gemini' || options.provider === 'anthropic' || options.provider === 'openai')
         ? options.provider as VisionProvider
         : undefined
-      const detectedVision = options.provider === 'kraken' ? null : detectVisionProvider(visionPreference)
+      const detectedVision = isLocalHtr ? null : detectVisionProvider(visionPreference)
 
-      if (!useKraken && !detectedVision) {
-        log.error('No vision API key configured. Set GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY, or pass --provider kraken.')
+      if (!useLocalHtr && !detectedVision) {
+        log.error('No vision API key configured. Set GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY, or pass --provider zig-ocr.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
 
-      if (useKraken && (!krakenPath() || !krakenModel())) {
-        log.error('Kraken binary or trained .mlmodel not found under storage/htr.')
+      if (useLocalHtr && !htrModel()) {
+        log.error('No zig-ocr model (.safetensors / .mlmodel / .traineddata) found under storage/htr/models.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
@@ -181,13 +182,13 @@ export default function (cli: CLI) {
         const sample = evaluation.slice(0, Math.max(1, Number(options.limit) || 100))
         const scored: Array<{ cropKey: string, expected: string, predicted: string }> = []
 
-        if (options.provider === 'kraken') {
-          const batch = await readBatchWithKraken(
+        if (isLocalHtr) {
+          const batch = await readBatchWithZigOcr(
             sample.map((pair, idx) => ({ id: idx, path: pair.cropPath, field: pair.field })),
           )
           for (let i = 0; i < sample.length; i++) {
             const pair = sample[i]!
-            const predicted = batch[i]?.ok ? batch[i]!.text : ((await readWithKraken(pair.cropPath))?.text ?? '')
+            const predicted = batch[i]?.ok ? batch[i]!.text : ''
             scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
           }
         }
@@ -247,7 +248,7 @@ export default function (cli: CLI) {
           continue
         }
 
-        const krakenRes = useKraken ? await readWithKraken(cropPath) : null
+        const localHtrRes = useLocalHtr ? await readWithZigOcr(cropPath) : null
         const visionRes = detectedVision
           ? await readCropWithVision(cropPath, {
               provider: detectedVision.provider,
@@ -257,16 +258,16 @@ export default function (cli: CLI) {
             })
           : null
 
-        const text = visionRes?.text || krakenRes?.text || ''
+        const text = visionRes?.text || localHtrRes?.text || ''
         if (!text) {
           skipped++
           continue
         }
 
         const ensembleAgree = Boolean(
-          krakenRes?.text
+          localHtrRes?.text
           && visionRes?.text
-          && krakenRes.text.trim() === visionRes.text.trim(),
+          && localHtrRes.text.trim() === visionRes.text.trim(),
         )
         const shouldPromote = promoteFloor !== null && (
           ensembleAgree
@@ -282,7 +283,7 @@ export default function (cli: CLI) {
               transcribed_at: new Date().toISOString(),
               transcribed_by: ensembleAgree
                 ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
-                : `htr:auto:${visionRes?.model ?? 'kraken'}`,
+                : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`,
             })
           }
           else {

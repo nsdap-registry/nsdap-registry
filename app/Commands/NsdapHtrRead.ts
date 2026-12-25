@@ -4,10 +4,8 @@ import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import {
   cropDir,
-  krakenModel,
-  krakenPath,
-  readBatchWithKraken,
-  readWithKraken,
+  htrModel,
+  readBatchWithZigOcr,
 } from '../Lib/nsdap-htr'
 
 interface ReadOptions {
@@ -15,15 +13,13 @@ interface ReadOptions {
   field: string
   all: boolean
   batchSize: number
+  beamWidth: number
   noPreprocess: boolean
 }
 
 /**
- * Read unconfirmed crops with the trained handwriting model.
- *
- * Uses batch single-line Kraken inference (`scripts/htr-read.py`) so the
- * neural network loads once per batch instead of per crop, storing the
- * prediction in `machine_guess` so a human confirms or corrects it at /review.
+ * Read unconfirmed crops with the trained handwriting model via resident
+ * in-process `zig-ocr` FFI (zero Python or subprocess overhead).
  */
 export default function (cli: CLI) {
   cli
@@ -31,23 +27,17 @@ export default function (cli: CLI) {
     .option('--limit <n>', 'Stop after this many crops', { default: 200 })
     .option('--field <name>', 'Only read one field', { default: '' })
     .option('--all', 'Also re-read crops that already carry a guess', { default: false })
-    .option('--batch-size <n>', 'Crops per model load', { default: 100 })
+    .option('--batch-size <n>', 'Crops per progress chunk', { default: 100 })
+    .option('--beam-width <n>', 'CTC prefix beam search width (1 = greedy)', { default: 5 })
     .option('--no-preprocess', 'Read raw crops without single-line preprocessing', { default: false })
     .example('buddy nsdap:htr:read --limit 500')
     .action(async (options: ReadOptions) => {
-      const kraken = krakenPath()
-      const model = krakenModel()
-
-      if (!kraken) {
-        log.error('kraken is not installed. Nothing can be read.')
-        await log.flush()
-        process.exit(ExitCode.FatalError)
-      }
+      const model = htrModel()
 
       if (!model) {
         log.error('No handwriting model found.')
         log.info('Train one with `buddy nsdap:htr:train` once enough cards have been read')
-        log.info('at /transcribe, or point NSDAP_HTR_MODEL at an existing .safetensors or .mlmodel.')
+        log.info('at /transcribe, or point NSDAP_HTR_MODEL at an existing .safetensors, .mlmodel, or .traineddata.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }
@@ -88,23 +78,20 @@ export default function (cli: CLI) {
       }
 
       const chunkSize = Math.max(1, Math.min(Number(options.batchSize) || 100, 500))
+      const beamWidth = Math.max(1, Number(options.beamWidth) || 5)
 
       for (let i = 0; i < queue.length; i += chunkSize) {
         const chunk = queue.slice(i, i + chunkSize)
-        const batchResults = await readBatchWithKraken(
+        const batchResults = await readBatchWithZigOcr(
           chunk.map((item, idx) => ({ id: idx, path: item.path, field: item.field })),
-          { model, preprocess: !options.noPreprocess },
+          { model, preprocess: !options.noPreprocess, beamWidth },
         )
-
-        const usedBatch = batchResults.length === chunk.length && batchResults.some(r => r.reason !== 'kraken reader unavailable')
 
         for (let idx = 0; idx < chunk.length; idx++) {
           const item = chunk[idx]!
-          const res = usedBatch
-            ? batchResults[idx]
-            : await readWithKraken(item.path, { model, preprocess: !options.noPreprocess, field: item.field })
+          const res = batchResults[idx]
 
-          if (res && 'reason' in res && res.reason === 'sliver') {
+          if (res?.reason === 'sliver') {
             slivers++
             continue
           }
