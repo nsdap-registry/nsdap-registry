@@ -118,6 +118,9 @@ describe('HTR training safeguards', () => {
     expect(cleanHtrNameReading('Akerman Barbara von')).toBe('Akerman Barbara von')
     expect(cleanHtrNameReading('Als Alscher Bruno')).toBe('Alscher Bruno')
     expect(cleanHtrNameReading('Aohatz Achatz Josef')).toBe('Achatz Josef')
+    expect(cleanHtrNameReading('Geborene: Rohfleisch')).toBe('Rohfleisch')
+    expect(cleanHtrNameReading('Verehelichte: Adam')).toBe('Adam')
+    expect(cleanHtrNameReading('Geb.-Ort: Berlin')).toBe('Berlin')
 
     expect(isSliverDimensions(79, 403)).toBe(true)
     expect(isSliverDimensions(2071, 403)).toBe(false)

@@ -114,7 +114,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|geborgne?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|gebe\b|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|abgang|zugang|ausl\.?\b|gestorben|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|geborgne?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|gebe\b|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|abgang|zugang|ausl\.?\b|gestorben|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen[a-z]*|bemerk[a-z]*|ausgeschieden|ausgeschlossen|verzogen|überwiesen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -433,7 +433,7 @@ function digits(value: string | undefined): string | undefined {
  * particle. Anything carrying form vocabulary, digits, or more than two
  * tokens is the form bleeding into the value.
  */
-const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geborene|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|woman|nr)\b/i
+const FORM_WORDS = /\b(wohnung|ortsgr|gau|sau|beruf|geboren|geborene|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|woman|nr|zurückgenommen|bemerkungen|gelöscht|ausgeschieden|ausgeschlossen|verzogen|gestorben|überwiesen)\b/i
 
 const NOBILIARY_PARTICLE_RE = /^(?:von|van|zu|de|v)$/i
 

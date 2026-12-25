@@ -546,75 +546,100 @@ export async function readBatchWithZigOcr(
     }))
   }
 
-  // Fast path: native multi-threaded Zig worker pool in a single FFI call when all items
-  // share the same `cleanFormName` setting (3-4x faster on multi-core CPUs!).
-  const allCleanName = items.every(item => !options.rawText && (!item.field || item.field === 'name'))
-  const noneCleanName = items.every(item => Boolean(options.rawText) || (Boolean(item.field) && item.field !== 'name'))
-  if (items.length >= 2 && (allCleanName || noneCleanName)) {
-    const batchOut = recognizeBatchFilesWithModels(
-      loadedModels,
-      items.map(item => item.path),
-      {
-        mode: 'line',
-        preprocess: options.preprocess === false ? 'none' : 'cardStrip',
-        cleanFormName: allCleanName,
-        beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
-        lexicon: options.lexicon,
-        lexiconWeight: options.lexiconWeight,
-        tta: options.tta,
-      },
-    )
-    return items.map((item, idx) => {
-      const reading = batchOut[idx]
-      if (!reading || !reading.ok) {
-        return {
-          id: item.id,
-          path: item.path,
-          ok: false,
-          text: '',
-          confidence: 0,
-          model: modelName,
-          ms: reading?.ms ?? 0,
-          reason: reading?.error || 'recognition_failed',
+  // Fast path: ALWAYS use the multi-threaded native Zig batch worker pool (even for
+  // mixed-field queues like `name` + `geborene` + `verehelichte` + dates!) by partitioning
+  // into at most 2 sub-batches by `cleanFormName` boolean — 3-4x faster on multi-core CPUs!
+  const isFormNameField = (item: HtrBatchItem): boolean =>
+    !options.rawText && (!item.field || item.field === 'name' || item.field === 'geborene' || item.field === 'verehelichte')
+
+  if (items.length >= 2) {
+    const cleanIndices: number[] = []
+    const rawIndices: number[] = []
+    for (let i = 0; i < items.length; i++) {
+      if (isFormNameField(items[i]!))
+        cleanIndices.push(i)
+      else
+        rawIndices.push(i)
+    }
+
+    const out: HtrBatchResult[] = Array.from({ length: items.length })
+    const runGroup = (idxs: number[], cleanFlag: boolean) => {
+      if (idxs.length === 0)
+        return
+      const batchOut = recognizeBatchFilesWithModels(
+        loadedModels,
+        idxs.map(i => items[i]!.path),
+        {
+          mode: 'line',
+          preprocess: options.preprocess === false ? 'none' : 'cardStrip',
+          cleanFormName: cleanFlag,
+          beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
+          lexicon: options.lexicon,
+          lexiconWeight: options.lexiconWeight,
+          tta: options.tta,
+        },
+      )
+      for (let k = 0; k < idxs.length; k++) {
+        const origIdx = idxs[k]!
+        const item = items[origIdx]!
+        const reading = batchOut[k]
+        if (!reading || !reading.ok) {
+          out[origIdx] = {
+            id: item.id,
+            path: item.path,
+            ok: false,
+            text: '',
+            confidence: 0,
+            model: modelName,
+            ms: reading?.ms ?? 0,
+            reason: reading?.error || 'recognition_failed',
+          }
+          continue
         }
-      }
-      if (reading.rejectedSliver) {
-        return {
+        if (reading.rejectedSliver) {
+          out[origIdx] = {
+            id: item.id,
+            path: item.path,
+            ok: false,
+            text: '',
+            rawText: '',
+            confidence: 0,
+            entropy: 1,
+            model: modelName,
+            ms: reading.ms,
+            reason: 'sliver',
+          }
+          continue
+        }
+        const cleanText = cleanFlag ? cleanHtrNameReading(reading.text) : reading.text
+        out[origIdx] = {
           id: item.id,
           path: item.path,
-          ok: false,
-          text: '',
-          rawText: '',
-          confidence: 0,
-          entropy: 1,
+          ok: true,
+          text: cleanText,
+          rawText: reading.rawText,
+          confidence: reading.confidence,
+          entropy: reading.entropy,
           model: modelName,
           ms: reading.ms,
-          reason: 'sliver',
         }
       }
-      const cleanText = allCleanName ? cleanHtrNameReading(reading.text) : reading.text
-      return {
-        id: item.id,
-        path: item.path,
-        ok: true,
-        text: cleanText,
-        rawText: reading.rawText,
-        confidence: reading.confidence,
-        entropy: reading.entropy,
-        model: modelName,
-        ms: reading.ms,
-      }
-    })
+    }
+
+    runGroup(cleanIndices, true)
+    runGroup(rawIndices, false)
+    return out
   }
 
   const results: HtrBatchResult[] = []
   for (const item of items) {
     const t0 = performance.now()
+    const cleanFlag = isFormNameField(item)
     try {
       const reading = recognizeFileWithModels(loadedModels, item.path, {
         mode: 'line',
         preprocess: options.preprocess === false ? 'none' : 'cardStrip',
-        cleanFormName: !options.rawText && (!item.field || item.field === 'name'),
+        cleanFormName: cleanFlag,
         beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
         lexicon: options.lexicon,
         lexiconWeight: options.lexiconWeight,
@@ -811,7 +836,7 @@ async function readSingleRollWithContext(
     }
     if (diffIdx <= 0) return false
     const visSubs = new Set([
-      'h:k', 'k:h', 'c:k', 'k:c', 'b:h', 'h:b', 'r:v', 'v:r', 'o:e', 'e:o',
+      'h:k', 'k:h', 'c:k', 'k:c', 'r:k', 'k:r', 'b:h', 'h:b', 'r:v', 'v:r', 'o:e', 'e:o',
       'a:o', 'o:a', 'a:e', 'e:a', 's:o', 'o:s', 'n:h', 'h:n', 'r:n', 'n:r',
       'm:n', 'n:m', 'm:r', 'r:m', 'm:u', 'u:m', 'i:l', 'l:i', 'b:l', 'l:b',
       'k:ä', 'ä:k', 'a:ä', 'o:ö', 'u:ü', 't:m', 'm:t', 'z:m', 'm:z', 'g:e', 'e:g',
@@ -930,6 +955,18 @@ async function readSingleRollWithContext(
           //      `Ahlrers->Ahlvers`, `Adslphs->Adolphs`, `Abormann->Abermann`) of a strongly repeated
           //      (>= 5 hits) roll surname!
           const isSingleVisualSub = isSameLenVisualSub
+          // Check if `a` is simply `b` with a single consecutive doubled-letter OCR glitch
+          // (e.g. `Zimnner` -> `Zimmer`), NEVER stripping a distinct letter like `Aberth` -> `Abert`!
+          const isDoubledCharGlitch = (a: string, b: string): boolean => {
+            if (a.length !== b.length + 1) return false
+            const la = a.toLowerCase()
+            const lb = b.toLowerCase()
+            for (let ci = 1; ci < la.length; ci++) {
+              if (la[ci] === la[ci - 1] && la.slice(0, ci) + la.slice(ci + 1) === lb)
+                return true
+            }
+            return false
+          }
           const isDominantSurnameTypo = Boolean(
             dominantRollSurname
             && p2Sur === dominantRollSurname
@@ -938,7 +975,7 @@ async function readSingleRollWithContext(
             && (pageSurnameCounts.get(p1Sur) ?? 0) === 0
             && (
               (p1Sur.length === p2Sur.length && editDist(p1Sur, p2Sur) <= 2 && p1Sur[0] === p2Sur[0])
-              || (p1Sur.length === p2Sur.length + 1 && editDist(p1Sur, p2Sur) <= 2 && p1Sur[0] === p2Sur[0])
+              || (isDoubledCharGlitch(p1Sur, p2Sur) || (p1Sur.length === p2Sur.length + 1 && /(.)\1/.test(p1Sur) && editDist(p1Sur, p2Sur) <= 2 && p1Sur[0] === p2Sur[0]))
               || (p2Sur.toLowerCase().endsWith(p1Sur.toLowerCase()) && p1Sur.length >= 4)
             )
             && !(p1Sur.endsWith('s') && p2Sur.endsWith('r')),
@@ -946,7 +983,7 @@ async function readSingleRollWithContext(
           const isUnattestedOneCharTypo = isDominantSurnameTypo
             || ((rawSurnameHits.get(p1Sur) ?? 0) <= 1
               && (pageSurnameCounts.get(p1Sur) ?? 0) === 0
-              && (rollSurnameCounts.get(p2Sur) ?? 0) >= 4
+              && ((rollSurnameCounts.get(p2Sur) ?? 0) >= 4 || (rollSurnameSet.has(p2Sur) && p2Sur === cleanHtrNameReading(p2.rawText ?? '').split(/\s+/)[0]))
               && isSingleVisualSub(p1Sur, p2Sur))
           // Preserve honorific prefix (`Dr,`) verbatim if Pass-1 read `Dr,` cleanly (`Dr, Helmut Zimmer`).
           if (/^dr[,.]$/i.test(p1Sur) && t2.length >= 2 && /^dr[a-z]?[,.]?$/i.test(p2Sur)) {
@@ -1094,7 +1131,10 @@ async function readSingleRollWithContext(
             && exactPageEntry.surname.toLowerCase().startsWith(curSurLow)
             && exactPageEntry.surname.length - curSur.length === 1,
           )
-          const exactNearby = nearby.some(ps => ps.surname.toLowerCase() === curSurLow) && !truncatedExactPage
+          // Protect surnames already confirmed in `rollSurnameSet` (e.g. `Ahrend` on Roll 7) unless
+          // an exact same-page printed surname repairs a degraded truncation (`Adam` -> `Adami` on p509).
+          const alreadyAttestedInRoll = rollSurnameSet.has(curSur) && !exactPageEntry
+          const exactNearby = (nearby.some(ps => ps.surname.toLowerCase() === curSurLow) || alreadyAttestedInRoll) && !truncatedExactPage
           if (!exactNearby) {
             // Compute local alphabetical bracket & dominant flanking surname from strictly
             // preceding and following printed pages (ignoring isolated 1-page outliers like `Abee`).
@@ -1121,9 +1161,11 @@ async function readSingleRollWithContext(
             }
             const nearBefore = modeSurname(before)
             const nearAfter = modeSurname(after)
-            const loKey = nearBefore ? foldGermanSortKey(nearBefore.surname) : ''
-            const hiKey = nearAfter ? foldGermanSortKey(nearAfter.surname) : 'zzzzzz'
-            const curKey = foldGermanSortKey(curSur)
+            const step0FilingKey = (s: string) =>
+              foldGermanSortKey(s).replace(/ck|kk/g, 'k').replace(/^([aeiou])h/, '$1')
+            const loKey = nearBefore ? step0FilingKey(nearBefore.surname) : ''
+            const hiKey = nearAfter ? step0FilingKey(nearAfter.surname) : 'zzzzzz'
+            const curKey = step0FilingKey(curSur)
             const outOfAlphaOrder = loKey <= hiKey && (curKey < loKey || curKey > hiKey)
             const curClean = curSur.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(curSur)
             const sameFlank = Boolean(
@@ -1160,8 +1202,10 @@ async function readSingleRollWithContext(
                 if (Math.abs(word.length - curSur.length) > 4)
                   continue
                 const norm = ocrGivenDist(curSur, word) / Math.max(curSur.length, word.length)
-                // Prefer candidates closer in page number and attested on multiple pages.
-                const rank = norm - Math.min(0.08, hits * 0.015) + minDist * 0.002
+                // Prefer candidates on the exact same page (minDist === 0), closer in page number,
+                // and attested on multiple pages.
+                const exactPageBonus = minDist === 0 ? 0.08 : 0
+                const rank = norm - exactPageBonus - Math.min(0.08, hits * 0.015) + minDist * 0.002
                 if (rank < bestRank) {
                   bestRank = rank
                   bestNorm = norm
