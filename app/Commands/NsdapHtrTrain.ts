@@ -34,7 +34,7 @@ interface TrainOptions {
 }
 
 /**
- * Train or fine-tune a Kraken 7.3 handwriting model on confirmed readings.
+ * Train or fine-tune a `zig-ocr` handwriting model on confirmed readings.
  *
  * Filters out degenerate narrow sliver crops and printed-label stubs (`e:`),
  * preprocesses strips into clean single-line images matching inference time,
@@ -154,7 +154,7 @@ export default function (cli: CLI) {
             sliverCrop++
           }
           else {
-            // Fallback to raw strip if Python preprocessor is not available on this host.
+            // Fallback to raw strip if card-strip preprocessing fails on this sample.
             await Bun.write(job.dst, Bun.file(job.src))
             await Bun.write(job.gtPath, `${job.text}\n`)
             exportedPaths.push(job.dst)

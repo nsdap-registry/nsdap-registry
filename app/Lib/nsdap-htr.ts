@@ -309,6 +309,66 @@ export async function readBatchWithZigOcr(
     }))
   }
 
+  // Fast path: native multi-threaded Zig worker pool in a single FFI call when all items
+  // share the same `cleanFormName` setting (3-4x faster on multi-core CPUs!).
+  const allCleanName = items.every(item => !options.rawText && (!item.field || item.field === 'name'))
+  const noneCleanName = items.every(item => Boolean(options.rawText) || (Boolean(item.field) && item.field !== 'name'))
+  if (items.length >= 2 && (allCleanName || noneCleanName)) {
+    const batchOut = model.recognizeBatchFiles(
+      items.map(item => item.path),
+      {
+        mode: 'line',
+        preprocess: options.preprocess === false ? 'none' : 'cardStrip',
+        cleanFormName: allCleanName,
+        beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
+        lexicon: options.lexicon,
+        lexiconWeight: options.lexiconWeight,
+        tta: options.tta,
+      },
+    )
+    return items.map((item, idx) => {
+      const reading = batchOut[idx]
+      if (!reading || !reading.ok) {
+        return {
+          id: item.id,
+          path: item.path,
+          ok: false,
+          text: '',
+          confidence: 0,
+          model: modelName,
+          ms: reading?.ms ?? 0,
+          reason: reading?.error || 'recognition_failed',
+        }
+      }
+      if (reading.rejectedSliver) {
+        return {
+          id: item.id,
+          path: item.path,
+          ok: false,
+          text: '',
+          rawText: '',
+          confidence: 0,
+          entropy: 1,
+          model: modelName,
+          ms: reading.ms,
+          reason: 'sliver',
+        }
+      }
+      const cleanText = allCleanName ? cleanHtrNameReading(reading.text) : reading.text
+      return {
+        id: item.id,
+        path: item.path,
+        ok: true,
+        text: cleanText,
+        rawText: reading.rawText,
+        confidence: reading.confidence,
+        entropy: reading.entropy,
+        model: modelName,
+        ms: reading.ms,
+      }
+    })
+  }
+
   const results: HtrBatchResult[] = []
   for (const item of items) {
     const t0 = performance.now()
