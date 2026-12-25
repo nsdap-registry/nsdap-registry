@@ -326,6 +326,14 @@ describe('parseCard', () => {
     expect(profGarbage?.local_group).toBeUndefined()
     expect(profGarbage?.residence).toBeUndefined()
   })
+
+  it('extracts membership numbers across dotted form placeholders and OCR punctuation variants', () => {
+    expect(parseCardWithHtr('Nr.:... 2699129 Aufn.: 4. Aug. 1933', 67, { name: 'Abel Alice' }, 'MFKL')?.membership_number).toBe('2699129')
+    expect(parseCardWithHtr('Mitgl.-Nr,; 19495 Aufn.: 1. Okt. 1940', 82, { name: 'Allram' }, 'MFKL')?.membership_number).toBe('19495')
+    expect(parseCardWithHtr('Mitglieds N... 4080742. Geb.-Datum 2.10.09', 66, { name: 'Achatz' }, 'MFOK')?.membership_number).toBe('4080742')
+    expect(parseCardWithHtr('Mitgl.-Nr.: (95958 Aufn.: 1.2.40', 74, { name: 'Achatz' }, 'MFKL')?.membership_number).toBe('95958')
+    expect(parseCardWithHtr('Mitglieds Nr.: 4,5 17. 4 4 7 Eingetreten am 1.5.33', 61, { name: 'Ach' }, 'MFOK')?.membership_number).toBe('4517447')
+  })
 })
 
 describe('splitCards', () => {

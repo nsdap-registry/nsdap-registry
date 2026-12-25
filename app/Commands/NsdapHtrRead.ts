@@ -198,6 +198,8 @@ export default function (cli: CLI) {
             const res = batchResults[idx]
 
             if (res?.reason === 'sliver') {
+              if (options.all && String(item.row.machine_guess ?? '').trim())
+                await item.row.update({ machine_guess: null })
               slivers++
               continue
             }
@@ -212,6 +214,8 @@ export default function (cli: CLI) {
             const text = res?.text?.trim() ?? ''
             const alphaLen = text.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length
             if (!text || alphaLen < 3) {
+              if (options.all && String(item.row.machine_guess ?? '').trim())
+                await item.row.update({ machine_guess: null })
               empty++
               continue
             }

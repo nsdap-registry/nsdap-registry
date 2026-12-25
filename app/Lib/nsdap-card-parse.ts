@@ -65,7 +65,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // `[rnu]` covers tesseract reading `Nr` as `Ur` on this film stock, which
     // the same sample shows twice (`Mitgl.-Ur. - 1334192`). Trailing
     // punctuation is loose: `Nr.`, `Nr..`, `Nr.:` and `Nr:` all occur.
-    membership: /(?:^|\n|\s|-)(?:(?:mit[gq]?[l1i][a-zä]*|m\.?)\s*[.\-\s]*(?:[NUM][rnu]|no)|[NU][rnu])\s*[.:\s-]{0,3}\s*([0-9][0-9\s.]{3,10})/im,
+    membership: /(?:^|\n|\s|-)(?:(?:mit[gq]?[l1i][a-zä]*|m\.?)\s*[.\-\s]*(?:[NUM][rnu]|no|N(?=\.{2,}))|[NU][rnu])\s*[.:,;\s-]{0,12}\(?\s*([0-9][0-9\s.,]{3,10})/im,
     // Not anchored to a line start, and the colon is optional: merging two
     // OCR passes puts the label mid-line and often drops its punctuation
     // (`... Gratwein..7 Name Kalander. Rudolf. SA 8 Wohnung`). Capped at two
@@ -85,7 +85,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
   MFOK: {
     // `ur` alongside `nr`: tesseract reads the capital N as U often enough on
     // this film that a sample across rolls caught it twice.
-    membership: /(?:mit[gq]?[l1i](?:ieds)?|m\.?)\s*[.\s-]*(?:nr|no|hr|ur|mr)\s*[.:\s-]{0,3}\s*([\d\s.]{4,12})/i,
+    membership: /(?:mit[gq]?[l1i](?:ieds)?|m\.?)\s*[.\s-]*(?:nr|no|hr|ur|mr|n(?=\.{2,}))\s*[.:,;\s-]{0,12}\(?\s*([\d\s.,]{4,14})/i,
     // The `Vor- und` prefix is frequently dropped or lost to OCR; every MFOK
     // frame sampled printed a bare `Zuname`, so requiring the full phrase
     // matched none of them.
@@ -400,8 +400,8 @@ export function cleanPlace(value: string | undefined): string | undefined {
   }
   if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined
-  // Strip trailing Fraktur `Gau` misread as `Bau` (`Velbert Bau` -> `Velbert`) and reject mid-word uppercase (`ReäChenbach`).
-  const deBau = cleaned.replace(/\s+Bau$/, '').trim()
+  // Strip trailing Fraktur `Gau` misread as `Bau`/`Gay`/`Sau` (`Velbert Bau` -> `Velbert`, `Buchbergsthal Gay` -> `Buchbergsthal`) and reject mid-word uppercase (`ReäChenbach`).
+  const deBau = cleaned.replace(/\s+(?:Bau|Gay|Sau)$/, '').trim()
   if (!deBau || /[a-zäöüß][A-ZÄÖÜ]/.test(deBau))
     return undefined
   return FRAKTUR_PLACE_REPAIRS[deBau] ?? deBau
