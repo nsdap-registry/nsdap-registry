@@ -1,10 +1,11 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
 import {
   OcrModel,
   ocrBinaryPath,
+  recognizeBytesWithModels,
   recognizeFileWithModels,
   trimFilmEdge,
   type PageSegModeName,
@@ -78,6 +79,33 @@ async function run(cmd: string[]): Promise<{ ok: boolean, stdout: string, stderr
   ])
   const code = await proc.exited
   return { ok: code === 0, stdout, stderr }
+}
+
+async function runBytes(cmd: string[]): Promise<{ ok: boolean, stdout: Uint8Array, stderr: string }> {
+  const proc = Bun.spawn(cmd, {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: {
+      ...process.env,
+      DYLD_FALLBACK_LIBRARY_PATH: libraryPath(),
+      LD_LIBRARY_PATH: libraryPath(),
+    },
+  })
+
+  const [buf, stderr] = await Promise.all([
+    new Response(proc.stdout).arrayBuffer(),
+    new Response(proc.stderr).text(),
+  ])
+  const code = await proc.exited
+  return { ok: code === 0, stdout: new Uint8Array(buf), stderr }
+}
+
+function isPngBytes(bytes: Uint8Array): boolean {
+  return bytes.length > 8
+    && bytes[0] === 0x89
+    && bytes[1] === 0x50
+    && bytes[2] === 0x4E
+    && bytes[3] === 0x47
 }
 
 async function canRun(path: string, args: string[]): Promise<boolean> {
@@ -170,8 +198,15 @@ export function resolveLanguageModelPath(lang: string): string | null {
   return null
 }
 
-/** Resident native `zig-ocr` models cached across pages to eliminate reload overhead. */
-const residentModels = new Map<string, OcrModel>()
+/** Resident native `zig-ocr` models cached across pages with automatic mtime hot-reload. */
+const residentModels = new Map<string, { model: OcrModel, mtimeMs: number }>()
+
+/** Close and evict all cached OCR models (useful in tests or long-running daemons). */
+export function clearResidentOcrModels(): void {
+  for (const entry of residentModels.values())
+    entry.model.close()
+  residentModels.clear()
+}
 
 export function loadResidentModels(languages: string): OcrModel[] {
   const langs = languages.split('+').map(s => s.trim()).filter(Boolean)
@@ -180,11 +215,16 @@ export function loadResidentModels(languages: string): OcrModel[] {
     const modelPath = resolveLanguageModelPath(lang)
     if (!modelPath)
       continue
-    let model = residentModels.get(modelPath)
-    if (!model) {
-      model = OcrModel.load(modelPath)
-      residentModels.set(modelPath, model)
+    const mtimeMs = statSync(modelPath).mtimeMs
+    const cached = residentModels.get(modelPath)
+    if (cached && cached.mtimeMs === mtimeMs) {
+      loaded.push(cached.model)
+      continue
     }
+    if (cached)
+      cached.model.close()
+    const model = OcrModel.load(modelPath)
+    residentModels.set(modelPath, { model, mtimeMs })
     loaded.push(model)
   }
   return loaded
@@ -241,6 +281,50 @@ export async function extractTextLayer(pdfPath: string, page: number): Promise<O
     return null
 
   return { driver: 'pdftext', text, confidence: 100, script: null }
+}
+
+/**
+ * Render one page directly to in-memory grayscale PNG bytes (zero temp-file disk I/O)
+ * when `pdftoppm` or `mutool` is active; returns `null` for renderers that require a file path.
+ */
+export async function renderPageBytes(pdfPath: string, page: number, dpi = 300): Promise<Uint8Array | null> {
+  const renderer = await findRenderer()
+  if (!renderer)
+    return null
+
+  if (renderer.kind === 'mutool') {
+    const { ok, stdout } = await runBytes([
+      renderer.path,
+      'draw',
+      '-F',
+      'png',
+      '-r',
+      String(dpi),
+      '-o',
+      '-',
+      pdfPath,
+      String(page),
+    ])
+    return ok && isPngBytes(stdout) ? stdout : null
+  }
+
+  if (renderer.kind === 'pdftoppm') {
+    const { ok, stdout } = await runBytes([
+      renderer.path,
+      '-png',
+      '-gray',
+      '-r',
+      String(dpi),
+      '-f',
+      String(page),
+      '-l',
+      String(page),
+      pdfPath,
+    ])
+    return ok && isPngBytes(stdout) ? stdout : null
+  }
+
+  return null
 }
 
 /** Render one page to a grayscale PNG with whichever PDF renderer is present. */
@@ -346,14 +430,22 @@ function psmToMode(psm: string): PageSegModeName {
   }
 }
 
+export interface OcrExecutionOptions {
+  /** Worker threads for multi-line pages (`0` = auto up to 4, `1` = single-threaded). */
+  threads?: number
+  /** Automatically deskew full-page images before segmentation. */
+  autoDeskew?: boolean
+}
+
 /**
- * Run resident `zig-ocr` over an image in-process and return exact word bounding boxes,
+ * Run resident `zig-ocr` over an image file in-process and return exact word bounding boxes,
  * full text, and calibrated confidence (replaces `tesseract ... tsv`).
  */
 export async function recognizePageWords(
   imagePath: string,
   languages: string,
   psm = '4',
+  options: OcrExecutionOptions = {},
 ): Promise<{ words: OcrWord[], text: string, confidence: number, error: string }> {
   try {
     const models = loadResidentModels(languages)
@@ -365,7 +457,53 @@ export async function recognizePageWords(
         error: `no zig-ocr language models found for "${languages}" in ${ocrModelDir()}`,
       }
     }
-    const reading = recognizeFileWithModels(models, imagePath, { mode: psmToMode(psm) })
+    const reading = recognizeFileWithModels(models, imagePath, {
+      mode: psmToMode(psm),
+      threads: options.threads,
+      autoDeskew: options.autoDeskew,
+    })
+    return {
+      words: reading.words,
+      text: reading.text,
+      confidence: reading.confidence,
+      error: '',
+    }
+  }
+  catch (err) {
+    return {
+      words: [],
+      text: '',
+      confidence: 0,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+/**
+ * Run resident `zig-ocr` over in-memory encoded image bytes (PNG/JPEG/TIFF/BMP/PNM)
+ * with zero temporary-file disk I/O.
+ */
+export async function recognizePageWordsBytes(
+  imageBytes: Uint8Array,
+  languages: string,
+  psm = '4',
+  options: OcrExecutionOptions = {},
+): Promise<{ words: OcrWord[], text: string, confidence: number, error: string }> {
+  try {
+    const models = loadResidentModels(languages)
+    if (models.length === 0) {
+      return {
+        words: [],
+        text: '',
+        confidence: 0,
+        error: `no zig-ocr language models found for "${languages}" in ${ocrModelDir()}`,
+      }
+    }
+    const reading = recognizeBytesWithModels(models, imageBytes, {
+      mode: psmToMode(psm),
+      threads: options.threads,
+      autoDeskew: options.autoDeskew,
+    })
     return {
       words: reading.words,
       text: reading.text,
@@ -547,13 +685,50 @@ export function parseTesseractTsv(tsv: string): { text: string, confidence: numb
  * Driver 2: resident pure-Zig `zig-ocr` running `multi` segmentation
  * (combined block + sparse passes) over German + Fraktur weights in-process.
  */
-export async function extractWithOcr(imagePath: string, languages?: string): Promise<OcrResult | null> {
+export async function extractWithOcr(
+  imagePath: string,
+  languages?: string,
+  options: OcrExecutionOptions = {},
+): Promise<OcrResult | null> {
   const langs = languages ?? ocrLanguages(await availableLanguages())
   const models = loadResidentModels(langs)
   if (models.length === 0)
     return null
 
-  const reading = recognizeFileWithModels(models, imagePath, { mode: 'multi' })
+  const reading = recognizeFileWithModels(models, imagePath, {
+    mode: 'multi',
+    threads: options.threads,
+    autoDeskew: options.autoDeskew,
+  })
+  if (!reading.text.trim())
+    return null
+
+  return {
+    driver: 'zig-ocr',
+    text: reading.text,
+    confidence: reading.confidence,
+    script: langs,
+  }
+}
+
+/**
+ * Zero-temp-file variant of `extractWithOcr` accepting in-memory PNG/JPEG/TIFF bytes.
+ */
+export async function extractWithOcrBytes(
+  imageBytes: Uint8Array,
+  languages?: string,
+  options: OcrExecutionOptions = {},
+): Promise<OcrResult | null> {
+  const langs = languages ?? ocrLanguages(await availableLanguages())
+  const models = loadResidentModels(langs)
+  if (models.length === 0)
+    return null
+
+  const reading = recognizeBytesWithModels(models, imageBytes, {
+    mode: 'multi',
+    threads: options.threads,
+    autoDeskew: options.autoDeskew,
+  })
   if (!reading.text.trim())
     return null
 

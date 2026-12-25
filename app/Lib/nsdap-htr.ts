@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
-import { cleanFormName, OcrModel, ocrBinaryPath } from 'zig-ocr'
+import { cleanFormName, OcrLexicon, OcrModel, ocrBinaryPath } from 'zig-ocr'
 
 /**
  * Handwritten-text recognition powered natively by `zig-ocr` (in-process FFI
@@ -176,24 +176,63 @@ export interface HtrBatchResult extends HtrResult {
   reason?: string
 }
 
-const residentHtrModels = new Map<string, OcrModel>()
+const residentHtrModels = new Map<string, { model: OcrModel, mtimeMs: number }>()
+
+/** Close and evict all cached HTR models (useful after training or in tests). */
+export function clearResidentHtrModels(): void {
+  for (const entry of residentHtrModels.values())
+    entry.model.close()
+  residentHtrModels.clear()
+}
 
 function getResidentHtrModel(modelPath: string): OcrModel {
-  let cached = residentHtrModels.get(modelPath)
-  if (!cached) {
-    cached = OcrModel.load(modelPath)
-    residentHtrModels.set(modelPath, cached)
+  const mtimeMs = statSync(modelPath).mtimeMs
+  const cached = residentHtrModels.get(modelPath)
+  if (cached && cached.mtimeMs === mtimeMs)
+    return cached.model
+  if (cached)
+    cached.model.close()
+  const model = OcrModel.load(modelPath)
+  residentHtrModels.set(modelPath, { model, mtimeMs })
+  return model
+}
+
+/**
+ * Build a resident frequency-weighted `OcrLexicon` from confirmed family
+ * transcriptions (`word\tcount` TSV) for CTC prefix beam-search shallow fusion.
+ */
+export function buildFamilyLexicon(transcriptions: readonly string[]): OcrLexicon {
+  const counts = new Map<string, number>()
+  for (const line of transcriptions) {
+    for (const rawWord of String(line ?? '').split(/\s+/)) {
+      const word = rawWord.replace(/^[,.;:()[\]"]+|[.,;:()[\]"]+$/g, '').trim()
+      if (word.length < 2)
+        continue
+      counts.set(word, (counts.get(word) ?? 0) + 1)
+    }
   }
-  return cached
+  const tsv = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([word, count]) => `${word}\t${count}`)
+    .join('\n')
+  return OcrLexicon.fromText(tsv)
 }
 
 /**
  * Read a batch of cropped field images in-process via resident `zig-ocr` FFI
- * (zero Python startup, zero subprocesses, calibrated confidence + entropy).
+ * (zero Python startup, zero subprocesses, calibrated confidence + entropy,
+ * optional frequency-weighted lexicon shallow fusion).
  */
 export async function readBatchWithZigOcr(
   items: HtrBatchItem[],
-  options: { model?: string, preprocess?: boolean, rawText?: boolean, beamWidth?: number } = {},
+  options: {
+    model?: string
+    preprocess?: boolean
+    rawText?: boolean
+    beamWidth?: number
+    lexicon?: OcrLexicon
+    lexiconWeight?: number
+  } = {},
 ): Promise<HtrBatchResult[]> {
   if (items.length === 0)
     return []
@@ -237,7 +276,9 @@ export async function readBatchWithZigOcr(
         mode: 'line',
         preprocess: options.preprocess === false ? 'none' : 'cardStrip',
         cleanFormName: !options.rawText && (!item.field || item.field === 'name'),
-        beamWidth: options.beamWidth ?? 1,
+        beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
+        lexicon: options.lexicon,
+        lexiconWeight: options.lexiconWeight,
       })
       const ms = Math.round(performance.now() - t0)
 
@@ -291,11 +332,24 @@ export const readBatchWithKraken = readBatchWithZigOcr
 /** Read one cropped field image in-process via resident `zig-ocr` FFI. */
 export async function readWithZigOcr(
   imagePath: string,
-  options: { model?: string, preprocess?: boolean, field?: string, beamWidth?: number } = {},
+  options: {
+    model?: string
+    preprocess?: boolean
+    field?: string
+    beamWidth?: number
+    lexicon?: OcrLexicon
+    lexiconWeight?: number
+  } = {},
 ): Promise<HtrResult | null> {
   const [first] = await readBatchWithZigOcr(
     [{ path: imagePath, field: options.field ?? 'name' }],
-    { model: options.model, preprocess: options.preprocess, beamWidth: options.beamWidth },
+    {
+      model: options.model,
+      preprocess: options.preprocess,
+      beamWidth: options.beamWidth,
+      lexicon: options.lexicon,
+      lexiconWeight: options.lexiconWeight,
+    },
   )
   if (!first || !first.ok || !first.text)
     return null

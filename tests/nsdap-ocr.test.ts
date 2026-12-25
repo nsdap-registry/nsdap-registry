@@ -1,17 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
+import { segmentBytes, segmentFile } from 'zig-ocr'
 import {
   availableLanguages,
+  clearResidentOcrModels,
   decide,
   frakturLanguage,
   ocrLanguages,
   parseTesseractTsv,
   parseTesseractWords,
+  recognizePageWordsBytes,
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
+import { buildFamilyLexicon } from '../app/Lib/nsdap-htr'
 import { preprocessCropImage, readPngDimensions } from '../app/Lib/nsdap-htr-preprocess'
 
 describe('zig-ocr integration in nsdap-ocr', () => {
@@ -84,9 +88,51 @@ describe('zig-ocr integration in nsdap-ocr', () => {
       expect(dims).not.toBeNull()
       expect(dims!.height).toBeLessThanOrEqual(120)
       expect(dims!.width).toBeGreaterThan(200)
+
+      // Exercise v0.2.0 native segmentation on both file path and in-memory bytes
+      const segFromFile = segmentFile(dst, { mode: 'line' })
+      const segFromBytes = segmentBytes(new Uint8Array(readFileSync(dst)), { mode: 'line' })
+      expect(segFromFile.width).toBe(dims!.width)
+      expect(segFromFile.height).toBe(dims!.height)
+      expect(segFromFile.lines).toEqual(segFromBytes.lines)
     }
     finally {
       rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
+  test('builds a resident frequency-weighted family OcrLexicon and handles missing models cleanly on in-memory bytes', async () => {
+    const lex = buildFamilyLexicon([
+      'Zimmer Heinrich',
+      'Zimmer, Erhard',
+      'Müller Elisabeth',
+      'Arend Hermann',
+    ])
+    try {
+      expect(lex.handle).not.toBe(0n)
+    }
+    finally {
+      lex.close()
+    }
+
+    const emptyDir = mkdtempSync(join(tmpdir(), 'nsdap-ocr-empty-'))
+    const prevDir = process.env.NSDAP_OCR_MODEL_DIR
+    const prevTess = process.env.TESSDATA_PREFIX
+    try {
+      process.env.NSDAP_OCR_MODEL_DIR = emptyDir
+      delete process.env.TESSDATA_PREFIX
+      clearResidentOcrModels()
+
+      const res = await recognizePageWordsBytes(new Uint8Array([0x89, 0x50, 0x4E, 0x47]), 'deu', '4')
+      expect(res.words).toEqual([])
+      expect(res.error).toContain('no zig-ocr language models found')
+    }
+    finally {
+      if (prevDir === undefined) delete process.env.NSDAP_OCR_MODEL_DIR
+      else process.env.NSDAP_OCR_MODEL_DIR = prevDir
+      if (prevTess === undefined) delete process.env.TESSDATA_PREFIX
+      else process.env.TESSDATA_PREFIX = prevTess
+      rmSync(emptyDir, { recursive: true, force: true })
     }
   })
 })
