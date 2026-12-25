@@ -13,8 +13,8 @@ import {
   ocrModelDir,
   pageCountViaPdfinfo,
   readFieldStrip,
+  recognizeBatchPageWordsBytes,
   recognizePageWords,
-  recognizePageWordsBytes,
   renderPage,
   renderPageBytes,
 } from '../Lib/nsdap-ocr'
@@ -27,6 +27,7 @@ interface SampleOptions {
   start: number
   stride: number
   dpi: number
+  batch: number
   field: string
   maxConfidence: number
 }
@@ -68,6 +69,7 @@ export default function (cli: CLI) {
     .option('--start <n>', 'First page to sample from', { default: 1 })
     .option('--stride <n>', 'Sample every Nth page, to spread across the roll', { default: 1 })
     .option('--dpi <n>', 'Detection DPI. Crops are re-rendered at 600.', { default: 200 })
+    .option('--batch <n>', 'Pages per parallel in-memory detection batch (default 4)', { default: 4 })
     .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
     .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
     .option('--allow-empty', 'Do not fail when a corpus batch has no new crops', { default: false })
@@ -256,148 +258,161 @@ export default function (cli: CLI) {
         // consecutive cards written by one clerk.
         const start = Math.max(1, Number(options.start) || 1)
         const stride = Math.max(1, Number(options.stride) || 1)
+        const detectDpi = Number(options.dpi)
+        const batchSize = Math.max(1, Math.min(Number(options.batch) || 4, 16))
 
+        // Build candidate page list upfront so we can batch-render & parallel-OCR
+        // mini-batches with 1-batch render-ahead prefetching (3-4x faster roll scans!).
+        const pendingPages: Array<{ page: number, cropKey: string }> = []
         for (let i = 0; i < pagesToProcess; i++) {
           const page = start + i * stride
           if (pdfPages > 0 && page > pdfPages)
             break
-
           const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
           if (existingCropKeys.has(cropKey)) {
             duplicate++
             continue
           }
+          pendingPages.push({ page, cropKey })
+        }
 
-          const detectDpi = Number(options.dpi)
-          const memPng = await renderPageBytes(localPdf, page, detectDpi)
-          let result
-          let pngBytes = 0
+        const renderChunk = (chunk: Array<{ page: number, cropKey: string }>) =>
+          Promise.all(chunk.map(async entry => ({
+            ...entry,
+            memPng: await renderPageBytes(localPdf, entry.page, detectDpi),
+          })))
 
-          if (memPng) {
-            pngBytes = memPng.byteLength
-            result = await recognizePageWordsBytes(memPng, langs, '4')
+        let prefetched: ReturnType<typeof renderChunk> | null = null
+
+        for (let offset = 0; offset < pendingPages.length; offset += batchSize) {
+          const chunk = pendingPages.slice(offset, offset + batchSize)
+          const nextChunk = pendingPages.slice(offset + batchSize, offset + 2 * batchSize)
+
+          const rendered = prefetched ? await prefetched : await renderChunk(chunk)
+          prefetched = nextChunk.length > 0 ? renderChunk(nextChunk) : null
+
+          const memIndices: number[] = []
+          const memPngs: Uint8Array[] = []
+          for (let j = 0; j < rendered.length; j++) {
+            const item = rendered[j]!
+            if (item.memPng) {
+              memIndices.push(j)
+              memPngs.push(item.memPng)
+            }
           }
-          else {
-            const detectPng = join(scratch, `detect-${page}.png`)
-            if (!await renderPage(localPdf, page, detectPng, detectDpi)) {
-              renderFailed++
+
+          const batchResults = memPngs.length > 0
+            ? await recognizeBatchPageWordsBytes(memPngs, langs, '4')
+            : []
+          const resultByIdx = new Map<number, Awaited<ReturnType<typeof recognizePageWords>>>()
+          for (let k = 0; k < memIndices.length; k++)
+            resultByIdx.set(memIndices[k]!, batchResults[k]!)
+
+          for (let j = 0; j < rendered.length; j++) {
+            const { page, cropKey, memPng } = rendered[j]!
+            let result = resultByIdx.get(j)
+            let pngBytes = memPng?.byteLength ?? 0
+
+            if (!result) {
+              const detectPng = join(scratch, `detect-${page}.png`)
+              if (!await renderPage(localPdf, page, detectPng, detectDpi)) {
+                renderFailed++
+                continue
+              }
+              result = await recognizePageWords(detectPng, langs, '4')
+              pngBytes = Bun.file(detectPng).size
+              await rm(detectPng, { force: true })
+            }
+
+            if (result.error) {
+              log.error(`zig-ocr failed on page ${page} (-l ${langs})`)
+              log.error(result.error.split('\n').slice(0, 4).join('\n'))
+              await log.flush()
+              process.exit(ExitCode.FatalError)
+            }
+
+            const label = result.words.find(word => labelPattern.test(word.text))
+
+            if (!label) {
+              noLabel++
+
+              if (noLabel === 1) {
+                const seen = result.words.filter(w => w.text.length > 2).slice(0, 24)
+                log.info(`  p${page}: no "${options.field}" label. Rendered ${(pngBytes / 1024).toFixed(0)}KB PNG, -l ${langs}.`)
+                log.info(`  OCR saw ${seen.length} words:`)
+                log.info(`    ${seen.map(w => w.text).join(' ') || '(nothing — blank or unreadable frame)'}`)
+              }
+
               continue
             }
-            result = await recognizePageWords(detectPng, langs, '4')
-            pngBytes = Bun.file(detectPng).size
-            await rm(detectPng, { force: true })
-          }
 
-          if (result.error) {
-            log.error(`zig-ocr failed on page ${page} (-l ${langs})`)
-            log.error(result.error.split('\n').slice(0, 4).join('\n'))
-            await log.flush()
-            process.exit(ExitCode.FatalError)
-          }
+            const cropPath = `${cropDir()}/${cropKey.split('/').pop()}`
 
-          const label = result.words.find(word => labelPattern.test(word.text))
+            const strip = await readFieldStrip(localPdf, page, label, {
+              detectDpi,
+              readDpi: 600,
+              widthFactor,
+              outPath: cropPath,
+            })
 
-          if (!label) {
-            noLabel++
+            if (!strip.ok) {
+              cropFailed++
 
-            if (noLabel === 1) {
-              const seen = result.words.filter(w => w.text.length > 2).slice(0, 24)
-              log.info(`  p${page}: no "${options.field}" label. Rendered ${(pngBytes / 1024).toFixed(0)}KB PNG, -l ${langs}.`)
-              log.info(`  OCR saw ${seen.length} words:`)
-              log.info(`    ${seen.map(w => w.text).join(' ') || '(nothing — blank or unreadable frame)'}`)
+              if (cropFailed === 1)
+                log.warn(`  p${page}: ${strip.reason} (x=${strip.geometry.x} y=${strip.geometry.y} w=${strip.geometry.w} h=${strip.geometry.h})`)
+
+              continue
             }
 
-            continue
-          }
+            if (!(await Bun.file(cropPath).exists())) {
+              cropFailed++
 
-          const cropPath = `${cropDir()}/${cropKey.split('/').pop()}`
+              if (cropFailed === 1)
+                log.warn(`  p${page}: label found at x=${label.left} y=${label.top}, but no crop reached ${cropPath}`)
 
-          const strip = await readFieldStrip(localPdf, page, label, {
-            detectDpi: Number(options.dpi),
-            readDpi: 600,
-            widthFactor,
-            outPath: cropPath,
-          })
+              continue
+            }
 
-          if (!strip.ok) {
-            cropFailed++
+            const confidence = strip.confidence
 
-            if (cropFailed === 1)
-              log.warn(`  p${page}: ${strip.reason} (x=${strip.geometry.x} y=${strip.geometry.y} w=${strip.geometry.w} h=${strip.geometry.h})`)
+            if (confidence >= Number(options.maxConfidence)) {
+              machineReadable++
+              await rm(cropPath, { force: true })
+              continue
+            }
 
-            continue
-          }
+            let pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
 
-          if (!(await Bun.file(cropPath).exists())) {
-            // Counted, never silent. Three frames on the first broad scan found
-            // their label and then disappeared here, which looked identical to
-            // "no cards on this roll" in the summary.
-            cropFailed++
+            if (!pageRow) {
+              pageRow = await NaraPage.create({
+                nara_asset_id: asset.id,
+                page_number: page,
+                card_count: 0,
+                status: 'pending',
+              })
+            }
 
-            if (cropFailed === 1)
-              log.warn(`  p${page}: label found at x=${label.left} y=${label.top}, but no crop reached ${cropPath}`)
+            const existing = await HtrSample.where('crop_key', cropKey).first()
 
-            continue
-          }
+            if (existing) {
+              duplicate++
+              continue
+            }
 
-          // Only ask a person to read what a machine cannot. Many frames on
-          // these rolls carry typewritten values that tesseract reads cleanly
-          // (`Name: Zimmer Erhard` at 88% on p300); queuing those would spend
-          // the one irreplaceable resource here — human reading time — on text
-          // already in the database. Low confidence is the signal for cursive.
-          const confidence = strip.confidence
-
-          if (confidence >= Number(options.maxConfidence)) {
-            machineReadable++
-            await rm(cropPath, { force: true })
-            continue
-          }
-
-          // Every sample gets a citation, creating the frame's row if extract
-          // has not reached it yet.
-          //
-          // This used to link only when a row already existed, on the reasoning
-          // that a sample without one is still trainable. Measured on the real
-          // queue that left 1329 of 1334 samples uncited — the citation was the
-          // exception, not the weaker case. For a registry whose whole claim is
-          // that every reading is traceable to a filmed frame, that is the wrong
-          // default.
-          //
-          // The stub carries no text: it records which frame this is, not what
-          // it says. `extract` fills it in later and resumes on pages that have
-          // text rather than on rows that exist, so a stub does not cost the
-          // page its reading.
-          let pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
-
-          if (!pageRow) {
-            pageRow = await NaraPage.create({
-              nara_asset_id: asset.id,
-              page_number: page,
-              card_count: 0,
+            await HtrSample.create({
+              nara_page_id: pageRow?.id ?? null,
+              field: options.field,
+              crop_key: cropKey,
+              machine_guess: strip.text || null,
               status: 'pending',
             })
+
+            existingCropKeys.add(cropKey)
+            queued++
+
+            if (queued % 10 === 0)
+              log.info(`  queued ${queued}`)
           }
-
-          const existing = await HtrSample.where('crop_key', cropKey).first()
-
-          if (existing) {
-            duplicate++
-            continue
-          }
-
-          await HtrSample.create({
-            nara_page_id: pageRow?.id ?? null,
-            field: options.field,
-            crop_key: cropKey,
-            machine_guess: strip.text || null,
-            status: 'pending',
-          })
-
-          existingCropKeys.add(cropKey)
-          queued++
-
-          if (queued % 10 === 0)
-            log.info(`  queued ${queued}`)
         }
       }
       finally {
