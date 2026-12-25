@@ -168,6 +168,7 @@ export const tsCloud: TsCloudConfig = {
         APP_ENV: 'production',
         NODE_ENV: 'production',
         APP_URL: 'https://nsdap.stacksjs.com',
+        STX_SITE_URL: 'https://nsdap.stacksjs.com',
         PORT: String(PORT_MAIN),
         PORT_API: String(PORT_API),
         API_URL: `http://127.0.0.1:${PORT_API}`,
