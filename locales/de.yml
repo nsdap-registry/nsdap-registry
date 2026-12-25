@@ -59,17 +59,23 @@ registry:
     surname: Nachname
     given_name: Vorname
     birth_place: Geburtsort
+    profession: Beruf
     local_group: Ortsgruppe
     birth_year_from: Geboren ab
     birth_year_to: Geboren bis
     membership_number: Mitglieds-Nr.
     sort: Sortierung
+    sort_relevance: Relevanz
     sort_surname: Nachname
     sort_birth: Geburtsdatum
     sort_admission: Aufnahme
     sort_number: Mitgliedsnummer
     submit: Suchen
     reset: Zurücksetzen
+    clear_filter: Filter entfernen
+    facets_birth_place: Häufige Geburtsorte
+    facets_local_group: Häufige Ortsgruppen
+    facets_profession: Häufige Berufe
     loading: Lade Einträge…
     searching: Suche läuft
     no_results: Keine Treffer
@@ -83,6 +89,7 @@ registry:
     col_born: Geboren
     col_birth_place: Geburtsort
     col_profession: Beruf
+    col_local_group: Ortsgruppe
     col_admission: Aufnahme
     footer_note: Historische Quellen - keine Verherrlichung
   member:

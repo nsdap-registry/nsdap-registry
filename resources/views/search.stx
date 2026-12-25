@@ -1,5 +1,5 @@
 <script server>
-const { parseBoundedInt, parseOptionalPositiveInt, searchMembers } = require('~/app/Lib/nsdap-search')
+const { parseBoundedInt, parseOptionalPositiveInt, resolveSortKey, searchMembers } = require('~/app/Lib/nsdap-search')
 
 // Query-driven SSR (pagination, filters) must not reuse cached HTML from another page.
 const __stx_skip_cache = true
@@ -12,23 +12,30 @@ const keywordPlaceholder = t('registry.search.keyword_placeholder')
 const surnameLabel = t('registry.search.surname')
 const givenNameLabel = t('registry.search.given_name')
 const birthPlaceLabel = t('registry.search.birth_place')
+const professionLabel = t('registry.search.profession')
 const localGroupLabel = t('registry.search.local_group')
 const birthYearFromLabel = t('registry.search.birth_year_from')
 const birthYearToLabel = t('registry.search.birth_year_to')
 const membershipLabel = t('registry.search.membership_number')
 const sortLabel = t('registry.search.sort')
+const sortRelevance = t('registry.search.sort_relevance')
 const sortSurname = t('registry.search.sort_surname')
 const sortBirth = t('registry.search.sort_birth')
 const sortAdmission = t('registry.search.sort_admission')
 const sortNumber = t('registry.search.sort_number')
 const submitLabel = t('registry.search.submit')
 const resetLabel = t('registry.search.reset')
+const clearFilterLabel = t('registry.search.clear_filter')
+const facetsBirthPlaceLabel = t('registry.search.facets_birth_place')
+const facetsLocalGroupLabel = t('registry.search.facets_local_group')
+const facetsProfessionLabel = t('registry.search.facets_profession')
 const noResultsHelp = t('registry.search.no_results_help')
 const colNumber = t('registry.search.col_number')
 const colName = t('registry.search.col_name')
 const colBorn = t('registry.search.col_born')
 const colBirthPlace = t('registry.search.col_birth_place')
 const colProfession = t('registry.search.col_profession')
+const colLocalGroup = t('registry.search.col_local_group')
 const colAdmission = t('registry.search.col_admission')
 const footerNote = t('registry.search.footer_note')
 const paginationPrev = t('registry.search.pagination_prev')
@@ -66,6 +73,7 @@ const formGivenName = requestUrl
 const formBirthPlace = requestUrl
   ? String(requestUrl.searchParams.get('birthPlace') ?? requestUrl.searchParams.get('birth_place') ?? '').trim()
   : ''
+const formProfession = requestUrl ? String(requestUrl.searchParams.get('profession') ?? '').trim() : ''
 const formLocalGroup = requestUrl
   ? String(requestUrl.searchParams.get('localGroup') ?? requestUrl.searchParams.get('local_group') ?? '').trim()
   : ''
@@ -78,26 +86,54 @@ const formBirthYearTo = requestUrl
 const formMembership = requestUrl
   ? String(requestUrl.searchParams.get('membershipNumber') ?? requestUrl.searchParams.get('membership_number') ?? '').trim()
   : ''
-const formSort = requestUrl ? (String(requestUrl.searchParams.get('sort') ?? 'surname').trim() || 'surname') : 'surname'
+const rawSort = requestUrl ? String(requestUrl.searchParams.get('sort') ?? '').trim() : ''
+const formSort = resolveSortKey(rawSort, formQ.length > 0)
 const pageBasePath = `${localePrefix}/search`
 const perPage = 25
 const requestedPage = requestUrl ? parseBoundedInt(requestUrl.searchParams.get('page'), 1, 1, 100_000) : 1
 
-function buildPageQuery(page) {
+function buildQueryHref(overrides = {}) {
+  const merged = {
+    q: formQ,
+    surname: formSurname,
+    givenName: formGivenName,
+    birthPlace: formBirthPlace,
+    profession: formProfession,
+    localGroup: formLocalGroup,
+    birthYearFrom: formBirthYearFrom,
+    birthYearTo: formBirthYearTo,
+    membershipNumber: formMembership,
+    sort: formSort,
+    page: 1,
+    ...overrides,
+  }
   const params = new URLSearchParams()
-  if (formQ) params.set('q', formQ)
-  if (formSurname) params.set('surname', formSurname)
-  if (formGivenName) params.set('givenName', formGivenName)
-  if (formBirthPlace) params.set('birthPlace', formBirthPlace)
-  if (formLocalGroup) params.set('localGroup', formLocalGroup)
-  if (formBirthYearFrom) params.set('birthYearFrom', formBirthYearFrom)
-  if (formBirthYearTo) params.set('birthYearTo', formBirthYearTo)
-  if (formMembership) params.set('membershipNumber', formMembership)
-  if (formSort && formSort !== 'surname') params.set('sort', formSort)
-  if (page > 1) params.set('page', String(page))
+  if (merged.q) params.set('q', merged.q)
+  if (merged.surname) params.set('surname', merged.surname)
+  if (merged.givenName) params.set('givenName', merged.givenName)
+  if (merged.birthPlace) params.set('birthPlace', merged.birthPlace)
+  if (merged.profession) params.set('profession', merged.profession)
+  if (merged.localGroup) params.set('localGroup', merged.localGroup)
+  if (merged.birthYearFrom) params.set('birthYearFrom', merged.birthYearFrom)
+  if (merged.birthYearTo) params.set('birthYearTo', merged.birthYearTo)
+  if (merged.membershipNumber) params.set('membershipNumber', merged.membershipNumber)
+  const defaultSort = merged.q ? 'relevance' : 'surname'
+  if (merged.sort && merged.sort !== defaultSort) params.set('sort', merged.sort)
+  if (merged.page > 1) params.set('page', String(merged.page))
   const qs = params.toString()
   return qs ? `${pageBasePath}?${qs}` : pageBasePath
 }
+
+const activeFilters = []
+if (formQ) activeFilters.push({ label: keyword, value: formQ, removeHref: buildQueryHref({ q: '', sort: rawSort === 'relevance' ? 'surname' : formSort }) })
+if (formSurname) activeFilters.push({ label: surnameLabel, value: formSurname, removeHref: buildQueryHref({ surname: '' }) })
+if (formGivenName) activeFilters.push({ label: givenNameLabel, value: formGivenName, removeHref: buildQueryHref({ givenName: '' }) })
+if (formBirthPlace) activeFilters.push({ label: birthPlaceLabel, value: formBirthPlace, removeHref: buildQueryHref({ birthPlace: '' }) })
+if (formProfession) activeFilters.push({ label: professionLabel, value: formProfession, removeHref: buildQueryHref({ profession: '' }) })
+if (formLocalGroup) activeFilters.push({ label: localGroupLabel, value: formLocalGroup, removeHref: buildQueryHref({ localGroup: '' }) })
+if (formBirthYearFrom) activeFilters.push({ label: birthYearFromLabel, value: formBirthYearFrom, removeHref: buildQueryHref({ birthYearFrom: '' }) })
+if (formBirthYearTo) activeFilters.push({ label: birthYearToLabel, value: formBirthYearTo, removeHref: buildQueryHref({ birthYearTo: '' }) })
+if (formMembership) activeFilters.push({ label: membershipLabel, value: formMembership, removeHref: buildQueryHref({ membershipNumber: '' }) })
 
 let members = []
 let totalCount = 0
@@ -105,6 +141,8 @@ let currentPage = requestedPage
 let totalPages = 1
 let searchWarning = null
 let searchError = null
+let searchMetaCaption = ''
+let facetGroups = []
 
 try {
   const queryParams = {
@@ -112,7 +150,7 @@ try {
     surname: formSurname,
     givenName: formGivenName,
     birthPlace: formBirthPlace,
-    profession: '',
+    profession: formProfession,
     localGroup: formLocalGroup,
     membershipNumber: parseOptionalPositiveInt(formMembership),
     birthYearFrom: parseOptionalPositiveInt(formBirthYearFrom),
@@ -122,7 +160,7 @@ try {
     page: requestedPage,
   }
 
-  let payload = await searchMembers(queryParams)
+  let payload = await searchMembers(queryParams, { includeFacets: true })
   totalCount = payload.meta?.total ?? 0
   totalPages = Math.max(1, Math.ceil(totalCount / perPage))
   currentPage = Math.min(requestedPage, totalPages)
@@ -130,10 +168,43 @@ try {
   // If the URL requested a page beyond the final page, fetch the final page
   // so visitors never see an empty table labelled "Page 2 of 2".
   if (currentPage !== requestedPage && totalCount > 0)
-    payload = await searchMembers({ ...queryParams, page: currentPage })
+    payload = await searchMembers({ ...queryParams, page: currentPage }, { includeFacets: true })
 
   members = payload.data ?? []
   searchWarning = payload.meta?.warning ? String(payload.meta.warning) : null
+
+  const sourceLabel = payload.meta?.source === 'searchhq'
+    ? 'SearchHQ'
+    : payload.meta?.source === 'typesense'
+      ? 'Typesense'
+      : 'SQLite'
+  if (typeof payload.meta?.took_ms === 'number')
+    searchMetaCaption = `${sourceLabel} · ${payload.meta.took_ms} ms`
+
+  const rawFacets = payload.facets ?? {}
+  const facetDefs = [
+    { key: 'birth_place', title: facetsBirthPlaceLabel, param: 'birthPlace', current: formBirthPlace },
+    { key: 'local_group', title: facetsLocalGroupLabel, param: 'localGroup', current: formLocalGroup },
+    { key: 'profession', title: facetsProfessionLabel, param: 'profession', current: formProfession },
+  ]
+  for (const def of facetDefs) {
+    const items = Array.isArray(rawFacets[def.key]) ? rawFacets[def.key] : []
+    if (items.length === 0)
+      continue
+    facetGroups.push({
+      title: def.title,
+      items: items.slice(0, 6).map((item) => {
+        const isActive = def.current.toLowerCase() === String(item.value).toLowerCase()
+        const nextVal = isActive ? '' : String(item.value)
+        return {
+          value: String(item.value),
+          count: Number(item.count),
+          active: isActive,
+          href: buildQueryHref({ [def.param]: nextVal }),
+        }
+      }),
+    })
+  }
 }
 catch (err) {
   console.error('[search] query failed:', err)
@@ -141,8 +212,8 @@ catch (err) {
 }
 
 const pageOfLabel = t('registry.search.page_of', { page: currentPage, pages: totalPages })
-const prevPageHref = currentPage > 1 ? buildPageQuery(currentPage - 1) : null
-const nextPageHref = currentPage < totalPages ? buildPageQuery(currentPage + 1) : null
+const prevPageHref = currentPage > 1 ? buildQueryHref({ page: currentPage - 1 }) : null
+const nextPageHref = currentPage < totalPages ? buildQueryHref({ page: currentPage + 1 }) : null
 const showPagination = totalCount > perPage
 
 const resultsLabel = totalCount === 0
@@ -176,7 +247,7 @@ const resultsLabel = totalCount === 0
             value="{{ formQ }}"
             list="dl-q"
             autocomplete="off"
-            @input="onSuggest('q', $event.target.value)"
+            @input.debounce.200="onSuggest('q', $event.target.value)"
             class="px-3 min-h-10 w-full text-sm text-stone-900 bg-white border border-stone-900/15 rounded-md"
             placeholder="{{ keywordPlaceholder }}"
           >
@@ -193,7 +264,7 @@ const resultsLabel = totalCount === 0
             value="{{ formSurname }}"
             list="dl-surname"
             autocomplete="off"
-            @input="onSuggest('surname', $event.target.value)"
+            @input.debounce.200="onSuggest('surname', $event.target.value)"
             class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
           >
           <datalist id="dl-surname">
@@ -209,7 +280,7 @@ const resultsLabel = totalCount === 0
             value="{{ formGivenName }}"
             list="dl-givenName"
             autocomplete="off"
-            @input="onSuggest('givenName', $event.target.value)"
+            @input.debounce.200="onSuggest('givenName', $event.target.value)"
             class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
           >
           <datalist id="dl-givenName">
@@ -225,11 +296,27 @@ const resultsLabel = totalCount === 0
             value="{{ formBirthPlace }}"
             list="dl-birthPlace"
             autocomplete="off"
-            @input="onSuggest('birthPlace', $event.target.value)"
+            @input.debounce.200="onSuggest('birthPlace', $event.target.value)"
             class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
           >
           <datalist id="dl-birthPlace">
             <option :for="item in birthPlaceSuggestions()" :key="item" :value="item"></option>
+          </datalist>
+        </div>
+        <div>
+          <label class="block mb-1 font-bold text-[0.72rem] text-stone-500 tracking-wide uppercase" for="profession">{{ professionLabel }}</label>
+          <input
+            id="profession"
+            name="profession"
+            type="text"
+            value="{{ formProfession }}"
+            list="dl-profession"
+            autocomplete="off"
+            @input.debounce.200="onSuggest('profession', $event.target.value)"
+            class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
+          >
+          <datalist id="dl-profession">
+            <option :for="item in professionSuggestions()" :key="item" :value="item"></option>
           </datalist>
         </div>
         <div>
@@ -241,7 +328,7 @@ const resultsLabel = totalCount === 0
             value="{{ formLocalGroup }}"
             list="dl-localGroup"
             autocomplete="off"
-            @input="onSuggest('localGroup', $event.target.value)"
+            @input.debounce.200="onSuggest('localGroup', $event.target.value)"
             class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
           >
           <datalist id="dl-localGroup">
@@ -286,7 +373,7 @@ const resultsLabel = totalCount === 0
             value="{{ formMembership }}"
             list="dl-membershipNumber"
             autocomplete="off"
-            @input="onSuggest('membershipNumber', $event.target.value)"
+            @input.debounce.200="onSuggest('membershipNumber', $event.target.value)"
             class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
           >
           <datalist id="dl-membershipNumber">
@@ -296,6 +383,9 @@ const resultsLabel = totalCount === 0
         <div>
           <label class="block mb-1 font-bold text-[0.72rem] text-stone-500 tracking-wide uppercase" for="sort">{{ sortLabel }}</label>
           <select id="sort" name="sort" class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md">
+            @if(formQ)
+              <option value="relevance" @if(formSort === 'relevance') selected @endif>{{ sortRelevance }}</option>
+            @endif
             <option value="surname" @if(formSort === 'surname') selected @endif>{{ sortSurname }}</option>
             <option value="birth" @if(formSort === 'birth') selected @endif>{{ sortBirth }}</option>
             <option value="admission" @if(formSort === 'admission') selected @endif>{{ sortAdmission }}</option>
@@ -321,8 +411,13 @@ const resultsLabel = totalCount === 0
       id="search-results-section"
       class="flex flex-col min-h-0 min-w-0 lg:max-h-[calc(100dvh-4.5rem)]"
     >
-      <div class="flex flex-wrap gap-3 items-center justify-between shrink-0 mb-4">
-        <p id="search-results-count" class="text-sm text-stone-600">{{ resultsLabel }}</p>
+      <div class="flex flex-wrap gap-3 items-center justify-between shrink-0 mb-3">
+        <div class="flex flex-wrap gap-2 items-baseline">
+          <p id="search-results-count" class="text-sm font-medium text-stone-700">{{ resultsLabel }}</p>
+          @if(searchMetaCaption)
+            <span class="font-mono text-[0.72rem] text-stone-500">{{ searchMetaCaption }}</span>
+          @endif
+        </div>
         @if(showPagination)
           <nav class="flex flex-wrap gap-2 items-center font-bold text-stone-600 text-xs tracking-wide uppercase search-pagination" aria-label="Pagination">
             @if(prevPageHref)
@@ -351,6 +446,53 @@ const resultsLabel = totalCount === 0
           </nav>
         @endif
       </div>
+
+      @if(activeFilters.length > 0)
+        <div class="flex flex-wrap gap-2 items-center shrink-0 mb-3" aria-label="{{ searchTitle }}">
+          @foreach(activeFilters as chip)
+            <a
+              href="{{ chip.removeHref }}"
+              data-no-router
+              title="{{ clearFilterLabel }}"
+              class="inline-flex gap-1.5 items-center px-2.5 py-1 text-xs text-red-950 bg-red-950/5 hover:bg-red-950/10 border border-red-900/20 rounded-full transition"
+            >
+              <span class="font-bold text-[0.68rem] text-red-900/80 uppercase">{{ chip.label }}:</span>
+              <span class="font-medium">{{ chip.value }}</span>
+              <span aria-hidden="true" class="font-bold text-red-900/70">×</span>
+            </a>
+          @endforeach
+          <a
+            href="{{ pageBasePath }}"
+            data-no-router
+            class="px-2 py-1 text-xs font-semibold text-stone-600 hover:text-red-900 underline"
+          >
+            {{ resetLabel }}
+          </a>
+        </div>
+      @endif
+
+      @if(facetGroups.length > 0 && members.length > 0)
+        <div class="grid gap-3 sm:grid-cols-3 shrink-0 mb-4 p-3 bg-[#fffdf8]/80 border border-stone-900/10 rounded-lg">
+          @foreach(facetGroups as group)
+            <div>
+              <p class="mb-1.5 font-bold text-[0.66rem] text-stone-500 tracking-wider uppercase">{{ group.title }}</p>
+              <div class="flex flex-wrap gap-1.5">
+                @foreach(group.items as item)
+                  <a
+                    href="{{ item.href }}"
+                    data-no-router
+                    class="{{ item.active ? 'inline-flex gap-1 items-center px-2 py-0.5 text-xs font-semibold text-stone-50 bg-red-900 border border-red-900 rounded-md' : 'inline-flex gap-1 items-center px-2 py-0.5 text-xs text-stone-700 hover:text-red-900 bg-white border border-stone-900/15 hover:border-red-900/30 rounded-md transition' }}"
+                  >
+                    <span class="truncate max-w-[10rem]">{{ item.value }}</span>
+                    <span class="font-mono text-[0.68rem] opacity-70">{{ item.count }}</span>
+                  </a>
+                @endforeach
+              </div>
+            </div>
+          @endforeach
+        </div>
+      @endif
+
       @if(searchWarning)
         <p class="shrink-0 mb-4 px-3 py-2 text-amber-950 text-sm bg-amber-50 border border-amber-700/20 rounded-lg">{{ searchWarning }}</p>
       @endif
@@ -364,7 +506,7 @@ const resultsLabel = totalCount === 0
       @endif
       @if(members.length > 0)
         <div class="overflow-x-auto overflow-y-auto flex-1 min-h-0 bg-[#fffdf8] border border-stone-900/10 rounded-lg">
-          <table class="min-w-[640px] w-full text-sm border-collapse">
+          <table class="min-w-[720px] w-full text-sm border-collapse">
             <thead class="sticky top-0 z-10 bg-[#fffdf8] shadow-[0_1px_0_0_rgba(28,25,23,0.1)]">
               <tr class="font-bold text-[0.68rem] text-left text-stone-500 tracking-wider uppercase border-b border-stone-900/10">
                 <th class="px-3 py-2">{{ colNumber }}</th>
@@ -372,6 +514,7 @@ const resultsLabel = totalCount === 0
                 <th class="px-3 py-2">{{ colBorn }}</th>
                 <th class="px-3 py-2">{{ colBirthPlace }}</th>
                 <th class="px-3 py-2">{{ colProfession }}</th>
+                <th class="px-3 py-2">{{ colLocalGroup }}</th>
                 <th class="px-3 py-2">{{ colAdmission }}</th>
               </tr>
             </thead>
@@ -385,6 +528,7 @@ const resultsLabel = totalCount === 0
                   <td class="px-3 py-2">{{ row.birth_date || '-' }}</td>
                   <td class="px-3 py-2">{{ row.birth_place || '-' }}</td>
                   <td class="px-3 py-2">{{ row.profession || '-' }}</td>
+                  <td class="px-3 py-2">{{ row.local_group || '-' }}</td>
                   <td class="px-3 py-2">{{ row.admission_date || '-' }}</td>
                 </tr>
               @endforeach
@@ -428,6 +572,7 @@ const qSuggestions = state([])
 const surnameSuggestions = state([])
 const givenNameSuggestions = state([])
 const birthPlaceSuggestions = state([])
+const professionSuggestions = state([])
 const localGroupSuggestions = state([])
 const membershipSuggestions = state([])
 
@@ -436,6 +581,7 @@ const setters = {
   surname: surnameSuggestions,
   givenName: givenNameSuggestions,
   birthPlace: birthPlaceSuggestions,
+  profession: professionSuggestions,
   localGroup: localGroupSuggestions,
   membershipNumber: membershipSuggestions,
 }

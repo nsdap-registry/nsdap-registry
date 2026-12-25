@@ -59,17 +59,23 @@ registry:
     surname: Surname
     given_name: Given name
     birth_place: Birthplace
+    profession: Profession
     local_group: Local group
     birth_year_from: Born from
     birth_year_to: Born to
     membership_number: Membership no.
     sort: Sort
+    sort_relevance: Relevance
     sort_surname: Surname
     sort_birth: Birth date
     sort_admission: Admission
     sort_number: Membership number
     submit: Search
     reset: Reset
+    clear_filter: Remove filter
+    facets_birth_place: Top birthplaces
+    facets_local_group: Top local groups
+    facets_profession: Top professions
     loading: Loading records…
     searching: Searching
     no_results: No results
@@ -83,6 +89,7 @@ registry:
     col_born: Born
     col_birth_place: Birthplace
     col_profession: Profession
+    col_local_group: Local group
     col_admission: Admitted
     footer_note: Historical sources - not glorification
   member:
