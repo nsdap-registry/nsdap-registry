@@ -114,7 +114,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|geborgne?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|gebe\b|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|abgang|zugang|ausl\.?\b|gestorben|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -134,7 +134,7 @@ export function cleanDate(value: string | undefined, kind: 'birth' | 'party' = '
     return undefined
   const compact = cleaned.replace(/\s*\.\s*/g, '.').replace(/\s*,\s*/g, '.')
 
-  const minYear = kind === 'party' ? 1919 : 1840
+  const minYear = kind === 'party' ? 1920 : 1840
   const maxYear = kind === 'party' ? 1945 : 1932
 
   // Numeric DD.MM.YY(YY) — validate real calendar day-per-month & historical year bounds.
@@ -174,18 +174,23 @@ function cleanProfession(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  if (/[<>()[\]{}:„"“”‘’«»|]/.test(cleaned) || /\.{2,}/.test(cleaned))
+  if (/[<>()[\]{}:„"“”‘’«»|/'\\]/.test(cleaned) || /\.{2,}/.test(cleaned))
     return undefined
   // German professions are nouns (capitalized) or standard abbreviations like `Kfm.`, `Gend.Insp.`.
   if (!/^[A-ZÄÖÜ]/.test(cleaned))
     return undefined
-  if (/[A-ZÄÖÜ]{4,}/.test(cleaned))
+  if (/[A-ZÄÖÜ]{4,}|^[A-ZÄÖÜ]{2}[a-zäöüß]/.test(cleaned))
     return undefined
   const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
   if (letters < 3 || letters / cleaned.length < 0.72)
     return undefined
-  // Reject 2-letter stubs (`Sb`, `Pt`) and pure label remnants (`Geber`, `Gebor`, `Scborene`, `Seborene`).
-  if (/^(?:geber|gebor|[sg]c?bor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned))
+  // Reject 2-letter stubs (`Sb`, `Pt`), single-letter trailing noise (`Maryager X`),
+  // pure label remnants (`Gebe`, `Geber`, `Gebor`, `Scborene`), and given names (`Herta`).
+  if (/^(?:gebe\b|geber|gebor|[sg]c?bor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned))
+    return undefined
+  if (/\s+[A-Za-zÄÖÜäöüß]$/.test(cleaned))
+    return undefined
+  if (ALL_GERMAN_GIVEN_NAMES.has(cleaned))
     return undefined
   return cleaned
 }
@@ -344,8 +349,8 @@ export function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  // Must start with an uppercase letter and contain no bracket/colon/quote/guillemet debris.
-  if (!/^[A-ZÄÖÜ]/.test(cleaned) || /[<>()[\]{}:„"“”‘’«»|!?*]/.test(cleaned))
+  // Must start with an uppercase letter and contain no bracket/colon/quote/guillemet or non-German OCR debris.
+  if (!/^[A-ZÄÖÜ]/.test(cleaned) || /[<>()[\]{}:„"“”‘’«»|!?*ı]/.test(cleaned))
     return undefined
   // Reject ALL-CAPS gibberish (`ASCAENAILLELMI`, `KAT`, `RES`) and stray digits.
   if (/[A-ZÄÖÜ]{4,}/.test(cleaned) || /\d/.test(cleaned))
@@ -379,6 +384,13 @@ export function cleanPlace(value: string | undefined): string | undefined {
       return undefined
     if (/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(bare) && !VALID_TRIPLE_CONSONANT_START.test(bare))
       return undefined
+    // Reject horizontal-rule stroke hallucinations (`Honnonnnneannunnnsnunssnnennnnmnunuen`).
+    if (bare.length >= 8) {
+      const strokeLetters = (bare.match(/[nmur]/gi) ?? []).length
+      const threshold = bare.length >= 10 ? 0.60 : 0.65
+      if (strokeLetters / bare.length >= threshold)
+        return undefined
+    }
   }
   if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined

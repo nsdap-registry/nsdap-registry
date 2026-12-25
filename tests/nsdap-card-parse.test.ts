@@ -282,6 +282,26 @@ describe('parseCard', () => {
     const fragPlaces = parseCard('Name: Anderitann Georg\nNr.: 8638844\nGeb.-Ort: Sal Ic\nOrtsgr.: Brei fenstein', 82, 'MFKL')
     expect(fragPlaces?.birth_place).toBeUndefined()
     expect(fragPlaces?.local_group).toBeUndefined()
+
+    // Reject stroke-hallucinated places, dotless-i noise, truncated 1919 party dates, Abgang/Ausl/Geborgne bleed, and non-professions.
+    const moreNoise = parseCard([
+      'Name: Adam Otto',
+      'Beruf: Herta',
+      'Nr.: 478123 Aufn.: 20.April 19',
+      'Geb.-Ort: Gr. Honnonnnneannunnnsnunssnnennnnmnunuen',
+      'Ortsgr.: Abgang zur',
+      'Wohnung: Ausl',
+    ].join('\n'), 82, 'MFKL')
+    expect(moreNoise?.profession).toBeUndefined()
+    expect(moreNoise?.admission_date).toBeUndefined()
+    expect(moreNoise?.birth_place).toBeUndefined()
+    expect(moreNoise?.local_group).toBeUndefined()
+    expect(moreNoise?.residence).toBeUndefined()
+
+    const profGarbage = parseCard('Name: Achatz Karl\nBeruf: CPru/\'tlarmln\nNr.: 4139558\nOrtsgr.: Ardeın\nWohnung: Geborgne Jan', 82, 'MFKL')
+    expect(profGarbage?.profession).toBeUndefined()
+    expect(profGarbage?.local_group).toBeUndefined()
+    expect(profGarbage?.residence).toBeUndefined()
   })
 })
 
