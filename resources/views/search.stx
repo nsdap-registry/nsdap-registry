@@ -1,5 +1,5 @@
 <script server>
-const { parseBoundedInt, parseOptionalPositiveInt, resolveSortKey, searchMembers } = require('~/app/Lib/nsdap-search')
+const { parseBoundedInt, parseOptionalPositiveInt, resolveSortKey, searchMembers, splitHighlightTokens } = require('~/app/Lib/nsdap-search')
 
 // Query-driven SSR (pagination, filters) must not reuse cached HTML from another page.
 const __stx_skip_cache = true
@@ -37,6 +37,10 @@ const colBirthPlace = t('registry.search.col_birth_place')
 const colProfession = t('registry.search.col_profession')
 const colLocalGroup = t('registry.search.col_local_group')
 const colAdmission = t('registry.search.col_admission')
+const exportCsvLabel = t('registry.search.export_csv')
+const exportJsonLabel = t('registry.search.export_json')
+const statusDisputedLabel = t('registry.search.status_disputed')
+const statusConfirmedLabel = t('registry.search.status_confirmed')
 const footerNote = t('registry.search.footer_note')
 const paginationPrev = t('registry.search.pagination_prev')
 const paginationNext = t('registry.search.pagination_next')
@@ -124,6 +128,25 @@ function buildQueryHref(overrides = {}) {
   return qs ? `${pageBasePath}?${qs}` : pageBasePath
 }
 
+function buildExportHref(format) {
+  const params = new URLSearchParams()
+  if (formQ) params.set('q', formQ)
+  if (formSurname) params.set('surname', formSurname)
+  if (formGivenName) params.set('givenName', formGivenName)
+  if (formBirthPlace) params.set('birthPlace', formBirthPlace)
+  if (formProfession) params.set('profession', formProfession)
+  if (formLocalGroup) params.set('localGroup', formLocalGroup)
+  if (formBirthYearFrom) params.set('birthYearFrom', formBirthYearFrom)
+  if (formBirthYearTo) params.set('birthYearTo', formBirthYearTo)
+  if (formMembership) params.set('membershipNumber', formMembership)
+  if (formSort) params.set('sort', formSort)
+  params.set('format', format)
+  return `/api/nsdap/export?${params.toString()}`
+}
+
+const exportCsvHref = buildExportHref('csv')
+const exportJsonHref = buildExportHref('json')
+
 const activeFilters = []
 if (formQ) activeFilters.push({ label: keyword, value: formQ, removeHref: buildQueryHref({ q: '', sort: rawSort === 'relevance' ? 'surname' : formSort }) })
 if (formSurname) activeFilters.push({ label: surnameLabel, value: formSurname, removeHref: buildQueryHref({ surname: '' }) })
@@ -170,7 +193,24 @@ try {
   if (currentPage !== requestedPage && totalCount > 0)
     payload = await searchMembers({ ...queryParams, page: currentPage }, { includeFacets: true })
 
-  members = payload.data ?? []
+  const rawMembers = payload.data ?? []
+  const nameHighlightTerms = [formQ, formSurname, formGivenName].filter(Boolean)
+  const birthPlaceHighlightTerms = [formQ, formBirthPlace].filter(Boolean)
+  const professionHighlightTerms = [formQ, formProfession].filter(Boolean)
+  const localGroupHighlightTerms = [formQ, formLocalGroup].filter(Boolean)
+
+  members = rawMembers.map((row) => {
+    const fullName = row.given_name ? `${row.surname}, ${row.given_name}` : String(row.surname ?? '')
+    return {
+      ...row,
+      nameSegs: splitHighlightTokens(fullName, nameHighlightTerms),
+      birthPlaceSegs: row.birth_place ? splitHighlightTokens(String(row.birth_place), birthPlaceHighlightTerms) : [],
+      professionSegs: row.profession ? splitHighlightTokens(String(row.profession), professionHighlightTerms) : [],
+      localGroupSegs: row.local_group ? splitHighlightTokens(String(row.local_group), localGroupHighlightTerms) : [],
+      isDisputed: row.review_status === 'disputed',
+      isConfirmed: row.review_status === 'confirmed' || row.review_status === 'corrected',
+    }
+  })
   searchWarning = payload.meta?.warning ? String(payload.meta.warning) : null
 
   const sourceLabel = payload.meta?.source === 'searchhq'
@@ -382,7 +422,12 @@ const resultsLabel = totalCount === 0
         </div>
         <div>
           <label class="block mb-1 font-bold text-[0.72rem] text-stone-500 tracking-wide uppercase" for="sort">{{ sortLabel }}</label>
-          <select id="sort" name="sort" class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md">
+          <select
+            id="sort"
+            name="sort"
+            @change="$event.target.form?.requestSubmit()"
+            class="px-3 min-h-10 w-full text-sm bg-white border border-stone-900/15 rounded-md"
+          >
             @if(formQ)
               <option value="relevance" @if(formSort === 'relevance') selected @endif>{{ sortRelevance }}</option>
             @endif
@@ -413,38 +458,52 @@ const resultsLabel = totalCount === 0
     >
       <div class="flex flex-wrap gap-3 items-center justify-between shrink-0 mb-3">
         <div class="flex flex-wrap gap-2 items-baseline">
-          <p id="search-results-count" class="text-sm font-medium text-stone-700">{{ resultsLabel }}</p>
+          <p id="search-results-count" class="text-sm font-medium text-stone-700" aria-live="polite">{{ resultsLabel }}</p>
           @if(searchMetaCaption)
             <span class="font-mono text-[0.72rem] text-stone-500">{{ searchMetaCaption }}</span>
           @endif
         </div>
-        @if(showPagination)
-          <nav class="flex flex-wrap gap-2 items-center font-bold text-stone-600 text-xs tracking-wide uppercase search-pagination" aria-label="Pagination">
-            @if(prevPageHref)
-              <a
-                class="inline-flex items-center px-3 min-h-9 text-stone-900 hover:text-red-900 bg-[#fffdf8] border border-stone-900/15 rounded-md hover:border-red-900/30"
-                href="{{ prevPageHref }}"
-                data-no-router
-              >
-                {{ paginationPrev }}
-              </a>
-            @else
-              <span class="inline-flex items-center px-3 min-h-9 text-stone-400 border border-stone-900/10 rounded-md cursor-not-allowed">{{ paginationPrev }}</span>
-            @endif
-            <span class="px-1 normal-case tracking-normal search-page-of">{{ pageOfLabel }}</span>
-            @if(nextPageHref)
-              <a
-                class="inline-flex items-center px-3 min-h-9 text-stone-900 hover:text-red-900 bg-[#fffdf8] border border-stone-900/15 rounded-md hover:border-red-900/30"
-                href="{{ nextPageHref }}"
-                data-no-router
-              >
-                {{ paginationNext }}
-              </a>
-            @else
-              <span class="inline-flex items-center px-3 min-h-9 text-stone-400 border border-stone-900/10 rounded-md cursor-not-allowed">{{ paginationNext }}</span>
-            @endif
-          </nav>
-        @endif
+        <div class="flex flex-wrap gap-2 items-center">
+          @if(members.length > 0)
+            <a
+              href="{{ exportCsvHref }}"
+              data-no-router
+              class="inline-flex items-center px-2.5 min-h-8 font-bold text-[0.68rem] text-stone-700 hover:text-red-900 tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 hover:border-red-900/30 rounded-md transition"
+            >{{ exportCsvLabel }}</a>
+            <a
+              href="{{ exportJsonHref }}"
+              data-no-router
+              class="inline-flex items-center px-2.5 min-h-8 font-bold text-[0.68rem] text-stone-700 hover:text-red-900 tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 hover:border-red-900/30 rounded-md transition"
+            >{{ exportJsonLabel }}</a>
+          @endif
+          @if(showPagination)
+            <nav class="flex flex-wrap gap-2 items-center font-bold text-stone-600 text-xs tracking-wide uppercase search-pagination" aria-label="Pagination">
+              @if(prevPageHref)
+                <a
+                  class="inline-flex items-center px-3 min-h-9 text-stone-900 hover:text-red-900 bg-[#fffdf8] border border-stone-900/15 rounded-md hover:border-red-900/30"
+                  href="{{ prevPageHref }}"
+                  data-no-router
+                >
+                  {{ paginationPrev }}
+                </a>
+              @else
+                <span class="inline-flex items-center px-3 min-h-9 text-stone-400 border border-stone-900/10 rounded-md cursor-not-allowed">{{ paginationPrev }}</span>
+              @endif
+              <span class="px-1 normal-case tracking-normal search-page-of" aria-current="page">{{ pageOfLabel }}</span>
+              @if(nextPageHref)
+                <a
+                  class="inline-flex items-center px-3 min-h-9 text-stone-900 hover:text-red-900 bg-[#fffdf8] border border-stone-900/15 rounded-md hover:border-red-900/30"
+                  href="{{ nextPageHref }}"
+                  data-no-router
+                >
+                  {{ paginationNext }}
+                </a>
+              @else
+                <span class="inline-flex items-center px-3 min-h-9 text-stone-400 border border-stone-900/10 rounded-md cursor-not-allowed">{{ paginationNext }}</span>
+              @endif
+            </nav>
+          @endif
+        </div>
       </div>
 
       @if(activeFilters.length > 0)
@@ -509,13 +568,13 @@ const resultsLabel = totalCount === 0
           <table class="min-w-[720px] w-full text-sm border-collapse">
             <thead class="sticky top-0 z-10 bg-[#fffdf8] shadow-[0_1px_0_0_rgba(28,25,23,0.1)]">
               <tr class="font-bold text-[0.68rem] text-left text-stone-500 tracking-wider uppercase border-b border-stone-900/10">
-                <th class="px-3 py-2">{{ colNumber }}</th>
-                <th class="px-3 py-2">{{ colName }}</th>
-                <th class="px-3 py-2">{{ colBorn }}</th>
-                <th class="px-3 py-2">{{ colBirthPlace }}</th>
-                <th class="px-3 py-2">{{ colProfession }}</th>
-                <th class="px-3 py-2">{{ colLocalGroup }}</th>
-                <th class="px-3 py-2">{{ colAdmission }}</th>
+                <th scope="col" class="px-3 py-2">{{ colNumber }}</th>
+                <th scope="col" class="px-3 py-2">{{ colName }}</th>
+                <th scope="col" class="px-3 py-2">{{ colBorn }}</th>
+                <th scope="col" class="px-3 py-2">{{ colBirthPlace }}</th>
+                <th scope="col" class="px-3 py-2">{{ colProfession }}</th>
+                <th scope="col" class="px-3 py-2">{{ colLocalGroup }}</th>
+                <th scope="col" class="px-3 py-2">{{ colAdmission }}</th>
               </tr>
             </thead>
             <tbody id="search-results-body">
@@ -524,12 +583,63 @@ const resultsLabel = totalCount === 0
                   <td class="px-3 py-2 font-mono">
                     <a class="text-red-900 hover:underline" href="{{ memberBaseHref }}/{{ row.id }}">{{ row.membership_number }}</a>
                   </td>
-                  <td class="px-3 py-2">{{ row.given_name ? `${row.surname}, ${row.given_name}` : row.surname }}</td>
-                  <td class="px-3 py-2">{{ row.birth_date || '-' }}</td>
-                  <td class="px-3 py-2">{{ row.birth_place || '-' }}</td>
-                  <td class="px-3 py-2">{{ row.profession || '-' }}</td>
-                  <td class="px-3 py-2">{{ row.local_group || '-' }}</td>
-                  <td class="px-3 py-2">{{ row.admission_date || '-' }}</td>
+                  <td class="px-3 py-2">
+                    <a class="font-medium text-stone-900 hover:text-red-900 hover:underline" href="{{ memberBaseHref }}/{{ row.id }}">
+                      @foreach(row.nameSegs as seg)
+                        @if(seg.match)
+                          <mark class="px-0.5 bg-amber-200/75 text-stone-900 rounded-xs">{{ seg.text }}</mark>
+                        @else
+                          {{ seg.text }}
+                        @endif
+                      @endforeach
+                    </a>
+                    @if(row.isDisputed)
+                      <span class="ml-1.5 px-1.5 py-0.5 font-bold text-[0.62rem] text-amber-900 tracking-wide uppercase bg-amber-100 rounded">{{ statusDisputedLabel }}</span>
+                    @elseif(row.isConfirmed)
+                      <span class="ml-1.5 px-1.5 py-0.5 font-bold text-[0.62rem] text-emerald-900 tracking-wide uppercase bg-emerald-100 rounded">{{ statusConfirmedLabel }}</span>
+                    @endif
+                  </td>
+                  <td class="px-3 py-2 font-mono text-xs">{{ row.birth_date || '-' }}</td>
+                  <td class="px-3 py-2">
+                    @if(row.birthPlaceSegs.length > 0)
+                      @foreach(row.birthPlaceSegs as seg)
+                        @if(seg.match)
+                          <mark class="px-0.5 bg-amber-200/75 text-stone-900 rounded-xs">{{ seg.text }}</mark>
+                        @else
+                          {{ seg.text }}
+                        @endif
+                      @endforeach
+                    @else
+                      -
+                    @endif
+                  </td>
+                  <td class="px-3 py-2">
+                    @if(row.professionSegs.length > 0)
+                      @foreach(row.professionSegs as seg)
+                        @if(seg.match)
+                          <mark class="px-0.5 bg-amber-200/75 text-stone-900 rounded-xs">{{ seg.text }}</mark>
+                        @else
+                          {{ seg.text }}
+                        @endif
+                      @endforeach
+                    @else
+                      -
+                    @endif
+                  </td>
+                  <td class="px-3 py-2">
+                    @if(row.localGroupSegs.length > 0)
+                      @foreach(row.localGroupSegs as seg)
+                        @if(seg.match)
+                          <mark class="px-0.5 bg-amber-200/75 text-stone-900 rounded-xs">{{ seg.text }}</mark>
+                        @else
+                          {{ seg.text }}
+                        @endif
+                      @endforeach
+                    @else
+                      -
+                    @endif
+                  </td>
+                  <td class="px-3 py-2 font-mono text-xs">{{ row.admission_date || '-' }}</td>
                 </tr>
               @endforeach
             </tbody>

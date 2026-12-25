@@ -4,6 +4,7 @@ const brandTitle = t('registry.brand.title')
 const brandTagline = t('registry.brand.tagline')
 const navSearch = t('registry.nav.search')
 const navAbout = t('registry.nav.about')
+const skipToContent = t('registry.nav.skip_to_content')
 
 const localePrefix = locale === 'en' ? '/en' : ''
 const homeHref = localePrefix || '/'
@@ -12,6 +13,7 @@ const aboutHref = `${localePrefix}/#about`
 
 const rawPath = String(globalThis.__stxServeContext?.path ?? '/')
 const normalizedPath = rawPath.replace(/^\/en(?=\/|$)/, '') || '/'
+const isSearchPage = normalizedPath === '/search'
 const rawSearch = String(globalThis.__stxServeSearch ?? '')
 const searchSuffix = rawSearch ? (rawSearch.startsWith('?') ? rawSearch : `?${rawSearch}`) : ''
 const deHref = `${normalizedPath}${searchSuffix}`
@@ -30,6 +32,11 @@ const enHref = `${normalizedPath === '/' ? '/en' : `/en${normalizedPath}`}${sear
     @stack('styles')
   </head>
   <body class="min-h-screen antialiased font-sans text-stone-900 bg-[radial-gradient(circle_at_12%_8%,rgba(139,30,30,0.06),transparent_28rem),linear-gradient(180deg,#f6f1e8_0%,#ebe3d4_100%)] bg-stone-100">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:font-semibold focus:text-xs focus:text-stone-50 focus:bg-red-900 focus:rounded-md focus:shadow-lg"
+    >{{ skipToContent }}</a>
+
     <nav class="sticky top-0 z-40 bg-[#f6f1e8]/90 border-b border-stone-900/10 backdrop-blur-md">
       <div class="flex flex-wrap gap-4 items-center justify-between mx-auto px-5 py-3 max-w-6xl min-h-16 w-full">
         <a class="flex flex-col gap-0.5" href="{{ homeHref }}">
@@ -37,7 +44,11 @@ const enHref = `${normalizedPath === '/' ? '/en' : `/en${normalizedPath}`}${sear
           <span class="font-semibold text-[0.72rem] text-stone-500 tracking-widest uppercase">{{ brandTagline }}</span>
         </a>
         <div class="flex flex-wrap gap-x-5 gap-y-2 items-center font-semibold text-[0.82rem] text-stone-800">
-          <a class="hover:text-red-900" href="{{ searchHref }}">{{ navSearch }}</a>
+          <a
+            class="hover:text-red-900 aria-[current=page]:text-red-900"
+            href="{{ searchHref }}"
+            @if(isSearchPage) aria-current="page" @endif
+          >{{ navSearch }}</a>
           <a class="hover:text-red-900" href="{{ aboutHref }}">{{ navAbout }}</a>
           <div
             id="lang-picker"
@@ -61,7 +72,7 @@ const enHref = `${normalizedPath === '/' ? '/en' : `/en${normalizedPath}`}${sear
       </div>
     </nav>
 
-    <main>
+    <main id="main" tabindex="-1">
       @yield('content')
     </main>
 

@@ -85,8 +85,34 @@ const disputeRecordedBanner = t('registry.member.dispute_recorded')
 const displayName = member
   ? (member.given_name ? `${member.surname}, ${member.given_name}` : member.surname)
   : notFoundTitle
-const pageTitle = displayName
-const pageDescription = memberKicker
+const pageTitle = member ? `${displayName} (#${member.membership_number}) - NSDAP Registry` : notFoundTitle
+const pageDescription = member
+  ? `${memberKicker} #${member.membership_number}: ${displayName}${member.birth_place ? `, ${member.birth_place}` : ''}`
+  : memberKicker
+
+const professionHref = member?.profession ? `${searchHref}?profession=${encodeURIComponent(String(member.profession))}` : ''
+const birthPlaceHref = member?.birth_place ? `${searchHref}?birthPlace=${encodeURIComponent(String(member.birth_place))}` : ''
+const localGroupHref = member?.local_group ? `${searchHref}?localGroup=${encodeURIComponent(String(member.local_group))}` : ''
+
+const extraFieldSpecs = [
+  { key: 'readmission_requested_at', label: t('registry.member.readmission_requested') },
+  { key: 'readmission_approved_at', label: t('registry.member.readmission_approved') },
+  { key: 'resignation_date', label: t('registry.member.resignation') },
+  { key: 'membership_deleted_at', label: t('registry.member.membership_deleted') },
+  { key: 'expulsion_date', label: t('registry.member.expulsion') },
+  { key: 'annulled_at', label: t('registry.member.annulled') },
+  { key: 'struck_off_reason', label: t('registry.member.struck_off_reason') },
+  { key: 'withdrawn_at', label: t('registry.member.withdrawn') },
+  { key: 'wehrmacht_departure_at', label: t('registry.member.wehrmacht_departure') },
+  { key: 'arrival_from', label: t('registry.member.arrival_from') },
+  { key: 'died_at', label: t('registry.member.died') },
+]
+
+const extraFields = member
+  ? extraFieldSpecs
+      .filter(spec => member[spec.key] != null && String(member[spec.key]).trim() !== '')
+      .map(spec => ({ label: spec.label, value: String(member[spec.key]).trim() }))
+  : []
 
 const provTitle = t('registry.member.provenance.title')
 const provLead = t('registry.member.provenance.lead')
@@ -95,9 +121,38 @@ const provRoll = t('registry.member.provenance.roll')
 const provChecksum = t('registry.member.provenance.checksum')
 const provConfidence = t('registry.member.provenance.confidence')
 const provCatalog = t('registry.member.provenance.catalog')
+const provPdf = t('registry.member.provenance.pdf')
+const provCitation = t('registry.member.provenance.citation')
 const provDispute = t('registry.member.provenance.dispute')
 const provNone = t('registry.member.provenance.none')
 const provReview = t('registry.member.provenance.needs_review')
+
+const citationText = member
+  ? (provenance
+      ? `NARA RG 242, Series 12044361, ${provenance.rollLabel}, p. ${provenance.page}; NSDAP Membership No. ${member.membership_number} (${displayName}).`
+      : `${member.nara_source || 'NARA RG 242'}; NSDAP Membership No. ${member.membership_number} (${displayName}).`)
+  : ''
+
+const memberStructuredData = member
+  ? {
+      '@type': 'ArchiveComponent',
+      'name': `${displayName} (NSDAP #${member.membership_number})`,
+      'identifier': String(member.membership_number),
+      'holdingArchive': {
+        '@type': 'ArchiveOrganization',
+        'name': 'U.S. National Archives and Records Administration (NARA)',
+      },
+      'about': {
+        '@type': 'Person',
+        'familyName': String(member.surname ?? ''),
+        ...(member.given_name ? { givenName: String(member.given_name) } : {}),
+        ...(member.birth_date ? { birthDate: String(member.birth_date) } : {}),
+        ...(member.birth_place ? { birthPlace: String(member.birth_place) } : {}),
+        ...(member.profession ? { jobTitle: String(member.profession) } : {}),
+      },
+      ...(provenance?.catalogUrl ? { isBasedOn: provenance.catalogUrl } : {}),
+    }
+  : null
 </script>
 
 @extends('layouts/registry')
@@ -108,6 +163,14 @@ const provReview = t('registry.member.provenance.needs_review')
 
 @section('description')
   {{ pageDescription }}
+@endsection
+
+@section('head')
+  @if(memberStructuredData)
+    @structuredData(memberStructuredData)
+  @else
+    <meta name="robots" content="noindex, nofollow">
+  @endif
 @endsection
 
 @section('content')
@@ -130,7 +193,7 @@ const provReview = t('registry.member.provenance.needs_review')
         </p>
       @elseif (isDisputed)
         <p class="mt-5 px-4 py-3 max-w-2xl leading-relaxed text-amber-950 text-sm bg-amber-50 border-amber-700 border-l-[3px]" role="status">
-          {{ disputedBanner }}
+          {{ disputedBanner }}@if(openDisputeCount > 0) ({{ openDisputeCount }})@endif
         </p>
       @endif
 
@@ -139,35 +202,59 @@ const provReview = t('registry.member.provenance.needs_review')
           {{ normalizedFields }}
         </header>
         <dl class="grid gap-2 text-sm">
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ professionLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.profession || '-' }}</dd>
+            <dd class="m-0 font-mono">
+              @if(professionHref)
+                <a class="text-red-900 hover:underline" href="{{ professionHref }}">{{ member.profession }}</a>
+              @else
+                -
+              @endif
+            </dd>
           </div>
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ birthDateLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.birth_date || '-' }}</dd>
           </div>
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ birthPlaceLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.birth_place || '-' }}</dd>
+            <dd class="m-0 font-mono">
+              @if(birthPlaceHref)
+                <a class="text-red-900 hover:underline" href="{{ birthPlaceHref }}">{{ member.birth_place }}</a>
+              @else
+                -
+              @endif
+            </dd>
           </div>
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ admissionLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.admission_date || '-' }}</dd>
           </div>
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ applicationLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.application_date || '-' }}</dd>
           </div>
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ residenceLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.residence || '-' }}</dd>
           </div>
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ localGroupLabel }}</dt>
-            <dd class="m-0 font-mono">{{ member.local_group || '-' }}</dd>
+            <dd class="m-0 font-mono">
+              @if(localGroupHref)
+                <a class="text-red-900 hover:underline" href="{{ localGroupHref }}">{{ member.local_group }}</a>
+              @else
+                -
+              @endif
+            </dd>
           </div>
-          <div class="grid gap-3 grid-cols-[7.5rem_minmax(0,1fr)]">
+          @foreach(extraFields as extra)
+            <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
+              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ extra.label }}</dt>
+              <dd class="m-0 font-mono">{{ extra.value }}</dd>
+            </div>
+          @endforeach
+          <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
             <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ remarksLabel }}</dt>
             <dd class="m-0 font-mono">{{ member.remarks || '-' }}</dd>
           </div>
@@ -186,21 +273,25 @@ const provReview = t('registry.member.provenance.needs_review')
           @endif
 
           <dl class="grid gap-2 mt-4 text-sm">
-            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+            <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provRoll }}</dt>
               <dd class="m-0 break-all font-mono">{{ provenance.rollLabel }}</dd>
             </div>
-            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+            <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provPage }}</dt>
               <dd class="m-0 font-mono">{{ provenance.page }}</dd>
             </div>
-            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+            <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provConfidence }}</dt>
               <dd class="m-0 font-mono">{{ provenance.confidence ?? '-' }}% · {{ provenance.driver || '-' }}</dd>
             </div>
-            <div class="grid gap-3 grid-cols-[8.5rem_minmax(0,1fr)]">
+            <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provChecksum }}</dt>
               <dd class="m-0 break-all font-mono text-[0.72rem] text-stone-500">{{ provenance.sha256 || '-' }}</dd>
+            </div>
+            <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
+              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provCitation }}</dt>
+              <dd class="m-0 font-mono text-xs text-stone-700">{{ citationText }}</dd>
             </div>
           </dl>
 
@@ -212,6 +303,15 @@ const provReview = t('registry.member.provenance.needs_review')
             >
               {{ provCatalog }}
             </a>
+            @if(provenance.pdfUrl)
+              <a
+                class="inline-flex items-center px-4 min-h-11 font-bold text-stone-900 text-xs tracking-wide uppercase bg-[#fffdf8] border border-stone-900/15 rounded-md hover:shadow-lg transition"
+                href="{{ provenance.pdfUrl }}"
+                rel="noreferrer"
+              >
+                {{ provPdf }}
+              </a>
+            @endif
             <a
               class="inline-flex items-center px-4 min-h-11 font-bold text-stone-50 text-xs tracking-wide uppercase bg-red-900 border border-red-900 rounded-md shadow-sm hover:shadow-lg transition"
               href="{{ disputeHref }}"

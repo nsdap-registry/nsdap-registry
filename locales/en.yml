@@ -5,6 +5,7 @@ registry:
   nav:
     search: Search members
     about: About the project
+    skip_to_content: Skip to main content
   home:
     meta:
       title: NSDAP Registry - Was your grandfather a Nazi?
@@ -91,6 +92,10 @@ registry:
     col_profession: Profession
     col_local_group: Local group
     col_admission: Admitted
+    export_csv: Export CSV
+    export_json: JSON
+    status_disputed: Disputed
+    status_confirmed: Confirmed
     footer_note: Historical sources - not glorification
   member:
     not_found: Record not found
@@ -105,6 +110,8 @@ registry:
       checksum: File checksum
       confidence: Reading confidence
       catalog: View at the National Archives
+      pdf: Source microfilm PDF
+      citation: Archival citation
       dispute: Report a problem with this record
       none: No source page is recorded for this entry, so it cannot be traced to a scan. Treat it as unverified.
       needs_review: The engine that read this card was not confident. It is shown because withholding it would hide a record that exists, but it has not been confirmed by a person.
@@ -118,6 +125,17 @@ registry:
     residence: Residence
     local_group: Local group
     remarks: Remarks
+    readmission_requested: Readmission requested
+    readmission_approved: Readmission approved
+    resignation: Resignation
+    membership_deleted: Membership deleted
+    expulsion: Expulsion
+    annulled: Annulled
+    struck_off_reason: Struck-off reason
+    withdrawn: Withdrawn
+    wehrmacht_departure: Wehrmacht departure
+    arrival_from: Arrival from
+    died: Died
     search_again: Search again
   dispute:
     meta:
@@ -201,6 +219,11 @@ registry:
     next: Next
     prev: Previous
     flag: Mark illegible
+    filter_all: All
+    filter_pending: Pending
+    filter_done: Confirmed
+    filter_illegible: Illegible
+    filter_bad_crop: Bad crop
     help: Leave it unchanged if the reading is already right. Marking illegible is a real answer and more useful than a guess.
     empty:
       title: Nothing to review

@@ -5,6 +5,7 @@ registry:
   nav:
     search: Mitgliedersuche
     about: Über das Projekt
+    skip_to_content: Zum Hauptinhalt springen
   home:
     meta:
       title: NSDAP Registry - War dein Opa ein Nazi?
@@ -91,6 +92,10 @@ registry:
     col_profession: Beruf
     col_local_group: Ortsgruppe
     col_admission: Aufnahme
+    export_csv: CSV-Export
+    export_json: JSON
+    status_disputed: Beanstandet
+    status_confirmed: Geprüft
     footer_note: Historische Quellen - keine Verherrlichung
   member:
     not_found: Eintrag nicht gefunden
@@ -105,6 +110,8 @@ registry:
       checksum: Prüfsumme der Datei
       confidence: Sicherheit der Lesung
       catalog: Im National-Archives-Katalog ansehen
+      pdf: Quell-Mikrofilm-PDF
+      citation: Archivzitat
       dispute: Problem mit diesem Eintrag melden
       none: Für diesen Eintrag ist keine Quellseite hinterlegt, er lässt sich also keinem Scan zuordnen. Bitte als ungeprüft behandeln.
       needs_review: Die Erkennung war sich bei dieser Karte nicht sicher. Der Eintrag wird gezeigt, weil sein Zurückhalten einen vorhandenen Datensatz verbergen würde, er ist aber nicht von einem Menschen bestätigt.
@@ -118,6 +125,17 @@ registry:
     residence: Wohnort
     local_group: Ortsgruppe
     remarks: Bemerkungen
+    readmission_requested: Wiederaufnahme beantragt
+    readmission_approved: Wiederaufnahme genehmigt
+    resignation: Austritt
+    membership_deleted: Gestrichen am
+    expulsion: Ausschluss
+    annulled: Ungültig erklärt
+    struck_off_reason: Streichungsgrund
+    withdrawn: Zurückgezogen
+    wehrmacht_departure: Abgang Wehrmacht
+    arrival_from: Zuzug von
+    died: Verstorben
     search_again: Weitere Suche
   dispute:
     meta:
@@ -201,6 +219,11 @@ registry:
     next: Weiter
     prev: Zurück
     flag: Als unlesbar markieren
+    filter_all: Alle
+    filter_pending: Offen
+    filter_done: Bestätigt
+    filter_illegible: Unlesbar
+    filter_bad_crop: Falscher Zuschnitt
     help: Unverändert lassen, wenn die Lesung bereits stimmt. „Unlesbar“ ist eine gültige Antwort und nützlicher als eine Vermutung.
     empty:
       title: Nichts zu prüfen
