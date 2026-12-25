@@ -28,6 +28,7 @@ export default defineModel({
   indexes: [
     { name: 'htr_samples_status_index', columns: ['status'] },
     { name: 'htr_samples_claim_index', columns: ['status', 'claim_expires_at', 'deferred_until'] },
+    { name: 'htr_samples_page_status_index', columns: ['nara_page_id', 'status'] },
     { name: 'htr_samples_crop_key_unique', columns: ['crop_key'], unique: true },
   ],
 

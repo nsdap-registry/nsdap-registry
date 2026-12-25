@@ -21,6 +21,9 @@ export default defineModel({
     { name: 'nsdap_members_membership_number_unique', columns: ['membership_number'], unique: true },
     { name: 'nsdap_members_surname_given_index', columns: ['surname', 'given_name'] },
     { name: 'nsdap_members_birth_place_index', columns: ['birth_place'] },
+    { name: 'nsdap_members_nara_page_index', columns: ['nara_page_id'] },
+    { name: 'nsdap_members_review_status_index', columns: ['review_status'] },
+    { name: 'nsdap_members_birth_date_index', columns: ['birth_date'] },
   ],
 
   traits: {

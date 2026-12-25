@@ -23,6 +23,7 @@ export default defineModel({
   indexes: [
     { name: 'nara_pages_asset_page_unique', columns: ['nara_asset_id', 'page_number'], unique: true },
     { name: 'nara_pages_confidence_index', columns: ['ocr_confidence'] },
+    { name: 'nara_pages_status_card_count_index', columns: ['status', 'card_count'] },
   ],
 
   traits: {

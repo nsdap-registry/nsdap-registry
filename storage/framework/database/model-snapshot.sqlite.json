@@ -307,6 +307,14 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "nara_pages_status_card_count_index",
+            "columns": [
+              "status",
+              "card_count"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -771,6 +779,27 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "nsdap_members_nara_page_index",
+            "columns": [
+              "nara_page_id"
+            ],
+            "type": "index"
+          },
+          {
+            "name": "nsdap_members_review_status_index",
+            "columns": [
+              "review_status"
+            ],
+            "type": "index"
+          },
+          {
+            "name": "nsdap_members_birth_date_index",
+            "columns": [
+              "birth_date"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1094,6 +1123,14 @@
               "deferred_until"
             ],
             "type": "index"
+          },
+          {
+            "name": "htr_samples_page_status_index",
+            "columns": [
+              "nara_page_id",
+              "status"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1301,7 +1338,7 @@
       }
     ]
   },
-  "hash": "61df2a91fd25beccdfe0bf5e99f272983ca6974c96d3d66f5397d59148b04c9e",
+  "hash": "0a9259a39b96edf2c460c8c021e3a692a9d35b33743007258c6bd118e987de8c",
   "dialect": "sqlite",
-  "updatedAt": "2026-09-06T16:58:14.919Z"
+  "updatedAt": "2026-12-25T03:49:41.713Z"
 }
