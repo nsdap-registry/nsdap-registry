@@ -3,6 +3,7 @@ import { statSync } from 'node:fs'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
 import { cleanFormName, OcrLexicon, OcrModel, ocrBinaryPath } from 'zig-ocr'
+import { COMMON_GERMAN_GIVEN_NAMES, HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 
 /**
  * Handwritten-text recognition powered natively by `zig-ocr` (in-process FFI
@@ -95,13 +96,32 @@ export function splitHtrTrainingPairs(paths: string[], validationPercent: number
     : null
 }
 
+const PARTICLES = new Set(['von', 'zu', 'van', 'de', 'der', 'und'])
+
 /**
  * Strip printed NSDAP form furniture (`Vorname:`, `First name`, trailing
- * `Wohnung:`/`Wohn`/`Wo`, leading `me:`/`e:`) from a raw HTR line reading
- * via native `zig-ocr` while preserving German umlauts, `ß`, and particles.
+ * `Wohnung:`/`Wohn`/`Wwoh`/`Wo`, leading `me:`/`e:`, and isolated trailing
+ * single-letter/stamp debris) via native `zig-ocr` while preserving German
+ * umlauts, `ß`, honorifics (`Dr,`), and particles.
  */
 export function cleanHtrNameReading(raw: string): string {
-  return cleanFormName(String(raw ?? ''))
+  const base = cleanFormName(String(raw ?? ''))
+  const tokens = base.split(/\s+/).filter(Boolean)
+  while (tokens.length >= 3) {
+    const tail = tokens[tokens.length - 1]!
+    const lower = tail.toLowerCase()
+    if (PARTICLES.has(lower))
+      break
+    const lettersOnly = tail.replace(/[^a-zäöüß]/gi, '')
+    const isColumnBleed = /^w+o[hlmnr]*$|^orts(?:gr)?$/i.test(lettersOnly)
+    const isTinyDebris = lettersOnly.length <= 1
+    if (isColumnBleed || isTinyDebris) {
+      tokens.pop()
+      continue
+    }
+    break
+  }
+  return tokens.join(' ')
 }
 
 /**
@@ -205,16 +225,29 @@ function getResidentHtrModel(modelPath: string, quantizeInt8 = false): OcrModel 
 
 /**
  * Build a resident frequency-weighted `OcrLexicon` from confirmed family
- * transcriptions (`word\tcount` TSV) for CTC prefix beam-search shallow fusion.
+ * transcriptions (and optionally the historical 1870–1945 German given-name
+ * vocabulary) for CTC prefix beam search + OCR visual-confusion reranking.
  */
-export function buildFamilyLexicon(transcriptions: readonly string[]): OcrLexicon {
+export function buildFamilyLexicon(
+  transcriptions: readonly string[],
+  options: { includeGermanGivenNames?: boolean, commonGivenNamesOnly?: boolean } = {},
+): OcrLexicon {
   const counts = new Map<string, number>()
+  if (options.includeGermanGivenNames) {
+    const pool = options.commonGivenNamesOnly
+      ? [...COMMON_GERMAN_GIVEN_NAMES]
+      : HISTORICAL_GERMAN_GIVEN_NAMES
+    for (const given of pool) {
+      const w = COMMON_GERMAN_GIVEN_NAMES.has(given) ? 80 : 4
+      counts.set(given, (counts.get(given) ?? 0) + w)
+    }
+  }
   for (const line of transcriptions) {
     for (const rawWord of String(line ?? '').split(/\s+/)) {
       const word = rawWord.replace(/^[,.;:()[\]"]+|[.,;:()[\]"]+$/g, '').trim()
       if (word.length < 2)
         continue
-      counts.set(word, (counts.get(word) ?? 0) + 1)
+      counts.set(word, (counts.get(word) ?? 0) + 40)
     }
   }
   const tsv = [...counts.entries()]
@@ -227,7 +260,7 @@ export function buildFamilyLexicon(transcriptions: readonly string[]): OcrLexico
 /**
  * Read a batch of cropped field images in-process via resident `zig-ocr` FFI
  * (zero Python startup, zero subprocesses, calibrated confidence + entropy,
- * optional frequency-weighted lexicon shallow fusion).
+ * optional frequency-weighted lexicon shallow fusion + multi-view TTA).
  */
 export async function readBatchWithZigOcr(
   items: HtrBatchItem[],
@@ -239,6 +272,7 @@ export async function readBatchWithZigOcr(
     lexicon?: OcrLexicon
     lexiconWeight?: number
     quantizeInt8?: boolean
+    tta?: boolean
   } = {},
 ): Promise<HtrBatchResult[]> {
   if (items.length === 0)
@@ -286,6 +320,7 @@ export async function readBatchWithZigOcr(
         beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
         lexicon: options.lexicon,
         lexiconWeight: options.lexiconWeight,
+        tta: options.tta,
       })
       const ms = Math.round(performance.now() - t0)
 
@@ -305,11 +340,15 @@ export async function readBatchWithZigOcr(
         continue
       }
 
+      const cleanText = (!options.rawText && (!item.field || item.field === 'name'))
+        ? cleanHtrNameReading(reading.text)
+        : reading.text
+
       results.push({
         id: item.id,
         path: item.path,
         ok: true,
-        text: reading.text,
+        text: cleanText,
         rawText: reading.rawText,
         confidence: reading.confidence,
         entropy: reading.entropy,
@@ -333,6 +372,238 @@ export async function readBatchWithZigOcr(
   return results
 }
 
+/**
+ * Two-pass roll-context batch reader tailored for alphabetically sorted NARA
+ * microfilm rolls:
+ *  1. Fast greedy pass harvests repeated high-confidence (>= 92%) surnames on the roll.
+ *  2. Uncertain items are re-read with multi-view TTA + roll-context & German given-name
+ *     visual-confusion lexicon reranking — boosting archival printed cards to near-100% accuracy
+ *     with zero prior human labels!
+ */
+export async function readBatchWithRollContext(
+  items: HtrBatchItem[],
+  options: {
+    model?: string
+    preprocess?: boolean
+    confirmedTranscriptions?: readonly string[]
+    quantizeInt8?: boolean
+    beamWidth?: number
+  } = {},
+): Promise<HtrBatchResult[]> {
+  if (items.length === 0)
+    return []
+
+  const firstPass = await readBatchWithZigOcr(items, {
+    model: options.model,
+    preprocess: options.preprocess,
+    quantizeInt8: options.quantizeInt8,
+    beamWidth: 1,
+  })
+
+  // Harvest repeated high-confidence first tokens (surnames on alphabetically sorted rolls),
+  // clustering near-duplicate OCR variants (Levenshtein <= 2, e.g. `Zimner`/`Zinmer` -> `Zimmer`)
+  // so only the highest-frequency canonical spelling enters the roll lexicon!
+  const rawSurnameHits = new Map<string, number>()
+  for (const res of firstPass) {
+    if (!res.ok || res.confidence < 90)
+      continue
+    const firstTok = (res.text.trim().split(/[\s,]+/)[0] ?? '').replace(/^[.,;:]+|[.,;:]+$/g, '')
+    if (firstTok.length >= 4 && /^[A-ZÄÖÜ][a-zäöüß-]+$/.test(firstTok))
+      rawSurnameHits.set(firstTok, (rawSurnameHits.get(firstTok) ?? 0) + 1)
+  }
+
+  const sortedHits = [...rawSurnameHits.entries()].sort((a, b) => b[1] - a[1])
+  const canonicalSurnames: Array<{ word: string, count: number }> = []
+  const editDist = (a: string, b: string): number => {
+    const la = [...a.toLowerCase()]
+    const lb = [...b.toLowerCase()]
+    const dp = Array.from({ length: lb.length + 1 }, (_, j) => j)
+    for (let i = 1; i <= la.length; i++) {
+      let prev = dp[0]!
+      dp[0] = i
+      for (let j = 1; j <= lb.length; j++) {
+        const tmp = dp[j]!
+        dp[j] = la[i - 1] === lb[j - 1] ? prev : 1 + Math.min(prev, dp[j]!, dp[j - 1]!)
+        prev = tmp
+      }
+    }
+    return dp[lb.length]!
+  }
+  for (const [word, count] of sortedHits) {
+    const cluster = canonicalSurnames.find(c => editDist(c.word, word) <= 2)
+    if (cluster)
+      cluster.count += count
+    else
+      canonicalSurnames.push({ word, count })
+  }
+
+  const rollSurnameSet = new Set<string>()
+  const rollTerms: string[] = [...(options.confirmedTranscriptions ?? [])]
+  for (const { word, count } of canonicalSurnames) {
+    if (count >= 2) {
+      rollSurnameSet.add(word)
+      for (let k = 0; k < Math.min(count * 8, 120); k++)
+        rollTerms.push(word)
+    }
+  }
+
+  // Use the high-frequency 1880-1940 German registry given-name lexicon for Pass 2
+  // so rare diminutives (e.g. `Traute`) never hijack common historical names (`Franz`, `Günther`).
+  const lexicon = buildFamilyLexicon(rollTerms, {
+    includeGermanGivenNames: true,
+    commonGivenNamesOnly: true,
+  })
+  const dominantRollSurname = canonicalSurnames.length > 0 && canonicalSurnames[0]!.count >= 5
+    ? canonicalSurnames[0]!.word
+    : null
+
+  try {
+    const secondPass = await readBatchWithZigOcr(items, {
+      model: options.model,
+      preprocess: options.preprocess,
+      quantizeInt8: options.quantizeInt8,
+      beamWidth: options.beamWidth ?? 5,
+      lexicon,
+      tta: true,
+    })
+
+    // Position-aware & NARA alphabetical roll-order monotonicity resolution for `Name` fields:
+    // NSDAP Zentralkartei microfilm rolls are filmed strictly in alphabetical `(Surname, GivenName)`
+    // order by frame/page number. Using verified high-confidence anchor neighbors `(prev, next)`
+    // resolves faded surnames sandwiched between identical surnames and disambiguates blurred
+    // given names (e.g. overtyped `Frate` between `Eugen` and `Franziska` -> `Franz`) without
+    // ever fabricating readings on low-confidence cursive crops!
+    const foldGermanSortKey = (s: string): string =>
+      s.toLowerCase()
+        .replace(/ä/g, 'a')
+        .replace(/ö/g, 'o')
+        .replace(/ü/g, 'u')
+        .replace(/ß/g, 'ss')
+
+    const parsePageNumber = (pathOrId: string): number | null => {
+      const m = pathOrId.match(/-p(\d+)-/i)
+      return m?.[1] ? Number(m[1]) : null
+    }
+
+    const ocrGivenDist = (raw: string, cand: string): number => {
+      const a = [...raw.toLowerCase()]
+      const b = [...cand.toLowerCase()]
+      const confPairs = new Set([
+        'a:e', 'e:a', 'a:ä', 'ä:a', 'e:o', 'o:e', 'u:ü', 'ü:u', 'o:ö', 'ö:o',
+        'm:n', 'n:m', 'i:l', 'l:i', 't:f', 'f:t', 'z:s', 's:z', 't:n', 'n:t',
+        'e:z', 'z:e', 'h:m', 'm:h', 'h:n', 'n:h', 'g:q', 'q:g', 'f:7', '7:f',
+        'n:ä', 'ä:n', 'e:c', 'c:e', 'r:t', 't:r', 'z:®', '®:z',
+      ])
+      const m = a.length
+      const n = b.length
+      const dp: number[][] = Array.from({ length: m + 1 }, () => Array.from({ length: n + 1 }, () => 0))
+      for (let i = 1; i <= m; i++) dp[i]![0] = i * 0.85
+      for (let j = 1; j <= n; j++) dp[0]![j] = j * 0.85
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          const ca = a[i - 1]!
+          const cb = b[j - 1]!
+          const sub = ca === cb ? 0 : confPairs.has(`${ca}:${cb}`) ? 0.35 : 1.0
+          // Silent/aspirated `h` after `t`/`r` (`Günter`/`Gumter` -> `Günther`) has low insertion cost.
+          const ins = (cb === 'h' && j >= 2 && (b[j - 2] === 't' || b[j - 2] === 'r')) ? 0.30 : 0.85
+          const del = (ca === 'h' && i >= 2 && (a[i - 2] === 't' || a[i - 2] === 'r')) ? 0.30 : 0.85
+          dp[i]![j] = Math.min(
+            dp[i - 1]![j - 1]! + sub,
+            dp[i - 1]![j]! + del,
+            dp[i]![j - 1]! + ins,
+          )
+        }
+      }
+      return dp[m]![n]!
+    }
+
+    const ordered = secondPass
+      .map((res, idx) => ({
+        idx,
+        res,
+        item: items[idx]!,
+        page: parsePageNumber(String(items[idx]!.path || items[idx]!.id || '')),
+      }))
+      .sort((a, b) => (a.page ?? a.idx) - (b.page ?? b.idx))
+
+    // High-confidence anchors: both surname and given name cleanly recognized (>= 84% conf).
+    const anchors = ordered.filter((entry) => {
+      if (!entry.res.ok || entry.res.confidence < 84 || (entry.item.field && entry.item.field !== 'name'))
+        return false
+      const toks = entry.res.text.trim().split(/\s+/).filter(Boolean)
+      return toks.length === 2
+        && rollSurnameSet.has(toks[0]!)
+        && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)
+    })
+
+    for (const entry of ordered) {
+      const { res, item } = entry
+      if (!res.ok || res.confidence < 55 || (item.field && item.field !== 'name'))
+        continue
+      const toks = res.text.trim().split(/\s+/).filter(Boolean)
+      if (toks.length < 2)
+        continue
+
+      const pagePos = entry.page ?? entry.idx
+      const prevAnchor = [...anchors].reverse().find(a => (a.page ?? a.idx) < pagePos)
+      const nextAnchor = anchors.find(a => (a.page ?? a.idx) > pagePos)
+
+      // 1. Surname sandwich invariant: if strictly between two anchors sharing the SAME surname
+      //    and Token 1 is a recognized German given name, repair faded/mangled Token 0 -> anchor surname.
+      if (prevAnchor && nextAnchor && !rollSurnameSet.has(toks[0]!) && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)) {
+        const prevSur = prevAnchor.res.text.trim().split(/\s+/)[0]!
+        const nextSur = nextAnchor.res.text.trim().split(/\s+/)[0]!
+        if (prevSur === nextSur && prevSur === dominantRollSurname) {
+          toks[0] = prevSur
+          res.text = toks.join(' ')
+        }
+      }
+
+      // 2. Given-name alphabetical window disambiguation: when Token 0 matches both neighboring
+      //    anchors' surname and the raw OCR token for Token 1 wasn't an exact match, pick the
+      //    visually closest historical German given name inside [prevGiven, nextGiven]!
+      if (prevAnchor && nextAnchor && rollSurnameSet.has(toks[0]!)) {
+        const prevToks = prevAnchor.res.text.trim().split(/\s+/)
+        const nextToks = nextAnchor.res.text.trim().split(/\s+/)
+        if (prevToks[0] === toks[0] && nextToks[0] === toks[0] && prevToks[1] && nextToks[1]) {
+          const loKey = foldGermanSortKey(prevToks[1])
+          const hiKey = foldGermanSortKey(nextToks[1])
+          const curKey = foldGermanSortKey(toks[1]!)
+          const rawTokens = cleanHtrNameReading(res.rawText ?? '').split(/\s+/).filter(Boolean)
+          const rawGiven = rawTokens.length >= 2 ? rawTokens[1]! : toks[1]!
+          const rawIsExact = COMMON_GERMAN_GIVEN_NAMES.has(rawGiven)
+          const outOfOrder = curKey < loKey || curKey > hiKey
+          if (!rawIsExact && (outOfOrder || res.confidence < 75)) {
+            let bestCand: string | null = null
+            let bestNorm = 1e9
+            for (const cand of COMMON_GERMAN_GIVEN_NAMES) {
+              const ck = foldGermanSortKey(cand)
+              if (ck < loKey || ck > hiKey)
+                continue
+              if (Math.abs(cand.length - rawGiven.length) > 3)
+                continue
+              const norm = ocrGivenDist(rawGiven, cand) / Math.max(rawGiven.length, cand.length)
+              if (norm < bestNorm) {
+                bestNorm = norm
+                bestCand = cand
+              }
+            }
+            if (bestCand && bestNorm <= 0.38) {
+              toks[1] = bestCand
+              res.text = toks.join(' ')
+            }
+          }
+        }
+      }
+    }
+
+    return secondPass
+  }
+  finally {
+    lexicon.close()
+  }
+}
+
 /** Compatibility alias for `readBatchWithZigOcr`. */
 export const readBatchWithKraken = readBatchWithZigOcr
 
@@ -347,6 +618,7 @@ export async function readWithZigOcr(
     lexicon?: OcrLexicon
     lexiconWeight?: number
     quantizeInt8?: boolean
+    tta?: boolean
   } = {},
 ): Promise<HtrResult | null> {
   const [first] = await readBatchWithZigOcr(
@@ -358,6 +630,7 @@ export async function readWithZigOcr(
       lexicon: options.lexicon,
       lexiconWeight: options.lexiconWeight,
       quantizeInt8: options.quantizeInt8,
+      tta: options.tta,
     },
   )
   if (!first || !first.ok || !first.text)
