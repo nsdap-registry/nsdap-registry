@@ -110,7 +110,7 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
     const month = MONTHS[monthKey]
     const year = expandYear(rawYear)
 
-    if (!month || !year || !isValidDay(dayNum, Number(month)))
+    if (!month || !year || !isValidDay(dayNum, Number(month), Number(year)))
       return input
 
     return `${year}-${month}-${rawDay.padStart(2, '0')}`
@@ -126,7 +126,7 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
     const monthNum = Number(rawMonth)
     const year = expandYear(rawYear)
 
-    if (!year || monthNum < 1 || monthNum > 12 || !isValidDay(dayNum, monthNum))
+    if (!year || monthNum < 1 || monthNum > 12 || !isValidDay(dayNum, monthNum, Number(year)))
       return input
 
     return `${year}-${rawMonth.padStart(2, '0')}-${rawDay.padStart(2, '0')}`
@@ -138,11 +138,15 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
   return input
 }
 
-function isValidDay(day: number, month: number): boolean {
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+}
+
+function isValidDay(day: number, month: number, year: number): boolean {
   if (!Number.isInteger(day) || day < 1 || day > 31)
     return false
   if (month === 2)
-    return day <= 29
+    return day <= (isLeapYear(year) ? 29 : 28)
   if (month === 4 || month === 6 || month === 9 || month === 11)
     return day <= 30
   return true
@@ -191,10 +195,13 @@ export function splitGermanName(raw: string): { surname: string, given_name: str
   }
 }
 
+/** Historical upper bound on issued NSDAP membership numbers (~10.2M through May 1945). */
+export const MAX_MEMBERSHIP_NUMBER = 10_500_000
+
 export function normalizeMembershipNumber(value: number | string | undefined): number {
   const digits = String(value ?? '').replace(/\D/g, '')
   const n = digits ? Number(digits) : Number.NaN
-  if (!Number.isSafeInteger(n) || n < 1)
+  if (!Number.isSafeInteger(n) || n < 1 || n > MAX_MEMBERSHIP_NUMBER)
     throw new Error(`Invalid membership number: ${value}`)
   return n
 }

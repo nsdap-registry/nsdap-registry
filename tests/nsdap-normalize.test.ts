@@ -27,6 +27,10 @@ describe('normalizeGermanDate', () => {
   test('keeps unparseable or out-of-range calendar dates verbatim instead of fabricating ISO', () => {
     expect(normalizeGermanDate('99.99.38')).toBe('99.99.38')
     expect(normalizeGermanDate('31.02.35')).toBe('31.02.35')
+    expect(normalizeGermanDate('29.02.00')).toBe('29.02.00')
+    expect(normalizeGermanDate('29.02.33')).toBe('29.02.33')
+    expect(normalizeGermanDate('29.02.04')).toBe('1904-02-29')
+    expect(normalizeGermanDate('29.02.36')).toBe('1936-02-29')
     expect(normalizeGermanDate('1.5.193')).toBe('1.5.193')
     expect(normalizeGermanDate('')).toBeNull()
     expect(normalizeGermanDate(null)).toBeNull()
@@ -45,6 +49,7 @@ describe('splitGermanName & normalizeMembershipNumber', () => {
     expect(normalizeMembershipNumber(12345)).toBe(12345)
     expect(() => normalizeMembershipNumber('0')).toThrow()
     expect(() => normalizeMembershipNumber('abc')).toThrow()
+    expect(() => normalizeMembershipNumber('60434094')).toThrow()
   })
 
   test('normalizes a full NSDAP record', () => {
