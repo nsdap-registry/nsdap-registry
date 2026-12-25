@@ -1,5 +1,4 @@
-import { projectPath } from '@stacksjs/path'
-import { htrRoot } from './nsdap-htr'
+import { preprocessStrip } from 'zig-ocr'
 
 export const MIN_CROP_WIDTH = 150
 export const MIN_CROP_ASPECT_RATIO = 1.3
@@ -16,6 +15,8 @@ export interface PreprocessResult {
   dst?: string
   orig?: [number, number]
   out?: [number, number]
+  bandY?: [number, number]
+  quality?: number
 }
 
 /** Read PNG width and height directly from the 24-byte IHDR header. */
@@ -65,85 +66,23 @@ export function isNoisyGroundTruthLabel(text: string): boolean {
   return alnum.length < 2
 }
 
-/** Locate the Python interpreter that has Pillow + NumPy (prefers the HTR venv). */
-export function htrPythonPath(): string | null {
-  const venvPy = `${htrRoot()}/venv/bin/python`
-  if (Bun.file(venvPy).size > 0)
-    return venvPy
-
-  return Bun.which('python3')
-}
-
-export function preprocessScriptPath(): string {
-  return projectPath('scripts/htr-preprocess.py')
-}
-
-/** Preprocess one crop PNG into a clean single-line strip for Kraken / VLM HTR. */
+/**
+ * Preprocess one crop PNG into a clean single-line strip in-process via native
+ * `zig-ocr` FFI (zero Python, zero Pillow/NumPy, ~20–100x faster).
+ */
 export async function preprocessCropImage(
   srcPath: string,
   dstPath: string,
-  options: { targetHeight?: number, python?: string } = {},
+  options: { targetHeight?: number } = {},
 ): Promise<PreprocessResult> {
-  const python = options.python ?? htrPythonPath()
-  const script = preprocessScriptPath()
-
-  if (!python || !(await Bun.file(script).exists()))
-    return { ok: false, reason: 'python preprocessor unavailable', src: srcPath }
-
-  const args = [python, script, srcPath, dstPath]
-  if (options.targetHeight)
-    args.push('--height', String(options.targetHeight))
-
-  const proc = Bun.spawn(args, { stdout: 'pipe', stderr: 'pipe' })
-  const [stdout, stderr] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ])
-  await proc.exited
-
-  try {
-    return JSON.parse(stdout.trim()) as PreprocessResult
-  }
-  catch {
-    return {
-      ok: false,
-      reason: stderr.trim().split('\n')[0] || 'preprocess failed',
-      src: srcPath,
-    }
-  }
+  return preprocessStrip(srcPath, dstPath, { targetHeight: options.targetHeight ?? 120 })
 }
 
-/** Preprocess a batch of crops in a single Python process. */
+/** Preprocess a batch of crops in-process via native `zig-ocr` FFI. */
 export async function preprocessCropBatch(
   jobs: Array<{ src: string, dst: string }>,
-  options: { targetHeight?: number, python?: string } = {},
+  options: { targetHeight?: number } = {},
 ): Promise<PreprocessResult[]> {
-  if (jobs.length === 0)
-    return []
-
-  const python = options.python ?? htrPythonPath()
-  const script = preprocessScriptPath()
-  if (!python || !(await Bun.file(script).exists()))
-    return jobs.map(j => ({ ok: false, reason: 'python preprocessor unavailable', src: j.src }))
-
-  const manifest = `${htrRoot()}/preprocess-${crypto.randomUUID().slice(0, 8)}.jsonl`
-  await Bun.write(manifest, `${jobs.map(j => JSON.stringify(j)).join('\n')}\n`)
-
-  try {
-    const args = [python, script, '--batch', manifest]
-    if (options.targetHeight)
-      args.push('--height', String(options.targetHeight))
-
-    const proc = Bun.spawn(args, { stdout: 'pipe', stderr: 'pipe' })
-    const stdout = await new Response(proc.stdout).text()
-    const code = await proc.exited
-    if (code !== 0)
-      return jobs.map(j => ({ ok: false, reason: `preprocess exited ${code}`, src: j.src }))
-
-    const parsed = JSON.parse(stdout.trim()) as { results?: PreprocessResult[] }
-    return Array.isArray(parsed.results) ? parsed.results : []
-  }
-  finally {
-    await Bun.file(manifest).delete().catch(() => {})
-  }
+  const targetHeight = options.targetHeight ?? 120
+  return jobs.map(job => preprocessStrip(job.src, job.dst, { targetHeight }))
 }

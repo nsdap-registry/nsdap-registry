@@ -41,7 +41,7 @@ export default defineModel({
       validation: { rule: schema.number().required().min(1) },
     },
 
-    /** Which driver produced {@link raw_text}: `pdftext` | `tesseract` | `vision`. */
+    /** Which driver produced {@link raw_text}: `pdftext` | `zig-ocr` | `tesseract` | `vision`. */
     ocr_driver: {
       order: 2,
       fillable: true,

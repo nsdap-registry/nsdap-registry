@@ -2,25 +2,18 @@ import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
+import { cleanFormName, OcrModel, ocrBinaryPath } from 'zig-ocr'
 
 /**
- * Handwritten-text recognition, for the cards Tesseract cannot read.
+ * Handwritten-text recognition powered natively by `zig-ocr` (in-process FFI
+ * for inference + standalone `ocr` binary for training).
  *
- * Tesseract ships German models trained on print and Fraktur. The
- * Ortsgruppenkartei values are cursive, and no amount of DPI, cropping or
- * segmentation tuning makes a print model read them: measured on a real name
- * field, the best local Tesseract configuration returned `Sn` against an actual
- * value of `Gorsler Paul`. That is a model capability gap, not a preprocessing
- * one, so it needs a model trained on handwriting.
- *
- * Kraken is that model's runtime. It runs locally on CPU with no per-page API
- * cost and no card images leaving the host, which matters for a corpus naming
- * people whose descendants are alive.
- *
- * Kept out of the release entirely under `storage/htr` (shared across deploys).
+ * Loads Kraken 7 `.safetensors`, legacy `.mlmodel`, and Tesseract `.traineddata`
+ * models directly in native memory with zero Python, PyTorch, or Kraken venv
+ * overhead, keeping all card images strictly local on CPU.
  */
 
-/** Where the venv lives. Outside the release, so a deploy does not replace it. */
+/** Where HTR training pairs and trained models live (shared across deploys). */
 export function htrRoot(): string {
   return process.env.NSDAP_HTR_ROOT || projectPath('storage/htr')
 }
@@ -38,28 +31,31 @@ export function cropUrl(cropKey: string): string {
   return `/htr/crops/${encodeURIComponent(name)}`
 }
 
-/** Kraken's training CLI. Ships in the same venv as `kraken` itself. */
-export function ketosPath(): string | null {
-  const bin = `${htrRoot()}/venv/bin/ketos`
-  return Bun.file(bin).size > 0 ? bin : null
+/** Locate the standalone native `ocr` CLI binary shipped by `zig-ocr`. */
+export function ocrCliPath(): string | null {
+  return ocrBinaryPath() ?? Bun.which('ocr') ?? null
 }
+
+/** Compatibility alias for `ocrCliPath()` (replaces `ketos`). */
+export const ketosPath = ocrCliPath
+
+/** Compatibility alias for `ocrCliPath()` (replaces `kraken`). */
+export const krakenPath = ocrCliPath
 
 /** Where ground-truth pairs are written for training. */
 export function trainingDir(): string {
   return `${htrRoot()}/training`
 }
 
-/** Where trained models land. `krakenModel()` picks the best/newest from here. */
+/** Where trained models land. `htrModel()` picks the best/newest from here. */
 export function modelDir(): string {
   return `${htrRoot()}/models`
 }
 
-/**
- * The first useful evaluation checkpoint, not a claim that labelling is done.
- */
+/** The first useful evaluation checkpoint, not a claim that labelling is done. */
 export const MIN_TRAINING_PAIRS = 500
 
-/** Convert the human-facing validation percentage to ketos' training ratio. */
+/** Convert the human-facing validation percentage to a training ratio. */
 export function krakenTrainingPartition(validationPercent: number): number | null {
   if (!Number.isFinite(validationPercent) || validationPercent < 5 || validationPercent > 40)
     return null
@@ -99,35 +95,21 @@ export function splitHtrTrainingPairs(paths: string[], validationPercent: number
     : null
 }
 
-export function krakenPath(): string | null {
-  const bin = `${htrRoot()}/venv/bin/kraken`
-  return Bun.file(bin).size > 0 ? bin : null
-}
-
 /**
  * Strip printed NSDAP form furniture (`Vorname:`, `First name`, trailing
  * `Wohnung:`/`Wohn`/`Wo`, leading `me:`/`e:`) from a raw HTR line reading
- * while preserving German umlauts, `ß`, and nobiliary particles.
+ * via native `zig-ocr` while preserving German umlauts, `ß`, and particles.
  */
 export function cleanHtrNameReading(raw: string): string {
-  return String(raw ?? '')
-    .normalize('NFC')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^(?:(?:na|a)?me|[a-zäöü]{1,2})\s*[:;,]+\s*/i, '')
-    .replace(/\b(?:vorname|first\s+name)\s*[:.;,]?\s*/gi, ' ')
-    .replace(/\s+(?:wohn(?:ung|un|u)?|ortsgr\.?|wo)\s*[:.;,]*$/i, '')
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '')
+  return cleanFormName(String(raw ?? ''))
 }
 
 /**
- * The recognition model. Picks explicit `NSDAP_HTR_MODEL`, or scans `models/`
- * for Kraken 7 `.safetensors` and legacy `.mlmodel` weights (preferring
- * `*_best.*` checkpoints over numbered epoch files when mtimes tie, and
- * otherwise picking the newest file by mtime).
+ * Resolve the active HTR model. Picks explicit `NSDAP_HTR_MODEL`, or scans
+ * `models/` for `.safetensors`, `.mlmodel`, and `.traineddata` weights
+ * (preferring `*_best.*` checkpoints over numbered epoch files).
  */
-export function krakenModel(): string | null {
+export function htrModel(): string | null {
   const explicit = process.env.NSDAP_HTR_MODEL
   if (explicit && Bun.file(explicit).size > 0)
     return explicit
@@ -135,7 +117,7 @@ export function krakenModel(): string | null {
   const candidates: Array<{ path: string, mtime: number, isBest: boolean }> = []
 
   try {
-    for (const pattern of ['models/**/*.safetensors', 'models/**/*.mlmodel']) {
+    for (const pattern of ['models/**/*.safetensors', 'models/**/*.mlmodel', 'models/**/*.traineddata']) {
       for (const rel of new Bun.Glob(pattern).scanSync({ cwd: htrRoot() })) {
         const full = `${htrRoot()}/${rel}`
         try {
@@ -144,7 +126,7 @@ export function krakenModel(): string | null {
             candidates.push({
               path: full,
               mtime: stat.mtimeMs,
-              isBest: /(?:^|\/|_)best(?:[_.-][\d.]+)?\.(?:safetensors|mlmodel)$/i.test(rel),
+              isBest: /(?:^|\/|_)best(?:[_.-][\d.]+)?\.(?:safetensors|mlmodel|traineddata)$/i.test(rel),
             })
           }
         }
@@ -161,18 +143,22 @@ export function krakenModel(): string | null {
   if (candidates.length === 0)
     return null
 
-  // Prefer the newest `_best.*` checkpoint if one exists; otherwise newest overall.
   const bestOnly = candidates.filter(c => c.isBest)
   const pool = bestOnly.length > 0 ? bestOnly : candidates
   pool.sort((a, b) => b.mtime - a.mtime)
   return pool[0]?.path ?? null
 }
 
+/** Compatibility alias for `htrModel()`. */
+export const krakenModel = htrModel
+
 export interface HtrResult {
   text: string
   rawText?: string
-  /** Integer percent, 0-100, from Kraken CTC character probabilities. */
+  /** Integer percent, 0-100, calibrated from CTC posteriors. */
   confidence: number
+  /** Normalized per-frame Shannon entropy (0 = sharp, 1 = uncertain). */
+  entropy?: number
   model: string
   ms?: number
 }
@@ -190,137 +176,139 @@ export interface HtrBatchResult extends HtrResult {
   reason?: string
 }
 
-function htrReaderScript(): string {
-  return projectPath('scripts/htr-read.py')
-}
+const residentHtrModels = new Map<string, OcrModel>()
 
-function htrVenvPython(): string | null {
-  const bin = `${htrRoot()}/venv/bin/python`
-  return Bun.file(bin).size > 0 ? bin : null
+function getResidentHtrModel(modelPath: string): OcrModel {
+  let cached = residentHtrModels.get(modelPath)
+  if (!cached) {
+    cached = OcrModel.load(modelPath)
+    residentHtrModels.set(modelPath, cached)
+  }
+  return cached
 }
 
 /**
- * Read a batch of cropped field images in a single Python/Kraken process.
- *
- * Loading the neural network once and skipping layout segmentation yields
- * ~10-50x higher throughput than spawning `kraken` per image, and returns
- * calibrated per-character CTC confidence scores instead of a placeholder.
+ * Read a batch of cropped field images in-process via resident `zig-ocr` FFI
+ * (zero Python startup, zero subprocesses, calibrated confidence + entropy).
  */
-export async function readBatchWithKraken(
+export async function readBatchWithZigOcr(
   items: HtrBatchItem[],
-  options: { model?: string, preprocess?: boolean, rawText?: boolean } = {},
+  options: { model?: string, preprocess?: boolean, rawText?: boolean, beamWidth?: number } = {},
 ): Promise<HtrBatchResult[]> {
   if (items.length === 0)
     return []
 
-  const python = htrVenvPython()
-  const model = options.model || krakenModel()
-  const script = htrReaderScript()
-
-  if (!python || !model || !(await Bun.file(script).exists()))
-    return items.map(item => ({ id: item.id, path: item.path, ok: false, text: '', confidence: 0, model: '', reason: 'kraken reader unavailable' }))
-
-  const manifest = `${htrRoot()}/read-batch-${crypto.randomUUID().slice(0, 8)}.jsonl`
-  await Bun.write(manifest, `${items.map(item => JSON.stringify(item)).join('\n')}\n`)
-
-  try {
-    const args = [python, script, '--model', model, '--batch', manifest]
-    if (options.preprocess === false)
-      args.push('--no-preprocess')
-    if (options.rawText)
-      args.push('--raw-text')
-
-    const proc = Bun.spawn(args, {
-      stdout: 'pipe',
-      stderr: 'pipe',
-      env: { ...process.env, OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || '4' },
-    })
-
-    const stdout = await new Response(proc.stdout).text()
-    const code = await proc.exited
-    if (code !== 0)
-      return items.map(item => ({ id: item.id, path: item.path, ok: false, text: '', confidence: 0, model: model.split('/').pop() ?? 'kraken', reason: `reader exited ${code}` }))
-
-    const parsed = JSON.parse(stdout.trim()) as { model?: string, results?: Array<Record<string, unknown>> }
-    const modelName = parsed.model ?? (model.split('/').pop() ?? 'kraken')
-
-    return (parsed.results ?? []).map(r => ({
-      id: r.id as string | number | undefined,
-      path: String(r.path ?? ''),
-      ok: Boolean(r.ok),
-      text: String(r.text ?? ''),
-      rawText: String(r.raw_text ?? ''),
-      confidence: Number(r.confidence ?? 0) || 0,
-      model: modelName,
-      ms: typeof r.ms === 'number' ? r.ms : undefined,
-      reason: r.reason ? String(r.reason) : undefined,
+  const modelPath = options.model || htrModel()
+  if (!modelPath) {
+    return items.map(item => ({
+      id: item.id,
+      path: item.path,
+      ok: false,
+      text: '',
+      confidence: 0,
+      model: '',
+      reason: 'zig-ocr model unavailable',
     }))
   }
-  finally {
-    await Bun.file(manifest).delete().catch(() => {})
+
+  const modelName = modelPath.split('/').pop() ?? 'zig-ocr'
+  let model: OcrModel
+  try {
+    model = getResidentHtrModel(modelPath)
   }
-}
+  catch (err) {
+    const reason = err instanceof Error ? err.message : String(err)
+    return items.map(item => ({
+      id: item.id,
+      path: item.path,
+      ok: false,
+      text: '',
+      confidence: 0,
+      model: modelName,
+      reason,
+    }))
+  }
 
-/**
- * Read one already-cropped field image using the fast direct-line Kraken
- * reader (`scripts/htr-read.py`), falling back to the legacy CLI if absent.
- */
-export async function readWithKraken(
-  imagePath: string,
-  options: { model?: string, preprocess?: boolean, field?: string } = {},
-): Promise<HtrResult | null> {
-  const model = options.model || krakenModel()
-  if (!model)
-    return null
+  const results: HtrBatchResult[] = []
+  for (const item of items) {
+    const t0 = performance.now()
+    try {
+      const reading = model.recognizeFile(item.path, {
+        mode: 'line',
+        preprocess: options.preprocess === false ? 'none' : 'cardStrip',
+        cleanFormName: !options.rawText && (!item.field || item.field === 'name'),
+        beamWidth: options.beamWidth ?? 1,
+      })
+      const ms = Math.round(performance.now() - t0)
 
-  const python = htrVenvPython()
-  const script = htrReaderScript()
+      if (reading.rejectedSliver) {
+        results.push({
+          id: item.id,
+          path: item.path,
+          ok: false,
+          text: '',
+          rawText: '',
+          confidence: 0,
+          entropy: 1,
+          model: modelName,
+          ms,
+          reason: 'sliver',
+        })
+        continue
+      }
 
-  if (python && await Bun.file(script).exists()) {
-    const [first] = await readBatchWithKraken(
-      [{ path: imagePath, field: options.field ?? 'name' }],
-      { model, preprocess: options.preprocess },
-    )
-    if (!first || !first.ok || !first.text)
-      return null
-
-    return {
-      text: first.text,
-      rawText: first.rawText,
-      confidence: first.confidence,
-      model: first.model,
-      ms: first.ms,
+      results.push({
+        id: item.id,
+        path: item.path,
+        ok: true,
+        text: reading.text,
+        rawText: reading.rawText,
+        confidence: reading.confidence,
+        entropy: reading.entropy,
+        model: modelName,
+        ms,
+      })
+    }
+    catch (err) {
+      results.push({
+        id: item.id,
+        path: item.path,
+        ok: false,
+        text: '',
+        confidence: 0,
+        model: modelName,
+        ms: Math.round(performance.now() - t0),
+        reason: err instanceof Error ? err.message : String(err),
+      })
     }
   }
+  return results
+}
 
-  const kraken = krakenPath()
-  if (!kraken)
+/** Compatibility alias for `readBatchWithZigOcr`. */
+export const readBatchWithKraken = readBatchWithZigOcr
+
+/** Read one cropped field image in-process via resident `zig-ocr` FFI. */
+export async function readWithZigOcr(
+  imagePath: string,
+  options: { model?: string, preprocess?: boolean, field?: string, beamWidth?: number } = {},
+): Promise<HtrResult | null> {
+  const [first] = await readBatchWithZigOcr(
+    [{ path: imagePath, field: options.field ?? 'name' }],
+    { model: options.model, preprocess: options.preprocess, beamWidth: options.beamWidth },
+  )
+  if (!first || !first.ok || !first.text)
     return null
 
-  const out = `${imagePath.replace(/\.[a-z]+$/i, '')}.${crypto.randomUUID().slice(0, 8)}.htr.txt`
-
-  try {
-    const proc = Bun.spawn([kraken, '-i', imagePath, out, 'binarize', 'segment', 'ocr', '-m', model], {
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-
-    const code = await proc.exited
-    if (code !== 0)
-      return null
-
-    const file = Bun.file(out)
-    if (!(await file.exists()))
-      return null
-
-    const raw = (await file.text()).trim()
-    const text = options.field === 'name' || !options.field ? cleanHtrNameReading(raw) : raw
-    if (!text)
-      return null
-
-    return { text, rawText: raw, confidence: 60, model: model.split('/').pop() ?? 'kraken' }
-  }
-  finally {
-    await Bun.file(out).delete().catch(() => {})
+  return {
+    text: first.text,
+    rawText: first.rawText,
+    confidence: first.confidence,
+    entropy: first.entropy,
+    model: first.model,
+    ms: first.ms,
   }
 }
+
+/** Compatibility alias for `readWithZigOcr`. */
+export const readWithKraken = readWithZigOcr

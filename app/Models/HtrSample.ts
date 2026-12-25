@@ -4,10 +4,10 @@ import { schema } from '@stacksjs/validation'
 /**
  * One cropped field image and what it actually says.
  *
- * These are the image-text pairs `ketos train` needs. Tesseract cannot read
- * the Ortsgruppenkartei's cursive and neither can kraken's German-manuscripts
- * model, so the only way to a model that can is labelled examples of this
- * exact hand, on this exact film stock.
+ * These are the image-text pairs `ocr train` (zig-ocr) needs. Printed OCR
+ * models cannot read the Ortsgruppenkartei's cursive and generic handwriting
+ * models struggle on this film stock, so the only way to a model that can is
+ * labelled examples of this exact hand, on this exact film stock.
  *
  * A sample is deliberately one *field*, not one card: the crop is a single
  * line, which is what a recognition model trains on, and a human labelling a
