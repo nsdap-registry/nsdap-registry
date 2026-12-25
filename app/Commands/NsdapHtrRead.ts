@@ -10,10 +10,12 @@ import {
   readBatchWithRollContext,
   readBatchWithZigOcr,
 } from '../Lib/nsdap-htr'
+import { resolveLanguageModelPath } from '../Lib/nsdap-ocr'
 
 interface ReadOptions {
   limit: number
   field: string
+  model?: string
   all: boolean
   batchSize: number
   beamWidth: number
@@ -34,6 +36,7 @@ export default function (cli: CLI) {
     .command('nsdap:htr:read', 'Read unconfirmed crops with the trained handwriting model')
     .option('--limit <n>', 'Stop after this many crops', { default: 200 })
     .option('--field <name>', 'Only read one field', { default: '' })
+    .option('--model <path>', 'Explicit zig-ocr model path (defaults to trained HTR model or printed deu model)')
     .option('--all', 'Also re-read crops that already carry a guess', { default: false })
     .option('--batch-size <n>', 'Crops per progress chunk', { default: 100 })
     .option('--beam-width <n>', 'CTC prefix beam search width (1 = greedy)', { default: 5 })
@@ -46,12 +49,12 @@ export default function (cli: CLI) {
     .example('buddy nsdap:htr:read --limit 500')
     .example('buddy nsdap:htr:read --limit 500 --use-confirmed-lexicon')
     .action(async (options: ReadOptions) => {
-      const model = htrModel()
+      const model = options.model || htrModel() || resolveLanguageModelPath('deu')
 
       if (!model) {
-        log.error('No handwriting model found.')
-        log.info('Train one with `buddy nsdap:htr:train` once enough cards have been read')
-        log.info('at /transcribe, or point NSDAP_HTR_MODEL at an existing .safetensors, .mlmodel, or .traineddata.')
+        log.error('No HTR or printed German zig-ocr model found.')
+        log.info('Run `buddy nsdap:ocr:setup --int8` for the printed German model, train a handwriting')
+        log.info('model with `buddy nsdap:htr:train`, or pass --model / NSDAP_HTR_MODEL.')
         await log.flush()
         process.exit(ExitCode.FatalError)
       }

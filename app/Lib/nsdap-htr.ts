@@ -113,7 +113,7 @@ export function cleanHtrNameReading(raw: string): string {
     if (PARTICLES.has(lower))
       break
     const lettersOnly = tail.replace(/[^a-zäöüß]/gi, '')
-    const isColumnBleed = /^w+o[hlmnr]*$|^orts(?:gr)?$/i.test(lettersOnly)
+    const isColumnBleed = /^w+o[hlmnrug]*$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
     const isTinyDebris = lettersOnly.length <= 1
     if (isColumnBleed || isTinyDebris) {
       tokens.pop()
@@ -634,12 +634,21 @@ export async function readBatchWithRollContext(
 
       // 1. Surname sandwich invariant: if strictly between two anchors sharing the SAME surname
       //    and Token 1 is a recognized German given name, repair faded/mangled Token 0 -> anchor surname.
-      if (prevAnchor && nextAnchor && !rollSurnameSet.has(toks[0]!) && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)) {
+      //    Never overwrite honorific prefixes (`Dr,`/`Dr.`) or names that already contain a roll surname.
+      const hasHonorific = /^(?:dr|prof|dipl|ing)[.,]?$/i.test(toks[0]!)
+      const alreadyHasRollSurname = toks.some(t => rollSurnameSet.has(t))
+      if (prevAnchor && nextAnchor && !alreadyHasRollSurname && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)) {
         const prevSur = prevAnchor.res.text.trim().split(/\s+/)[0]!
         const nextSur = nextAnchor.res.text.trim().split(/\s+/)[0]!
         if (prevSur === nextSur && prevSur === dominantRollSurname) {
-          toks[0] = prevSur
-          res.text = toks.join(' ')
+          if (!hasHonorific && toks.length === 2) {
+            toks[0] = prevSur
+            res.text = toks.join(' ')
+          }
+          else if (hasHonorific && toks.length === 3 && !rollSurnameSet.has(toks[2]!)) {
+            toks[2] = prevSur
+            res.text = toks.join(' ')
+          }
         }
       }
 

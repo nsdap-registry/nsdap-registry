@@ -55,9 +55,7 @@ export default function (cli: CLI) {
 
       const readDb = getReadDatabase()
       const whereParts = [
-        `status IN ('ok', 'needs_review')`,
-        'raw_text IS NOT NULL',
-        `TRIM(raw_text) != ''`,
+        `((status IN ('ok', 'needs_review') AND raw_text IS NOT NULL AND TRIM(raw_text) != '') OR id IN (SELECT DISTINCT nara_page_id FROM htr_samples WHERE status = 'done' AND nara_page_id IS NOT NULL))`,
       ]
       const baseBindings: Array<number> = []
       if (assetIdFilter !== null && Number.isFinite(assetIdFilter)) {
@@ -87,6 +85,11 @@ export default function (cli: CLI) {
       let unparsed = 0
       let belowThreshold = 0
       let processedPages = 0
+      let withBirthDate = 0
+      let withBirthPlace = 0
+      let withAdmission = 0
+      let withResidence = 0
+      let withProfession = 0
       const seenMembershipNumbers = new Set<number>()
 
       // Preload asset -> collection map in one query so each page lookup is O(1).
@@ -144,19 +147,23 @@ export default function (cli: CLI) {
           lastId = Number(page.id)
           processedPages++
 
-          const cards = splitCards(page.raw_text)
+          const rawText = page.raw_text || ''
           const profile = profileByAsset.get(Number(page.nara_asset_id))
           const htrFields = htrByPage.get(Number(page.id)) ?? {}
+          const cards = splitCards(rawText)
+          const effectiveCards = cards.length > 0
+            ? cards
+            : (Object.keys(htrFields).length > 0 ? [''] : [])
           let parsedOnPage = 0
 
-          for (let cardIndex = 0; cardIndex < cards.length; cardIndex++) {
-            const card = cards[cardIndex]!
+          for (let cardIndex = 0; cardIndex < effectiveCards.length; cardIndex++) {
+            const card = effectiveCards[cardIndex]!
             // Only apply page-level HTR samples to the first card on a page when
             // a single card is present so two-card frames never cross-contaminate.
             const parsed = parseCardWithHtr(
               card,
               page.ocr_confidence ?? 0,
-              cards.length === 1 ? htrFields : {},
+              effectiveCards.length === 1 ? htrFields : {},
               profile,
             )
 
@@ -181,6 +188,11 @@ export default function (cli: CLI) {
             }
 
             parsedOnPage++
+            if (normalized.birth_date) withBirthDate++
+            if (normalized.birth_place) withBirthPlace++
+            if (normalized.admission_date) withAdmission++
+            if (normalized.residence) withResidence++
+            if (normalized.profession) withProfession++
             seenMembershipNumbers.add(normalized.membership_number)
 
             const attrs = {
@@ -240,6 +252,10 @@ export default function (cli: CLI) {
         log.info(`  pruned            ${pruned} (stale unreviewed rows removed)`)
       log.info(`  below confidence  ${belowThreshold} (not recorded; the page keeps its raw text and scan)`)
       log.info(`  no card found     ${unparsed} (leaders and blank frames are normal)`)
+      const totalIndexed = seenMembershipNumbers.size
+      if (totalIndexed > 0) {
+        log.info(`  field coverage    birth_date=${withBirthDate} birth_place=${withBirthPlace} admission=${withAdmission} residence=${withResidence} profession=${withProfession} (of ${totalIndexed})`)
+      }
 
       if (options.dryRun) {
         log.success('Dry run: nothing written.')
