@@ -115,6 +115,29 @@ describe('parseCard', () => {
     expect(merged!.parse_confidence).toBeGreaterThanOrEqual(70)
   })
 
+  it('promotes human-confirmed surname + printed membership number and retains valid OCR given name', () => {
+    // Handwritten card where volunteer confirmed surname (`Ackermann`), OCR read printed membership
+    // number cleanly (`ocrConfidence = 76`), and OCR also caught a clean given name (`Erich`).
+    const sparseWithGiven = 'Name: A... Erich\nNr.: 8800856'
+    const parsedWithGiven = parseCardWithHtr(sparseWithGiven, 76, { name: 'Ackermann' }, 'MFKL')
+    expect(parsedWithGiven).not.toBeNull()
+    expect(parsedWithGiven!.surname).toBe('Ackermann')
+    expect(parsedWithGiven!.given_name).toBe('Erich')
+    expect(parsedWithGiven!.membership_number).toBe('8800856')
+    expect(parsedWithGiven!.parse_confidence).toBeGreaterThanOrEqual(70)
+
+    // Surname-only volunteer confirmation + printed membership number on a legible scan (ocr >= 55)
+    // reaches REVIEW_THRESHOLD (72 >= 70), while ultra-noisy scans (< 55) with 0 supporting fields stay held back.
+    const sparseOnly = 'Mitglieds Nr. 7996035\nVor- und Zuname ---'
+    const legible = parseCardWithHtr(sparseOnly, 72, { name: 'Arendt' }, 'MFOK')
+    expect(legible).not.toBeNull()
+    expect(legible!.parse_confidence).toBeGreaterThanOrEqual(70)
+
+    const veryNoisy = parseCardWithHtr(sparseOnly, 42, { name: 'Arendt' }, 'MFOK')
+    expect(veryNoisy).not.toBeNull()
+    expect(veryNoisy!.parse_confidence).toBeLessThan(70)
+  })
+
   it('truncates trailing form labels on merged single-line OCR fields', () => {
     const line = [
       'Name: Alschner',

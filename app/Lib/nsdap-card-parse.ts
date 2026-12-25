@@ -611,11 +611,14 @@ function scoreCardConfidence(
   if (options.htrName && options.htrMembership)
     return Math.min(98, Math.max(ocrConfidence, 92))
   if (options.htrName) {
-    // Human-confirmed HTR name plus a printed membership number read from the
-    // frame: scale from 70% baseline up to 100% as supporting fields confirm
-    // the card (3+ supporting fields reaches full base confidence).
+    // Human-confirmed HTR name plus a validated printed membership number read
+    // from the frame: when OCR is legible (>= 55), a human-verified name +
+    // printed membership number meets REVIEW_THRESHOLD (72+) even before extra
+    // cursive fields are transcribed, scaling up to full base confidence with
+    // supporting fields. Low-OCR frames (< 55) still require >= 1 supporting field.
     const base = Math.max(ocrConfidence, 92)
-    const completeness = 0.70 + 0.30 * (Math.min(supportingFieldCount, 3) / 3)
+    const floor = ocrConfidence >= 55 ? 0.78 : 0.70
+    const completeness = floor + (1.0 - floor) * (Math.min(supportingFieldCount, 3) / 3)
     return Math.round(base * completeness)
   }
   // Pure OCR: require both legible OCR and supporting fields beyond bare
@@ -708,8 +711,21 @@ export function parseCardWithHtr(
   const primary = profile ?? detectProfile(text)
 
   const htrName = htr.name ? cleanHtrNameReading(htr.name) : ''
-  const nameRaw = htrName || matchWithFallback(text, primary, set => set.name)
-  const { surname, given_name } = nameRaw ? splitName(nameRaw) : {}
+  const ocrNameRaw = matchWithFallback(text, primary, set => set.name)
+  const nameRaw = htrName || ocrNameRaw
+  const parsedName = nameRaw ? splitName(nameRaw) : {}
+  const surname = parsedName.surname
+  let given_name = parsedName.given_name
+  // When a volunteer confirmed only the handwritten surname (`Ackermann`, `Arendt`)
+  // and full-page printed OCR cleanly recovered a known German given name on the
+  // same line, retain that verified given name (never adopting raw OCR gibberish).
+  if (htrName && !given_name && ocrNameRaw) {
+    const ocrSplit = splitName(ocrNameRaw)
+    const candidate = ocrSplit.given_name
+      || (ocrSplit.surname && ocrSplit.surname.toLowerCase() !== surname?.toLowerCase() ? ocrSplit.surname : undefined)
+    if (candidate && candidate.toLowerCase() !== surname?.toLowerCase() && ALL_GERMAN_GIVEN_NAMES.has(candidate))
+      given_name = candidate
+  }
 
   const htrMembership = htr.membership ? digits(htr.membership) : undefined
   const membership_number = htrMembership || digits(matchWithFallback(text, primary, set => set.membership))
