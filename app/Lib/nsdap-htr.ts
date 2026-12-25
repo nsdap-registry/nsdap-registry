@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
-import { cleanFormName, OcrLexicon, OcrModel, ocrBinaryPath } from 'zig-ocr'
+import { cleanFormName, OcrLexicon, OcrModel, ocrBinaryPath, recognizeBatchFilesWithModels, recognizeFileWithModels } from 'zig-ocr'
 import { COMMON_GERMAN_GIVEN_NAMES, HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 
 /**
@@ -106,14 +106,16 @@ const PARTICLES = new Set(['von', 'zu', 'van', 'de', 'der', 'und'])
  */
 export function cleanHtrNameReading(raw: string): string {
   const base = cleanFormName(String(raw ?? ''))
-  const tokens = base.split(/\s+/).filter(Boolean)
+  const tokens = base
+    .split(/\s+/)
+    .filter(tok => tok && !/^vor[mnar]{2,5}e[:.;,]?$/i.test(tok))
   while (tokens.length >= 3) {
     const tail = tokens[tokens.length - 1]!
     const lower = tail.toLowerCase()
     if (PARTICLES.has(lower))
       break
     const lettersOnly = tail.replace(/[^a-zäöüß]/gi, '')
-    const isColumnBleed = /^w+o[hlmnrug]*$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
+    const isColumnBleed = /^w+o[hlmnrug]*$|^oh[n]?$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
     const isTinyDebris = lettersOnly.length <= 1
     if (isColumnBleed || isTinyDebris) {
       tokens.pop()
@@ -206,8 +208,13 @@ export function clearResidentHtrModels(): void {
 }
 
 function getResidentHtrModel(modelPath: string, quantizeInt8 = false): OcrModel {
-  const wantInt8 = quantizeInt8 || process.env.NSDAP_OCR_INT8 === '1' || process.env.NSDAP_OCR_INT8 === 'true'
-  const mtimeMs = statSync(modelPath).mtimeMs
+  const st = statSync(modelPath)
+  // Automatically INT8-quantize large FP32 Kraken checkpoints (> 4 MB) for 4x lower RAM & 3x faster inference!
+  const wantInt8 = quantizeInt8
+    || st.size > 4 * 1024 * 1024
+    || process.env.NSDAP_OCR_INT8 === '1'
+    || process.env.NSDAP_OCR_INT8 === 'true'
+  const mtimeMs = st.mtimeMs
   const cached = residentHtrModels.get(modelPath)
   if (cached && cached.mtimeMs === mtimeMs) {
     if (wantInt8 && !cached.model.info().quantized)
@@ -266,6 +273,7 @@ export async function readBatchWithZigOcr(
   items: HtrBatchItem[],
   options: {
     model?: string
+    models?: readonly string[]
     preprocess?: boolean
     rawText?: boolean
     beamWidth?: number
@@ -278,8 +286,11 @@ export async function readBatchWithZigOcr(
   if (items.length === 0)
     return []
 
-  const modelPath = options.model || htrModel()
-  if (!modelPath) {
+  const modelPaths = (options.models && options.models.length > 0)
+    ? [...options.models]
+    : (options.model ? [options.model] : (htrModel() ? [htrModel()!] : []))
+
+  if (modelPaths.length === 0) {
     return items.map(item => ({
       id: item.id,
       path: item.path,
@@ -291,10 +302,10 @@ export async function readBatchWithZigOcr(
     }))
   }
 
-  const modelName = modelPath.split('/').pop() ?? 'zig-ocr'
-  let model: OcrModel
+  const modelName = modelPaths.map(p => p.split('/').pop() ?? 'zig-ocr').join('+')
+  let loadedModels: OcrModel[]
   try {
-    model = getResidentHtrModel(modelPath, options.quantizeInt8 === true)
+    loadedModels = modelPaths.map(p => getResidentHtrModel(p, options.quantizeInt8 === true))
   }
   catch (err) {
     const reason = err instanceof Error ? err.message : String(err)
@@ -314,7 +325,8 @@ export async function readBatchWithZigOcr(
   const allCleanName = items.every(item => !options.rawText && (!item.field || item.field === 'name'))
   const noneCleanName = items.every(item => Boolean(options.rawText) || (Boolean(item.field) && item.field !== 'name'))
   if (items.length >= 2 && (allCleanName || noneCleanName)) {
-    const batchOut = model.recognizeBatchFiles(
+    const batchOut = recognizeBatchFilesWithModels(
+      loadedModels,
       items.map(item => item.path),
       {
         mode: 'line',
@@ -373,7 +385,7 @@ export async function readBatchWithZigOcr(
   for (const item of items) {
     const t0 = performance.now()
     try {
-      const reading = model.recognizeFile(item.path, {
+      const reading = recognizeFileWithModels(loadedModels, item.path, {
         mode: 'line',
         preprocess: options.preprocess === false ? 'none' : 'cardStrip',
         cleanFormName: !options.rawText && (!item.field || item.field === 'name'),
@@ -444,6 +456,60 @@ export async function readBatchWithRollContext(
   items: HtrBatchItem[],
   options: {
     model?: string
+    models?: readonly string[]
+    preprocess?: boolean
+    confirmedTranscriptions?: readonly string[]
+    confirmedByRoll?: ReadonlyMap<string, readonly string[]>
+    quantizeInt8?: boolean
+    beamWidth?: number
+  } = {},
+): Promise<HtrBatchResult[]> {
+  if (items.length === 0)
+    return []
+
+  // Partition multi-roll batches by asset/roll prefix (`<assetId>-p<page>-`) so
+  // each alphabetically sorted microfilm roll gets its own isolated surname lexicon
+  // and page-order monotonicity anchors without cross-roll surname leakage.
+  const rollKeyOf = (item: HtrBatchItem): string => {
+    const s = String(item.path || item.id || '').split('/').pop() ?? ''
+    const m = s.match(/^(\d+)-p\d+-/i)
+    return m?.[1] ?? '__single__'
+  }
+  const groups = new Map<string, number[]>()
+  for (let i = 0; i < items.length; i++) {
+    const k = rollKeyOf(items[i]!)
+    const arr = groups.get(k) ?? []
+    arr.push(i)
+    groups.set(k, arr)
+  }
+  if (groups.size > 1) {
+    const merged: HtrBatchResult[] = Array.from({ length: items.length })
+    for (const [rollKey, idxs] of groups.entries()) {
+      const subItems = idxs.map(i => items[i]!)
+      const rollConfirmed = options.confirmedByRoll?.get(rollKey) ?? options.confirmedTranscriptions
+      const subRes = await readSingleRollWithContext(subItems, {
+        ...options,
+        confirmedTranscriptions: rollConfirmed,
+      })
+      for (let k = 0; k < idxs.length; k++)
+        merged[idxs[k]!] = subRes[k]!
+    }
+    return merged
+  }
+
+  const singleKey = groups.keys().next().value ?? '__single__'
+  const singleConfirmed = options.confirmedByRoll?.get(singleKey) ?? options.confirmedTranscriptions
+  return readSingleRollWithContext(items, {
+    ...options,
+    confirmedTranscriptions: singleConfirmed,
+  })
+}
+
+async function readSingleRollWithContext(
+  items: HtrBatchItem[],
+  options: {
+    model?: string
+    models?: readonly string[]
     preprocess?: boolean
     confirmedTranscriptions?: readonly string[]
     quantizeInt8?: boolean
@@ -455,20 +521,22 @@ export async function readBatchWithRollContext(
 
   const firstPass = await readBatchWithZigOcr(items, {
     model: options.model,
+    models: options.models,
     preprocess: options.preprocess,
     quantizeInt8: options.quantizeInt8,
     beamWidth: 1,
   })
 
-  // Harvest repeated high-confidence first tokens (surnames on alphabetically sorted rolls),
-  // clustering near-duplicate OCR variants (Levenshtein <= 2, e.g. `Zimner`/`Zinmer` -> `Zimmer`)
-  // so only the highest-frequency canonical spelling enters the roll lexicon!
+  // Harvest repeated high-confidence first tokens (surnames on alphabetically sorted rolls).
+  // NEVER collapse two distinct surnames that each appear >= 2 times (e.g. `Aberle` vs `Abert`,
+  // `Arend` vs `Ahrendt`, `Alschner` vs `Alscher`, `Adami` vs `Adams`): only merge a single-hit
+  // typo at edit distance 1 into a strongly repeated (>= 3 hits) canonical surname!
   const rawSurnameHits = new Map<string, number>()
   for (const res of firstPass) {
-    if (!res.ok || res.confidence < 90)
+    if (!res.ok || res.confidence < 84)
       continue
     const firstTok = (res.text.trim().split(/[\s,]+/)[0] ?? '').replace(/^[.,;:]+|[.,;:]+$/g, '')
-    if (firstTok.length >= 4 && /^[A-ZÄÖÜ][a-zäöüß-]+$/.test(firstTok))
+    if (firstTok.length >= 3 && /^[A-ZÄÖÜ][a-zäöüß-]+$/.test(firstTok))
       rawSurnameHits.set(firstTok, (rawSurnameHits.get(firstTok) ?? 0) + 1)
   }
 
@@ -490,7 +558,17 @@ export async function readBatchWithRollContext(
     return dp[lb.length]!
   }
   for (const [word, count] of sortedHits) {
-    const cluster = canonicalSurnames.find(c => editDist(c.word, word) <= 2)
+    // Only absorb clearly subordinate OCR typos into a dominant canonical surname:
+    // - 1-char edit when dominant has >= 3x hits (e.g. `Aohatz` -> `Achatz`, `Zinmer` -> `Zimmer`)
+    // - 2-char edit ONLY when dominant has >= 5x hits and shares the same initial (keeps `Aberle` separate from `Abert` & `Ahrendt` separate from `Ahrend`!).
+    const cluster = canonicalSurnames.find((c) => {
+      const d = editDist(c.word, word)
+      if (d <= 1 && c.count >= count * 3)
+        return true
+      if (d <= 2 && c.count >= count * 5 && c.word[0] === word[0] && Math.min(c.word.length, word.length) >= 5)
+        return true
+      return false
+    })
     if (cluster)
       cluster.count += count
     else
@@ -498,8 +576,10 @@ export async function readBatchWithRollContext(
   }
 
   const rollSurnameSet = new Set<string>()
+  const rollSurnameCounts = new Map<string, number>()
   const rollTerms: string[] = [...(options.confirmedTranscriptions ?? [])]
   for (const { word, count } of canonicalSurnames) {
+    rollSurnameCounts.set(word, count)
     if (count >= 2) {
       rollSurnameSet.add(word)
       for (let k = 0; k < Math.min(count * 8, 120); k++)
@@ -541,14 +621,48 @@ export async function readBatchWithRollContext(
     if (needPass2Items.length > 0) {
       const refined = await readBatchWithZigOcr(needPass2Items, {
         model: options.model,
+        models: options.models,
         preprocess: options.preprocess,
         quantizeInt8: options.quantizeInt8,
         beamWidth: options.beamWidth ?? 5,
         lexicon,
         tta: true,
       })
-      for (let k = 0; k < needPass2Indices.length; k++)
-        secondPass[needPass2Indices[k]!] = refined[k]!
+      for (let k = 0; k < needPass2Indices.length; k++) {
+        const idx = needPass2Indices[k]!
+        const p1 = firstPass[idx]!
+        const p2 = refined[k]!
+        const isNameField = !items[idx]!.field || items[idx]!.field === 'name'
+        if (isNameField && p1.ok && p2.ok) {
+          const t1 = p1.text.trim().split(/\s+/).filter(Boolean)
+          const t2 = p2.text.trim().split(/\s+/).filter(Boolean)
+          const p1Sur = t1[0] ?? ''
+          const p2Sur = t2[0] ?? ''
+          const p1LooksCleanSur = p1Sur.length >= 3 && /^[A-ZÄÖÜ][a-zäöüß-]+$/.test(p1Sur)
+          // Position-0 (Surname) protection:
+          // 1. NEVER let a German given name (`Walter`, `Albert`, `Horst`, ...) hijack a clean Pass-1
+          //    surname unless that given name itself is a confirmed repeated surname on this roll.
+          const givenHijackedSurname = p1LooksCleanSur
+            && p2Sur !== p1Sur
+            && COMMON_GERMAN_GIVEN_NAMES.has(p2Sur)
+            && !rollSurnameSet.has(p2Sur)
+          // 2. NEVER let a DIFFERENT roll surname overwrite a clean repeated Pass-1 surname
+          //    that is itself in `rollSurnameSet` (keeps `Aberle` vs `Abert`, `Ahrendt` vs `Ahrend`,
+          //    `Alschner` vs `Alscher`, `Allrich` vs `Allnoch`, `Adami` vs `Adams` distinct),
+          //    while STILL letting `Zinmer`/`Aohatz`/`Achermann`/`Alsches` (not in `rollSurnameSet`)
+          //    be corrected cleanly in Pass 2!
+          const distinctSurnameOverwritten = p1LooksCleanSur
+            && p1.confidence >= 84
+            && p2Sur !== p1Sur
+            && (rollSurnameSet.has(p1Sur)
+              || (p1.confidence >= 90 && editDist(p1Sur, p2Sur) >= 2 && (rollSurnameCounts.get(p2Sur) ?? 0) < 5))
+          if ((givenHijackedSurname || distinctSurnameOverwritten) && t2.length >= 1) {
+            t2[0] = p1Sur
+            p2.text = t2.join(' ')
+          }
+        }
+        secondPass[idx] = p2
+      }
     }
 
     // Position-aware & NARA alphabetical roll-order monotonicity resolution for `Name` fields:
@@ -574,8 +688,8 @@ export async function readBatchWithRollContext(
       const b = [...cand.toLowerCase()]
       const confPairs = new Set([
         'a:e', 'e:a', 'a:ä', 'ä:a', 'e:o', 'o:e', 'u:ü', 'ü:u', 'o:ö', 'ö:o',
-        'm:n', 'n:m', 'i:l', 'l:i', 't:f', 'f:t', 'z:s', 's:z', 't:n', 'n:t',
-        'e:z', 'z:e', 'h:m', 'm:h', 'h:n', 'n:h', 'g:q', 'q:g', 'f:7', '7:f',
+        'm:n', 'n:m', 'i:l', 'l:i', 't:f', 'f:t', 'l:t', 't:l', 'z:s', 's:z', 't:n', 'n:t',
+        'e:z', 'z:e', 'h:m', 'm:h', 'h:n', 'n:h', 'h:w', 'w:h', 'g:q', 'q:g', 'f:7', '7:f',
         'n:ä', 'ä:n', 'e:c', 'c:e', 'r:t', 't:r', 'z:®', '®:z',
       ])
       const m = a.length
@@ -632,15 +746,24 @@ export async function readBatchWithRollContext(
       const prevAnchor = [...anchors].reverse().find(a => (a.page ?? a.idx) < pagePos)
       const nextAnchor = anchors.find(a => (a.page ?? a.idx) > pagePos)
 
-      // 1. Surname sandwich invariant: if strictly between two anchors sharing the SAME surname
-      //    and Token 1 is a recognized German given name, repair faded/mangled Token 0 -> anchor surname.
-      //    Never overwrite honorific prefixes (`Dr,`/`Dr.`) or names that already contain a roll surname.
+      // 1. Surname sandwich invariant: if strictly between two close anchors sharing the SAME surname
+      //    and Token 1 is a recognized German given name, repair a faded or 1-char-typo Token 0 -> anchor surname.
+      //    NEVER overwrite a clean, high-confidence distinct surname (`Aberle`, `Alschner`, `Adamietz`, `Adami`),
+      //    honorific prefixes (`Dr,`/`Dr.`), or names that already contain a roll surname.
       const hasHonorific = /^(?:dr|prof|dipl|ing)[.,]?$/i.test(toks[0]!)
       const alreadyHasRollSurname = toks.some(t => rollSurnameSet.has(t))
       if (prevAnchor && nextAnchor && !alreadyHasRollSurname && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)) {
         const prevSur = prevAnchor.res.text.trim().split(/\s+/)[0]!
         const nextSur = nextAnchor.res.text.trim().split(/\s+/)[0]!
-        if (prevSur === nextSur && prevSur === dominantRollSurname) {
+        const spanPages = (nextAnchor.page ?? nextAnchor.idx) - (prevAnchor.page ?? prevAnchor.idx)
+        const d0 = editDist(toks[0]!, prevSur)
+        const hasCorruptChars = !/^[A-ZÄÖÜ][a-zäöüß-]+$/.test(toks[0]!)
+        const looksCleanDistinct = toks[0]!.length >= 4 && !hasCorruptChars && res.confidence >= 84 && d0 >= 2
+        const matchesCluster = prevSur === nextSur
+          && spanPages <= 180
+          && !looksCleanDistinct
+          && (d0 <= 1 || (prevSur === dominantRollSurname && (res.confidence < 82 || d0 <= 2 || hasCorruptChars)))
+        if (matchesCluster) {
           if (!hasHonorific && toks.length === 2) {
             toks[0] = prevSur
             res.text = toks.join(' ')
@@ -652,21 +775,24 @@ export async function readBatchWithRollContext(
         }
       }
 
-      // 2. Given-name alphabetical window disambiguation: when Token 0 matches both neighboring
-      //    anchors' surname and the raw OCR token for Token 1 wasn't an exact match, pick the
-      //    visually closest historical German given name inside [prevGiven, nextGiven]!
-      if (prevAnchor && nextAnchor && rollSurnameSet.has(toks[0]!)) {
-        const prevToks = prevAnchor.res.text.trim().split(/\s+/)
-        const nextToks = nextAnchor.res.text.trim().split(/\s+/)
-        if (prevToks[0] === toks[0] && nextToks[0] === toks[0] && prevToks[1] && nextToks[1]) {
-          const loKey = foldGermanSortKey(prevToks[1])
-          const hiKey = foldGermanSortKey(nextToks[1])
+      // 2. Given-name alphabetical window disambiguation: when Token 0 matches a neighboring
+      //    anchor's surname and Token 1 isn't already an exact high-confidence match (or violates
+      //    alphabetical roll order), pick the visually closest historical German given name inside [lo, hi]!
+      if (rollSurnameSet.has(toks[0]!)) {
+        const prevToks = prevAnchor?.res.text.trim().split(/\s+/)
+        const nextToks = nextAnchor?.res.text.trim().split(/\s+/)
+        const prevSame = Boolean(prevToks && prevToks[0] === toks[0] && prevToks[1])
+        const nextSame = Boolean(nextToks && nextToks[0] === toks[0] && nextToks[1])
+        if (prevSame || nextSame) {
+          const loKey = prevSame ? foldGermanSortKey(prevToks![1]!) : ''
+          const hiKey = nextSame ? foldGermanSortKey(nextToks![1]!) : 'zzzzzz'
           const curKey = foldGermanSortKey(toks[1]!)
           const rawTokens = cleanHtrNameReading(res.rawText ?? '').split(/\s+/).filter(Boolean)
           const rawGiven = rawTokens.length >= 2 ? rawTokens[1]! : toks[1]!
           const rawIsExact = COMMON_GERMAN_GIVEN_NAMES.has(rawGiven)
+          const curIsExact = COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)
           const outOfOrder = curKey < loKey || curKey > hiKey
-          if (!rawIsExact && (outOfOrder || res.confidence < 75)) {
+          if ((!rawIsExact && (outOfOrder || !curIsExact || res.confidence < 75)) || (outOfOrder && prevSame && nextSame && !rawIsExact)) {
             let bestCand: string | null = null
             let bestNorm = 1e9
             for (const cand of COMMON_GERMAN_GIVEN_NAMES) {
@@ -681,7 +807,7 @@ export async function readBatchWithRollContext(
                 bestCand = cand
               }
             }
-            if (bestCand && bestNorm <= 0.38) {
+            if (bestCand && bestNorm <= 0.42) {
               toks[1] = bestCand
               res.text = toks.join(' ')
             }

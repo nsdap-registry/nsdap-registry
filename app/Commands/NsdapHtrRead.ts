@@ -49,9 +49,13 @@ export default function (cli: CLI) {
     .example('buddy nsdap:htr:read --limit 500')
     .example('buddy nsdap:htr:read --limit 500 --use-confirmed-lexicon')
     .action(async (options: ReadOptions) => {
-      const model = options.model || htrModel() || resolveLanguageModelPath('deu')
+      const printedModel = resolveLanguageModelPath('deu')
+      const trainedModel = htrModel()
+      const models = options.model
+        ? [options.model]
+        : [printedModel, trainedModel].filter((p): p is string => Boolean(p))
 
-      if (!model) {
+      if (models.length === 0) {
         log.error('No HTR or printed German zig-ocr model found.')
         log.info('Run `buddy nsdap:ocr:setup --int8` for the printed German model, train a handwriting')
         log.info('model with `buddy nsdap:htr:train`, or pass --model / NSDAP_HTR_MODEL.')
@@ -59,7 +63,7 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      log.info(`model: ${model.split('/').pop()}`)
+      log.info(`models: ${models.map(m => m.split('/').pop()).join(' + ')}`)
 
       let query = HtrSample.where('status', 'pending')
 
@@ -99,37 +103,56 @@ export default function (cli: CLI) {
       const lexiconWeight = Number.isFinite(Number(options.lexiconWeight)) ? Number(options.lexiconWeight) : 0.35
 
       let lexicon: OcrLexicon | undefined
+      const confirmedByRoll = new Map<string, string[]>()
       if (options.lexicon) {
         lexicon = OcrLexicon.load(options.lexicon)
         log.info(`lexicon: ${options.lexicon} (weight=${lexiconWeight})`)
       }
-      else if (options.useConfirmedLexicon) {
+      else if (options.useConfirmedLexicon || options.rollContext) {
         let confirmedQuery = HtrSample.where('status', 'done')
         if (options.field)
           confirmedQuery = confirmedQuery.where('field', options.field)
         const confirmed = await confirmedQuery.get()
         const confirmedList = Array.isArray(confirmed) ? confirmed : [confirmed].filter(Boolean)
-        const transcriptions = confirmedList
-          .map((row: any) => String(row.transcription ?? '').trim())
-          .filter(Boolean)
-        if (transcriptions.length > 0) {
+        const transcriptions: string[] = []
+        for (const row of confirmedList as any[]) {
+          const text = String(row.transcription ?? '').trim()
+          if (text.length <= 2)
+            continue
+          transcriptions.push(text)
+          const file = String(row.crop_key ?? '').split('/').pop() ?? ''
+          const rm = file.match(/^(\d+)-p\d+-/i)
+          if (rm?.[1]) {
+            const arr = confirmedByRoll.get(rm[1]) ?? []
+            arr.push(text)
+            confirmedByRoll.set(rm[1], arr)
+          }
+        }
+        if (options.useConfirmedLexicon && transcriptions.length > 0) {
           lexicon = buildFamilyLexicon(transcriptions, { includeGermanGivenNames: true })
           log.info(`lexicon: built from ${transcriptions.length} confirmed transcription(s) + historical German given names (weight=${lexiconWeight})`)
+        }
+        else if (confirmedByRoll.size > 0) {
+          log.info(`roll-context: seeded ${confirmedByRoll.size} roll(s) with ${transcriptions.length} confirmed transcription(s)`)
         }
       }
 
       try {
-        for (let i = 0; i < queue.length; i += chunkSize) {
-          const chunk = queue.slice(i, i + chunkSize)
+        // When roll-context is active, pass the full queue (up to 1000 crops) so each roll sees
+        // all of its own frames together for alphabetical monotonicity and surname harvesting.
+        const effectiveChunk = (options.rollContext && !lexicon) ? Math.max(chunkSize, queue.length) : chunkSize
+        for (let i = 0; i < queue.length; i += effectiveChunk) {
+          const chunk = queue.slice(i, i + effectiveChunk)
           const batchItems = chunk.map((item, idx) => ({ id: idx, path: item.path, field: item.field }))
           const batchResults = (options.rollContext && !lexicon)
             ? await readBatchWithRollContext(batchItems, {
-                model,
+                models,
                 preprocess: !options.noPreprocess,
+                confirmedByRoll: confirmedByRoll.size > 0 ? confirmedByRoll : undefined,
                 beamWidth,
               })
             : await readBatchWithZigOcr(batchItems, {
-                model,
+                models,
                 preprocess: !options.noPreprocess,
                 beamWidth,
                 lexicon,
