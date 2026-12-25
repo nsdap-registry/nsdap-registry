@@ -86,6 +86,8 @@ describe('zig-ocr integration in nsdap-ocr', () => {
     expect(cleanHtrNameReading('Dr, Helmut Zimmer')).toBe('Dr, Helmut Zimmer')
     expect(cleanHtrNameReading('=& Zimmer Henriette ‘—')).toBe('Zimmer Henriette')
     expect(cleanHtrNameReading('Zimmer Erhard 2—— Woh')).toBe('Zimmer Erhard')
+    expect(cleanHtrNameReading('Adler Adler Vera')).toBe('Adler Vera')
+    expect(cleanHtrNameReading('Abbing Vorame: Elisabeth')).toBe('Abbing Elisabeth')
   })
 
   test('preprocesses a real NSDAP archival crop in-process via zig-ocr FFI', async () => {

@@ -170,7 +170,8 @@ export default function (cli: CLI) {
             }
 
             const text = res?.text?.trim() ?? ''
-            if (!text) {
+            const alphaLen = text.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length
+            if (!text || alphaLen < 3) {
               empty++
               continue
             }

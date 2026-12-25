@@ -123,7 +123,13 @@ export function cleanHtrNameReading(raw: string): string {
     }
     break
   }
-  return tokens.join(' ')
+  // Collapse consecutive duplicated tokens (`Adler Adler Vera` -> `Adler Vera`).
+  const deduped: string[] = []
+  for (const tok of tokens) {
+    if (deduped.length === 0 || deduped[deduped.length - 1]!.toLowerCase() !== tok.toLowerCase())
+      deduped.push(tok)
+  }
+  return deduped.join(' ')
 }
 
 /**
