@@ -121,11 +121,19 @@ describe('nsdap-search database queries and suggestions', () => {
       surname: 'Kalander',
       given_name: 'Rudolf',
       birth_date: '1889-04-07',
+      birth_place: 'Gratwein',
       admission_date: '1938-05-01',
     })
     expect(doc.birth_year).toBe(1889)
+    expect(doc.birth_year_asc).toBe(1889)
+    expect(doc.birth_place_lc).toBe('gratwein')
     expect(doc.admission_year).toBe(1938)
     expect(doc.surname_sort).toBe('kalander')
+
+    // Missing birth dates sort last when sorting ascending by birth year.
+    const undated = toSearchDocument({ id: 2, membership_number: 1000, surname: 'Abel', given_name: 'Otto' })
+    expect(undated.birth_year).toBe(0)
+    expect(undated.birth_year_asc).toBe(9999)
 
     const calls: Array<{ url: string, method: string, body: string, auth: string | null }> = []
     const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -163,7 +171,7 @@ describe('nsdap-search database queries and suggestions', () => {
       if (url.endsWith('/v1/collections'))
         return new Response(JSON.stringify({ collections: [] }), { status: 200 })
       const reqBody = JSON.parse(String(init?.body ?? '{}'))
-      expect(reqBody.filter).toBe('birth_place = "Gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
+      expect(reqBody.filter).toBe('birth_place_lc = "gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
       expect(reqBody.sort).toBe('surname_sort')
       return new Response(JSON.stringify({
         found: 1,
@@ -176,7 +184,10 @@ describe('nsdap-search database queries and suggestions', () => {
       { database, searchHq: conn, fetchImpl: okFetch },
     )
     expect(buildSearchHqFilter({ ...baseParams, birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Gratwein' }))
-      .toBe('birth_place = "Gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
+      .toBe('birth_place_lc = "gratwein" AND birth_year >= 1885 AND birth_year <= 1905')
+    // Upper-bound-only birth year excludes missing birth_date rows (`birth_year = 0`).
+    expect(buildSearchHqFilter({ ...baseParams, birthYearTo: 1910 }))
+      .toBe('birth_year >= 1800 AND birth_year <= 1910')
     expect(res.meta.source).toBe('searchhq')
     expect(res.meta.total).toBe(1)
     expect(res.data[0]?.surname).toBe('Kalander')

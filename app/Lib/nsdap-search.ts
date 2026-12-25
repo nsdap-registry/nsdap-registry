@@ -62,7 +62,7 @@ export interface SearchHqSyncResult {
 const SORT_MAP: Record<string, { column: string, dir: 'ASC' | 'DESC', searchHqSort: string }> = {
   surname: { column: 'surname', dir: 'ASC', searchHqSort: 'surname_sort' },
   admission: { column: 'admission_date', dir: 'DESC', searchHqSort: '-admission_year' },
-  birth: { column: 'birth_date', dir: 'ASC', searchHqSort: 'birth_year' },
+  birth: { column: 'birth_date', dir: 'ASC', searchHqSort: 'birth_year_asc' },
   number: { column: 'membership_number', dir: 'ASC', searchHqSort: 'membership_number' },
   newest: { column: 'created_at', dir: 'DESC', searchHqSort: '-membership_number' },
 }
@@ -74,6 +74,8 @@ const SUGGEST_COLUMNS: Record<string, readonly string[]> = {
   given_name: ['given_name'],
   birthPlace: ['birth_place'],
   birth_place: ['birth_place'],
+  localGroup: ['local_group'],
+  local_group: ['local_group'],
   profession: ['profession'],
   membershipNumber: ['membership_number'],
   membership_number: ['membership_number'],
@@ -95,14 +97,18 @@ export const NSDAP_SEARCHHQ_SCHEMA = {
   columns: [
     { name: 'membership_number', type: 'int' },
     { name: 'birth_year', type: 'int' },
+    { name: 'birth_year_asc', type: 'int' },
     { name: 'admission_year', type: 'int' },
     { name: 'extraction_confidence', type: 'int' },
     { name: 'surname_sort', type: 'keyword' },
     { name: 'birth_date', type: 'keyword' },
     { name: 'admission_date', type: 'keyword' },
     { name: 'birth_place', type: 'keyword' },
+    { name: 'birth_place_lc', type: 'keyword' },
     { name: 'profession', type: 'keyword' },
+    { name: 'profession_lc', type: 'keyword' },
     { name: 'local_group', type: 'keyword' },
+    { name: 'local_group_lc', type: 'keyword' },
     { name: 'review_status', type: 'keyword' },
   ],
 } as const
@@ -150,6 +156,10 @@ export function toSearchDocument(row: Record<string, unknown>): Record<string, u
   const birthYear = extractYearInt(row.birth_date)
   const admissionYear = extractYearInt(row.admission_date)
 
+  const profession = row.profession ? String(row.profession).trim() : ''
+  const birthPlace = row.birth_place ? String(row.birth_place).trim() : ''
+  const localGroup = row.local_group ? String(row.local_group).trim() : ''
+
   return {
     id: String(row.id ?? membershipNumber),
     uuid: row.uuid ? String(row.uuid) : undefined,
@@ -157,15 +167,19 @@ export function toSearchDocument(row: Record<string, unknown>): Record<string, u
     surname,
     surname_sort: surname.toLowerCase(),
     given_name: givenName,
-    profession: row.profession ? String(row.profession) : '',
+    profession,
+    profession_lc: profession.toLowerCase(),
     birth_date: row.birth_date ? String(row.birth_date) : '',
     birth_year: birthYear ?? 0,
-    birth_place: row.birth_place ? String(row.birth_place) : '',
+    birth_year_asc: birthYear ?? 9999,
+    birth_place: birthPlace,
+    birth_place_lc: birthPlace.toLowerCase(),
     admission_date: row.admission_date ? String(row.admission_date) : '',
     admission_year: admissionYear ?? 0,
     application_date: row.application_date ? String(row.application_date) : '',
     residence: row.residence ? String(row.residence) : '',
-    local_group: row.local_group ? String(row.local_group) : '',
+    local_group: localGroup,
+    local_group_lc: localGroup.toLowerCase(),
     remarks: row.remarks ? String(row.remarks) : '',
     nara_source: row.nara_source ? String(row.nara_source) : '',
     extraction_confidence: Number(row.extraction_confidence ?? 0) || 0,
@@ -238,13 +252,18 @@ export function buildSearchHqFilter(params: MemberSearchParams): string | undefi
   if (params.membershipNumber != null && Number.isSafeInteger(params.membershipNumber) && params.membershipNumber > 0)
     clauses.push(`membership_number = ${params.membershipNumber}`)
   if (params.birthPlace.trim())
-    clauses.push(`birth_place = "${escapeFilterValue(params.birthPlace.trim())}"`)
+    clauses.push(`birth_place_lc = "${escapeFilterValue(params.birthPlace.trim().toLowerCase())}"`)
   if (params.profession.trim())
-    clauses.push(`profession = "${escapeFilterValue(params.profession.trim())}"`)
+    clauses.push(`profession_lc = "${escapeFilterValue(params.profession.trim().toLowerCase())}"`)
   if (params.localGroup.trim())
-    clauses.push(`local_group = "${escapeFilterValue(params.localGroup.trim())}"`)
-  if (params.birthYearFrom != null && Number.isInteger(params.birthYearFrom))
+    clauses.push(`local_group_lc = "${escapeFilterValue(params.localGroup.trim().toLowerCase())}"`)
+  if (params.birthYearFrom != null && Number.isInteger(params.birthYearFrom)) {
     clauses.push(`birth_year >= ${params.birthYearFrom}`)
+  }
+  else if (params.birthYearTo != null && Number.isInteger(params.birthYearTo)) {
+    // Missing birth dates are stored as `0`; exclude them when only an upper bound is requested.
+    clauses.push('birth_year >= 1800')
+  }
   if (params.birthYearTo != null && Number.isInteger(params.birthYearTo))
     clauses.push(`birth_year <= ${params.birthYearTo}`)
 
@@ -652,6 +671,29 @@ function uniqueStrings(values: string[], limit: number): string[] {
   return out
 }
 
+function rankSuggestions(values: string[], q: string, limit: number): string[] {
+  const lower = q.trim().toLowerCase()
+  const prefix: string[] = []
+  const contains: string[] = []
+  const seen = new Set<string>()
+
+  for (const raw of values) {
+    const v = String(raw ?? '').trim()
+    if (!v || seen.has(v))
+      continue
+    const lc = v.toLowerCase()
+    if (lower && !lc.includes(lower))
+      continue
+    seen.add(v)
+    if (!lower || lc.startsWith(lower))
+      prefix.push(v)
+    else
+      contains.push(v)
+  }
+
+  return [...prefix, ...contains].slice(0, limit)
+}
+
 async function suggestViaSearchHQ(
   columns: readonly string[],
   q: string,
@@ -664,7 +706,7 @@ async function suggestViaSearchHQ(
     headers: searchHqHeaders(conn, 'read'),
     body: JSON.stringify({
       q,
-      limit: Math.min(limit * 3, 50),
+      limit: Math.min(limit * 4, 60),
       offset: 0,
       typos: 1,
     }),
@@ -675,7 +717,6 @@ async function suggestViaSearchHQ(
     throw new Error(`SearchHQ suggest failed (${res.status})`)
 
   const result = await res.json() as { hits?: Array<{ document?: Record<string, unknown> }> }
-  const lower = q.toLowerCase()
   const values: string[] = []
 
   for (const hit of result.hits ?? []) {
@@ -687,10 +728,7 @@ async function suggestViaSearchHQ(
     }
   }
 
-  return uniqueStrings(
-    values.filter(v => !lower || v.toLowerCase().includes(lower)),
-    limit,
-  )
+  return rankSuggestions(values, q, limit)
 }
 
 function typesenseHttpConfig() {
@@ -789,7 +827,7 @@ export function suggestMembersViaDatabase(
       }
     }
 
-    return uniqueStrings(collected, limit)
+    return rankSuggestions(collected, trimmed, limit)
   })
 }
 

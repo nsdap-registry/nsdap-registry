@@ -4,11 +4,11 @@ import { isKnownSuggestField, parseBoundedInt, suggestMembers } from '../../Lib/
 
 export default new Action({
   name: 'SearchMemberSuggestionsAction',
-  description: 'Typeahead suggestions from Typesense with SQLite fallback',
+  description: 'Typeahead suggestions from SearchHQ with SQLite fallback',
   method: 'GET',
 
   async handle(request) {
-    const fieldKey = String(request.get('field') ?? '').trim()
+    const fieldKey = String(request.get('field') ?? 'q').trim() || 'q'
     const q = String(request.get('q') ?? '').trim()
     const limit = parseBoundedInt(request.get('limit'), 12, 1, 30)
 
