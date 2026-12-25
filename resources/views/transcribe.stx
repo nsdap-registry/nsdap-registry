@@ -10,6 +10,7 @@ const {
   TRANSCRIPTION_SESSION_COOKIE,
 } = require('~/app/Lib/nsdap-transcription')
 const { cropUrl, MIN_TRAINING_PAIRS } = require('~/app/Lib/nsdap-htr')
+const { getPageProvenanceRef } = require('~/app/Lib/nsdap-search')
 
 const __stx_skip_cache = true
 
@@ -89,14 +90,8 @@ try {
 
   progress = transcriptionProgress()
 
-  if (sample?.nara_page_id) {
-    const page = toAttrs(await NaraPage.find(sample.nara_page_id))
-    const asset = page ? toAttrs(await NaraAsset.find(page.nara_asset_id)) : null
-    const roll = asset ? toAttrs(await NaraRoll.find(asset.nara_roll_id)) : null
-
-    if (roll && page)
-      sourceRef = `A3340-${roll.collection}-${roll.roll_label} · p${page.page_number}`
-  }
+  if (sample?.nara_page_id)
+    sourceRef = getPageProvenanceRef(Number(sample.nara_page_id))
 }
 catch (error) {
   console.error('[transcribe] could not load a sample:', error)

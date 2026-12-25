@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
 import { Database } from 'bun:sqlite'
+import { getReadDatabase } from './nsdap-search'
 
 export const TRANSCRIPTION_LEASE_MINUTES = 45
 export const TRANSCRIPTION_DEFER_MINUTES = 15
@@ -335,8 +336,9 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
 
 export function transcriptionProgress(options: DatabaseOptions = {}): TranscriptionProgress {
   const nowIso = (options.now ?? new Date()).toISOString()
+  const database = options.database ?? getReadDatabase()
 
-  const row = useDatabase(options.database, database => database.query<Record<string, number>, [string]>(`
+  const row = database.query<Record<string, number>, [string]>(`
     SELECT
       COUNT(*) AS total,
       SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
@@ -349,7 +351,7 @@ export function transcriptionProgress(options: DatabaseOptions = {}): Transcript
       SUM(CASE WHEN status = 'illegible' THEN 1 ELSE 0 END) AS illegible,
       SUM(CASE WHEN status = 'bad_crop' THEN 1 ELSE 0 END) AS bad_crops
     FROM htr_samples
-  `).get(nowIso) ?? {})
+  `).get(nowIso) ?? {}
 
   return {
     total: Number(row.total ?? 0),

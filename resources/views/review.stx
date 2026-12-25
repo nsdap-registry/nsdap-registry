@@ -4,6 +4,7 @@ const {
   TRANSCRIPTION_SESSION_COOKIE,
 } = require('~/app/Lib/nsdap-transcription')
 const { cropUrl } = require('~/app/Lib/nsdap-htr')
+const { getPageProvenanceRef, getReadDatabase } = require('~/app/Lib/nsdap-search')
 
 const __stx_skip_cache = true
 
@@ -35,6 +36,9 @@ const startLabel = t('registry.transcribe.start.submit')
 const localePrefix = locale === 'en' ? '/en' : ''
 const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
 const index = Math.max(0, Number(search.get('i') ?? '0') || 0)
+const allowedFilters = new Set(['pending', 'done', 'illegible', 'bad_crop'])
+const rawFilter = String(search.get('status') ?? '').trim()
+const activeFilter = allowedFilters.has(rawFilter) ? rawFilter : ''
 const noticeReason = search.get('notice') ?? ''
 const notice = noticeReason === 'unauthorized'
   ? t('registry.transcribe.notice.unauthorized')
@@ -52,22 +56,36 @@ let sample = null
 let total = 0
 let clampedIndex = 0
 let sourceRef = ''
+let filterTabs = []
 
 if (authenticated) {
   try {
-    total = await HtrSample.count()
-    clampedIndex = total > 0 ? Math.min(index, total - 1) : 0
-    const rows = await HtrSample.orderBy('id', 'asc').limit(1).offset(clampedIndex).get()
-    sample = toAttrs(Array.isArray(rows) ? rows[0] : rows)
-
-    if (sample?.nara_page_id) {
-      const page = toAttrs(await NaraPage.find(sample.nara_page_id))
-      const asset = page ? toAttrs(await NaraAsset.find(page.nara_asset_id)) : null
-      const roll = asset ? toAttrs(await NaraRoll.find(asset.nara_roll_id)) : null
-
-      if (roll && page)
-        sourceRef = `A3340-${roll.collection}-${roll.roll_label} · p${page.page_number}`
+    const database = getReadDatabase()
+    const countRows = database.query('SELECT status, COUNT(*) AS total FROM htr_samples GROUP BY status').all()
+    const countsByStatus = {}
+    let allCount = 0
+    for (const row of countRows) {
+      const c = Number(row.total ?? 0)
+      countsByStatus[String(row.status ?? '')] = c
+      allCount += c
     }
+
+    filterTabs = [
+      { key: '', label: t('registry.review.filter_all'), count: allCount, href: `${localePrefix}/review`, active: activeFilter === '' },
+      { key: 'pending', label: t('registry.review.filter_pending'), count: countsByStatus.pending ?? 0, href: `${localePrefix}/review?status=pending`, active: activeFilter === 'pending' },
+      { key: 'done', label: t('registry.review.filter_done'), count: countsByStatus.done ?? 0, href: `${localePrefix}/review?status=done`, active: activeFilter === 'done' },
+      { key: 'illegible', label: t('registry.review.filter_illegible'), count: countsByStatus.illegible ?? 0, href: `${localePrefix}/review?status=illegible`, active: activeFilter === 'illegible' },
+      { key: 'bad_crop', label: t('registry.review.filter_bad_crop'), count: countsByStatus.bad_crop ?? 0, href: `${localePrefix}/review?status=bad_crop`, active: activeFilter === 'bad_crop' },
+    ]
+
+    total = activeFilter ? (countsByStatus[activeFilter] ?? 0) : allCount
+    clampedIndex = total > 0 ? Math.min(index, total - 1) : 0
+    sample = activeFilter
+      ? database.query('SELECT * FROM htr_samples WHERE status = ? ORDER BY id ASC LIMIT 1 OFFSET ?').get(activeFilter, clampedIndex) ?? null
+      : database.query('SELECT * FROM htr_samples ORDER BY id ASC LIMIT 1 OFFSET ?').get(clampedIndex) ?? null
+
+    if (sample?.nara_page_id)
+      sourceRef = getPageProvenanceRef(Number(sample.nara_page_id), database)
   }
   catch (error) {
     console.error('[review] could not load a reading:', error)
@@ -87,8 +105,9 @@ const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() 
 const positionText = `${total > 0 ? clampedIndex + 1 : 0} / ${total}`
 const noteLabel = t('registry.notes.title')
 const noteHref = `${localePrefix}/notes?about=${encodeURIComponent(String(sample?.crop_key ?? ''))}`
-const prevHref = `${localePrefix}/review?i=${Math.max(0, clampedIndex - 1)}`
-const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedIndex + 1 : clampedIndex}`
+const statusParam = activeFilter ? `&status=${encodeURIComponent(activeFilter)}` : ''
+const prevHref = `${localePrefix}/review?i=${Math.max(0, clampedIndex - 1)}${statusParam}`
+const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedIndex + 1 : clampedIndex}${statusParam}`
 </script>
 
 @extends('layouts/registry')
@@ -114,6 +133,21 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
       <div class="mt-6 p-4 leading-relaxed text-amber-950 text-sm bg-amber-50 border border-amber-900/25 rounded-md" role="status">
         {{ notice }}
       </div>
+    @endif
+
+    @if (authenticated && filterTabs.length > 0)
+      <nav class="flex flex-wrap gap-2 mt-6" aria-label="{{ statusLabel }}">
+        @foreach(filterTabs as tab)
+          <a
+            href="{{ tab.href }}"
+            data-no-router
+            class="{{ tab.active ? 'inline-flex gap-1.5 items-center px-3 py-1.5 font-bold text-xs text-stone-50 bg-red-900 border border-red-900 rounded-md' : 'inline-flex gap-1.5 items-center px-3 py-1.5 font-semibold text-xs text-stone-700 hover:text-red-900 bg-[#fffdf8] border border-stone-900/15 rounded-md transition' }}"
+          >
+            <span>{{ tab.label }}</span>
+            <span class="font-mono text-[0.68rem] opacity-75">{{ tab.count }}</span>
+          </a>
+        @endforeach
+      </nav>
     @endif
 
     @if (!authenticated)
@@ -192,6 +226,7 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
         <form class="grid gap-2 mt-5" method="post" action="/review/save">
           <input type="hidden" name="save" value="{{ sampleId }}">
           <input type="hidden" name="i" value="{{ clampedIndex }}">
+          <input type="hidden" name="filter_status" value="{{ activeFilter }}">
           <input type="hidden" name="locale" value="{{ locale }}">
           <label class="font-semibold text-sm text-stone-900" for="text">{{ yoursLabel }}</label>
           <input
