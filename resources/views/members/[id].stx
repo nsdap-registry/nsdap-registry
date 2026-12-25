@@ -1,24 +1,71 @@
 <script server>
+const { getReadDatabase } = require('~/app/Lib/nsdap-search')
+
+// Dynamic member detail (dispute banner + query param) must not serve stale cached HTML.
+const __stx_skip_cache = true
+
 // `t` injected per request by stx-serve (locale-prefixed routes)
 const rawId = Number(params.id)
 const validId = Number.isInteger(rawId) && rawId > 0 ? rawId : null
 let member = null
+let provenance = null
+let openDisputeCount = 0
 
 if (validId !== null) {
   try {
-    member = toAttrs(await NsdapMember.find(validId))
+    const database = getReadDatabase()
+    member = database.query('SELECT * FROM nsdap_members WHERE id = ? LIMIT 1').get(validId) ?? null
+    if (member) {
+      if (member.nara_page_id) {
+        const joined = database.query(`
+          SELECT
+            p.page_number AS page_number,
+            p.ocr_driver AS ocr_driver,
+            p.ocr_confidence AS ocr_confidence,
+            a.sha256 AS sha256,
+            r.collection AS collection,
+            r.roll_label AS roll_label,
+            r.na_id AS na_id,
+            r.pdf_url AS pdf_url
+          FROM nara_pages p
+          JOIN nara_assets a ON a.id = p.nara_asset_id
+          JOIN nara_rolls r ON r.id = a.nara_roll_id
+          WHERE p.id = ?
+          LIMIT 1
+        `).get(Number(member.nara_page_id))
+
+        if (joined) {
+          provenance = {
+            page: joined.page_number,
+            driver: joined.ocr_driver,
+            confidence: member.extraction_confidence ?? joined.ocr_confidence,
+            sha256: joined.sha256,
+            rollLabel: `A3340-${joined.collection}-${joined.roll_label}`,
+            catalogUrl: `https://catalog.archives.gov/id/${joined.na_id}`,
+            pdfUrl: joined.pdf_url,
+          }
+        }
+      }
+
+      const disputeRow = database.query(`SELECT COUNT(*) AS total FROM nsdap_disputes WHERE nsdap_member_id = ? AND status = 'open'`).get(validId)
+      openDisputeCount = Number(disputeRow?.total ?? 0)
+    }
   }
   catch {
     member = null
+    provenance = null
   }
 }
+
+if (!member && typeof notFound === 'function')
+  notFound()
 
 const localePrefix = locale === 'en' ? '/en' : ''
 const searchHref = `${localePrefix}/search`
 const disputeHref = member ? `${localePrefix}/disputes/new?member=${encodeURIComponent(String(member.uuid ?? ''))}` : searchHref
 const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
 const disputeJustRecorded = search.get('dispute') === 'recorded'
-const isDisputed = member?.review_status === 'disputed'
+const isDisputed = member?.review_status === 'disputed' || openDisputeCount > 0
 
 const notFoundTitle = t('registry.member.not_found')
 const memberKicker = t('registry.member.kicker')
@@ -40,31 +87,6 @@ const displayName = member
   : notFoundTitle
 const pageTitle = displayName
 const pageDescription = memberKicker
-
-let provenance = null
-
-if (member?.nara_page_id) {
-  try {
-    const page = toAttrs(await NaraPage.find(member.nara_page_id))
-    const asset = page ? toAttrs(await NaraAsset.find(page.nara_asset_id)) : null
-    const roll = asset ? toAttrs(await NaraRoll.find(asset.nara_roll_id)) : null
-
-    if (page && asset && roll) {
-      provenance = {
-        page: page.page_number,
-        driver: page.ocr_driver,
-        confidence: member.extraction_confidence ?? page.ocr_confidence,
-        sha256: asset.sha256,
-        rollLabel: `A3340-${roll.collection}-${roll.roll_label}`,
-        catalogUrl: `https://catalog.archives.gov/id/${roll.na_id}`,
-        pdfUrl: roll.pdf_url,
-      }
-    }
-  }
-  catch {
-    provenance = null
-  }
-}
 
 const provTitle = t('registry.member.provenance.title')
 const provLead = t('registry.member.provenance.lead')

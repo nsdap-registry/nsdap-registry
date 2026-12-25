@@ -1,6 +1,7 @@
+import type { LintConfig } from '@stacksjs/types'
 import type { PickierOptions } from 'pickier'
 
-const config: PickierOptions = {
+const config: PickierOptions & LintConfig = {
   format: {
     extensions: ['ts', 'js', 'stx', 'json', 'yaml', 'md'],
     indent: 2,
@@ -88,6 +89,10 @@ const config: PickierOptions = {
     // Generated scaffolds copied into pantry — out of project control
     '**/pantry/**',
   ],
+
+  stx: {
+    doctypeExempt: ['resources/views/layouts/'],
+  },
 }
 
 export default config

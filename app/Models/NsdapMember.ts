@@ -16,6 +16,7 @@ export default defineModel({
   table: 'nsdap_members',
   primaryKey: 'id',
   autoIncrement: true,
+  ownership: false,
 
   indexes: [
     { name: 'nsdap_members_membership_number_unique', columns: ['membership_number'], unique: true },
@@ -32,7 +33,6 @@ export default defineModel({
     useApi: {
       uri: 'nsdap-members',
       routes: ['index', 'show'],
-      ownership: false,
     },
     useSearch: {
       displayable: [

@@ -1,7 +1,5 @@
 <script server>
-const { isAbsolute } = require('node:path')
-const { projectPath } = require('@stacksjs/path')
-const { Database } = require('bun:sqlite')
+const { getReadDatabase } = require('~/app/Lib/nsdap-search')
 
 // `t` injected per request by stx-serve (locale-prefixed routes)
 const pageTitle = t('registry.home.meta.title')
@@ -54,30 +52,23 @@ let rollsIndexed = 0
 let membersTotal = 0
 
 try {
-  const configured = process.env.DB_DATABASE_PATH || 'database/stacks.sqlite'
-  const dbPath = isAbsolute(configured) ? configured : projectPath(configured)
-  const database = new Database(dbPath, { readonly: true, create: false })
-  try {
-    const row = database.query(`
-      SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN collection = 'MFKL' THEN 1 ELSE 0 END) AS zk,
-        SUM(CASE WHEN collection = 'MFOK' THEN 1 ELSE 0 END) AS ok,
-        COALESCE(SUM(object_count), 0) AS scans,
-        SUM(CASE WHEN harvest_status = 'stored' THEN 1 ELSE 0 END) AS stored
-      FROM nara_rolls
-    `).get()
-    const memberRow = database.query('SELECT COUNT(*) AS total FROM nsdap_members').get()
-    rollsTotal = Number(row?.total ?? 0)
-    rollsZk = Number(row?.zk ?? 0)
-    rollsOk = Number(row?.ok ?? 0)
-    scansTotal = Number(row?.scans ?? 0)
-    rollsIndexed = Number(row?.stored ?? 0)
-    membersTotal = Number(memberRow?.total ?? 0)
-  }
-  finally {
-    database.close()
-  }
+  const database = getReadDatabase()
+  const row = database.query(`
+    SELECT
+      COUNT(*) AS total,
+      SUM(CASE WHEN collection = 'MFKL' THEN 1 ELSE 0 END) AS zk,
+      SUM(CASE WHEN collection = 'MFOK' THEN 1 ELSE 0 END) AS ok,
+      COALESCE(SUM(object_count), 0) AS scans,
+      SUM(CASE WHEN harvest_status = 'stored' THEN 1 ELSE 0 END) AS stored
+    FROM nara_rolls
+  `).get()
+  const memberRow = database.query('SELECT COUNT(*) AS total FROM nsdap_members').get()
+  rollsTotal = Number(row?.total ?? 0)
+  rollsZk = Number(row?.zk ?? 0)
+  rollsOk = Number(row?.ok ?? 0)
+  scansTotal = Number(row?.scans ?? 0)
+  rollsIndexed = Number(row?.stored ?? 0)
+  membersTotal = Number(memberRow?.total ?? 0)
 }
 catch {
   // A page that cannot reach the database still renders; it shows zero counts

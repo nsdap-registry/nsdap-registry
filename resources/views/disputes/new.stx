@@ -1,4 +1,9 @@
 <script server>
+const { getReadDatabase } = require('~/app/Lib/nsdap-search')
+
+// Query-driven SSR (?member=<uuid>) must not reuse cached HTML for another record.
+const __stx_skip_cache = true
+
 // `t` injected per request by stx-serve (locale-prefixed routes)
 const search = new URLSearchParams(globalThis.__stxServeSearch ?? '')
 const uuid = String(query?.member ?? search.get('member') ?? '').trim()
@@ -6,7 +11,7 @@ let member = null
 
 if (uuid) {
   try {
-    member = toAttrs(await NsdapMember.where('uuid', uuid).first())
+    member = getReadDatabase().query('SELECT * FROM nsdap_members WHERE uuid = ? LIMIT 1').get(uuid) ?? null
   }
   catch {
     member = null

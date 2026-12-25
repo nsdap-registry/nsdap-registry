@@ -18,7 +18,6 @@ const deHref = `${normalizedPath}${searchSuffix}`
 const enHref = `${normalizedPath === '/' ? '/en' : `/en${normalizedPath}`}${searchSuffix}`
 </script>
 
-@nolayout
 <!DOCTYPE html>
 <html lang="{{ locale }}" class="scroll-smooth">
   <head>
