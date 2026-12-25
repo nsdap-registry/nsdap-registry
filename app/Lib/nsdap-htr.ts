@@ -518,14 +518,38 @@ export async function readBatchWithRollContext(
     : null
 
   try {
-    const secondPass = await readBatchWithZigOcr(items, {
-      model: options.model,
-      preprocess: options.preprocess,
-      quantizeInt8: options.quantizeInt8,
-      beamWidth: options.beamWidth ?? 5,
-      lexicon,
-      tta: true,
-    })
+    // Only re-run Pass 2 (lexicon beam search + TTA) on crops that did not already
+    // produce a high-confidence exact (rollSurname, commonGermanGivenName) pair in Pass 1!
+    const needPass2Indices: number[] = []
+    const needPass2Items: HtrBatchItem[] = []
+    for (let i = 0; i < items.length; i++) {
+      const r = firstPass[i]!
+      const toks = r.text.trim().split(/\s+/).filter(Boolean)
+      const alreadyExact = r.ok
+        && r.confidence >= 92
+        && (!items[i]!.field || items[i]!.field === 'name')
+        && toks.length === 2
+        && rollSurnameSet.has(toks[0]!)
+        && COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)
+      if (!alreadyExact) {
+        needPass2Indices.push(i)
+        needPass2Items.push(items[i]!)
+      }
+    }
+
+    const secondPass: HtrBatchResult[] = firstPass.map(r => ({ ...r }))
+    if (needPass2Items.length > 0) {
+      const refined = await readBatchWithZigOcr(needPass2Items, {
+        model: options.model,
+        preprocess: options.preprocess,
+        quantizeInt8: options.quantizeInt8,
+        beamWidth: options.beamWidth ?? 5,
+        lexicon,
+        tta: true,
+      })
+      for (let k = 0; k < needPass2Indices.length; k++)
+        secondPass[needPass2Indices[k]!] = refined[k]!
+    }
 
     // Position-aware & NARA alphabetical roll-order monotonicity resolution for `Name` fields:
     // NSDAP Zentralkartei microfilm rolls are filmed strictly in alphabetical `(Surname, GivenName)`

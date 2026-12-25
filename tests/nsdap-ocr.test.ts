@@ -7,17 +7,24 @@ import {
   availableLanguages,
   clearResidentOcrModels,
   decide,
+  extractBatchWithOcrBytes,
   frakturLanguage,
   ocrLanguages,
   parseTesseractTsv,
   parseTesseractWords,
+  recognizeBatchPageWordsBytes,
   recognizePageWordsBytes,
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
-import { preprocessCropImage, readPngDimensions } from '../app/Lib/nsdap-htr-preprocess'
+import {
+  preprocessCropBytes,
+  preprocessCropImage,
+  readPngDimensions,
+  readPngDimensionsFromBytes,
+} from '../app/Lib/nsdap-htr-preprocess'
 
 describe('zig-ocr integration in nsdap-ocr', () => {
   test('discovers German and Fraktur models from NSDAP_OCR_MODEL_DIR without Tesseract', async () => {
@@ -97,15 +104,54 @@ describe('zig-ocr integration in nsdap-ocr', () => {
       expect(dims!.height).toBeLessThanOrEqual(120)
       expect(dims!.width).toBeGreaterThan(200)
 
-      // Exercise v0.2.0 native segmentation on both file path and in-memory bytes
+      // Exercise native segmentation + zero-disk in-memory strip preprocessing (v0.6.0)
       const segFromFile = segmentFile(dst, { mode: 'line' })
       const segFromBytes = segmentBytes(new Uint8Array(readFileSync(dst)), { mode: 'line' })
       expect(segFromFile.width).toBe(dims!.width)
       expect(segFromFile.height).toBe(dims!.height)
       expect(segFromFile.lines).toEqual(segFromBytes.lines)
+
+      const rawBytes = new Uint8Array(readFileSync(sample))
+      const inMemPrep = preprocessCropBytes(rawBytes, { targetHeight: 120 })
+      expect(inMemPrep.ok).toBe(true)
+      expect(inMemPrep.png).toBeInstanceOf(Uint8Array)
+      const inMemDims = readPngDimensionsFromBytes(inMemPrep.png!)
+      expect(inMemDims).toEqual(dims)
     }
     finally {
       rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
+  test('recognizes multiple in-memory PNG crops in parallel via recognizeBatchPageWordsBytes & extractBatchWithOcrBytes', async () => {
+    const modelPath = join(import.meta.dir, '..', 'storage', 'ocr', 'models', 'deu.safetensors')
+    const cropsDir = join(import.meta.dir, '..', 'public', 'htr', 'crops')
+    if (!existsSync(modelPath) || !existsSync(cropsDir))
+      return
+
+    const samples = ['1-p1028-name.png', '1-p1054-name.png', '1-p1158-name.png']
+      .map(f => join(cropsDir, f))
+      .filter(p => existsSync(p))
+    if (samples.length < 2)
+      return
+
+    const cleanedPngs = samples
+      .map(p => preprocessCropBytes(new Uint8Array(readFileSync(p)), { targetHeight: 120 }).png)
+      .filter((b): b is Uint8Array => Boolean(b))
+
+    const wordBatch = await recognizeBatchPageWordsBytes(cleanedPngs, 'deu', '7')
+    expect(wordBatch).toHaveLength(cleanedPngs.length)
+    for (const item of wordBatch) {
+      expect(item.error).toBe('')
+      expect(item.words.length).toBeGreaterThanOrEqual(1)
+      expect(item.confidence).toBeGreaterThanOrEqual(70)
+    }
+
+    const extractBatch = await extractBatchWithOcrBytes(cleanedPngs, 'deu')
+    expect(extractBatch).toHaveLength(cleanedPngs.length)
+    for (const item of extractBatch) {
+      expect(item?.driver).toBe('zig-ocr')
+      expect((item?.text ?? '').length).toBeGreaterThan(3)
     }
   })
 
