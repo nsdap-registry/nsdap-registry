@@ -5,12 +5,14 @@ import {
   clearSearchCache,
   escapeSqlLike,
   extractYearInt,
+  formatMembersCsv,
   NSDAP_SEARCHHQ_SCHEMA,
   parseBoundedInt,
   parseOptionalPositiveInt,
   resolveSortKey,
   searchEngineHealth,
   searchMembers,
+  splitHighlightTokens,
   suggestMembers,
   syncMembersToSearchHQ,
   toSearchDocument,
@@ -282,5 +284,40 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(fallback.meta.source).toBe('database')
     expect(fallback.meta.total).toBe(1)
     expect(fallback.meta.warning).toContain('database results')
+  })
+
+  test('splits highlight tokens safely and formats RFC-4180 CSV with formula neutralization', () => {
+    expect(splitHighlightTokens('Preßburg', ['preß'])).toEqual([
+      { text: 'Preß', match: true },
+      { text: 'burg', match: false },
+    ])
+    expect(splitHighlightTokens('Kalander, Rudolf', ['rud', 'kal'])).toEqual([
+      { text: 'Kal', match: true },
+      { text: 'ander, ', match: false },
+      { text: 'Rud', match: true },
+      { text: 'olf', match: false },
+    ])
+    // Single-character terms do not produce noisy highlights.
+    expect(splitHighlightTokens('Berlin', ['b'])).toEqual([{ text: 'Berlin', match: false }])
+
+    const csv = formatMembersCsv([
+      {
+        membership_number: 6310369,
+        surname: 'Kalander',
+        given_name: 'Rudolf',
+        birth_date: '1889-04-07',
+        birth_place: 'Preßburg, "Nord"',
+        profession: '=CMD()',
+        remarks: '+123',
+        review_status: 'unreviewed',
+        extraction_confidence: 92,
+        nara_source: 'NARA RG 242',
+      },
+    ])
+    // UTF-8 BOM + escaped quotes + spreadsheet formula neutralization.
+    expect(csv.startsWith('\uFEFFmembership_number,surname,')).toBe(true)
+    expect(csv).toContain('"Preßburg, ""Nord"""')
+    expect(csv).toContain("'=CMD()")
+    expect(csv).toContain("'+123")
   })
 })

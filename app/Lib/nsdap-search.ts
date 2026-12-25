@@ -11,8 +11,14 @@ const DEFAULT_SEARCHHQ_POOL_URL = 'https://pool.searchhq.org'
 const SEARCHHQ_FACET_COLUMNS = ['birth_place', 'local_group', 'profession'] as const
 const SEARCHHQ_FIELD_WEIGHTS = [4.0, 3.0, 2.0, 2.0, 1.5, 1.0, 0.5, 3.5] as const
 const SEARCH_CACHE_TTL_MS = 15_000
+const SEARCH_CACHE_STALE_MS = 120_000
 const SEARCH_CACHE_MAX_ENTRIES = 256
 const MAX_FACET_VALUES = 8
+
+export interface HighlightSegment {
+  text: string
+  match: boolean
+}
 
 export interface SearchFacetBucket {
   value: string
@@ -136,25 +142,28 @@ export const NSDAP_SEARCHHQ_SCHEMA = {
 
 interface CacheEntry<T> {
   value: T
-  expiresAt: number
+  freshUntil: number
+  staleUntil: number
 }
 
 const searchResponseCache = new Map<string, CacheEntry<MemberSearchResult>>()
 const suggestResponseCache = new Map<string, CacheEntry<string[]>>()
+const inFlightRefreshes = new Set<string>()
 const readDatabases = new Map<string, SqliteDatabase>()
 
-function getCached<T>(store: Map<string, CacheEntry<T>>, key: string): T | null {
+function getCached<T>(store: Map<string, CacheEntry<T>>, key: string): { value: T, stale: boolean } | null {
   const entry = store.get(key)
   if (!entry)
     return null
-  if (Date.now() > entry.expiresAt) {
+  const now = Date.now()
+  if (now > entry.staleUntil) {
     store.delete(key)
     return null
   }
   // Refresh LRU order on hit.
   store.delete(key)
   store.set(key, entry)
-  return entry.value
+  return { value: entry.value, stale: now > entry.freshUntil }
 }
 
 function setCached<T>(store: Map<string, CacheEntry<T>>, key: string, value: T): void {
@@ -165,12 +174,113 @@ function setCached<T>(store: Map<string, CacheEntry<T>>, key: string, value: T):
     if (oldest !== undefined)
       store.delete(oldest)
   }
-  store.set(key, { value, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS })
+  const now = Date.now()
+  store.set(key, {
+    value,
+    freshUntil: now + SEARCH_CACHE_TTL_MS,
+    staleUntil: now + SEARCH_CACHE_STALE_MS,
+  })
 }
 
 export function clearSearchCache(): void {
   searchResponseCache.clear()
   suggestResponseCache.clear()
+  inFlightRefreshes.clear()
+}
+
+/**
+ * Split text into safe, plain-text highlight segments for any active query
+ * terms (length >= 2) without generating raw HTML.
+ */
+export function splitHighlightTokens(text: string, rawTerms: ReadonlyArray<string>): HighlightSegment[] {
+  const source = String(text ?? '')
+  if (!source)
+    return []
+
+  const terms = [...new Set(
+    rawTerms
+      .flatMap(raw => String(raw ?? '').trim().split(/\s+/))
+      .map(term => term.trim())
+      .filter(term => term.length >= 2),
+  )].sort((a, b) => b.length - a.length)
+
+  if (terms.length === 0)
+    return [{ text: source, match: false }]
+
+  const escaped = terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const matcher = new RegExp(`(${escaped.join('|')})`, 'gi')
+  const segments: HighlightSegment[] = []
+  let cursor = 0
+
+  for (const hit of source.matchAll(matcher)) {
+    const index = hit.index ?? 0
+    if (index > cursor)
+      segments.push({ text: source.slice(cursor, index), match: false })
+    segments.push({ text: hit[0], match: true })
+    cursor = index + hit[0].length
+  }
+
+  if (cursor < source.length)
+    segments.push({ text: source.slice(cursor), match: false })
+
+  return segments.length > 0 ? segments : [{ text: source, match: false }]
+}
+
+const CSV_EXPORT_COLUMNS = [
+  'membership_number',
+  'surname',
+  'given_name',
+  'birth_date',
+  'birth_place',
+  'profession',
+  'residence',
+  'local_group',
+  'admission_date',
+  'application_date',
+  'remarks',
+  'review_status',
+  'extraction_confidence',
+  'nara_source',
+] as const
+
+function escapeCsvCell(raw: unknown): string {
+  let str = raw == null ? '' : String(raw)
+  // Neutralize spreadsheet formula injection when opened in Excel / Sheets.
+  if (/^[=+\-@\t\r]/.test(str))
+    str = `'${str}`
+  if (/[",\r\n]/.test(str))
+    return `"${str.replace(/"/g, '""')}"`
+  return str
+}
+
+/** Serialize member rows as UTF-8 BOM RFC-4180 CSV safe for Excel and archival tools. */
+export function formatMembersCsv(rows: ReadonlyArray<Record<string, unknown>>): string {
+  const header = CSV_EXPORT_COLUMNS.join(',')
+  const lines = rows.map(row => CSV_EXPORT_COLUMNS.map(col => escapeCsvCell(row[col])).join(','))
+  return `\uFEFF${[header, ...lines].join('\r\n')}\r\n`
+}
+
+/** Single-JOIN lookup of `A3340-<collection>-<roll> · p<n>` for a page ID. */
+export function getPageProvenanceRef(pageId: number, providedDb?: SqliteDatabase): string {
+  if (!Number.isInteger(pageId) || pageId <= 0)
+    return ''
+  try {
+    const db = providedDb ?? getReadDatabase()
+    const row = db.query<{ collection: string, roll_label: string, page_number: number }, [number]>(`
+      SELECT r.collection AS collection, r.roll_label AS roll_label, p.page_number AS page_number
+      FROM nara_pages p
+      JOIN nara_assets a ON a.id = p.nara_asset_id
+      JOIN nara_rolls r ON r.id = a.nara_roll_id
+      WHERE p.id = ?
+      LIMIT 1
+    `).get(pageId)
+    if (!row)
+      return ''
+    return `A3340-${row.collection}-${row.roll_label} · p${row.page_number}`
+  }
+  catch {
+    return ''
+  }
 }
 
 export function isKnownSuggestField(field: string): boolean {
@@ -417,13 +527,64 @@ export async function searchMembersViaSearchHQ(
   const bodyJson = JSON.stringify(bodyObj)
   const cacheKey = `${conn.baseUrl}|${conn.namespace ?? ''}|${bodyJson}`
 
+  const fetchFromSearchHq = async (): Promise<MemberSearchResult> => {
+    const reqStarted = performance.now()
+    const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
+      method: 'POST',
+      headers: searchHqHeaders(conn, 'read'),
+      body: bodyJson,
+      signal: AbortSignal.timeout(5000),
+    })
+
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {})
+      throw new Error(`SearchHQ search failed (${res.status})`)
+    }
+
+    const payload = await res.json() as {
+      found?: number
+      hits?: Array<{ document?: Record<string, unknown> }>
+      facets?: Array<{ column?: string, values?: Array<{ value?: unknown, count?: unknown }> }>
+    }
+
+    const hits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
+    const total = Number(payload.found ?? hits.length)
+    const facets = includeFacets ? normalizeSearchHqFacets(payload.facets) : undefined
+
+    const fresh: MemberSearchResult = {
+      data: hits,
+      ...(facets ? { facets } : {}),
+      meta: {
+        total,
+        limit,
+        offset,
+        page,
+        sort: sortKey,
+        source: 'searchhq',
+        took_ms: Number((performance.now() - reqStarted).toFixed(1)),
+        cached: false,
+      },
+    }
+
+    if (canUseCache)
+      setCached(searchResponseCache, cacheKey, fresh)
+
+    return fresh
+  }
+
   if (canUseCache) {
     const cached = getCached(searchResponseCache, cacheKey)
     if (cached) {
+      if (cached.stale && !inFlightRefreshes.has(cacheKey)) {
+        inFlightRefreshes.add(cacheKey)
+        void fetchFromSearchHq()
+          .catch(() => {})
+          .finally(() => inFlightRefreshes.delete(cacheKey))
+      }
       return {
-        ...cached,
+        ...cached.value,
         meta: {
-          ...cached.meta,
+          ...cached.value.meta,
           took_ms: Number((performance.now() - started).toFixed(1)),
           cached: true,
         },
@@ -431,47 +592,7 @@ export async function searchMembersViaSearchHQ(
     }
   }
 
-  const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
-    method: 'POST',
-    headers: searchHqHeaders(conn, 'read'),
-    body: bodyJson,
-    signal: AbortSignal.timeout(5000),
-  })
-
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {})
-    throw new Error(`SearchHQ search failed (${res.status})`)
-  }
-
-  const payload = await res.json() as {
-    found?: number
-    hits?: Array<{ document?: Record<string, unknown> }>
-    facets?: Array<{ column?: string, values?: Array<{ value?: unknown, count?: unknown }> }>
-  }
-
-  const hits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
-  const total = Number(payload.found ?? hits.length)
-  const facets = includeFacets ? normalizeSearchHqFacets(payload.facets) : undefined
-
-  const result: MemberSearchResult = {
-    data: hits,
-    ...(facets ? { facets } : {}),
-    meta: {
-      total,
-      limit,
-      offset,
-      page,
-      sort: sortKey,
-      source: 'searchhq',
-      took_ms: Number((performance.now() - started).toFixed(1)),
-      cached: false,
-    },
-  }
-
-  if (canUseCache)
-    setCached(searchResponseCache, cacheKey, result)
-
-  return result
+  return fetchFromSearchHq()
 }
 
 export async function ensureNsdapSearchCollection(
@@ -964,47 +1085,59 @@ async function suggestViaSearchHQ(
   const canUseCache = useCache ?? (fetchImpl === fetch)
   const cacheKey = `${conn.baseUrl}|${conn.namespace ?? ''}|${searchFields.join(',')}|${q.toLowerCase()}|${limit}`
 
+  const fetchSuggestions = async (): Promise<string[]> => {
+    const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
+      method: 'POST',
+      headers: searchHqHeaders(conn, 'read'),
+      body: JSON.stringify({
+        q,
+        fields: searchFields.join(','),
+        prefix: true,
+        limit: Math.min(limit * 4, 60),
+        offset: 0,
+        typos: columns.includes('membership_number') ? 0 : 1,
+      }),
+      signal: AbortSignal.timeout(3000),
+    })
+
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {})
+      throw new Error(`SearchHQ suggest failed (${res.status})`)
+    }
+
+    const result = await res.json() as { hits?: Array<{ document?: Record<string, unknown> }> }
+    const values: string[] = []
+
+    for (const hit of result.hits ?? []) {
+      const doc = hit.document ?? {}
+      for (const column of columns) {
+        const value = doc[column]
+        if (value != null)
+          values.push(String(value))
+      }
+    }
+
+    const ranked = rankSuggestions(values, q, limit)
+    if (canUseCache)
+      setCached(suggestResponseCache, cacheKey, ranked)
+    return ranked
+  }
+
   if (canUseCache) {
     const cached = getCached(suggestResponseCache, cacheKey)
-    if (cached)
-      return cached
-  }
-
-  const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
-    method: 'POST',
-    headers: searchHqHeaders(conn, 'read'),
-    body: JSON.stringify({
-      q,
-      fields: searchFields.join(','),
-      prefix: true,
-      limit: Math.min(limit * 4, 60),
-      offset: 0,
-      typos: columns.includes('membership_number') ? 0 : 1,
-    }),
-    signal: AbortSignal.timeout(3000),
-  })
-
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {})
-    throw new Error(`SearchHQ suggest failed (${res.status})`)
-  }
-
-  const result = await res.json() as { hits?: Array<{ document?: Record<string, unknown> }> }
-  const values: string[] = []
-
-  for (const hit of result.hits ?? []) {
-    const doc = hit.document ?? {}
-    for (const column of columns) {
-      const value = doc[column]
-      if (value != null)
-        values.push(String(value))
+    if (cached) {
+      if (cached.stale && !inFlightRefreshes.has(`suggest:${cacheKey}`)) {
+        const refreshKey = `suggest:${cacheKey}`
+        inFlightRefreshes.add(refreshKey)
+        void fetchSuggestions()
+          .catch(() => {})
+          .finally(() => inFlightRefreshes.delete(refreshKey))
+      }
+      return cached.value
     }
   }
 
-  const ranked = rankSuggestions(values, q, limit)
-  if (canUseCache)
-    setCached(suggestResponseCache, cacheKey, ranked)
-  return ranked
+  return fetchSuggestions()
 }
 
 function typesenseHttpConfig() {
