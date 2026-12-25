@@ -7,6 +7,7 @@ import {
   completeClippedGermanGivenName,
   cropUrl,
   extractRollSurnamesFromPages,
+  isBlankMarriedFieldBleed,
   krakenModel,
   krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
@@ -166,5 +167,14 @@ describe('HTR training safeguards', () => {
     expect(completeClippedGermanGivenName('Friedri')).toBe('Friedrich')
     expect(completeClippedGermanGivenName('Walter')).toBeNull() // already complete
     expect(completeClippedGermanGivenName('Her')).toBeNull() // too short / ambiguous
+  })
+
+  test('detects blank geborene/verehelichte lower-row bleed (Geb.-Ort / cities / dates)', () => {
+    expect(isBlankMarriedFieldBleed('Geb.-Ort: Berlin', 'Berlin')).toBe(true)
+    expect(isBlankMarriedFieldBleed('Geb.-Ort: Frankfurt/M.', 'Frankfurt/M.')).toBe(true)
+    expect(isBlankMarriedFieldBleed('Geb.-Datum: 12.4.1901', '12.4.1901')).toBe(true)
+    expect(isBlankMarriedFieldBleed('Frankfurt/M.', 'Frankfurt/M.')).toBe(true)
+    expect(isBlankMarriedFieldBleed('Geborene: Rohfleisch', 'Rohfleisch')).toBe(false)
+    expect(isBlankMarriedFieldBleed('Verehelichte: Müller', 'Müller')).toBe(false)
   })
 })

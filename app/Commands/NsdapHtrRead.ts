@@ -202,6 +202,13 @@ export default function (cli: CLI) {
               continue
             }
 
+            if (res?.reason === 'blank_field_bleed') {
+              if (options.all && String(item.row.machine_guess ?? '').trim())
+                await item.row.update({ machine_guess: null })
+              empty++
+              continue
+            }
+
             const text = res?.text?.trim() ?? ''
             const alphaLen = text.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length
             if (!text || alphaLen < 3) {

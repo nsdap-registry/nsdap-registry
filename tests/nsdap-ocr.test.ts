@@ -219,9 +219,12 @@ describe('zig-ocr integration in nsdap-ocr', () => {
       ['1-p898-name.png', 'Zimmer Hans'], ['1-p924-name.png', 'Zimmer Hans'],
       ['1-p950-name.png', 'Zimmer Hedwig'], ['1-p976-name.png', 'Zimmer Heinrich'],
     ])
+    const fixtureFiles = allFiles.filter(f => groundTruth.has(f))
+    if (fixtureFiles.length < groundTruth.size)
+      return
 
     const batch = await readBatchWithRollContext(
-      allFiles.map(f => ({ id: f, path: join(cropsDir, f), field: 'name' })),
+      fixtureFiles.map(f => ({ id: f, path: join(cropsDir, f), field: 'name' })),
       { model: modelPath, beamWidth: 5 },
     )
 

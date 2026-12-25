@@ -37,6 +37,25 @@ export function ocrCliPath(): string | null {
   return ocrBinaryPath() ?? Bun.which('ocr') ?? null
 }
 
+/**
+ * Detect blank `geborene` / `verehelichte` crops on male cards where the crop
+ * window drops down into the next printed row (`Geb.-Ort: Berlin`, `Geb.-Dat:`,
+ * `Wohnung:`, `Ortsgr.:`, etc.) instead of containing a maiden/married surname.
+ */
+export function isBlankMarriedFieldBleed(rawText: string | undefined, cleanText?: string): boolean {
+  const raw = String(rawText ?? '').trim()
+  const text = String(cleanText ?? raw).trim()
+  if (!raw && !text)
+    return false
+  if (/^\s*(?:[GB]eb\s*[.,\-]*\s*(?:[O0D]rt|Dat|Zeit)|Geburts(?:ort|zeit|tag)|Ort\s*[:.]|Ortsgr|Wohn(?:ung|ort)|Beruf\s*[:.]|Aufn(?:ahme)?\s*[:.]|Mitgl|Nr\s*[:.])/i.test(raw))
+    return true
+  if (/^\d{1,2}[.,/\-]\d{1,2}[.,/\-]\d{2,4}\b/.test(text))
+    return true
+  if (/^[A-ZÄÖÜ][a-zäöüß]{2,}\/[A-ZÄÖÜ]/.test(text))
+    return true
+  return false
+}
+
 /** Compatibility alias for `ocrCliPath()` (replaces `ketos`). */
 export const ketosPath = ocrCliPath
 
@@ -611,17 +630,21 @@ export async function readBatchWithZigOcr(
           }
           continue
         }
-        const cleanText = cleanFlag ? cleanHtrNameReading(reading.text) : reading.text
+        const rawCleanText = cleanFlag ? cleanHtrNameReading(reading.text) : reading.text
+        const marriedBleed = (item.field === 'geborene' || item.field === 'verehelichte')
+          && isBlankMarriedFieldBleed(reading.rawText, rawCleanText)
+        const cleanText = marriedBleed ? '' : rawCleanText
         out[origIdx] = {
           id: item.id,
           path: item.path,
-          ok: true,
+          ok: !marriedBleed,
           text: cleanText,
           rawText: reading.rawText,
-          confidence: reading.confidence,
-          entropy: reading.entropy,
+          confidence: marriedBleed ? 0 : reading.confidence,
+          entropy: marriedBleed ? 1 : reading.entropy,
           model: modelName,
           ms: reading.ms,
+          reason: marriedBleed ? 'blank_field_bleed' : undefined,
         }
       }
     }
@@ -663,20 +686,24 @@ export async function readBatchWithZigOcr(
         continue
       }
 
-      const cleanText = (!options.rawText && (!item.field || item.field === 'name'))
+      const rawCleanText = (!options.rawText && (!item.field || item.field === 'name'))
         ? cleanHtrNameReading(reading.text)
         : reading.text
+      const marriedBleed = (item.field === 'geborene' || item.field === 'verehelichte')
+        && isBlankMarriedFieldBleed(reading.rawText, rawCleanText)
+      const cleanText = marriedBleed ? '' : rawCleanText
 
       results.push({
         id: item.id,
         path: item.path,
-        ok: true,
+        ok: !marriedBleed,
         text: cleanText,
         rawText: reading.rawText,
-        confidence: reading.confidence,
-        entropy: reading.entropy,
+        confidence: marriedBleed ? 0 : reading.confidence,
+        entropy: marriedBleed ? 1 : reading.entropy,
         model: modelName,
         ms,
+        reason: marriedBleed ? 'blank_field_bleed' : undefined,
       })
     }
     catch (err) {
@@ -718,6 +745,39 @@ export async function readBatchWithRollContext(
 ): Promise<HtrBatchResult[]> {
   if (items.length === 0)
     return []
+
+  // Partition `name` crops from non-name crops (`geborene`, `verehelichte`, `birth_place`,
+  // `profession`, `residence`): alphabetical roll surname ordering applies ONLY to primary
+  // card `name` lines, so non-name fields run in one clean batch pass with zero surname distortion!
+  const nameIndices: number[] = []
+  const nonNameIndices: number[] = []
+  for (let i = 0; i < items.length; i++) {
+    const f = items[i]!.field
+    if (!f || f === 'name')
+      nameIndices.push(i)
+    else
+      nonNameIndices.push(i)
+  }
+  if (nonNameIndices.length > 0) {
+    const merged: HtrBatchResult[] = Array.from({ length: items.length })
+    if (nameIndices.length > 0) {
+      const nameItems = nameIndices.map(i => items[i]!)
+      const nameRes = await readBatchWithRollContext(nameItems, options)
+      for (let k = 0; k < nameIndices.length; k++)
+        merged[nameIndices[k]!] = nameRes[k]!
+    }
+    const nonNameItems = nonNameIndices.map(i => items[i]!)
+    const nonNameRes = await readBatchWithZigOcr(nonNameItems, {
+      model: options.model,
+      models: options.models,
+      preprocess: options.preprocess,
+      quantizeInt8: options.quantizeInt8,
+      beamWidth: options.beamWidth ?? 5,
+    })
+    for (let k = 0; k < nonNameIndices.length; k++)
+      merged[nonNameIndices[k]!] = nonNameRes[k]!
+    return merged
+  }
 
   // Partition multi-roll batches by asset/roll prefix (`<assetId>-p<page>-`) so
   // each alphabetically sorted microfilm roll gets its own isolated surname lexicon
