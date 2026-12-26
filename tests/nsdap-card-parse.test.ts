@@ -355,6 +355,39 @@ describe('parseCard', () => {
     // Pure-OCR bare given name (`Julius`) without a surname is refused.
     expect(parseCard('Name: Julius\nGeb.-Ort: Bremen\nNr.: 9390794', 78, 'MFKL')).toBeNull()
   })
+
+  it('validates across both OCR passes, upgrades truncated membership numbers, and blocks blank-box form labels', () => {
+    // Interleaved MFKL card inside an MFOK roll: Pass 1 mangled Nr. + Geb.-Ort, Pass 2 has clean values.
+    const twoPass = [
+      'Name: Albreoht Ausust | Wohnung: Wiedereingetr | Beruf: SES | Geb.-Ort: Horfmecn | Nr.: 923100',
+      'Name: Albrecht August | Wohnung: Kundl, Bahnhofstr. 135 | Beruf: Tischler | Geb.-Ort: Welssenborn | Nr.: 923100 l. Aufn.: 1. Jan. 1940',
+    ].join('\n')
+    const parsed = parseCard(twoPass, 74, 'MFOK')
+    expect(parsed).not.toBeNull()
+    expect(parsed?.membership_number).toBe('9231001')
+    expect(parsed?.surname).toBe('Albrecht')
+    expect(parsed?.given_name).toBe('August')
+    expect(parsed?.birth_place).toBe('Weissenborn')
+    expect(parsed?.residence).toBe('Bahnhofstr. 135')
+    expect(parsed?.profession).toBe('Tischler')
+
+    // Spaced 7-digit number (`4 2 7 6 21 1`) and pre-label MFOK number (`3646526 ... Mitglieds Nr.`).
+    expect(parseCardWithHtr('Nr: 4 2 7 6 21 1 Aufn.: 1.5.33', 65, { name: 'Ach' }, 'MFOK')?.membership_number).toBe('4276211')
+    expect(parseCardWithHtr('3646526 Achatz | Mitglieds Nr.............', 62, { name: 'Achatz' }, 'MFOK')?.membership_number).toBe('3646526')
+
+    // Blank secondary `Wohnung:` boxes carrying status stamps or horizontal-rule loops are rejected.
+    const blankBoxes = parseCardWithHtr([
+      'Name: Adam Franz',
+      'Wohnung: Wiedereingetr',
+      'Wohnung: Wicderaufn',
+      'Wohnung: Geftrihen weg',
+      'Wohnung: Pursuponnssusunonssuunuunnuuneen',
+      'Beruf: Ochorene',
+      'Mitgl.-Nr.: 7158636',
+    ].join('\n'), 80, { name: 'Adam Franz' }, 'MFKL')
+    expect(blankBoxes?.residence).toBeUndefined()
+    expect(blankBoxes?.profession).toBeUndefined()
+  })
 })
 
 describe('splitCards', () => {
