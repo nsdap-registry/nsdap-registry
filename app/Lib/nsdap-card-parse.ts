@@ -135,20 +135,20 @@ function isRuleHallucination(token: string): boolean {
 }
 
 /** Form labels & card status stamps that must never be accepted as a residence/place/profession. */
-const FORM_LABEL_NOISE_RE = /^(?:wied?er|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]emer[kf]|bemei\b|auf[ga][ec]h|aufge|aufgel|aufna|[zs]urü|zuri\b|[gbs][cefl][fst]t?ri|selttid|gestorb|gestor\b|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aussdil|aus[gsv]et|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|oris|orls|onsg|onsst|urisg|drts|dtts|abga|aby\b|mitg|wohn|mohn|wolm|beru|scan|geburts|gebo|geb\b|oc?h?bor|sebo|selv|srbe|ecbo|zebo|gcbo|gcber|derehl|berchl|vereh\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b)/i
+const FORM_LABEL_NOISE_RE = /^(?:wied?er|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]emer[kf]|bemei\b|auf[ga][ec]h|aufge|aufgel|aufna|[zs]urü|zuri\b|[gbs][cefl][fst]t?ri|selttid|gestorb|gestor\b|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aussdil|aus[gsv]et|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|oris|orls|onsg|onsst|urisg|drisq|drts|dtts|abga|aby\b|mitg|wohn|mohn|wolm|beru|scan|geburts|gebo|geb\b|oc?h?bor|sebo|selv|srbe|ecbo|zebo|gcbo|gcber|derehl|berchl|vereh\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b)/i
 
 /** Short OCR hallucinations / non-German noise tokens that frequently appear on smudged lines. */
 const OCR_NOISE_WORDS = new Set([
-  'ahern', 'alm', 'amar', 'ananannes', 'ari', 'badge', 'banner', 'beetle',
+  'ahern', 'alm', 'amar', 'ananannes', 'aral', 'ari', 'badge', 'banner', 'beetle',
   'berebfigre', 'bien', 'ble', 'cans', 'charta', 'dreier', 'dugan', 'ebay',
-  'eine', 'fade', 'fans', 'ferron', 'feutkag', 'fliege', 'frech', 'freeman',
+  'efeu', 'eine', 'fade', 'fans', 'ferron', 'feutkag', 'fliege', 'frech', 'freeman',
   'gamerlin', 'ghee', 'hayapnar', 'holst', 'inter', 'kostar', 'kumro', 'landw',
-  'mackwerart', 'map', 'minh', 'ober', 'onesen', 'ostwie', 'prem', 'rensofeld',
+  'log', 'mackwerart', 'map', 'minh', 'ober', 'onesen', 'ostwie', 'prem', 'rensofeld',
   'rornberg', 'rtl', 'scheren', 'schwin', 'seh', 'staus', 'swen', 'teak',
   'verdau', 'wide', 'yuan', 'zaflier', 'zeter',
 ])
 
-const IMPOSSIBLE_GERMAN_OCR_RE = /(?:yuü|gsii|bserz|dhertk|purdl|eäle|hspl|rempold|rroms|utk|vdenh|hzus|yaxm|sehret|xä|xeiz|rleg|kibeok|mzte|aemz|burchl|hreeht|ananann|suusfr|rigeder|ayap|ebfig|ckwer|soetheg|berb-ck|^[A-ZÄÖÜ][a-zäöüß]-[äöü]|-[a-zäöüß]{1,2}$)/i
+const IMPOSSIBLE_GERMAN_OCR_RE = /(?:yuü|gsii|bserz|dhertk|purdl|eäle|hspl|rempold|rroms|utk|vdenh|hzus|yaxm|sehret|xä|xeiz|rleg|kibeok|mzte|aemz|burchl|hreeht|ananann|suusfr|rigeder|ayap|ebfig|ckwer|soetheg|berb-ck|uotrn|trng|^[A-ZÄÖÜ][a-zäöüß]-[äöü]|-[a-zäöüß]{1,2}$)/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -323,8 +323,10 @@ export function cleanResidence(value: string | undefined): string | undefined {
     .replace(/\bFelästr\./g, 'Feldstr.')
     .replace(/\bSchmiednstr\.?/g, 'Schmiedestr.')
     .replace(/\bErunnenweg\b/g, 'Brunnenweg')
-    .replace(/\bKönlgsstr\./g, 'Königsstr.')
-    .replace(/\bMariszellerstr\./g, 'Mariazellerstr.')
+    .replace(/\bKönlgsstr\.?/g, 'Königsstr.')
+    .replace(/\bGüringstr\.?/g, 'Göringstr.')
+    .replace(/\bBertin\b/g, 'Berlin')
+    .replace(/\bMariszellerstr\.?/g, 'Mariazellerstr.')
     .replace(/\bSchillorstr\./g, 'Schillerstr.')
     .replace(/\bKlosierneuburz\b/g, 'Klosterneuburg')
     .replace(/\bIhornerstr\./g, 'Thornerstr.')
@@ -436,6 +438,7 @@ const FRAKTUR_PLACE_REPAIRS: Record<string, string> = {
   Brezenz: 'Bregenz',
   Dermstadt: 'Darmstadt',
   Düsseldorl: 'Düsseldorf',
+  Feestemünie: 'Geestemünde',
   Franklurt: 'Frankfurt',
   Grevendrück: 'Grevenbrück',
   Hambusg: 'Hamburg',
@@ -480,9 +483,9 @@ export function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  // Strip trailing Fraktur `Gau` / OCR debris (`Bau`, `Gay`, `Sau`, `Can`, `Sur`, `I Gag`, `‚Cor ...`).
+  // Strip trailing Fraktur `Gau` / OCR debris (`Bau`, `Gay`, `Gay-...`, `Sau`, `Can`, `Sur`, `I Gag`, `‚Cor ...`).
   const deBau = cleaned
-    .replace(/\s+(?:Bau|Gay|Sau|Can|Sur|I\s+Gag|‚[A-Za-zÄÖÜäöüß\s]+|Gai[a-zäöüß]{4,})$/, '')
+    .replace(/\s+(?:Bau|Gay(?:[-.\s].*)?|Sau|Can|Sur|I\s+Gag|‚[A-Za-zÄÖÜäöüß\s]+|Gai[a-zäöüß]{4,})$/, '')
     .trim()
   if (!deBau)
     return undefined
@@ -678,6 +681,7 @@ const GIVEN_NAME_OCR_REPAIRS: Record<string, string> = {
   Jehann: 'Johann',
   Joha: 'Johann',
   Kichsel: 'Michael',
+  Slisabeth: 'Elisabeth',
   Vran: 'Franz',
 }
 
@@ -956,6 +960,8 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     if (given_name && matchesRollInitial(given_name, rollInitial) && ALL_GERMAN_GIVEN_NAMES.has(surname)) {
       const flippedSurname = repairSurnameOcr(given_name)
       const flippedGiven = repairGivenNameOcr(surname)
+      if (!looksLikeName(flippedSurname))
+        return null
       surname = flippedSurname
       given_name = flippedGiven
     }
@@ -1060,6 +1066,8 @@ export function parseCardWithHtr(
     if (given_name && matchesRollInitial(given_name, rollInitial) && ALL_GERMAN_GIVEN_NAMES.has(surname)) {
       const flippedSurname = repairSurnameOcr(given_name)
       const flippedGiven = repairGivenNameOcr(surname)
+      if (!looksLikeName(flippedSurname))
+        return null
       surname = flippedSurname
       given_name = flippedGiven
     }
