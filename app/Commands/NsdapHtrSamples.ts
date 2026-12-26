@@ -31,6 +31,7 @@ interface SampleOptions {
   batch: number
   threads: number
   fastLabels?: boolean
+  cleanup?: boolean
   field: string
   maxConfidence: number
 }
@@ -46,7 +47,7 @@ interface SampleOptions {
  * on the label word about half the time.
  */
 const FIELD_LABELS: Record<string, RegExp> = {
-  name: /^(?:zu)?[nm][ao]m[ec][.:;,]*$/i,
+  name: /^(?:(?:zu)?[nm][ao]m[ec][rsz]?(?:[.:;,/_-]|$)|[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uv]n[ao]m)/i,
   birth_place: /geb.{0,3}[.\-]?\s*ort/i,
   profession: /^beruf[.:;,]*$/i,
 }
@@ -75,6 +76,7 @@ export default function (cli: CLI) {
     .option('--batch <n>', 'Pages per parallel in-memory detection batch (default 4)', { default: 4 })
     .option('--threads <n>', 'Worker threads for parallel detection (0 = auto)', { default: 0 })
     .option('--fast-labels', 'Use deu-only model for faster printed label detection', { default: false })
+    .option('--cleanup', 'Remove cached local PDF from tmpdir after finishing this roll', { default: false })
     .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
     .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
     .option('--allow-empty', 'Do not fail when a corpus batch has no new crops', { default: false })
@@ -333,7 +335,7 @@ export default function (cli: CLI) {
           }
 
           const batchResults = memPngs.length > 0
-            ? await recognizeBatchPageWordsBytes(memPngs, langs, '4', { threads: ocrThreads })
+            ? await recognizeBatchPageWordsBytes(memPngs, langs, 'auto', { threads: ocrThreads })
             : []
           const resultByIdx = new Map<number, Awaited<ReturnType<typeof recognizePageWords>>>()
           for (let k = 0; k < memIndices.length; k++)
@@ -350,7 +352,7 @@ export default function (cli: CLI) {
                 renderFailed++
                 continue
               }
-              result = await recognizePageWords(detectPng, langs, '4')
+              result = await recognizePageWords(detectPng, langs, 'auto', { threads: ocrThreads })
               pngBytes = Bun.file(detectPng).size
               await rm(detectPng, { force: true })
             }
@@ -448,8 +450,8 @@ export default function (cli: CLI) {
         }
       }
       finally {
-        // The roll is intentionally left in scratch for the next run; see the
-        // cache check above. It lives in tmpdir and is reclaimed by the OS.
+        if (options.cleanup)
+          await rm(localPdf, { force: true })
       }
 
       log.info('')
