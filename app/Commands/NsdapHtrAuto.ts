@@ -311,6 +311,20 @@ export default function (cli: CLI) {
           }
           s.add(e.surname)
         }
+        // Also collect clean capitalized German words appearing right before a capitalized word on each page
+        // so rare 1-card surnames with umlauts (`Arnstädter Karl` on page 734) snap HTR typos (`Arnstddter`).
+        for (const r of rows) {
+          const pk = `${aid}:${Number(r.page_number)}`
+          for (const m of r.raw_text.matchAll(/(?:^|[\s.,:;])([A-ZÄÖÜ][a-zäöüß]{4,24})(?=\s+[A-ZÄÖÜ][a-zäöüß]{2,})/g)) {
+            const w = m[1]!
+            let s = samePageSurnames.get(pk)
+            if (!s) {
+              s = new Set<string>()
+              samePageSurnames.set(pk, s)
+            }
+            s.add(w)
+          }
+        }
         rollSurnameCounts.set(aid, counts)
         rollAnchors.set(aid, entries.map(e => ({ page: e.page, key: foldKey(e.surname), surname: e.surname })))
       }

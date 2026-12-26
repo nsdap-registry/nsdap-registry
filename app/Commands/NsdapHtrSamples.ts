@@ -29,6 +29,8 @@ interface SampleOptions {
   stride: number
   dpi: number
   batch: number
+  threads: number
+  fastLabels?: boolean
   field: string
   maxConfidence: number
 }
@@ -44,7 +46,7 @@ interface SampleOptions {
  * on the label word about half the time.
  */
 const FIELD_LABELS: Record<string, RegExp> = {
-  name: /^(?:zu)?name[.:;,]*$/i,
+  name: /^(?:zu)?[nm][ao]m[ec][.:;,]*$/i,
   birth_place: /geb.{0,3}[.\-]?\s*ort/i,
   profession: /^beruf[.:;,]*$/i,
 }
@@ -71,6 +73,8 @@ export default function (cli: CLI) {
     .option('--stride <n>', 'Sample every Nth page, to spread across the roll', { default: 1 })
     .option('--dpi <n>', 'Detection DPI. Crops are re-rendered at 600.', { default: 200 })
     .option('--batch <n>', 'Pages per parallel in-memory detection batch (default 4)', { default: 4 })
+    .option('--threads <n>', 'Worker threads for parallel detection (0 = auto)', { default: 0 })
+    .option('--fast-labels', 'Use deu-only model for faster printed label detection', { default: false })
     .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
     .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
     .option('--allow-empty', 'Do not fail when a corpus batch has no new crops', { default: false })
@@ -206,7 +210,9 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      const langs = ocrLanguages(available)
+      const langs = options.fastLabels ? 'deu' : ocrLanguages(available)
+      const ocrThreads = Math.max(0, Number(options.threads) || 0)
+      const skipStripOcr = Number(options.maxConfidence) >= 100
       const scratch = join(tmpdir(), 'nsdap-htr')
       const localPdf = join(scratch, `${asset.id}.pdf`)
       await mkdir(cropDir(), { recursive: true })
@@ -327,7 +333,7 @@ export default function (cli: CLI) {
           }
 
           const batchResults = memPngs.length > 0
-            ? await recognizeBatchPageWordsBytes(memPngs, langs, '4')
+            ? await recognizeBatchPageWordsBytes(memPngs, langs, '4', { threads: ocrThreads })
             : []
           const resultByIdx = new Map<number, Awaited<ReturnType<typeof recognizePageWords>>>()
           for (let k = 0; k < memIndices.length; k++)
@@ -378,6 +384,7 @@ export default function (cli: CLI) {
               readDpi: 600,
               widthFactor,
               outPath: cropPath,
+              skipOcr: skipStripOcr,
             })
 
             if (!strip.ok) {

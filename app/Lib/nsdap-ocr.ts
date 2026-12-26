@@ -626,7 +626,7 @@ export async function readFieldStrip(
   pdfPath: string,
   page: number,
   label: OcrWord,
-  options: { detectDpi: number, readDpi?: number, widthFactor?: number, outPath: string },
+  options: { detectDpi: number, readDpi?: number, widthFactor?: number, outPath: string, skipOcr?: boolean },
 ): Promise<StripResult> {
   const fail = (reason: string, geometry = { x: 0, y: 0, w: 0, h: 0 }): StripResult =>
     ({ ok: false, text: '', confidence: 0, path: null, reason, geometry })
@@ -692,6 +692,8 @@ export async function readFieldStrip(
       return fail(`crop is a narrow label sliver (${dims.width}x${dims.height})`, geometry)
 
     await Bun.write(options.outPath, pngBytes)
+    if (options.skipOcr)
+      return { ok: true, text: '', confidence: 0, path: options.outPath, reason: '', geometry }
     const res = await recognizePageWordsBytes(pngBytes, 'deu', '7')
     if (res.error)
       return { ok: true, text: '', confidence: 0, path: options.outPath, reason: res.error, geometry }
@@ -757,6 +759,9 @@ export async function readFieldStrip(
     await Bun.file(strip).delete().catch(() => {})
     return fail(`crop is a narrow label sliver (${dims.width}x${dims.height})`, geometry)
   }
+
+  if (options.skipOcr)
+    return { ok: true, text: '', confidence: 0, path: strip, reason: '', geometry }
 
   const res = await recognizePageWords(strip, 'deu', '7')
   if (res.error)
