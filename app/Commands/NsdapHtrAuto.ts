@@ -28,6 +28,7 @@ interface AutoOptions {
   beamWidth: number
   int8: boolean
   noLexicon: boolean
+  onlyUnguessed?: boolean
   promoteMinConfidence?: number
   dryRun: boolean
 }
@@ -81,6 +82,7 @@ export default function (cli: CLI) {
     .option('--beam-width <n>', 'CTC prefix beam width for zig-ocr', { default: 5 })
     .option('--int8', 'Quantize zig-ocr weights to INT8 in-place for faster CPU inference', { default: false })
     .option('--no-lexicon', 'Disable automatic training-split OcrLexicon shallow fusion', { default: false })
+    .option('--only-unguessed', 'Only process pending crops that do not yet have a machine_guess', { default: false })
     .option('--promote-min-confidence <n>', 'Auto-confirm readings at or above this confidence (0-100)')
     .option('--dry-run', 'Show what would be written without modifying the database', { default: false })
     .example('buddy nsdap:htr:auto --eval --provider gemini')
@@ -250,6 +252,8 @@ export default function (cli: CLI) {
       let query = HtrSample.where('status', 'pending')
       if (options.field)
         query = query.where('field', options.field)
+      if (options.onlyUnguessed)
+        query = query.whereNull('machine_guess')
 
       const pendingRows = await query.orderBy('id', 'asc').limit(Math.max(1, Number(options.limit) || 100)).get()
       const pending = Array.isArray(pendingRows) ? pendingRows : [pendingRows].filter(Boolean)

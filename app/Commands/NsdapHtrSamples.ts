@@ -48,7 +48,7 @@ interface SampleOptions {
  * on the label word about half the time.
  */
 const FIELD_LABELS: Record<string, RegExp> = {
-  name: /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?[nm][ao]m[ec][rsz]?(?:[.:;,/_-]|$)|[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uv]n[ao]m)/i,
+  name: /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?m?[nm][ao]{1,2}m[ec][rsz]?(?:[.:;,/_-]|$)|m?[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uvwa]n?a?m)/i,
   birth_place: /geb.{0,3}[.\-]?\s*ort/i,
   profession: /^beruf[.:;,]*$/i,
 }
@@ -374,7 +374,38 @@ export default function (cli: CLI) {
               process.exit(ExitCode.FatalError)
             }
 
-            const label = result.words.find(word => labelPattern.test(word.text))
+            let label = result.words.find(word => labelPattern.test(word.text))
+
+            // Top-of-card geometrical fallback for `name` when the `Name:`/`Zuname:` label itself
+            // was smudged, anchoring off `Geb.-Datum:` (2.5 lines below) or top-right `Wohnung:` (same row).
+            if (!label && options.field === 'name') {
+              const gd = result.words.find(w => /[gb]eb[.\-,]{0,3}dat/i.test(w.text) && w.top > 120 && w.top < 1100)
+              if (gd) {
+                const lh = Math.min(Math.max(gd.height, 24), 60)
+                label = {
+                  text: 'Name:',
+                  conf: gd.conf,
+                  left: gd.left,
+                  top: Math.max(20, gd.top - Math.round(lh * 2.5)),
+                  width: Math.max(40, Math.round(gd.width * 0.45)),
+                  height: lh,
+                }
+              }
+              else {
+                const wohn = result.words.find(w => /^[^\wÄÖÜäöüß]{0,2}[wm]ohnun/i.test(w.text) && w.top > 120 && w.top < 850 && w.left > 850)
+                if (wohn) {
+                  const lh = Math.min(Math.max(wohn.height, 24), 60)
+                  label = {
+                    text: 'Name:',
+                    conf: wohn.conf,
+                    left: Math.max(40, Math.round(wohn.left * 0.24)),
+                    top: wohn.top,
+                    width: Math.max(40, Math.round(wohn.width * 0.45)),
+                    height: lh,
+                  }
+                }
+              }
+            }
 
             if (!label) {
               noLabel++
