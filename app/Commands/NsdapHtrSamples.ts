@@ -7,6 +7,7 @@ import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { downloadRoll } from '../Lib/nara-storage'
 import { cropDir } from '../Lib/nsdap-htr'
+import { getReadDatabase } from '../Lib/nsdap-search'
 import {
   availableLanguages,
   ocrLanguages,
@@ -243,12 +244,32 @@ export default function (cli: CLI) {
           .map((sample: any) => String(sample.crop_key ?? '')),
       )
 
+      // Pre-load already-extracted page metadata for this asset so we instantly skip
+      // confirmed blank frames/leaders AND pages already parsed into `nsdap_members`!
+      const skipPages = new Set<number>()
+      try {
+        const readDb = getReadDatabase()
+        const metaRows = readDb.query<{ page_number: number, card_count: number, text_len: number }, [number]>(`
+          SELECT page_number, COALESCE(card_count, 0) AS card_count, length(trim(COALESCE(raw_text, ''))) AS text_len
+          FROM nara_pages
+          WHERE nara_asset_id = ? AND extracted_at IS NOT NULL
+        `).all(Number(asset.id))
+        for (const row of metaRows) {
+          if (Number(row.card_count) > 0 || Number(row.text_len) < 15)
+            skipPages.add(Number(row.page_number))
+        }
+      }
+      catch {
+        // Fallback safely if direct sqlite handle is unavailable.
+      }
+
       let queued = 0
       let noLabel = 0
       let machineReadable = 0
       let renderFailed = 0
       let cropFailed = 0
       let duplicate = 0
+      let skippedBlankOrParsed = 0
 
       try {
         // Sampled from `start` and strided, because the first frames of every
@@ -271,6 +292,10 @@ export default function (cli: CLI) {
           const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
           if (existingCropKeys.has(cropKey)) {
             duplicate++
+            continue
+          }
+          if (skipPages.has(page)) {
+            skippedBlankOrParsed++
             continue
           }
           pendingPages.push({ page, cropKey })
@@ -427,6 +452,8 @@ export default function (cli: CLI) {
       log.info(`  render failed   ${renderFailed}`)
       log.info(`  crop failed     ${cropFailed}`)
       log.info(`  already queued  ${duplicate}`)
+      if (skippedBlankOrParsed > 0)
+        log.info(`  skipped parsed  ${skippedBlankOrParsed} (already blank or parsed in nara_pages)`)
 
       // Zero queued is not success. Saying "open /transcribe" after finding
       // nothing sends someone to an empty screen and hides the real result.
