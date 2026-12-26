@@ -675,7 +675,7 @@ export function looksLikeName(value: string): boolean {
       return false
     // Reject impossible German OCR glitches: `Aährendt`, `Iibreeht`, `Saaoo`,
     // `Nlgeldinger`, and mid-word capitals without a hyphen (`AlScher`).
-    if (/^[A-Z][äöü]|^Ii|[aeiouäöü]{3,}/i.test(cleanTok))
+    if (/^(?:Aä|Oö|Uü|Ii)|[aeiouäöü]{3,}/i.test(cleanTok))
       return false
     return cleanTok.split('-').every(part =>
       /^[A-ZÄÖÜ][a-zäöüßéèê][a-zäöüßéèê]+$/.test(part)
