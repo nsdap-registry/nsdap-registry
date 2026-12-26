@@ -73,13 +73,13 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // given name; allows a comma separator (`Name: Kalander, Rudolf`) and dotted form leaders (`Name: ......Ascher`).
     name: /[MN][ao]m[eco]s?\s*[.:,;‘’'"„\s-]{0,14}([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.,-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
     profession: /Beruf\s*[.:]{0,2}\s*([^\n]{2,40})/i,
-    birth: /[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,]\s*(?:[0-9]{1,2}\s*[.,]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})/i,
+    birth: /[OGB]eb[e.\-,]{0,3}\s*(?:Da[ntw]?[uv]?m|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,+]\s*(?:[0-9]{1,2}\s*[.,+]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})/i,
     birthPlace: /[OGB]eb[e.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
     // application, and matching `aufnahme` first would swap the two.
-    admission: /Auf(?:n|gen)\s*[.:,\s]{1,3}\s*([0-9]{1,2}\s*[.,]?\s*[A-Za-zÄÖÜäöü]{0,9}\s*[.,]?\s*[0-9]{1,4}(?:\s*[.,]\s*[0-9]{2,4})?)/,
+    admission: /Au(?:fn[g]?|gen|nz)\s*[.:,\s]{1,3}\s*([0-9]{1,2}\s*[.,+]?\s*[A-Za-zÄÖÜäöü]{0,9}\s*[.,+]?\s*[0-9]{1,4}(?:\s*[.,]\s*[0-9]{2,4})?)/,
     application: /beantragt\s*am\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
-    localGroup: /Ort?s?gr\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    localGroup: /Ort?s?g[erz]{1,2}\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
     residence: /[WM]ohnun[gec]\s*[.:]{0,2}\s*([^\n;]{2,60})/i,
   },
   MFOK: {
@@ -135,7 +135,7 @@ function isRuleHallucination(token: string): boolean {
 }
 
 /** Form labels & card status stamps that must never be accepted as a residence/place/profession. */
-const FORM_LABEL_NOISE_RE = /^(?:wied?er|wiegder|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]e[imn]{1,2}er|nemerk|beme[ir]\b|auf[ga][ec]h|autge[hb]|aufze[hb]|alufgeh|aufge|aufgel|aufna|aufg\b|[zsb]urü|zutüd|zuri\b|[gbs][cefl][fst]t?r[aei]|gesi?r[aei]|geltr[aei]|seftei|dui?rch|selttid|gestor|ge[fsj]t[eo]r[bh]|gestr\b|gestt\b|gelös|auss[ce]h|aus[fs]h?l|aussd?cl|aussdil|aus[gsv]et|ausge(?:ir|tr|se|sv|ve|l\b)|austrit|anstrit|ausg\b|eingetr|linget|eing\b|ling\b|orts|optsgr|orits|ortgar|ottsgr|oftsg|oris|orls|onsg|onsst|urisg|drisq|drts|dtts|monot|monu?at|abga|abgp|aby\b|mitg|nitg|wohn|wohr\b|mohn|wolm|yohn|beru|reruf|scan|geburts|gebo|geb\b|oc?h?bor|sebo|seber|setee|sevbo|bebou|dobor|selv|srbe|srbor|fevor|ecbo|zebo|gcbo|gcber|scber|derehl|derebl|berchl|beraelich|berehli|verch|vereh\b|gene\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b|gall\b)/i
+const FORM_LABEL_NOISE_RE = /^(?:wied?er|wiegder|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]e[imn]{1,2}er|nemerk|beme[ir]\b|auf[ga][ec]h|autge[hb]|aufze[hb]|alufgeh|aufge|aufgel|aufna|aufg\b|[zsb]urü|zutüd|zuri\b|[gbs][cefl][fst]t?r[aei]|gesi?r[aei]|geltr[aei]|seftei|dui?rch|selttid|gestor|ge[fsj]t[eo]r[bh]|gestr\b|gestt\b|gelös|auss[ce]h|aus[fs]h?l|aussd?cl|aussdil|aus[gsv]et|ausge(?:ir|tr|se|sv|ve|l\b)|austrit|anstrit|ausg\b|eingetr|linget|eing\b|ling\b|orts|optsgr|orits|ortgar|ottsgr|oftsg|oris|orls|onsg|onsst|urisg|drisq|drts|dtts|monot|monu?at|abga|abgp|aby\b|mitg|nitg|wohn|wahnun|wohr\b|mohn|wolm|yohn|beru|reruf|scan|geburts|gebo|geb\b|oc?h?bor|sebo|seber|setee|sevbo|bebou|dobor|selv|srbe|srbor|fevor|ecbo|zebo|gcbo|gcber|scber|derehl|derebl|berchl|beraelich|berehli|verch|vereh\b|gene\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b|gall\b)/i
 
 /** Short OCR hallucinations / non-German noise tokens that frequently appear on smudged lines. */
 const OCR_NOISE_WORDS = new Set([
@@ -146,7 +146,7 @@ const OCR_NOISE_WORDS = new Set([
   'holst', 'hulk', 'inter', 'ittsar', 'jord', 'konstr', 'kostar', 'kufeel', 'kumro', 'landw', 'log', 'loncken',
   'mackwerart', 'mahl', 'malt', 'map', 'math', 'minh', 'naeh', 'ober', 'oman', 'onesen', 'ostwie',
   'pinsneurser', 'poet', 'prem', 'rensofeld', 'rornberg', 'rtl', 'saa', 'sayuch', 'scheren', 'schwin', 'seh',
-  'siem', 'staus', 'stra', 'swen', 'teak', 'vali', 'verdau', 'weeds', 'wide', 'wieser', 'wiet', 'yuan', 'zaflier',
+  'siem', 'sehen', 'staus', 'stra', 'swen', 'teak', 'vali', 'verdau', 'weeds', 'wide', 'wieser', 'wiet', 'yuan', 'zaflier',
   'zeter',
 ])
 
@@ -168,7 +168,7 @@ export function cleanDate(value: string | undefined, kind: 'birth' | 'party' = '
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  const compact = cleaned.replace(/\s*\.\s*/g, '.').replace(/\s*,\s*/g, '.')
+  const compact = cleaned.replace(/\s*[.+]\s*/g, '.').replace(/\s*,\s*/g, '.')
 
   const minYear = kind === 'party' ? 1920 : 1840
   const maxYear = kind === 'party' ? 1945 : 1932
