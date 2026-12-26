@@ -812,15 +812,27 @@ export async function readBatchWithRollContext(
     groups.set(k, arr)
   }
   if (groups.size > 1) {
+    // Run Pass 1 ONCE across all rolls in a single 8-thread work-stealing batch
+    // (eliminates cross-roll straggler barriers while keeping Pass-2 roll lexicons
+    // and monotonicity strictly isolated per roll!).
+    const allFirstPass = await readBatchWithZigOcr(items, {
+      model: options.model,
+      models: options.models,
+      preprocess: options.preprocess,
+      quantizeInt8: options.quantizeInt8,
+      beamWidth: 1,
+    })
     const merged: HtrBatchResult[] = Array.from({ length: items.length })
     for (const [rollKey, idxs] of groups.entries()) {
       const subItems = idxs.map(i => items[i]!)
+      const subFirstPass = idxs.map(i => allFirstPass[i]!)
       const rollConfirmed = options.confirmedByRoll?.get(rollKey) ?? options.confirmedTranscriptions
       const rollPages = options.pageSurnamesByRoll?.get(rollKey)
       const subRes = await readSingleRollWithContext(subItems, {
         ...options,
         confirmedTranscriptions: rollConfirmed,
         pageSurnames: rollPages,
+        precomputedFirstPass: subFirstPass,
       })
       for (let k = 0; k < idxs.length; k++)
         merged[idxs[k]!] = subRes[k]!
@@ -848,18 +860,21 @@ async function readSingleRollWithContext(
     pageSurnames?: readonly RollPageSurnameEntry[]
     quantizeInt8?: boolean
     beamWidth?: number
+    precomputedFirstPass?: readonly HtrBatchResult[]
   } = {},
 ): Promise<HtrBatchResult[]> {
   if (items.length === 0)
     return []
 
-  const firstPass = await readBatchWithZigOcr(items, {
-    model: options.model,
-    models: options.models,
-    preprocess: options.preprocess,
-    quantizeInt8: options.quantizeInt8,
-    beamWidth: 1,
-  })
+  const firstPass = options.precomputedFirstPass
+    ? [...options.precomputedFirstPass]
+    : await readBatchWithZigOcr(items, {
+        model: options.model,
+        models: options.models,
+        preprocess: options.preprocess,
+        quantizeInt8: options.quantizeInt8,
+        beamWidth: 1,
+      })
 
   // Harvest repeated high-confidence first tokens (surnames on alphabetically sorted rolls),
   // PLUS zero-label printed surnames mined from `nara_pages` on the SAME roll!
@@ -980,6 +995,9 @@ async function readSingleRollWithContext(
     const needPass2Items: HtrBatchItem[] = []
     for (let i = 0; i < items.length; i++) {
       const r = firstPass[i]!
+      // Never re-decode rejected slivers in Pass 2!
+      if (r.reason === 'sliver')
+        continue
       const toks = r.text.trim().split(/\s+/).filter(Boolean)
       const isName = !items[i]!.field || items[i]!.field === 'name'
       const alreadyExact = r.ok
