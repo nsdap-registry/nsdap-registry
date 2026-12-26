@@ -557,8 +557,10 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(canAutoPromoteZigOcr({ text: 'Adomeit', confidence: 97, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
     expect(canAutoPromoteZigOcr({ text: 'Adomeit', confidence: 93, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
     expect(canAutoPromoteZigOcr({ text: 'Aome', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
-    expect(canAutoPromoteZigOcr({ text: 'Müller', confidence: 96, field: 'geborene', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
-    expect(canAutoPromoteZigOcr({ text: 'Berlin', confidence: 99, field: 'geborene', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
+    // Bad crop rawText containing non-Name form labels (`Geb.-Ort:`) -> BLOCK
+    expect(canAutoPromoteZigOcr({ text: 'Adler Otto', rawText: 'Geb.-Ort: Monatsmeldg. Gau:', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
+    // Married surname fields are never auto-promoted (avoid bleed from adjacent Name/Beruf rows)
+    expect(canAutoPromoteZigOcr({ text: 'Müller', confidence: 96, field: 'geborene', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
   })
 })
 

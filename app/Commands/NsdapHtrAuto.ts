@@ -263,11 +263,11 @@ export default function (cli: CLI) {
       let skipped = 0
 
       const readDb = getReadDatabase()
-      // Map nara_page_id -> alphabetical roll initial (e.g. 'A' from `A0001..A0017`) for strict
-      // roll-letter verification on auto-promoted local `zig-ocr` readings.
-      const rollInitialByPage = new Map<number, string>()
-      const pageRollRows = readDb.query<{ id: number, roll_label: string | null }, []>(`
-        SELECT p.id AS id, r.roll_label AS roll_label
+      // Map nara_page_id -> { assetId, pageNumber, rollInitial } for strict roll-letter
+      // AND alphabetical roll-window verification on auto-promoted local `zig-ocr` readings!
+      const pageMetaById = new Map<number, { assetId: number, pageNumber: number, rollInitial?: string }>()
+      const pageRollRows = readDb.query<{ id: number, asset_id: number, page_number: number, roll_label: string | null }, []>(`
+        SELECT p.id AS id, p.nara_asset_id AS asset_id, p.page_number AS page_number, r.roll_label AS roll_label
         FROM nara_pages p
         JOIN nara_assets a ON a.id = p.nara_asset_id
         JOIN nara_rolls r ON r.id = a.nara_roll_id
@@ -275,31 +275,64 @@ export default function (cli: CLI) {
       `).all()
       for (const r of pageRollRows) {
         const lbl = String(r.roll_label ?? '').trim()
-        if (/^[A-ZÄÖÜ]/i.test(lbl))
-          rollInitialByPage.set(Number(r.id), lbl[0]!.toUpperCase())
+        pageMetaById.set(Number(r.id), {
+          assetId: Number(r.asset_id),
+          pageNumber: Number(r.page_number),
+          rollInitial: /^[A-ZÄÖÜ]/i.test(lbl) ? lbl[0]!.toUpperCase() : undefined,
+        })
       }
 
-      // Build verified surname set (human ground truth + surnames mined >= 2 times across nara_pages)
-      // for both shallow-fusion lexicon boosting and strict single-word auto-promotion gating.
+      // Build verified per-roll surname map from `nara_pages` (never cross-contaminating rolls!).
       const knownSurnames = new Set<string>()
+      const rollAnchors = new Map<number, Array<{ page: number, key: string }>>()
       for (const p of groundTruth) {
         const first = p.transcription.trim().split(/[\s,]+/)[0]
         if (first && first.length >= 3)
           knownSurnames.add(first)
       }
-      const minedRawPages = readDb.query<{ page_number: number, raw_text: string }, []>(`
-        SELECT page_number, raw_text FROM nara_pages WHERE raw_text IS NOT NULL AND length(raw_text) > 40 LIMIT 6000
-      `).all()
-      const minedSurnames = extractRollSurnamesFromPages(
-        minedRawPages.map(r => ({ pageNumber: Number(r.page_number), rawText: r.raw_text })),
-      ).map(e => e.surname)
-      for (const s of minedSurnames)
-        knownSurnames.add(s)
+      const foldKey = (s: string) => s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss')
+      const assetIds = [...new Set([...pageMetaById.values()].map(m => m.assetId))]
+      for (const aid of assetIds) {
+        const rows = readDb.query<{ page_number: number, raw_text: string }, [number]>(`
+          SELECT page_number, raw_text FROM nara_pages WHERE nara_asset_id = ? AND raw_text IS NOT NULL AND length(raw_text) > 40 ORDER BY page_number ASC
+        `).all(aid)
+        const entries = extractRollSurnamesFromPages(rows.map(r => ({ pageNumber: Number(r.page_number), rawText: r.raw_text })))
+        for (const e of entries) knownSurnames.add(e.surname)
+        rollAnchors.set(aid, entries.map(e => ({ page: e.page, key: foldKey(e.surname) })))
+      }
 
-      const liveLexicon = useLocalHtr && !options.noLexicon
-        ? buildFamilyLexicon([...groundTruth.map(p => p.transcription), ...minedSurnames], { includeGermanGivenNames: true })
+      const fitsAlphabeticalWindow = (assetId: number, pageNumber: number, surname: string): boolean => {
+        const anchors = rollAnchors.get(assetId)
+        if (!anchors || anchors.length < 4)
+          return true
+        const key = foldKey(surname)
+        // Find nearest confirmed surname anchors strictly before and after this page on the same roll.
+        let prevKey: string | null = null
+        let nextKey: string | null = null
+        for (const a of anchors) {
+          if (a.page < pageNumber && pageNumber - a.page <= 180)
+            prevKey = a.key
+          if (a.page > pageNumber && a.page - pageNumber <= 180 && nextKey === null)
+            nextKey = a.key
+        }
+        // If both neighbors share a 3-letter prefix (e.g. `adl...` on an `Adler` roll), reject wild outliers (`ach`, `abbrecher`).
+        if (prevKey && nextKey && prevKey.slice(0, 3) === nextKey.slice(0, 3) && key.slice(0, 2) !== prevKey.slice(0, 2))
+          return false
+        if (prevKey && key < prevKey.slice(0, 2))
+          return false
+        if (nextKey && key.slice(0, 2) > nextKey.slice(0, 2) && nextKey.slice(0, 2) >= (prevKey?.slice(0, 2) ?? ''))
+          return false
+        return true
+      }
+
+      // CRITICAL: Never apply cross-roll shallow-fusion lexicon when auto-promoting (`promoteFloor !== null`)!
+      // Pure greedy + TTA (`beamWidth = 1`, no cross-roll lexicon) preserves exact surnames (`Ascher` vs `Alscher`,
+      // `Adomat Gustav` vs `Miriam`, `Adorff Peter Josef` vs `Petra`) and never hallucinates names onto bad crops!
+      const useLexicon = useLocalHtr && !options.noLexicon && promoteFloor === null
+      const liveLexicon = useLexicon
+        ? buildFamilyLexicon(groundTruth.map(p => p.transcription), { includeGermanGivenNames: true })
         : undefined
-      const beamWidth = Math.max(1, Number(options.beamWidth) || 5)
+      const beamWidth = useLexicon ? Math.max(1, Number(options.beamWidth) || 5) : 1
 
       try {
         // Fast parallel native batch path when running `--provider zig-ocr` (8x faster than 1-by-1).
@@ -340,13 +373,16 @@ export default function (cli: CLI) {
               }
 
               const pageId = Number(row.nara_page_id ?? 0)
-              const rollInitial = pageId ? rollInitialByPage.get(pageId) : undefined
-              const shouldPromote = promoteFloor !== null && canAutoPromoteZigOcr({
+              const meta = pageId ? pageMetaById.get(pageId) : undefined
+              const firstTok = text.split(/[\s,]+/)[0] ?? ''
+              const alphaOk = meta ? fitsAlphabeticalWindow(meta.assetId, meta.pageNumber, firstTok) : true
+              const shouldPromote = promoteFloor !== null && alphaOk && canAutoPromoteZigOcr({
                 text,
+                rawText: res?.rawText,
                 confidence: res!.confidence,
                 field,
                 promoteFloor,
-                rollInitial,
+                rollInitial: meta?.rollInitial,
                 knownSurnames,
               })
 

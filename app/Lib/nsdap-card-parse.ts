@@ -1261,32 +1261,28 @@ export function splitCards(rawText: string): string[] {
  */
 export function canAutoPromoteZigOcr(params: {
   text: string
+  rawText?: string
   confidence: number
   field: string
   promoteFloor: number
   rollInitial?: string
   knownSurnames?: ReadonlySet<string>
 }): boolean {
-  const { text, confidence, field, promoteFloor, rollInitial, knownSurnames } = params
+  const { text, rawText, confidence, field, promoteFloor, rollInitial, knownSurnames } = params
+  if (field !== 'name')
+    return false
   if (!text || confidence < promoteFloor)
     return false
+  // Reject bad crops whose raw OCR contains non-Name form furniture (`Geb.-Ort:`, `Monatsmeldg`, `Aufn.`, `Wohnung:`).
+  if (rawText) {
+    const rawNoName = rawText.replace(/(?:vor-?\s*und\s*)?(?:zu)?name\s*[.:,;]?/gi, ' ')
+    if (/\b(?:geb\s*[.-]?\s*(?:ort|dat)|monatsmeldg|ortsgr|aufn(?:ahme)?|gestorben|austritt|gelöscht|bemerkungen|beruf)\b/i.test(rawNoName))
+      return false
+  }
   const cleaned = cleanHtrNameReading(text)
   if (!cleaned || cleaned !== text.trim())
     return false
   if (FORM_WORDS.test(cleaned) || FORM_LABEL_NOISE_RE.test(cleaned) || IMPOSSIBLE_GERMAN_OCR_RE.test(cleaned))
-    return false
-
-  if (field === 'geborene' || field === 'verehelichte') {
-    if (confidence < Math.max(promoteFloor, 95))
-      return false
-    if (cleaned.includes(' ') || cleaned.length < 3 || !looksLikeName(cleaned))
-      return false
-    if (MAJOR_GERMAN_CITIES.has(cleaned.toLowerCase()) || OCCUPATION_NOUNS.has(cleaned.toLowerCase()))
-      return false
-    return true
-  }
-
-  if (field !== 'name')
     return false
 
   const sp = splitName(cleaned)
@@ -1299,15 +1295,17 @@ export function canAutoPromoteZigOcr(params: {
 
   if (sp.given_name) {
     // Allow 1-2 German given names (e.g. `Peter Josef`, `Hans Georg`) where EVERY token is a
-    // verified historical German given name!
+    // verified historical German given name (and never an accented OCR glitch like `Aschengéschwandtner`).
+    if (/[éèê]/.test(sp.surname))
+      return false
     const givenTokens = sp.given_name.split(/\s+/).filter(Boolean)
     if (givenTokens.length === 0 || givenTokens.length > 2)
       return false
-    return givenTokens.every(tok => ALL_GERMAN_GIVEN_NAMES.has(tok))
+    return givenTokens.every(tok => ALL_GERMAN_GIVEN_NAMES.has(tok) && tok.length >= 3)
   }
 
-  // Surname-only auto-promotion requires extra confidence (>= 96) and lexicon confirmation.
-  if (confidence < Math.max(promoteFloor, 96) || sp.surname.length < 4)
+  // Surname-only auto-promotion requires extra confidence (>= 97) and verified surname lexicon membership.
+  if (confidence < Math.max(promoteFloor, 97) || sp.surname.length < 4 || /[éèê]/.test(sp.surname))
     return false
   return Boolean(knownSurnames && knownSurnames.has(sp.surname))
 }
