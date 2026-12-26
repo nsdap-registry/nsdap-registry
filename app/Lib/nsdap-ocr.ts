@@ -789,7 +789,7 @@ export async function extractWithOcr(
     return null
 
   const reading = recognizeFileWithModels(models, imagePath, {
-    mode: 'multi',
+    mode: 'auto',
     threads: options.threads,
     autoDeskew: options.autoDeskew,
   })
@@ -818,7 +818,7 @@ export async function extractWithOcrBytes(
     return null
 
   const reading = recognizeBytesWithModels(models, imageBytes, {
-    mode: 'multi',
+    mode: 'auto',
     threads: options.threads,
     autoDeskew: options.autoDeskew,
   })
@@ -850,7 +850,7 @@ export async function extractBatchWithOcrBytes(
     return pages.map(() => null)
 
   const readings = recognizeBatchBytesWithModels(models, pages, {
-    mode: 'multi',
+    mode: 'auto',
     threads: options.threads,
     autoDeskew: options.autoDeskew,
   })

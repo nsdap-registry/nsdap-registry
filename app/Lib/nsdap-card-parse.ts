@@ -114,7 +114,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg[ia]?\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wied?er[a-zäöü]*|[wdmv][ilcs]{1,2}e?der[a-zäöü]*|[mn][eo]nat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|dronat[a-zäöü]*meld[a-z]*|ömeldg?\.?|mt\.?\s*bl\.?|geb\s*[.-]{1,2}(?:\s*(?:dat(?:um)?|ort))?|[gsoez][cebh]?bor[a-zäöü]*|[sg]cborene?n?|seborene?n?|veborene?|erborene?|deborene?n?|gedore\b|gebere?|gebe\b|o[cr]h?borene?n?|ochore[a-z]*|srberenc|selverene|ledig|lediz|lodig|lecie|lesie|verheiratet|verw\.?|vefw\.?|[wm]ohnun[a-z]*|wolmung|orts?gr\.?|orisgr\.?|orls[ae]r\.?|onsgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|ortsar\.?|drtsar\.?|dttsgr\.?|ortsg\b|orts\b|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|berul|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|lingetr|ausgetr|aussetr|ausvetr|austritt?|abgang|abga\b|zugang|ausl\.?\b|gestorbe?n?|gestorb\b|gelös[a-z]*|[gbs][cefl][fst]t?ri[cdh][a-z]*|selttid[a-z]*|gestr\b|gestt\b|[zs]urü[cdk]?g[a-z]*|zurück\b|zuri\b|auf[ga][ec]h[a-z]*|aufge[a-z]*|aufgel[a-z]*|[bvz]emer[kf][a-z]*|bemei\b|ausgeschieden|ausgeschlossen|aussd?cl[a-z]*|ausschl[a-z]*|ausg\b|verzogen|überwiesen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg[ia]?\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wied?er[a-zäöü]*|[wdmv][ilcs]{1,2}e?der[a-zäöü]*|[mn][eo]nat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|dronat[a-zäöü]*meld[a-z]*|ömeldg?\.?|mt\.?\s*bl\.?|geb\s*[.-]{1,2}(?:\s*(?:dat(?:um)?|ort))?|geburtszeit|geburtsort|[gsoez][cebh]?bor[a-zäöü]*|[sg]cborene?n?|gcberene?n?|seborene?n?|veborene?|erborene?|deborene?n?|gedore\b|gebere?|gebe\b|o[cr]h?borene?n?|ochore[a-z]*|srberenc|selverene|ledig|lediz|lodig|lecie|lesie|verheiratet|verw\.?|vefw\.?|[wm]ohnun[a-z]*|wolmung|orts?gr\.?|orisgr\.?|orls[ae]r\.?|onsgr\.?|onsst\.?|urisg\b|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|ortsar\.?|drtsar\.?|dttsgr\.?|ortsg\b|orts\b|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|berul|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|lingetr|ausgetr|aussetr|ausvetr|austritt?|abgang|abga\b|aby\s+zug|zugang|ausl\.?\b|gestorbe?n?|gestorb\b|gestor\b|gelös[a-z]*|[gbs][cefl][fst]t?ri[cdh][a-z]*|selttid[a-z]*|gestr\b|gestt\b|[zs]urü[cdk]?g[a-z]*|zurück\b|zuri\b|auf[ga][ec]h[a-z]*|aufge[a-z]*|aufgel[a-z]*|[bvzr]emer[kf][a-zäöü]*|bemei\b|ausgeschieden|ausgeschlossen|aussd?cl[a-z]*|aussdil[a-z]*|ausschl[a-z]*|ausg\b|verzogen|überwiesen|verehlicht|erehlicht|vere?hli|derehlidte|berchlicte|vereh\b|lt\.?\s*rl\.?)))/i
 
 /** Detect dotted-line / horizontal-rule OCR hallucinations (`Pursuponnssusunonssuunuunnuuneen`, `Besnenseonunaenenennen`). */
 function isRuleHallucination(token: string): boolean {
@@ -135,7 +135,20 @@ function isRuleHallucination(token: string): boolean {
 }
 
 /** Form labels & card status stamps that must never be accepted as a residence/place/profession. */
-const FORM_LABEL_NOISE_RE = /^(?:wied?er|wied\b|[wdmv][ilcs]{1,2}e?der|[bvz]emer[kf]|bemei\b|auf[ga][ec]h|aufge|aufgel|aufna|[zs]urü|zuri\b|[gbs][cefl][fst]t?ri|selttid|gestorb|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aus[gsv]et|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|oris|orls|onsg|drts|dtts|abga|mitg|wohn|mohn|wolm|beru|scan|gebo|geb\b|oc?h?bor|sebo|selv|srbe|ecbo|zebo|gcbo|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b)/i
+const FORM_LABEL_NOISE_RE = /^(?:wied?er|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]emer[kf]|bemei\b|auf[ga][ec]h|aufge|aufgel|aufna|[zs]urü|zuri\b|[gbs][cefl][fst]t?ri|selttid|gestorb|gestor\b|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aussdil|aus[gsv]et|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|oris|orls|onsg|onsst|urisg|drts|dtts|abga|aby\b|mitg|wohn|mohn|wolm|beru|scan|geburts|gebo|geb\b|oc?h?bor|sebo|selv|srbe|ecbo|zebo|gcbo|gcber|derehl|berchl|vereh\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b)/i
+
+/** Short OCR hallucinations / non-German noise tokens that frequently appear on smudged lines. */
+const OCR_NOISE_WORDS = new Set([
+  'ahern', 'alm', 'amar', 'ananannes', 'ari', 'badge', 'banner', 'beetle',
+  'berebfigre', 'bien', 'ble', 'cans', 'charta', 'dreier', 'dugan', 'ebay',
+  'eine', 'fade', 'fans', 'ferron', 'feutkag', 'fliege', 'frech', 'freeman',
+  'gamerlin', 'ghee', 'hayapnar', 'holst', 'inter', 'kostar', 'kumro', 'landw',
+  'mackwerart', 'map', 'minh', 'ober', 'onesen', 'ostwie', 'prem', 'rensofeld',
+  'rornberg', 'rtl', 'scheren', 'schwin', 'seh', 'staus', 'swen', 'teak',
+  'verdau', 'wide', 'yuan', 'zaflier', 'zeter',
+])
+
+const IMPOSSIBLE_GERMAN_OCR_RE = /(?:yuü|gsii|bserz|dhertk|purdl|eäle|hspl|rempold|rroms|utk|vdenh|hzus|yaxm|sehret|xä|xeiz|rleg|kibeok|mzte|aemz|burchl|hreeht|ananann|suusfr|rigeder|ayap|ebfig|ckwer|soetheg|berb-ck|^[A-ZÄÖÜ][a-zäöüß]-[äöü]|-[a-zäöüß]{1,2}$)/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -191,12 +204,19 @@ export function cleanDate(value: string | undefined, kind: 'birth' | 'party' = '
   return undefined
 }
 
+const VALID_PROFESSION_ABBR_RE = /^(?:Kfm|Ing|Arb|Ang|Ldw|Bmt|Gend|Insp|Krim|Reg|Rt|Techn|Kaufm|Landw)\.?$/i
+
 function cleanProfession(value: string | undefined): string | undefined {
-  const cleaned = clean(value)
+  let cleaned = clean(value)
   if (!cleaned)
     return undefined
   if (/[<>()[\]{}:;„‚"“”‘’«»|/'\\]/.test(cleaned) || /\.{2,}/.test(cleaned))
     return undefined
+  // Strip trailing German city name glued from the adjacent column (`Buchbinder Würzburg` -> `Buchbinder`).
+  const rawTokens = cleaned.split(/\s+/).filter(Boolean)
+  if (rawTokens.length >= 2 && MAJOR_GERMAN_CITIES.has(rawTokens[rawTokens.length - 1]!.toLowerCase())) {
+    cleaned = rawTokens.slice(0, -1).join(' ')
+  }
   // German professions are nouns (capitalized) or standard abbreviations like `Kfm.`, `Gend.Insp.`.
   if (!/^[A-ZÄÖÜ]/.test(cleaned))
     return undefined
@@ -206,15 +226,29 @@ function cleanProfession(value: string | undefined): string | undefined {
   const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
   if (letters < 3 || letters / cleaned.length < 0.72)
     return undefined
+  // Require >= 4 letters unless an explicit standard German occupation abbreviation (`Kfm.`, `Ing.`, `Rt-Insp`).
+  if (letters < 4 && !VALID_PROFESSION_ABBR_RE.test(cleaned))
+    return undefined
   // Reject 2-letter stubs (`Sb`, `Pt`), single-letter trailing noise (`Maryager X`),
   // broken multi-word lowercase OCR fragments (`Se aan`, `Ge nn`, `Debra ni alm`),
   // pure label remnants (`Gebe`, `Geber`, `Gebor`, `Scborene`, `Ochorene`, `Lediz`), and given names (`Herta`).
   if (/^(?:gebe\b|geber|gebor|gedor|debor|[sg]c?bor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned) || FORM_LABEL_NOISE_RE.test(cleaned))
     return undefined
-  if (/[ı&@£$€]/.test(cleaned) || /\s+[A-Za-zÄÖÜäöüß]$/.test(cleaned))
+  if (/[ı&@£$€]/.test(cleaned) || /\s+[A-Za-zÄÖÜäöüß]$/.test(cleaned) || IMPOSSIBLE_GERMAN_OCR_RE.test(cleaned))
+    return undefined
+  if (OCR_NOISE_WORDS.has(cleaned.toLowerCase()))
     return undefined
   const profTokens = cleaned.split(/\s+/).filter(Boolean)
-  if (profTokens.some(t => isRuleHallucination(t) || FORM_LABEL_NOISE_RE.test(t) || /^[A-ZÄÖÜ]{2,}$/.test(t) || /^[a-zäöüß]{2,}$/.test(t) && !/^(?:u\.?|und|f\.?|für|d\.?|der|des|am|im|in|a\.?)$/i.test(t)))
+  if (profTokens.length >= 2 && profTokens[0]!.length <= 2 && !VALID_PROFESSION_ABBR_RE.test(profTokens[0]!))
+    return undefined
+  if (profTokens.some(t =>
+    isRuleHallucination(t)
+    || FORM_LABEL_NOISE_RE.test(t)
+    || OCR_NOISE_WORDS.has(t.toLowerCase())
+    || /^[A-ZÄÖÜ]{2,}$/.test(t)
+    || (!VALID_PROFESSION_ABBR_RE.test(t) && !/[aeiouäöüy]/i.test(t))
+    || (/^[a-zäöüß]{2,}$/.test(t) && !/^(?:u\.?|und|f\.?|für|d\.?|der|des|am|im|in|a\.?)$/i.test(t)),
+  ))
     return undefined
   if (ALL_GERMAN_GIVEN_NAMES.has(cleaned))
     return undefined
@@ -245,7 +279,7 @@ const NON_SURNAME_OCCUPATIONS = new Set([
   'soldat', 'student', 'witwe',
 ])
 
-const RESIDENCE_PROFESSION_RE = /\b(Prokurist|Betriebsleiter|Betriebsleit|Krim\.?\s*Oberassist\.?|Rt-?Insp\.?|Gend\.?\s*Insp\.?|Oberinsp\.?|Reg\.?\s*Insp\.?|Kaufmann|Bautechniker|Bauingenieur|Ingenieur|Werkmeister|Obermeister|Schlosser|Tischler|Maurer|Arbeiter|Angestellter|Beamter|Landwirt|Bauer|Lehrer|Mechaniker|Elektriker|Buchhalter|Architekt|Techniker)\b/
+const RESIDENCE_PROFESSION_RE = /\b(Prokurist|Betriebsleiter|Betriebsleit|Krim\.?\s*Oberassist\.?|Rt-?Insp\.?|Gend\.?\s*Insp\.?|Oberinsp\.?|Reg\.?\s*Insp\.?|Kaufmann|Bautechniker|Bauingenieur|Ingenieur|Werkmeister|Obermeister|Schlosser|Tischler|Maurer|Arbeiter|Angestellter|Beamter|Landwirt|Bauer|Lehrer|Mechaniker|Elektriker|Buchhalter|Architekt|Techniker|Schuldiener|Zahnarzt|Buchbinder|Ehefrau|Hausfrau)\b/
 
 /**
  * Recover an adjacent-column profession that bled into the right half of a
@@ -287,7 +321,13 @@ export function cleanResidence(value: string | undefined): string | undefined {
     .replace(/\bHagdalenenst\./g, 'Magdalenenstr.')
     .replace(/\bBesirksstr\./g, 'Bezirksstr.')
     .replace(/\bFelästr\./g, 'Feldstr.')
-    .replace(/\bSchmiednstr\./g, 'Schmiedestr.')
+    .replace(/\bSchmiednstr\.?/g, 'Schmiedestr.')
+    .replace(/\bErunnenweg\b/g, 'Brunnenweg')
+    .replace(/\bKönlgsstr\./g, 'Königsstr.')
+    .replace(/\bMariszellerstr\./g, 'Mariazellerstr.')
+    .replace(/\bSchillorstr\./g, 'Schillerstr.')
+    .replace(/\bKlosierneuburz\b/g, 'Klosterneuburg')
+    .replace(/\bIhornerstr\./g, 'Thornerstr.')
     .replace(/\bAlthornbeeh\b/g, 'Althornbach')
     .replace(/\bViilingen\s+Kagdalenenberg\b/g, 'Villingen Magdalenenberg')
     .replace(/\bTurms\s+tr\.?\s*2B\b/g, 'Turmstr. 28')
@@ -298,18 +338,25 @@ export function cleanResidence(value: string | undefined): string | undefined {
   if (profMatch?.index != null && profMatch.index > 4)
     text = text.slice(0, profMatch.index)
 
-  // Strip leading dot-placeholder/stub debris (`He... `, `D...`, `C+»... `, `2. `, `N» `, `ße `, `r `, `Br `, `Bra. `).
+  // Strip leading dot-placeholder/stub debris (`He... `, `D...`, `C+»... `, `2. `, `N» `, `ße `, `r `, `Br `, `Bra. `, `Pos `, `Wey `).
   text = text
     .replace(/^\s*(?:[A-Za-zÄÖÜäöüß0-9+».,-]{1,5}\.{2,}\s*)/, '')
-    .replace(/^\s*(?:\d{1,2}\.\s+|[A-ZÄÖÜ]?[»«]+\s+|(?:ße|r|Br|Bra\.|rent\.\s+[A-Za-z]+)\s+)(?=[A-ZÄÖÜ][a-zäöüß]{3,})/u, '')
+    .replace(/^\s*(?:\d{1,2}\.\s+|[A-ZÄÖÜ]?[»«]+\s+|(?:ße|r|Br|Bra\.|Pos|Wey|Nar|rent\.\s+[A-Za-z]+)\s+)(?=[A-ZÄÖÜ][a-zäöüß]{3,})/u, '')
     .trim()
 
   // Fast path: recognized German street address (with or without house number).
   const streetMatch = text.match(STREET_ADDR_RE)
   if (streetMatch?.[1]) {
     let street = streetMatch[1].replace(/\s+/g, ' ').trim()
-    // Reject obvious corrupted prefixes (`ARaabestr.`) or form-label OCR noise (`Geftrihen weg`).
-    if (/^[A-ZÄÖÜ]{2}/.test(street) || FORM_LABEL_NOISE_RE.test(street) || FORM_WORDS.test(street) || isRuleHallucination(street))
+    // Reject obvious corrupted prefixes (`ARaabestr.`), impossible German OCR clusters, or form-label noise (`Geftrihen weg`).
+    if (
+      /^[A-ZÄÖÜ]{2}/.test(street)
+      || FORM_LABEL_NOISE_RE.test(street)
+      || FORM_WORDS.test(street)
+      || isRuleHallucination(street)
+      || IMPOSSIBLE_GERMAN_OCR_RE.test(street)
+      || (/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(street) && !VALID_TRIPLE_CONSONANT_START.test(street))
+    )
       return undefined
     // Ensure a space after `Str.`/`str.`/`st.` when glued to house number, and repair `la` -> `1a`.
     let house = (streetMatch[2] ?? '').trim()
@@ -338,8 +385,15 @@ export function cleanResidence(value: string | undefined): string | undefined {
   // Reject ALL-CAPS OCR noise (`ZZG`, `CHL`, `ZEFA`, `EUR`, `PX`, `BFänegg`, `TT1Sdorf`).
   if (/[A-ZÄÖÜ]{2,}/.test(cleaned))
     return undefined
-  // Reject occupation nouns, form-label bleed (`Wiedereingetr`, `Vemerkungen`, `Aufgehobe`), or stray `Name`.
-  if (OCCUPATION_NOUNS.has(cleaned.toLowerCase()) || /^name$/i.test(cleaned) || FORM_LABEL_NOISE_RE.test(cleaned) || FORM_WORDS.test(cleaned))
+  // Reject occupation nouns, form-label bleed (`Wiedereingetr`, `Vemerkungen`, `Aufgehobe`), or OCR noise.
+  if (
+    OCCUPATION_NOUNS.has(cleaned.toLowerCase())
+    || OCR_NOISE_WORDS.has(cleaned.toLowerCase().replace(/\.$/, ''))
+    || /^name$/i.test(cleaned)
+    || FORM_LABEL_NOISE_RE.test(cleaned)
+    || FORM_WORDS.test(cleaned)
+    || IMPOSSIBLE_GERMAN_OCR_RE.test(cleaned)
+  )
     return undefined
 
   const tokens = cleaned.split(/\s+/).filter(Boolean)
@@ -349,7 +403,7 @@ export function cleanResidence(value: string | undefined): string | undefined {
   let validCharCount = 0
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i]!
-    if (isRuleHallucination(tok) || FORM_LABEL_NOISE_RE.test(tok))
+    if (isRuleHallucination(tok) || FORM_LABEL_NOISE_RE.test(tok) || OCR_NOISE_WORDS.has(tok.toLowerCase().replace(/\.$/, '')) || IMPOSSIBLE_GERMAN_OCR_RE.test(tok))
       return undefined
     if (/^\d{1,4}[a-d]?$/i.test(tok)) {
       // House number is valid after a place token, not as the first token.
@@ -362,6 +416,8 @@ export function cleanResidence(value: string | undefined): string | undefined {
       return undefined
     if (!/[aeiouäöüy]/i.test(tok))
       return undefined
+    if (/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(tok) && !VALID_TRIPLE_CONSONANT_START.test(tok))
+      return undefined
     letterCount += tok.length
     validCharCount += tok.length
   }
@@ -371,24 +427,46 @@ export function cleanResidence(value: string | undefined): string | undefined {
 }
 
 const FRAKTUR_PLACE_REPAIRS: Record<string, string> = {
-  Inngbruck: 'Innsbruck',
-  Krischwitg: 'Krischwitz',
-  Münehen: 'München',
-  Nürnherg: 'Nürnberg',
-  Düsseldorl: 'Düsseldorf',
-  Harnburg: 'Hamburg',
+  Aasterlam: 'Amsterdam',
+  Amerbaoh: 'Auerbach',
+  Bischosswerda: 'Bischofswerda',
+  Braußwig: 'Braunschweig',
+  Breiltenstein: 'Breitenstein',
   Breslati: 'Breslau',
-  Leipgig: 'Leipzig',
-  Stuttgarl: 'Stuttgart',
-  Franklurt: 'Frankfurt',
-  Künigsberg: 'Königsberg',
+  Brezenz: 'Bregenz',
   Dermstadt: 'Darmstadt',
-  Veckensteädt: 'Veckenstedt',
-  Kunronitz: 'Kumrowitz',
-  Neugtettän: 'Neustettin',
-  Narienhafe: 'Marienhafe',
-  Welssenborn: 'Weissenborn',
+  Düsseldorl: 'Düsseldorf',
+  Franklurt: 'Frankfurt',
+  Grevendrück: 'Grevenbrück',
+  Hambusg: 'Hamburg',
+  Harnburg: 'Hamburg',
   Inmendingen: 'Immendingen',
+  Inngbruck: 'Innsbruck',
+  Kagdeburt: 'Magdeburg',
+  Krischwitg: 'Krischwitz',
+  Kunronitz: 'Kumrowitz',
+  Künigsberg: 'Königsberg',
+  Leipgig: 'Leipzig',
+  Litzuannstedt: 'Litzmannstedt',
+  Miinchen: 'München',
+  Münehen: 'München',
+  Narienhafe: 'Marienhafe',
+  Neugtettän: 'Neustettin',
+  Neustaät: 'Neustadt',
+  Nürnherg: 'Nürnberg',
+  Reitzengesohwende: 'Reitzengeschwende',
+  Rlegelsberg: 'Riegelsberg',
+  Röilbach: 'Röllbach',
+  Schxeiz: 'Schweiz',
+  Seerbrücken: 'Saarbrücken',
+  Staubenhein: 'Staubenheim',
+  Stuttgarl: 'Stuttgart',
+  Veckensteädt: 'Veckenstedt',
+  Veipzig: 'Leipzig',
+  Vetersen: 'Uetersen',
+  Welssenborn: 'Weissenborn',
+  Wiirzburg: 'Würzburg',
+  Yolklingen: 'Völklingen',
 }
 
 const PLACE_PREPOSITIONS = new Set([
@@ -402,26 +480,40 @@ export function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
+  // Strip trailing Fraktur `Gau` / OCR debris (`Bau`, `Gay`, `Sau`, `Can`, `Sur`, `I Gag`, `‚Cor ...`).
+  const deBau = cleaned
+    .replace(/\s+(?:Bau|Gay|Sau|Can|Sur|I\s+Gag|‚[A-Za-zÄÖÜäöüß\s]+|Gai[a-zäöüß]{4,})$/, '')
+    .trim()
+  if (!deBau)
+    return undefined
+  // Fast exact repair for known Fraktur place typos before impossible-cluster filtering.
+  if (FRAKTUR_PLACE_REPAIRS[deBau])
+    return FRAKTUR_PLACE_REPAIRS[deBau]
   // Must start with an uppercase letter and contain no bracket/colon/quote/guillemet or non-German OCR debris.
-  if (!/^[A-ZÄÖÜ]/.test(cleaned) || /[<>()[\]{}:„"“”‘’«»|!?*_@ı]/.test(cleaned))
+  if (!/^[A-ZÄÖÜ]/.test(deBau) || /[<>()[\]{}:„‚"“”‘’«»|!?*_@ı]/.test(deBau))
     return undefined
   // Reject ALL-CAPS gibberish (`ASCAENAILLELMI`, `KAT`, `RES`), stray digits, broken 1-letter hyphen prefixes (`P-penburg`), and form-label noise.
-  if (/[A-ZÄÖÜ]{2,}/.test(cleaned) || /\d/.test(cleaned) || /^[A-ZÄÖÜ]-/.test(cleaned) || FORM_LABEL_NOISE_RE.test(cleaned))
+  if (/[A-ZÄÖÜ]{2,}/.test(deBau) || /\d/.test(deBau) || /^[A-ZÄÖÜ]-/.test(deBau) || FORM_LABEL_NOISE_RE.test(deBau) || FORM_WORDS.test(deBau))
+    return undefined
+  if (OCR_NOISE_WORDS.has(deBau.toLowerCase()) || IMPOSSIBLE_GERMAN_OCR_RE.test(deBau))
     return undefined
   // Reject obvious OCR noise like "P + it Rt", "Sgr.t", "Ssgr", "Ga a", or single-letter stubs.
-  const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
-  if (letters < 4 || letters / cleaned.length < 0.78)
+  const letters = (deBau.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
+  if (letters < 4 || letters / deBau.length < 0.78)
     return undefined
   // Reject glued-dot fragments (`Sgr.t`) or all-consonant / low-vowel gibberish (`Ssgr`).
-  if (/\.[a-zäöüß]/i.test(cleaned) || !/[aeiouäöüy]/i.test(cleaned))
+  if (/\.[a-zäöüß]/i.test(deBau) || !/[aeiouäöüy]/i.test(deBau))
     return undefined
   // Reject impossible consonant clusters (`Yrchkesekugit`, `Brchkaär`, `Sylzzfsm`, `Horfmecn`, `Insfen`).
-  if (/^[Y][bcdfghjklmnpqrstvwxz]{2}|mecn$|nsfen$|pennt$/i.test(cleaned))
+  if (/^[Y][bcdfghjklmnpqrstvwxz]{2}|mecn$|nsfen$|pennt$/i.test(deBau))
     return undefined
   // Reject German occupation nouns leaking from the `Beruf:` column (`Bauer`, `Bauingen`, etc.).
-  if (OCCUPATION_NOUNS.has(cleaned.toLowerCase()))
+  if (OCCUPATION_NOUNS.has(deBau.toLowerCase()))
     return undefined
-  const tokens = cleaned.split(/\s+/).filter(Boolean)
+  const tokens = deBau.split(/\s+/).filter(Boolean)
+  // Reject dangling prepositions (`Kar zur`).
+  if (tokens.length >= 2 && PLACE_PREPOSITIONS.has(tokens[tokens.length - 1]!.replace(/\.$/, '').toLowerCase()))
+    return undefined
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i]!
     const bare = tok.replace(/[^A-Za-zÄÖÜäöüß]/g, '')
@@ -437,17 +529,15 @@ export function cleanPlace(value: string | undefined): string | undefined {
       return undefined
     if (/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(bare) && !VALID_TRIPLE_CONSONANT_START.test(bare))
       return undefined
-    // Reject horizontal-rule stroke hallucinations (`Honnonnnneannunnnsnunssnnennnnmnunuen`, `Sannacsenenesen`) & form labels.
-    if (isRuleHallucination(bare) || FORM_LABEL_NOISE_RE.test(bare))
+    // Reject horizontal-rule stroke hallucinations (`Honnonnnneannunnnsnunssnnennnnmnunuen`, `Sannacsenenesen`), OCR noise & form labels.
+    if (isRuleHallucination(bare) || FORM_LABEL_NOISE_RE.test(bare) || OCR_NOISE_WORDS.has(bare.toLowerCase()) || IMPOSSIBLE_GERMAN_OCR_RE.test(bare))
       return undefined
   }
-  if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
+  if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 3))
     return undefined
-  // Strip trailing Fraktur `Gau` misread as `Bau`/`Gay`/`Sau` or glued `Gaivandenburg` and reject mid-word uppercase (`ReäChenbach`).
-  const deBau = cleaned.replace(/\s+(?:Bau|Gay|Sau|Gai[a-zäöüß]{4,})$/, '').trim()
-  if (!deBau || /[a-zäöüß][A-ZÄÖÜ]/.test(deBau))
+  if (/[a-zäöüß][A-ZÄÖÜ]/.test(deBau))
     return undefined
-  return FRAKTUR_PLACE_REPAIRS[deBau] ?? deBau
+  return deBau
 }
 
 function digits(value: string | undefined): string | undefined {
@@ -488,7 +578,7 @@ function digits(value: string | undefined): string | undefined {
  * particle. Anything carrying form vocabulary, digits, or more than two
  * tokens is the form bleeding into the value.
  */
-const FORM_WORDS = /\b(wohnung|wohnun|mohnung|ortsgr|gau|sau|beruf|geboren|geborene|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|woman|nr|zurückgenommen|bemerkungen|gelöscht|ausgeschieden|ausgeschlossen|verzogen|gestorben|überwiesen|gestrichen|gestridien)\b/i
+const FORM_WORDS = /\b(wohnung|wohnun|mohnung|ortsgr|gau|sau|beruf|geboren|geborene|geburtszeit|geburtsort|geb|ort|eingetr|ausgetr|mitgl|mitglieds?|name|zuname|vorname|nachname|verhe|ledig|aufn|aufnahm|monatsmeldg|hinweis|siehe|unter|datum|arzt|woman|nr|zurückgenommen|bemerkungen|gelöscht|ausgeschieden|ausgeschlossen|verzogen|gestorben|überwiesen|gestrichen|gestridien)\b/i
 
 const NOBILIARY_PARTICLE_RE = /^(?:von|van|zu|de|v)$/i
 
@@ -579,16 +669,66 @@ function isValidGivenName(
 }
 
 const GIVEN_NAME_OCR_REPAIRS: Record<string, string> = {
+  Adalber: 'Adalbert',
   Ausust: 'August',
+  Beimut: 'Helmut',
+  Charloite: 'Charlotte',
+  Clar: 'Clara',
   Ernset: 'Ernst',
   Jehann: 'Johann',
   Joha: 'Johann',
-  Charloite: 'Charlotte',
+  Kichsel: 'Michael',
+  Vran: 'Franz',
+}
+
+const SURNAME_OCR_REPAIRS: Record<string, string> = {
+  Aberminn: 'Abermann',
+  Abnert: 'Ahnert',
+  Acherbach: 'Achenbach',
+  Ackerzann: 'Ackermann',
+  Adamictg: 'Adamietz',
+  Adan: 'Adam',
+  Adanetz: 'Adametz',
+  Ahiborn: 'Ahlborn',
+  Akberti: 'Alberti',
+  Albere: 'Albers',
+  Alsches: 'Alscher',
+  Anderitann: 'Andermann',
+  Aokernann: 'Ackermann',
+  Aschengeschwandtmer: 'Aschengeschwandtner',
 }
 
 function repairSurnameOcr(surname: string): string {
-  // Fraktur `c` -> `o` before `ht` (`Albreoht` -> `Albrecht`, `Rupreoht` -> `Ruprecht`).
-  return surname.replace(/oht$/, 'cht')
+  const repaired = surname.replace(/oht$/, 'cht')
+  return SURNAME_OCR_REPAIRS[repaired] ?? repaired
+}
+
+function matchesRollInitial(surname: string, rollInitial: string | undefined): boolean {
+  if (!rollInitial || !/^[A-ZÄÖÜ]$/i.test(rollInitial))
+    return true
+  const target = rollInitial.toUpperCase()
+  const tokens = surname.trim().split(/\s+/).filter(Boolean)
+  const main = tokens.length >= 2 && NOBILIARY_PARTICLE_RE.test(tokens[0]!.replace(/\.$/, ''))
+    ? tokens[1]!
+    : tokens[0] ?? ''
+  if (!main)
+    return false
+  const ch = main[0]!.toUpperCase()
+  if (ch === target)
+    return true
+  if (target === 'A' && ch === 'Ä')
+    return true
+  if (target === 'O' && ch === 'Ö')
+    return true
+  if (target === 'U' && ch === 'Ü')
+    return true
+  if ((target === 'C' && ch === 'K') || (target === 'K' && ch === 'C'))
+    return true
+  if ((target === 'F' && ch === 'V') || (target === 'V' && ch === 'F'))
+    return true
+  if ((target === 'I' && ch === 'J') || (target === 'J' && ch === 'I'))
+    return true
+  return false
 }
 
 function repairGivenNameOcr(given: string | undefined): string | undefined {
@@ -740,6 +880,13 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
   const preLabel = text.match(/(?:^|[\n\s-])([1-9]\d{4,7})(?=\s+[^\n]{0,45}mit[gq]?[l1i](?:ieds)?\s*[.\s-]*nr)/i)
   if (preLabel?.[1])
     return digits(preLabel[1])
+  // MFKL cards often stamp the bold 6-7 digit membership number directly between
+  // `Geb.-Datum:`/`Geb.-Ort:` and `Aufn.:`/`Aufnahme beantragt` when the left-edge `Nr.:` label was faint.
+  if (primary === 'MFKL') {
+    const mfklStamped = text.match(/[GB]eb\s*[.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}\b([1-9]\d{5,7})\b(?=[^\n]{0,40}\n[^\n]{0,30}(?:aufn|beantragt))/i)
+    if (mfklStamped?.[1])
+      return digits(mfklStamped[1])
+  }
   return undefined
 }
 
@@ -780,7 +927,7 @@ function scoreCardConfidence(
  * A membership number alone is not a record anyone can use or contest, and a
  * surname alone is not one anyone can trust, so both are required.
  */
-export function parseCard(rawText: string, ocrConfidence: number, profile?: CardProfile): ParsedCard | null {
+export function parseCard(rawText: string, ocrConfidence: number, profile?: CardProfile, rollInitial?: string): ParsedCard | null {
   if (!rawText || rawText.trim().length < 20)
     return null
 
@@ -793,14 +940,29 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
       return undefined
     return sp
   })
-  const surname = parsedName?.surname
-  const given_name = parsedName?.given_name
+  let surname = parsedName?.surname
+  let given_name = parsedName?.given_name
   const membership_number = extractBestMembershipNumber(text, primary)
 
   // A membership number with an unreadable name is not a record about anyone.
   // Refusing here keeps the page and its raw text for a later, better pass.
   if (!surname || !membership_number || !looksLikeName(surname) || MAJOR_GERMAN_CITIES.has(surname.toLowerCase()))
     return null
+
+  // Enforce alphabetical cabinet consistency on pure-OCR cards (e.g. `A0001..A0017` -> `A`):
+  // if `surname` is a German given name and `given_name` matches the roll initial (`Otto Albrecht`
+  // on roll `A0016`), flip them to `Albrecht, Otto`; otherwise refuse the garbled non-roll reading!
+  if (rollInitial && !matchesRollInitial(surname, rollInitial)) {
+    if (given_name && matchesRollInitial(given_name, rollInitial) && ALL_GERMAN_GIVEN_NAMES.has(surname)) {
+      const flippedSurname = repairSurnameOcr(given_name)
+      const flippedGiven = repairGivenNameOcr(surname)
+      surname = flippedSurname
+      given_name = flippedGiven
+    }
+    else {
+      return null
+    }
+  }
 
   const fields = {
     profession: matchFirstValidated(text, primary, set => set.profession, cleanProfession)
@@ -860,10 +1022,11 @@ export function parseCardWithHtr(
   ocrConfidence: number,
   htr: ConfirmedHtrFields,
   profile?: CardProfile,
+  rollInitial?: string,
 ): ParsedCard | null {
   const hasHtr = Object.values(htr).some(v => Boolean(String(v ?? '').trim()))
   if (!hasHtr)
-    return parseCard(rawText, ocrConfidence, profile)
+    return parseCard(rawText, ocrConfidence, profile, rollInitial)
 
   const text = (rawText || '').replace(/\u00A0/g, ' ')
   const primary = resolvePrimaryProfile(text, profile)
@@ -874,7 +1037,7 @@ export function parseCardWithHtr(
     return sp.surname && looksLikeName(sp.surname) ? sp : undefined
   })
   const parsedName = htrName ? splitName(htrName) : (ocrParsed ?? {})
-  const surname = parsedName.surname
+  let surname = parsedName.surname
   let given_name = parsedName.given_name
   // When a volunteer confirmed only the handwritten surname (`Ackermann`, `Arendt`)
   // and full-page printed OCR cleanly recovered a known German given name on the
@@ -891,6 +1054,19 @@ export function parseCardWithHtr(
 
   if (!surname || !membership_number || !looksLikeName(surname))
     return null
+
+  // Enforce roll-letter check only when the surname came from pure OCR (never blocking human-confirmed HTR names).
+  if (!htrName && rollInitial && !matchesRollInitial(surname, rollInitial)) {
+    if (given_name && matchesRollInitial(given_name, rollInitial) && ALL_GERMAN_GIVEN_NAMES.has(surname)) {
+      const flippedSurname = repairSurnameOcr(given_name)
+      const flippedGiven = repairGivenNameOcr(surname)
+      surname = flippedSurname
+      given_name = flippedGiven
+    }
+    else {
+      return null
+    }
+  }
 
   const fields = {
     profession: cleanProfession(htr.profession)

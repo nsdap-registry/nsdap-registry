@@ -92,18 +92,22 @@ export default function (cli: CLI) {
       let withProfession = 0
       const seenMembershipNumbers = new Set<number>()
 
-      // Preload asset -> collection map in one query so each page lookup is O(1).
+      // Preload asset -> collection & alphabetical roll initial in one query so each page lookup is O(1).
       const profileByAsset = new Map<number, 'MFKL' | 'MFOK' | undefined>()
-      const assetProfiles = readDb.query<{ id: number, collection: string | null }, []>(`
-        SELECT a.id AS id, r.collection AS collection
+      const rollInitialByAsset = new Map<number, string | undefined>()
+      const assetProfiles = readDb.query<{ id: number, collection: string | null, roll_label: string | null }, []>(`
+        SELECT a.id AS id, r.collection AS collection, r.roll_label AS roll_label
         FROM nara_assets a
         JOIN nara_rolls r ON r.id = a.nara_roll_id
       `).all()
       for (const row of assetProfiles) {
+        const assetId = Number(row.id)
         profileByAsset.set(
-          Number(row.id),
+          assetId,
           row.collection === 'MFKL' || row.collection === 'MFOK' ? row.collection : undefined,
         )
+        const label = String(row.roll_label ?? '').trim()
+        rollInitialByAsset.set(assetId, /^[A-ZÄÖÜ]/i.test(label) ? label[0]!.toUpperCase() : undefined)
       }
 
       // Load confirmed HTR transcriptions indexed by nara_page_id so handwritten
@@ -149,6 +153,7 @@ export default function (cli: CLI) {
 
           const rawText = page.raw_text || ''
           const profile = profileByAsset.get(Number(page.nara_asset_id))
+          const rollInitial = rollInitialByAsset.get(Number(page.nara_asset_id))
           const htrFields = htrByPage.get(Number(page.id)) ?? {}
           const cards = splitCards(rawText)
           const effectiveCards = cards.length > 0
@@ -165,6 +170,7 @@ export default function (cli: CLI) {
               page.ocr_confidence ?? 0,
               effectiveCards.length === 1 ? htrFields : {},
               profile,
+              rollInitial,
             )
 
             if (!parsed) {

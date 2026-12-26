@@ -433,6 +433,73 @@ describe('splitCards', () => {
   })
 })
 
+describe('roll-letter consistency and German linguistic coherence', () => {
+  it('flips reversed GivenName Surname cards when the second token matches the roll initial', () => {
+    const raw = 'Name: Otto Albrecht\nNr.: 8364\nWohnung: Dorfstr. 12\nOrtsgr.: Cottbus'
+    const parsed = parseCard(raw, 78, 'MFKL', 'A')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.surname).toBe('Albrecht')
+    expect(parsed!.given_name).toBe('Otto')
+  })
+
+  it('rejects non-roll pure-OCR garbage while keeping human-confirmed HTR names', () => {
+    const raw = 'Name: Buburchl\nNr.: 8275516\nAufn.: 4.4.40\nBeruf: Landwirt'
+    expect(parseCard(raw, 78, 'MFKL', 'A')).toBeNull()
+    const withHtr = parseCardWithHtr(raw, 78, { name: 'Albrecht Karl' }, 'MFKL', 'A')
+    expect(withHtr?.surname).toBe('Albrecht')
+    expect(withHtr?.given_name).toBe('Karl')
+  })
+
+  it('repairs Fraktur typos and rejects non-German OCR gibberish in profession, residence, and places', () => {
+    const raw = [
+      'Name: Ackerzann Kichsel',
+      'Beruf: Buchbinder Würzburg',
+      'Geb.-Datum: 19.2.25 Geb.-Ort: Reitzengesohwende',
+      'Nr.: 9090983 Aufn.: 1.4.42',
+      'Wohnung: Könlgsstr. 2 Schuldiener',
+      'Ortsgr.: Scharlibbe Derehlidte',
+    ].join('\n')
+    const parsed = parseCard(raw, 80, 'MFKL', 'A')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.surname).toBe('Ackermann')
+    expect(parsed!.given_name).toBe('Michael')
+    expect(parsed!.profession).toBe('Buchbinder')
+    expect(parsed!.birth_place).toBe('Reitzengeschwende')
+    expect(parsed!.residence).toBe('Königsstr. 2')
+    expect(parsed!.local_group).toBe('Scharlibbe')
+
+    const noisy = [
+      'Name: Adam Franz',
+      'Beruf: Rtl',
+      'Geb.-Datum: 1.5.05 Geb.-Ort: Ebay',
+      'Nr.: 1234567 Aufn.: 1.5.37',
+      'Wohnung: Remerküngen',
+      'Ortsgr.: Geburtszeit',
+    ].join('\n')
+    const parsedNoisy = parseCard(noisy, 80, 'MFKL', 'A')
+    expect(parsedNoisy).not.toBeNull()
+    expect(parsedNoisy!.profession).toBeUndefined()
+    expect(parsedNoisy!.birth_place).toBeUndefined()
+    expect(parsedNoisy!.residence).toBeUndefined()
+    expect(parsedNoisy!.local_group).toBeUndefined()
+  })
+
+  it('recovers MFKL stamped membership numbers positioned between Geb.-Datum and Aufnahme beantragt', () => {
+    const raw = [
+      'Name: Alscher Herma',
+      'Geb.-Datum: 13.7.96 Geb.-Ort: D.L.',
+      'g 6703343 Bir',
+      'Aufnahme beantragt am: 12.1.39',
+      'Ortsgr.: Lodenitz',
+    ].join('\n')
+    const parsed = parseCard(raw, 76, 'MFKL', 'A')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.surname).toBe('Alscher')
+    expect(parsed!.given_name).toBe('Herma')
+    expect(parsed!.membership_number).toBe('6703343')
+  })
+})
+
 describe('parseTesseractTsv', () => {
   const header = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext'
 
