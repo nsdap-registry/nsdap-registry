@@ -701,8 +701,9 @@ export function looksLikeName(value: string): boolean {
     if (isRuleHallucination(cleanTok))
       return false
     // Reject impossible German OCR glitches: `Aährendt`, `Iibreeht`, `Saaoo`,
-    // `Nlgeldinger`, and mid-word capitals without a hyphen (`AlScher`).
-    if (/^(?:Aä|Oö|Uü|Ii)|[aeiouäöü]{3,}/i.test(cleanTok))
+    // `Nlgeldinger`, and mid-word capitals without a hyphen (`AlScher`), while
+    // preserving valid German triphthongs (`aue`, `eue`, `äue`, `eie`: `Bauer`, `Meier`, `Breuer`, `Asselmeier`).
+    if (/^(?:Aä|Oö|Uü|Ii)|[aeiouäöü]{4,}|(?!(?:aue|eue|äue|eie|iee))[aeiouäöü]{3}/i.test(cleanTok))
       return false
     return cleanTok.split('-').every(part =>
       /^[A-ZÄÖÜ][a-zäöüßéèê][a-zäöüßéèê]+$/.test(part)
