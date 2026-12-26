@@ -258,7 +258,7 @@ export default function (cli: CLI) {
       // confirmed blank frames/leaders AND pages already parsed into `nsdap_members`!
       const skipPages = new Set<number>()
       const candidatePages = options.onlyCandidates ? new Set<number>() : null
-      const printedNumRe = /(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}/i
+      const printedNumRe = /(?:(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}|(?:^|\n)[^\n]{0,16}\b[1-9]\d{5,7}\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum)|[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt|[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m)))/i
       try {
         const readDb = getReadDatabase()
         const metaRows = readDb.query<{ page_number: number, card_count: number, raw_text: string | null }, [number]>(`

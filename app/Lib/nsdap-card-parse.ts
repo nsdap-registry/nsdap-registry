@@ -600,8 +600,9 @@ function digits(value: string | undefined): string | undefined {
   const repaired = value.replace(/(\d)\s*[lI]\s*$/, '$11')
   const only = repaired.replace(/\D/g, '')
   // Real NSDAP membership numbers ran from 1 up to ~10.2 million (max 8 digits)
-  // and never begin with zero; 9+ digit strings or values > 10.5M are OCR merges.
-  if (only.length < 4 || only.length > 8 || only.startsWith('0'))
+  // and never begin with zero; 9+ digit strings, values > 10.5M, or 4+ consecutive
+  // zeros (`8980000`, `6000005`) are dotted-line / OCR merge hallucinations.
+  if (only.length < 4 || only.length > 8 || only.startsWith('0') || /0000/.test(only))
     return undefined
   const num = Number(only)
   if (!Number.isSafeInteger(num) || num > MAX_MEMBERSHIP_NUMBER)
@@ -971,12 +972,17 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
   }
   if (best)
     return best
-  // MFOK cards often stamp the membership number on the line immediately above `Mitglieds Nr.`.
+  // MFOK cards often stamp the membership number on the line immediately above `Mitglieds Nr.`
+  // or directly before `Vor- und Zuname` when `Mitglieds Nr.` was smudged (`AitliedeNe 199533. Vorund Zume`).
   const preLabel = text.match(/(?:^|[\n\s-])([1-9]\d{4,7})(?=\s+[^\n]{0,45}mit[gq]?[l1i](?:ieds)?\s*[.\s-]*nr)/i)
   if (preLabel?.[1])
     return digits(preLabel[1])
+  const preZuname = text.match(/(?:[MA]i[tg]?[gq]?[l1ie][a-z]{0,6}\s*[.\s-]*[NMU]?[reou]\s*|(?:\n|^)[^\n]{0,16})\b([1-9]\d{4,7})\b(?=[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m))/i)
+  if (preZuname?.[1])
+    return digits(preZuname[1])
   // MFKL cards often stamp the bold 6-7 digit membership number directly between
-  // `Geb.-Datum:`/`Geb.-Ort:` and `Aufn.:`/`Aufnahme beantragt` when the left-edge `Nr.:` label was faint.
+  // `Geb.-Datum:`/`Geb.-Ort:` and `Aufn.:`/`Aufnahme beantragt` when the left-edge `Nr.:` label was faint
+  // (e.g. `ge: 929050% gufnzle`, `a: 1299941 aumcl`, `n: 4846572 auina`, `as 6984201,. aum`).
   if (primary === 'MFKL') {
     const mfklStamped = text.match(/[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}\b([1-9]\d{5,7})\b(?=(?:[^\n]*\n){1,3}[^\n]{0,35}(?:aufn|beantragt|wiederaufn))/i)
     if (mfklStamped?.[1])
@@ -984,6 +990,9 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
     const preAntrag = text.match(/(?:^|\n)[^\n]{0,16}\b([1-9]\d{5,7})\b[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt/i)
     if (preAntrag?.[1])
       return digits(preAntrag[1])
+    const preAufn = text.match(/(?:^|\n)[^\n]{0,12}\b([1-9]\d{5,7})\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum))/i)
+    if (preAufn?.[1])
+      return digits(preAufn[1])
   }
   return undefined
 }

@@ -745,4 +745,16 @@ describe('snapPerRollSurnameTypo', () => {
       rollAnchors: [{ page: 650, surname: 'Albrecht' }, { page: 700, surname: 'Albrecht' }],
     })).toBe('Albrecht Fritz')
   })
+
+  it('recovers smudged-label Aufn/Zuname membership numbers while rejecting 0000 dotted-rule hallucinations', () => {
+    const p1 = parseCard('Name: Abel Friedrich\nWohnung: Dorfstr. 13\nOrtsgr.: Veckenstedt\na: 1299941 aumcl\nAufnahme beantragt am: 1.5.37', 82, 'MFKL', 'A')
+    expect(p1).not.toBeNull()
+    expect(p1!.membership_number).toBe('1299941')
+
+    const p2 = parseCard('AitliedeNe 199533. Vorund Zume\nName: Abel Karl\nWohnung: Hauptstr. 4', 82, 'MFOK', 'A')
+    expect(p2).not.toBeNull()
+    expect(p2!.membership_number).toBe('199533')
+
+    expect(parseCard('Name: Abel Karl\nMitgl.-Nr.: 8980000\nWohnung: Hauptstr. 4', 82, 'MFKL', 'A')).toBeNull()
+  })
 })
