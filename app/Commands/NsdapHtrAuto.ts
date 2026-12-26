@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { canAutoPromoteZigOcr } from '../Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import {
@@ -284,7 +284,9 @@ export default function (cli: CLI) {
 
       // Build verified per-roll surname map from `nara_pages` (never cross-contaminating rolls!).
       const knownSurnames = new Set<string>()
-      const rollAnchors = new Map<number, Array<{ page: number, key: string }>>()
+      const rollAnchors = new Map<number, Array<{ page: number, key: string, surname: string }>>()
+      const rollSurnameCounts = new Map<number, Map<string, number>>()
+      const samePageSurnames = new Map<string, Set<string>>()
       for (const p of groundTruth) {
         const first = p.transcription.trim().split(/[\s,]+/)[0]
         if (first && first.length >= 3)
@@ -297,8 +299,20 @@ export default function (cli: CLI) {
           SELECT page_number, raw_text FROM nara_pages WHERE nara_asset_id = ? AND raw_text IS NOT NULL AND length(raw_text) > 40 ORDER BY page_number ASC
         `).all(aid)
         const entries = extractRollSurnamesFromPages(rows.map(r => ({ pageNumber: Number(r.page_number), rawText: r.raw_text })))
-        for (const e of entries) knownSurnames.add(e.surname)
-        rollAnchors.set(aid, entries.map(e => ({ page: e.page, key: foldKey(e.surname) })))
+        const counts = new Map<string, number>()
+        for (const e of entries) {
+          knownSurnames.add(e.surname)
+          counts.set(e.surname, (counts.get(e.surname) ?? 0) + 1)
+          const pk = `${aid}:${e.page}`
+          let s = samePageSurnames.get(pk)
+          if (!s) {
+            s = new Set<string>()
+            samePageSurnames.set(pk, s)
+          }
+          s.add(e.surname)
+        }
+        rollSurnameCounts.set(aid, counts)
+        rollAnchors.set(aid, entries.map(e => ({ page: e.page, key: foldKey(e.surname), surname: e.surname })))
       }
 
       const fitsAlphabeticalWindow = (assetId: number, pageNumber: number, surname: string): boolean => {
@@ -366,14 +380,24 @@ export default function (cli: CLI) {
             for (let i = 0; i < validRows.length; i++) {
               const { row, field } = validRows[i]!
               const res = batchRes[i]
-              const text = res?.ok ? res.text.trim() : ''
-              if (!text) {
+              const rawTrimmed = res?.ok ? res.text.trim() : ''
+              if (!rawTrimmed) {
                 skipped++
                 continue
               }
 
               const pageId = Number(row.nara_page_id ?? 0)
               const meta = pageId ? pageMetaById.get(pageId) : undefined
+              const text = (field === 'name' && meta && res!.confidence >= 90)
+                ? snapPerRollSurnameTypo({
+                    reading: rawTrimmed,
+                    pageNumber: meta.pageNumber,
+                    rollCounts: rollSurnameCounts.get(meta.assetId) ?? new Map(),
+                    rollAnchors: rollAnchors.get(meta.assetId) ?? [],
+                    samePageSurnames: samePageSurnames.get(`${meta.assetId}:${meta.pageNumber}`),
+                    allKnownSurnames: knownSurnames,
+                  })
+                : rawTrimmed
               const firstTok = text.split(/[\s,]+/)[0] ?? ''
               const alphaOk = meta ? fitsAlphabeticalWindow(meta.assetId, meta.pageNumber, firstTok) : true
               const shouldPromote = promoteFloor !== null && alphaOk && canAutoPromoteZigOcr({

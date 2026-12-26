@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { canAutoPromoteZigOcr, parseCard, parseCardWithHtr, splitCards } from '../app/Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, editDistance1, parseCard, parseCardWithHtr, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -582,5 +582,108 @@ describe('parseTesseractTsv', () => {
 
   it('reports nothing for a page with no words', () => {
     expect(parseTesseractTsv(header)).toEqual({ text: '', confidence: 0 })
+  })
+})
+
+describe('hardened German coherence & membership guards', () => {
+  it('blocks status stamps, occupation bleed, impossible diphthongs, and surname-as-residence', () => {
+    const noisy = [
+      'Name: Adrian Elise',
+      'Wohnung: Gestreiehen weg',
+      'Ortsgr.: Gejterben',
+      'Beruf: Buden',
+      'Nr.: 915643',
+    ].join('\n')
+    const p1 = parseCard(noisy, 88, 'MFKL', 'A')
+    expect(p1).not.toBeNull()
+    expect(p1!.residence).toBeUndefined()
+    expect(p1!.local_group).toBeUndefined()
+    expect(p1!.profession).toBeUndefined()
+
+    const sameSurnameRes = parseCard('Name: Adrian Elise\nWohnung: Adrian\nOrtsgr.: Fa Zinberg\nNr.: 915643', 88, 'MFKL', 'A')
+    expect(sameSurnameRes!.residence).toBeUndefined()
+    expect(sameSurnameRes!.local_group).toBeUndefined()
+
+    const badStreet = parseCard('Name: Albrecht Georg\nWohnung: Aütkardterstr. 7\nNr.: 1263999', 88, 'MFKL', 'A')
+    expect(badStreet!.residence).toBeUndefined()
+
+    const ausgetreten = parseCard('Name: Aigner Alfons\nWohnung: Ausgeireten am\nNr.: 50172', 88, 'MFKL', 'A')
+    expect(ausgetreten!.residence).toBeUndefined()
+
+    const reisender = parseCard('Name: Albers Adolf\nWohnung: Reisender\nNr.: 5923514', 88, 'MFKL', 'A')
+    expect(reisender!.residence).toBeUndefined()
+
+    const konstr = parseCard('Name: Amon Karl\nWohnung: Konstr.\nNr.: 5496534', 88, 'MFKL', 'A')
+    expect(konstr!.residence).toBeUndefined()
+
+    const badGiven = parseCard('Name: Adlberger Tledu\nNr.: 83657', 88, 'MFKL', 'A')
+    expect(badGiven!.given_name).toBe('')
+  })
+
+  it('rejects dot-dates, bare years, and 4-digit truncated membership numbers on 1933+ admissions', () => {
+    expect(parseCard('Name: Alex Reinhold\nMitgl.-Nr. Lt. RL. v 254.40\nWohnung: Bornerstr. 41', 88, 'MFKL', 'A')).toBeNull()
+    expect(parseCard('Name: Albrecht Friedrich\nMitgl.-Nr.: 1941\nGeb.-Datum: 5.3.04', 88, 'MFKL', 'A')).toBeNull()
+    expect(parseCard('Name: Albert Willi\nMitgl.-Nr.: 1764\nAufn.: 1.5.1933', 88, 'MFKL', 'A')).toBeNull()
+    // Pre-1933 low membership numbers (1925-1932) remain valid!
+    const oldParty = parseCard('Name: Albert Willi\nMitgl.-Nr.: 5412\nAufn.: 1.5.1926', 88, 'MFKL', 'A')
+    expect(oldParty).not.toBeNull()
+    expect(oldParty!.membership_number).toBe('5412')
+  })
+
+  it('prefers the OCR pass that recovered a complete verified German given name', () => {
+    const twoPass = [
+      'Name: Alexander Günt',
+      'Nr.: 9116992',
+      'Name: Alexander Günther',
+      'Aufn.: 1.9.1942',
+    ].join('\n')
+    const parsed = parseCard(twoPass, 85, 'MFKL', 'A')
+    expect(parsed).not.toBeNull()
+    expect(parsed!.given_name).toBe('Günther')
+  })
+})
+
+describe('snapPerRollSurnameTypo', () => {
+  it('snaps single-edit HTR typos via same-page, alphabetical bracket, or dominant same-roll surname without cross-roll corruption', () => {
+    expect(editDistance1('Adoreit', 'Adomeit')).toBe(true)
+    expect(editDistance1('Adller', 'Adler')).toBe(true)
+    expect(editDistance1('Allers', 'Albers')).toBe(true)
+    expect(editDistance1('Alezander', 'Alexander')).toBe(true)
+    expect(editDistance1('Arnstddter', 'Arnstädter')).toBe(true)
+    expect(editDistance1('Adler', 'Albers')).toBe(false)
+
+    // Same-page OCR anchor fixes `Arnstddter` -> `Arnstädter`.
+    expect(snapPerRollSurnameTypo({
+      reading: 'Arnstddter Karl',
+      pageNumber: 734,
+      rollCounts: new Map([['Arnstedt', 5]]),
+      rollAnchors: [],
+      samePageSurnames: new Set(['Arnstädter']),
+    })).toBe('Arnstädter Karl')
+
+    // Alphabetical bracket fixes `Allers Bernhard` between two `Albers` cards.
+    expect(snapPerRollSurnameTypo({
+      reading: 'Allers Bernhard',
+      pageNumber: 374,
+      rollCounts: new Map([['Albers', 12]]),
+      rollAnchors: [{ page: 356, surname: 'Albers' }, { page: 392, surname: 'Albers' }],
+    })).toBe('Albers Bernhard')
+
+    // Dominant same-roll surname fixes `Adller Albert` -> `Adler Albert` and `Adlet Else` -> `Adler Else`.
+    expect(snapPerRollSurnameTypo({
+      reading: 'Adller Albert',
+      pageNumber: 428,
+      rollCounts: new Map([['Adler', 14]]),
+      rollAnchors: [{ page: 420, surname: 'Adler' }, { page: 466, surname: 'Adler' }],
+    })).toBe('Adler Albert')
+
+    // Never overwrites a distinct known German surname (`Adorf`) when not bracketed by `Adorff`!
+    expect(snapPerRollSurnameTypo({
+      reading: 'Adorf Peter',
+      pageNumber: 310,
+      rollCounts: new Map([['Adorff', 6]]),
+      rollAnchors: [{ page: 290, surname: 'Adomat' }, { page: 340, surname: 'Adorff' }],
+      allKnownSurnames: new Set(['Adorf', 'Adorff']),
+    })).toBe('Adorf Peter')
   })
 })
