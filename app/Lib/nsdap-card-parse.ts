@@ -139,7 +139,7 @@ const FORM_LABEL_NOISE_RE = /^(?:wied?er|wiegder|wied\b|[wdmv][ilcs]{1,2}e?der|[
 
 /** Short OCR hallucinations / non-German noise tokens that frequently appear on smudged lines. */
 const OCR_NOISE_WORDS = new Set([
-  'ahern', 'alm', 'amar', 'ananannes', 'anger', 'aral', 'ari', 'badge', 'baia', 'banner', 'beetle',
+  'ahern', 'alm', 'amar', 'ananannes', 'anger', 'aral', 'ari', 'badge', 'baia', 'banner', 'bebe', 'beetle',
   'berebfigre', 'bien', 'ble', 'buden', 'cans', 'charta', 'dreier', 'dugan', 'ebay',
   'efeu', 'eine', 'fade', 'fans', 'ferre', 'ferron', 'feutkag', 'fliege', 'fran',
   'frech', 'freeman', 'gamerlin', 'ghee', 'gral', 'günt', 'hand', 'hayapnar', 'hege',
@@ -966,6 +966,9 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
     const mfklStamped = text.match(/[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}\b([1-9]\d{5,7})\b(?=(?:[^\n]*\n){1,3}[^\n]{0,35}(?:aufn|beantragt|wiederaufn))/i)
     if (mfklStamped?.[1])
       return digits(mfklStamped[1])
+    const preAntrag = text.match(/(?:^|\n)[^\n]{0,16}\b([1-9]\d{5,7})\b[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt/i)
+    if (preAntrag?.[1])
+      return digits(preAntrag[1])
   }
   return undefined
 }

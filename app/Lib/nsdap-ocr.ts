@@ -638,14 +638,18 @@ export async function readFieldStrip(
   const readDpi = options.readDpi ?? 600
   const scale = readDpi / options.detectDpi
 
-  const padTop = Math.round(label.height * 3 * scale)
-  const padBottom = Math.round(label.height * 1.6 * scale)
-  const padLeft = Math.round(label.height * 0.8 * scale)
+  // Clamp noisy tall/wide label boxes so a merged line box never blows up crop height into a rejected square sliver.
+  const labelH = Math.min(Math.max(label.height, 14), Math.round(options.detectDpi * 0.40))
+  const labelW = Math.min(Math.max(label.width, 30), Math.round(options.detectDpi * 1.40))
 
-  const x = Math.max(0, Math.round((label.left + label.width) * scale) - padLeft)
+  const padTop = Math.round(labelH * 3 * scale)
+  const padBottom = Math.round(labelH * 1.6 * scale)
+  const padLeft = Math.round(labelH * 0.8 * scale)
+
+  const x = Math.max(0, Math.round((label.left + labelW) * scale) - padLeft)
   const y = Math.max(0, Math.round(label.top * scale) - padTop)
-  const w = Math.round(label.width * (options.widthFactor ?? 6) * scale) + padLeft
-  const h = Math.round(label.height * scale) + padTop + padBottom
+  const w = Math.round(labelW * (options.widthFactor ?? 6) * scale) + padLeft
+  const h = Math.round(labelH * scale) + padTop + padBottom
 
   const geometry = { x, y, w, h }
 

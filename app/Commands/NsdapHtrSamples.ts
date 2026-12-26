@@ -31,6 +31,7 @@ interface SampleOptions {
   batch: number
   threads: number
   fastLabels?: boolean
+  onlyCandidates?: boolean
   cleanup?: boolean
   field: string
   maxConfidence: number
@@ -76,6 +77,7 @@ export default function (cli: CLI) {
     .option('--batch <n>', 'Pages per parallel in-memory detection batch (default 4)', { default: 4 })
     .option('--threads <n>', 'Worker threads for parallel detection (0 = auto)', { default: 0 })
     .option('--fast-labels', 'Use deu-only model for faster printed label detection', { default: false })
+    .option('--only-candidates', 'Only sample already-extracted unparsed pages that carry a printed membership number', { default: false })
     .option('--cleanup', 'Remove cached local PDF from tmpdir after finishing this roll', { default: false })
     .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
     .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
@@ -255,16 +257,24 @@ export default function (cli: CLI) {
       // Pre-load already-extracted page metadata for this asset so we instantly skip
       // confirmed blank frames/leaders AND pages already parsed into `nsdap_members`!
       const skipPages = new Set<number>()
+      const candidatePages = options.onlyCandidates ? new Set<number>() : null
+      const printedNumRe = /(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}/i
       try {
         const readDb = getReadDatabase()
-        const metaRows = readDb.query<{ page_number: number, card_count: number, text_len: number }, [number]>(`
-          SELECT page_number, COALESCE(card_count, 0) AS card_count, length(trim(COALESCE(raw_text, ''))) AS text_len
+        const metaRows = readDb.query<{ page_number: number, card_count: number, raw_text: string | null }, [number]>(`
+          SELECT page_number, COALESCE(card_count, 0) AS card_count, raw_text
           FROM nara_pages
           WHERE nara_asset_id = ? AND extracted_at IS NOT NULL
         `).all(Number(asset.id))
         for (const row of metaRows) {
-          if (Number(row.card_count) > 0 || Number(row.text_len) < 15)
-            skipPages.add(Number(row.page_number))
+          const text = String(row.raw_text ?? '').trim()
+          const pg = Number(row.page_number)
+          if (Number(row.card_count) > 0 || text.length < 15) {
+            skipPages.add(pg)
+          }
+          else if (candidatePages && printedNumRe.test(text)) {
+            candidatePages.add(pg)
+          }
         }
       }
       catch {
@@ -302,7 +312,7 @@ export default function (cli: CLI) {
             duplicate++
             continue
           }
-          if (skipPages.has(page)) {
+          if (skipPages.has(page) || (candidatePages && !candidatePages.has(page))) {
             skippedBlankOrParsed++
             continue
           }
