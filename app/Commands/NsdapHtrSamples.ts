@@ -48,7 +48,7 @@ interface SampleOptions {
  * on the label word about half the time.
  */
 const FIELD_LABELS: Record<string, RegExp> = {
-  name: /^(?:(?:zu)?[nm][ao]m[ec][rsz]?(?:[.:;,/_-]|$)|[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uv]n[ao]m)/i,
+  name: /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?[nm][ao]m[ec][rsz]?(?:[.:;,/_-]|$)|[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uv]n[ao]m)/i,
   birth_place: /geb.{0,3}[.\-]?\s*ort/i,
   profession: /^beruf[.:;,]*$/i,
 }

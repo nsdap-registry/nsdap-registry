@@ -114,7 +114,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg[ia]?\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wied?er[a-zäöü]*|wiegder[a-zäöü]*|[wdmv][ilcs]{1,2}e?der[a-zäöü]*|[mn][eo]nat[a-zäöü]*m(?:eld[a-z]*)?\.?|monot[a-zäöü]*meld[a-z]*|mont[a-zäöü]*meld[a-z]*|dronat[a-zäöü]*meld[a-z]*|ömeldg?\.?|mt\.?\s*bl\.?|geb\s*[.-]{1,2}(?:\s*(?:dat(?:um)?|ort))?|geburtszeit|geburtsort|[gsoezdb][cebh]?bor[a-zäöü]*|[sg]cborene?n?|gcberene?n?|seber[a-z]*|seteene|doboron[a-z]*|sevbore|bebouene|seborene?n?|veborene?|erborene?|deborene?n?|gedore\b|gebere?|gebe\b|o[cr]h?borene?n?|ochore[a-z]*|srberenc|selverene|ledig|lediz|lodig|lecie|lesie|verheiratet|verw\.?|vefw\.?|[wm]ohnun[a-z]*|wohr\b|wolmung|orts?gr\.?|orits[a-z]*|ortgar|ottsgr|orisgr\.?|orls[ae]r\.?|onsgr\.?|onsst\.?|urisg\b|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|ortsar\.?|drtsar\.?|dttsgr\.?|ortsg\b|orts\b|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|reruf|berul|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|lingetr|ausgetr|ausge(?:ir|tr|se|sv|ve)[a-z]*|aussetr|ausvetr|austritt?|abgang|abga\b|aby\s+zug|zugang|ausl\.?\b|gestor[a-z]*|ge[fsj]t[eo]r[bh][a-z]*|gestorb\b|gestor\b|gelös[a-z]*|[gbs][cefl][fst]t?r[aei][a-z]*|selttid[a-z]*|gestr\b|gestt\b|[zsb]urü[cdk]?g[a-z]*|zutüdg[a-z]*|zurück\b|zuri\b|auf[ga][ec]h[a-z]*|alufgeh[a-z]*|aufge[a-z]*|aufgel[a-z]*|[bvzr]emer[kf][a-zäöü]*|bemei\b|ausgeschieden|ausgeschlossen|aussd?cl[a-z]*|aussdil[a-z]*|ausschl[a-z]*|ausg\b|verzogen|überwiesen|verehlicht|verchlicht[a-z]*|erehlicht|vere?hli|derehlidte|dereblid[a-z]*|berchlicte|vereh\b|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg[ia]?\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wied?er[a-zäöü]*|wiegder[a-zäöü]*|[wdmv][ilcs]{1,2}e?der[a-zäöü]*|[mn][eo]nat[a-zäöü]*m(?:eld[a-z]*)?\.?|monot[a-zäöü]*meld[a-z]*|mont[a-zäöü]*meld[a-z]*|dronat[a-zäöü]*meld[a-z]*|ömeldg?\.?|mt\.?\s*bl\.?|geb\s*[.-]{1,2}(?:\s*(?:dat(?:um)?|ort))?|geburtszeit|geburtsort|[gsoezdb][cebh]?bor[a-zäöü]*|[sg]cborene?n?|gcberene?n?|seber[a-z]*|seteene|doboron[a-z]*|sevbore|bebouene|seborene?n?|veborene?|erborene?|deborene?n?|gedore\b|gebere?|gebe\b|o[cr]h?borene?n?|ochore[a-z]*|srberenc|selverene|ledig|lediz|lodig|lecie|lesie|verheiratet|verw\.?|vefw\.?|[wm]ohnun[a-z]*|wohr\b|wolmung|orts?gr\.?|orits[a-z]*|ortgar|ottsgr|orisgr\.?|orls[ae]r\.?|onsgr\.?|onsst\.?|urisg\b|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|ortsar\.?|drtsar\.?|dttsgr\.?|ortsg\b|orts\b|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|reruf|berul|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|lingetr|ausgetr|ausge(?:ir|tr|se|sv|ve)[a-z]*|aussetr|ausvetr|austritt?|abgang|abga\b|aby\s+zug|zugang|ausl\.?\b|gestor[a-z]*|ge[fsj]t[eo]r[bh][a-z]*|gestorb\b|gestor\b|gelös[a-z]*|[gbs][cefl][fst]t?r[aei][a-z]*|gesi?r[aei][a-z]*|selttid[a-z]*|gestr\b|gestt\b|[zsb]urü[cdk]?g[a-z]*|zutüdg[a-z]*|zurück\b|zuri\b|auf[ga][ec]h[a-z]*|alufgeh[a-z]*|aufge[a-z]*|aufgel[a-z]*|aufg\b|[bvzr]emer[kf][a-zäöü]*|bemei\b|abgp[a-z]*|nitg[a-z]*|scber[a-z]*|ausgeschieden|ausgeschlossen|aussd?cl[a-z]*|aussdil[a-z]*|ausschl[a-z]*|ausg\b|verzogen|überwiesen|verehlicht|verchlicht[a-z]*|erehlicht|vere?hli|derehlidte|dereblid[a-z]*|berchlicte|vereh\b|lt\.?\s*rl\.?)))/i
 
 /** Detect dotted-line / horizontal-rule OCR hallucinations (`Pursuponnssusunonssuunuunnuuneen`, `Besnenseonunaenenennen`). */
 function isRuleHallucination(token: string): boolean {
@@ -135,7 +135,7 @@ function isRuleHallucination(token: string): boolean {
 }
 
 /** Form labels & card status stamps that must never be accepted as a residence/place/profession. */
-const FORM_LABEL_NOISE_RE = /^(?:wied?er|wiegder|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]emer[kf]|bemei\b|auf[ga][ec]h|alufgeh|aufge|aufgel|aufna|[zsb]urü|zutüd|zuri\b|[gbs][cefl][fst]t?r[aei]|selttid|gestor|ge[fsj]t[eo]r[bh]|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aussdil|aus[gsv]et|ausge(?:ir|tr|se|sv|ve)|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|orits|ortgar|ottsgr|oftsg|oris|orls|onsg|onsst|urisg|drisq|drts|dtts|monot|monat|abga|aby\b|mitg|wohn|wohr\b|mohn|wolm|beru|reruf|scan|geburts|gebo|geb\b|oc?h?bor|sebo|seber|setee|sevbo|bebou|dobor|selv|srbe|ecbo|zebo|gcbo|gcber|derehl|derebl|berchl|verch|vereh\b|gene\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b)/i
+const FORM_LABEL_NOISE_RE = /^(?:wied?er|wiegder|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]emer[kf]|bemei\b|auf[ga][ec]h|alufgeh|aufge|aufgel|aufna|aufg\b|[zsb]urü|zutüd|zuri\b|[gbs][cefl][fst]t?r[aei]|gesi?r[aei]|selttid|gestor|ge[fsj]t[eo]r[bh]|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aussdil|aus[gsv]et|ausge(?:ir|tr|se|sv|ve)|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|orits|ortgar|ottsgr|oftsg|oris|orls|onsg|onsst|urisg|drisq|drts|dtts|monot|monat|abga|abgp|aby\b|mitg|nitg|wohn|wohr\b|mohn|wolm|beru|reruf|scan|geburts|gebo|geb\b|oc?h?bor|sebo|seber|setee|sevbo|bebou|dobor|selv|srbe|ecbo|zebo|gcbo|gcber|scber|derehl|derebl|berchl|verch|vereh\b|gene\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b|gall\b)/i
 
 /** Short OCR hallucinations / non-German noise tokens that frequently appear on smudged lines. */
 const OCR_NOISE_WORDS = new Set([
@@ -150,7 +150,7 @@ const OCR_NOISE_WORDS = new Set([
   'zeter',
 ])
 
-const IMPOSSIBLE_GERMAN_OCR_RE = /(?:yuü|gsii|bserz|dhertk|purdl|eäle|hspl|rempold|rroms|utk|vdenh|hzus|yaxm|sehret|xä|xeiz|rleg|kibeok|mzte|aemz|burchl|hreeht|ananann|suusfr|rigeder|ayap|ebfig|ckwer|soetheg|berb-ck|uotrn|trng|gugpr|gurbinn|ttui|bittoel|aü|oü|eü|lll|®|\.{2,}|^[A-ZÄÖÜ][a-zäöüß]-[äöü]|-[a-zäöüß]{1,2}$)/i
+const IMPOSSIBLE_GERMAN_OCR_RE = /(?:yuü|gsii|bserz|dhertk|purdl|eäle|hspl|rempold|rroms|utk|vdenh|hzus|yaxm|sehret|xä|xeiz|rleg|kibeok|mzte|aemz|burchl|hreeht|ananann|suusfr|rigeder|ayap|ebfig|ckwer|soetheg|berb-ck|uotrn|trng|gugpr|gurbinn|ttui|bittoel|aü|oü|eü|uü|lll|ssth|[aeiouäöü]{4,}|nr$|®|\.{2,}|^[A-ZÄÖÜ][a-zäöüß]-[äöü]|-[a-zäöüß]{1,2}$)/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -383,6 +383,7 @@ export function cleanResidence(value: string | undefined): string | undefined {
       || FORM_WORDS.test(street)
       || isRuleHallucination(street)
       || IMPOSSIBLE_GERMAN_OCR_RE.test(street)
+      || /^[Y][bcdfghjklmnpqrstvwxz]{2}/.test(street)
       || (/^[BCDFGHJKLMNPQRSTVWXZ][bcdfghjklmnpqrstvwxz]{2}/.test(street) && !VALID_TRIPLE_CONSONANT_START.test(street))
     )
       return undefined
@@ -514,9 +515,9 @@ export function cleanPlace(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  // Strip trailing Fraktur `Gau` / OCR debris (`Bau`, `Gar`, `Gay`, `Gay-...`, `Sau`, `Can`, `Sur`, `I Gag`, `‚Cor ...`).
+  // Strip trailing Fraktur `Gau` / OCR debris (`Bau`, `Gar`, `Gall ...`, `Gam ...`, `Gay`, `Sau`, `Can`, `Sur`, `I Gag`, `‚Cor ...`).
   const deBau = cleaned
-    .replace(/\s+(?:Bau|Gar|Gay(?:[-.\s].*)?|Sau|Can|Sur|I\s+Gag|‚[A-Za-zÄÖÜäöüß\s]+|Gai[a-zäöüß]{4,})$/, '')
+    .replace(/\s+(?:Bau|Gar|Gall(?:\s+.*)?|Gam(?:\s+.*)?|Gay(?:[-.\s].*)?|Sau|Can|Sur|I\s+Gag|‚[A-Za-zÄÖÜäöüß\s]+|Gai[a-zäöüß]{4,})$/, '')
     .trim()
   if (!deBau)
     return undefined
@@ -1408,6 +1409,23 @@ export function editDistance1(a: string, b: string): boolean {
   return diffs === 1
 }
 
+/** Levenshtein edit distance (small strings <= 30 chars). */
+function levenshtein(a: string, b: string): number {
+  const la = a.length
+  const lb = b.length
+  const dp = Array.from({ length: lb + 1 }, (_, j) => j)
+  for (let i = 1; i <= la; i++) {
+    let prev = dp[0]!
+    dp[0] = i
+    for (let j = 1; j <= lb; j++) {
+      const tmp = dp[j]!
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j]!, dp[j - 1]!)
+      prev = tmp
+    }
+  }
+  return dp[lb]!
+}
+
 /**
  * Fix single-character greedy HTR surname typos (`Adoreit` -> `Adomeit`, `Adller` -> `Adler`,
  * `Allers` -> `Albers`, `Alezander` -> `Alexander`, `Arnstddter` -> `Arnstädter`) strictly
@@ -1450,6 +1468,8 @@ export function snapPerRollSurnameTypo(params: {
   }
 
   // 2. Strict alphabetical bracket (`prev.surname === next.surname === S` within ±120 pages).
+  // Allows edit distance 1 always, and edit distance 2 for >= 7-char surnames strictly bracketed
+  // inside a dominant stack (`Achermanr` -> `Ackermann`, `Aelembach` -> `Achenbach`, `Achaner` -> `Achammer`).
   let prevSurname: string | null = null
   let nextSurname: string | null = null
   for (const a of rollAnchors) {
@@ -1458,8 +1478,12 @@ export function snapPerRollSurnameTypo(params: {
     if (a.page > pageNumber && a.page - pageNumber <= 120 && nextSurname === null)
       nextSurname = a.surname
   }
-  if (prevSurname && nextSurname && prevSurname === nextSurname && editDistance1(rawSurname, prevSurname))
-    return replaceWith(prevSurname)
+  if (prevSurname && nextSurname && prevSurname === nextSurname) {
+    if (editDistance1(rawSurname, prevSurname))
+      return replaceWith(prevSurname)
+    if (rawSurname.length >= 7 && rawSurname[0] === prevSurname[0] && levenshtein(rawSurname, prevSurname) <= 2)
+      return replaceWith(prevSurname)
+  }
 
   // 3. Dominant same-roll surname (`>= 3` occurrences on THIS roll), never overwriting a known distinct surname.
   if (allKnownSurnames?.has(rawSurname))

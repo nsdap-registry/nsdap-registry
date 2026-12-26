@@ -685,5 +685,28 @@ describe('snapPerRollSurnameTypo', () => {
       rollAnchors: [{ page: 290, surname: 'Adomat' }, { page: 340, surname: 'Adorff' }],
       allKnownSurnames: new Set(['Adorf', 'Adorff']),
     })).toBe('Adorf Peter')
+
+    // Strictly bracketed >= 7-char edit-distance-2 typo (`Achermanr` -> `Ackermann`, `Aelembach` -> `Achenbach`).
+    expect(snapPerRollSurnameTypo({
+      reading: 'Achermanr Fritz',
+      pageNumber: 888,
+      rollCounts: new Map([['Ackermann', 25]]),
+      rollAnchors: [{ page: 862, surname: 'Ackermann' }, { page: 895, surname: 'Ackermann' }],
+    })).toBe('Ackermann Fritz')
+  })
+
+  it('scrubs Wave 1 OCR bleed variants (Gesirichen, Aufg, Abgpn, Nitg, Scberene, Gall/Gam, Gagbuürtiemberg, Ychtwistr.)', () => {
+    const p1 = parseCard('Name: Ackermann Ernst\nWohnung: Gesirichen weg\nOrtsgr.: Großdorf Gall Sudetenland\nBeruf: Scberene\nNr.: 9326191', 88, 'MFKL', 'A')
+    expect(p1!.residence).toBeUndefined()
+    expect(p1!.local_group).toBe('Großdorf')
+    expect(p1!.profession).toBeUndefined()
+
+    const p2 = parseCard('Name: Aberle Ernst\nWohnung: Gagbuürtiemberg\nOrtsgr.: Feldkirch Gam Zizol\nNr.: 2311532', 88, 'MFKL', 'A')
+    expect(p2!.residence).toBeUndefined()
+    expect(p2!.local_group).toBe('Feldkirch')
+
+    const p3 = parseCard('Name: Achatz Karl\nWohnung: Ychtwistr.\nOrtsgr.: Dresden Samamoaeooar\nNr.: 7974090', 88, 'MFKL', 'A')
+    expect(p3!.residence).toBeUndefined()
+    expect(p3!.local_group).toBeUndefined()
   })
 })
