@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { parseCard, parseCardWithHtr, splitCards } from '../app/Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, parseCard, parseCardWithHtr, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -545,6 +545,20 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(r2).not.toBeNull()
     expect(r2!.surname).toBe('Albrecht')
     expect(r2!.membership_number).toBe('9148158')
+  })
+
+  it('enforces all 5 German linguistic & roll-initial gates in canAutoPromoteZigOcr', () => {
+    const known = new Set(['Adomeit', 'Ackermann', 'Albrecht'])
+    expect(canAutoPromoteZigOcr({ text: 'Adomeit Helmut', confidence: 94, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
+    expect(canAutoPromoteZigOcr({ text: 'Adorff Peter Josef', confidence: 93, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
+    expect(canAutoPromoteZigOcr({ text: 'Adomeit Adrt', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
+    expect(canAutoPromoteZigOcr({ text: 'Ahlvers Han', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
+    expect(canAutoPromoteZigOcr({ text: 'Müller Hans', confidence: 99, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
+    expect(canAutoPromoteZigOcr({ text: 'Adomeit', confidence: 97, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
+    expect(canAutoPromoteZigOcr({ text: 'Adomeit', confidence: 93, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
+    expect(canAutoPromoteZigOcr({ text: 'Aome', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
+    expect(canAutoPromoteZigOcr({ text: 'Müller', confidence: 96, field: 'geborene', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
+    expect(canAutoPromoteZigOcr({ text: 'Berlin', confidence: 99, field: 'geborene', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
   })
 })
 

@@ -4,7 +4,9 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { buildFamilyLexicon, cropDir, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
+import { canAutoPromoteZigOcr } from '../Lib/nsdap-card-parse'
+import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
+import { getReadDatabase } from '../Lib/nsdap-search'
 import {
   evaluateTranscriptions,
   parseGroundTruthJsonl,
@@ -260,73 +262,175 @@ export default function (cli: CLI) {
       let promoted = 0
       let skipped = 0
 
+      const readDb = getReadDatabase()
+      // Map nara_page_id -> alphabetical roll initial (e.g. 'A' from `A0001..A0017`) for strict
+      // roll-letter verification on auto-promoted local `zig-ocr` readings.
+      const rollInitialByPage = new Map<number, string>()
+      const pageRollRows = readDb.query<{ id: number, roll_label: string | null }, []>(`
+        SELECT p.id AS id, r.roll_label AS roll_label
+        FROM nara_pages p
+        JOIN nara_assets a ON a.id = p.nara_asset_id
+        JOIN nara_rolls r ON r.id = a.nara_roll_id
+        WHERE p.id IN (SELECT DISTINCT nara_page_id FROM htr_samples WHERE status = 'pending' AND nara_page_id IS NOT NULL)
+      `).all()
+      for (const r of pageRollRows) {
+        const lbl = String(r.roll_label ?? '').trim()
+        if (/^[A-ZÄÖÜ]/i.test(lbl))
+          rollInitialByPage.set(Number(r.id), lbl[0]!.toUpperCase())
+      }
+
+      // Build verified surname set (human ground truth + surnames mined >= 2 times across nara_pages)
+      // for both shallow-fusion lexicon boosting and strict single-word auto-promotion gating.
+      const knownSurnames = new Set<string>()
+      for (const p of groundTruth) {
+        const first = p.transcription.trim().split(/[\s,]+/)[0]
+        if (first && first.length >= 3)
+          knownSurnames.add(first)
+      }
+      const minedRawPages = readDb.query<{ raw_text: string }, []>(`
+        SELECT raw_text FROM nara_pages WHERE raw_text IS NOT NULL AND length(raw_text) > 40 LIMIT 6000
+      `).all()
+      const minedSurnames = extractRollSurnamesFromPages(minedRawPages.map(r => r.raw_text))
+      for (const s of minedSurnames)
+        knownSurnames.add(s)
+
       const liveLexicon = useLocalHtr && !options.noLexicon
-        ? buildFamilyLexicon(groundTruth.map(p => p.transcription), { includeGermanGivenNames: true })
+        ? buildFamilyLexicon([...groundTruth.map(p => p.transcription), ...minedSurnames], { includeGermanGivenNames: true })
         : undefined
       const beamWidth = Math.max(1, Number(options.beamWidth) || 5)
 
       try {
-        for (const row of pending) {
-          const file = String(row.crop_key ?? '').split('/').pop() ?? ''
-          const cropPath = file ? `${cropDir()}/${file}` : ''
-          if (!cropPath || !(await Bun.file(cropPath).exists())) {
-            skipped++
-            continue
-          }
+        // Fast parallel native batch path when running `--provider zig-ocr` (8x faster than 1-by-1).
+        if (isLocalHtr) {
+          const CHUNK = 64
+          for (let start = 0; start < pending.length; start += CHUNK) {
+            const slice = pending.slice(start, start + CHUNK)
+            const validRows: Array<{ row: any, path: string, field: string }> = []
+            for (const row of slice) {
+              const file = String(row.crop_key ?? '').split('/').pop() ?? ''
+              const cropPath = file ? `${cropDir()}/${file}` : ''
+              if (!cropPath || !(await Bun.file(cropPath).exists())) {
+                skipped++
+                continue
+              }
+              validRows.push({ row, path: cropPath, field: String(row.field ?? 'name') })
+            }
+            if (validRows.length === 0)
+              continue
 
-          const localHtrRes = useLocalHtr
-            ? await readWithZigOcr(cropPath, {
-                field: String(row.field ?? 'name'),
+            const batchRes = await readBatchWithZigOcr(
+              validRows.map((v, i) => ({ id: i, path: v.path, field: v.field })),
+              {
                 beamWidth,
                 lexicon: liveLexicon,
                 quantizeInt8: Boolean(options.int8),
                 tta: true,
-              })
-            : null
-          const visionRes = detectedVision
-            ? await readCropWithVision(cropPath, {
-                provider: detectedVision.provider,
-                model: options.model,
-                field: String(row.field ?? 'name'),
-                exemplars,
-              })
-            : null
+              },
+            )
 
-          const text = visionRes?.text || localHtrRes?.text || ''
-          if (!text) {
-            skipped++
-            continue
-          }
+            for (let i = 0; i < validRows.length; i++) {
+              const { row, field } = validRows[i]!
+              const res = batchRes[i]
+              const text = res?.ok ? res.text.trim() : ''
+              if (!text) {
+                skipped++
+                continue
+              }
 
-          const ensembleAgree = Boolean(
-            localHtrRes?.text
-            && visionRes?.text
-            && localHtrRes.text.trim() === visionRes.text.trim(),
-          )
-          const shouldPromote = promoteFloor !== null && (
-            ensembleAgree
-            || (visionRes !== null && !visionRes.illegible && !visionRes.badCrop && visionRes.confidence >= promoteFloor)
-          )
-
-          if (!options.dryRun) {
-            if (shouldPromote) {
-              await row.update({
-                machine_guess: text,
-                transcription: text,
-                status: 'done',
-                transcribed_at: new Date().toISOString(),
-                transcribed_by: ensembleAgree
-                  ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
-                  : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`,
+              const pageId = Number(row.nara_page_id ?? 0)
+              const rollInitial = pageId ? rollInitialByPage.get(pageId) : undefined
+              const shouldPromote = promoteFloor !== null && canAutoPromoteZigOcr({
+                text,
+                confidence: res!.confidence,
+                field,
+                promoteFloor,
+                rollInitial,
+                knownSurnames,
               })
+
+              if (!options.dryRun) {
+                if (shouldPromote) {
+                  await row.update({
+                    machine_guess: text,
+                    transcription: text,
+                    status: 'done',
+                    transcribed_at: new Date().toISOString(),
+                    transcribed_by: 'htr:auto:zig-ocr',
+                  })
+                }
+                else {
+                  await row.update({ machine_guess: text })
+                }
+              }
+
+              if (shouldPromote) promoted++
+              else guessed++
             }
-            else {
-              await row.update({ machine_guess: text })
-            }
           }
+        }
+        else {
+          for (const row of pending) {
+            const file = String(row.crop_key ?? '').split('/').pop() ?? ''
+            const cropPath = file ? `${cropDir()}/${file}` : ''
+            if (!cropPath || !(await Bun.file(cropPath).exists())) {
+              skipped++
+              continue
+            }
 
-          if (shouldPromote) promoted++
-          else guessed++
+            const localHtrRes = useLocalHtr
+              ? await readWithZigOcr(cropPath, {
+                  field: String(row.field ?? 'name'),
+                  beamWidth,
+                  lexicon: liveLexicon,
+                  quantizeInt8: Boolean(options.int8),
+                  tta: true,
+                })
+              : null
+            const visionRes = detectedVision
+              ? await readCropWithVision(cropPath, {
+                  provider: detectedVision.provider,
+                  model: options.model,
+                  field: String(row.field ?? 'name'),
+                  exemplars,
+                })
+              : null
+
+            const text = visionRes?.text || localHtrRes?.text || ''
+            if (!text) {
+              skipped++
+              continue
+            }
+
+            const ensembleAgree = Boolean(
+              localHtrRes?.text
+              && visionRes?.text
+              && localHtrRes.text.trim() === visionRes.text.trim(),
+            )
+            const shouldPromote = promoteFloor !== null && (
+              ensembleAgree
+              || (visionRes !== null && !visionRes.illegible && !visionRes.badCrop && visionRes.confidence >= promoteFloor)
+            )
+
+            if (!options.dryRun) {
+              if (shouldPromote) {
+                await row.update({
+                  machine_guess: text,
+                  transcription: text,
+                  status: 'done',
+                  transcribed_at: new Date().toISOString(),
+                  transcribed_by: ensembleAgree
+                    ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
+                    : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`,
+                })
+              }
+              else {
+                await row.update({ machine_guess: text })
+              }
+            }
+
+            if (shouldPromote) promoted++
+            else guessed++
+          }
         }
       }
       finally {

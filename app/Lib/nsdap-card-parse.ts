@@ -644,7 +644,7 @@ const UNAMBIGUOUS_GIVEN_NAMES = new Set([
   'Theresia', 'Volker', 'Waldemar', 'Waltraud', 'Wilhelmine', 'Winfried', 'Wolfgang',
 ])
 
-function looksLikeName(value: string): boolean {
+export function looksLikeName(value: string): boolean {
   const v = value.trim()
 
   if (v.length < 2 || v.length > 40)
@@ -1245,4 +1245,69 @@ export function splitCards(rawText: string): string[] {
   }
 
   return [rawText]
+}
+
+/**
+ * Strict 5-gate German linguistic & alphabetical roll-initial verifier for
+ * auto-promoting high-confidence local `zig-ocr` HTR crop readings (`--provider zig-ocr
+ * --promote-min-confidence <floor>`):
+ *   1. Confidence >= `promoteFloor` (and >= 96 for surname-only / >= 95 for married surnames)
+ *   2. Clean text passing `looksLikeName` with zero form vocabulary or OCR hallucinations
+ *   3. Surname matches the roll's alphabetical cabinet initial (`rollInitial`)
+ *   4. Two-word `name` readings require `given_name` to be an exact `HISTORICAL_GERMAN_GIVEN_NAMES`
+ *      hit (and surname >= 3 letters); single-word `name` readings require `surname.length >= 4`
+ *      AND membership in the verified surname lexicon (`knownSurnames`)
+ *   5. `geborene` / `verehelichte` readings require a single clean surname >= 3 letters
+ */
+export function canAutoPromoteZigOcr(params: {
+  text: string
+  confidence: number
+  field: string
+  promoteFloor: number
+  rollInitial?: string
+  knownSurnames?: ReadonlySet<string>
+}): boolean {
+  const { text, confidence, field, promoteFloor, rollInitial, knownSurnames } = params
+  if (!text || confidence < promoteFloor)
+    return false
+  const cleaned = cleanHtrNameReading(text)
+  if (!cleaned || cleaned !== text.trim())
+    return false
+  if (FORM_WORDS.test(cleaned) || FORM_LABEL_NOISE_RE.test(cleaned) || IMPOSSIBLE_GERMAN_OCR_RE.test(cleaned))
+    return false
+
+  if (field === 'geborene' || field === 'verehelichte') {
+    if (confidence < Math.max(promoteFloor, 95))
+      return false
+    if (cleaned.includes(' ') || cleaned.length < 3 || !looksLikeName(cleaned))
+      return false
+    if (MAJOR_GERMAN_CITIES.has(cleaned.toLowerCase()) || OCCUPATION_NOUNS.has(cleaned.toLowerCase()))
+      return false
+    return true
+  }
+
+  if (field !== 'name')
+    return false
+
+  const sp = splitName(cleaned)
+  if (!sp.surname || sp.surname.length < 3 || !looksLikeName(sp.surname))
+    return false
+  if (MAJOR_GERMAN_CITIES.has(sp.surname.toLowerCase()) || NON_SURNAME_OCCUPATIONS.has(sp.surname.toLowerCase()))
+    return false
+  if (rollInitial && !matchesRollInitial(sp.surname, rollInitial))
+    return false
+
+  if (sp.given_name) {
+    // Allow 1-2 German given names (e.g. `Peter Josef`, `Hans Georg`) where EVERY token is a
+    // verified historical German given name!
+    const givenTokens = sp.given_name.split(/\s+/).filter(Boolean)
+    if (givenTokens.length === 0 || givenTokens.length > 2)
+      return false
+    return givenTokens.every(tok => ALL_GERMAN_GIVEN_NAMES.has(tok))
+  }
+
+  // Surname-only auto-promotion requires extra confidence (>= 96) and lexicon confirmation.
+  if (confidence < Math.max(promoteFloor, 96) || sp.surname.length < 4)
+    return false
+  return Boolean(knownSurnames && knownSurnames.has(sp.surname))
 }
