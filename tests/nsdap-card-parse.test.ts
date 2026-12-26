@@ -709,4 +709,23 @@ describe('snapPerRollSurnameTypo', () => {
     expect(p3!.residence).toBeUndefined()
     expect(p3!.local_group).toBeUndefined()
   })
+
+  it('scrubs Wave 2 OCR bleed variants and repairs Fraktur streets/places/surnames', () => {
+    const p1 = parseCard('Name: Adamitsoh Karl\nGeb.-Ort: Monuatsmeldg\nWohnung: Beinerkungen\nOrtsgr.: Yien\nBeruf: Duirchahgehreven\nNr.: 8131668', 88, 'MFKL', 'A')
+    expect(p1!.surname).toBe('Adamitsch')
+    expect(p1!.birth_place).toBeUndefined()
+    expect(p1!.residence).toBeUndefined()
+    expect(p1!.local_group).toBe('Wien')
+    expect(p1!.profession).toBeUndefined()
+
+    const p2 = parseCard('Name: Asselmeler Heinrich\nWohnung: Xreisstr. 65\nOrtsgr.: Ausfhluß\nBeruf: Beraelichte\nNr.: 383227', 88, 'MFKL', 'A')
+    expect(p2!.surname).toBe('Asselmeier')
+    expect(p2!.residence).toBe('Kreisstr. 65')
+    expect(p2!.local_group).toBeUndefined()
+    expect(p2!.profession).toBeUndefined()
+
+    const p3 = parseCard('Name: Adler Albert\nWohnung: Adler Albert\nOrtsgr.: Linget\nNr.: 1970824', 88, 'MFKL', 'A')
+    expect(p3!.residence).toBeUndefined()
+    expect(p3!.local_group).toBeUndefined()
+  })
 })
