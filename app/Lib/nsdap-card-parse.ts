@@ -65,22 +65,22 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // `[rnu]` covers tesseract reading `Nr` as `Ur` on this film stock, which
     // the same sample shows twice (`Mitgl.-Ur. - 1334192`). Trailing
     // punctuation is loose: `Nr.`, `Nr..`, `Nr.:` and `Nr:` all occur.
-    membership: /(?:^|\n|\s|-)(?:(?:mit[gq]?[l1i][a-zä]*|m\.?)\s*[.\-\s]*(?:[NUM][rnu]|no|Nun|N(?=\.{2,}))|[NU][rnu]|Nun)\s*[.:,;!\s-]{0,12}\(?\s*([0-9][0-9\s.,)]{3,13}(?:\s*[lI](?=[.\s\n]|$))?)/im,
+    membership: /(?:^|\n|\s|-)(?:(?:mit[gq]?[l1it][a-zä]*|m\.?)\s*[.\-\s]*(?:[NUM][rnue]|no|Nun|N(?=\.{2,}))|[NU][rnu]|Nun)\s*[.:,;!\szf-]{0,12}\(?\s*([0-9][0-9\s.,)]{3,13}(?:\s*[lI](?=[.\s\n]|$))?)/im,
     // Not anchored to a line start, and the colon is optional: merging two
     // OCR passes puts the label mid-line and often drops its punctuation
     // (`... Gratwein..7 Name Kalander. Rudolf. SA 8 Wohnung`). Capped at two
     // capitalised tokens so the surrounding form text is not swallowed as a
-    // given name; allows a comma separator (`Name: Kalander, Rudolf`).
-    name: /[MN][ao]m[eco]\s*[.:]{0,2}\s*([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.,-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
+    // given name; allows a comma separator (`Name: Kalander, Rudolf`) and dotted form leaders (`Name: ......Ascher`).
+    name: /[MN][ao]m[eco]s?\s*[.:,;‘’'"„\s-]{0,14}([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.,-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
     profession: /Beruf\s*[.:]{0,2}\s*([^\n]{2,40})/i,
-    birth: /[GB]eb\s*[.\-,]{0,3}\s*(?:Datum|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,]\s*(?:[0-9]{1,2}\s*[.,]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})/i,
-    birthPlace: /[GB]eb\s*[.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
+    birth: /[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,]\s*(?:[0-9]{1,2}\s*[.,]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})/i,
+    birthPlace: /[OGB]eb[e.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
     // application, and matching `aufnahme` first would swap the two.
     admission: /Auf(?:n|gen)\s*[.:,\s]{1,3}\s*([0-9]{1,2}\s*[.,]?\s*[A-Za-zÄÖÜäöü]{0,9}\s*[.,]?\s*[0-9]{1,4}(?:\s*[.,]\s*[0-9]{2,4})?)/,
     application: /beantragt\s*am\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
     localGroup: /Ort?s?gr\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
-    residence: /Wohnung\s*[.:]{0,2}\s*([^\n;]{2,60})/i,
+    residence: /[WM]ohnun[gec]\s*[.:]{0,2}\s*([^\n;]{2,60})/i,
   },
   MFOK: {
     // `ur` alongside `nr`: tesseract reads the capital N as U often enough on
@@ -135,7 +135,7 @@ function isRuleHallucination(token: string): boolean {
 }
 
 /** Form labels & card status stamps that must never be accepted as a residence/place/profession. */
-const FORM_LABEL_NOISE_RE = /^(?:wied?er|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]emer[kf]|bemei\b|auf[ga][ec]h|aufge|aufgel|aufna|[zs]urü|zuri\b|[gbs][cefl][fst]t?ri|selttid|gestorb|gestor\b|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aussdil|aus[gsv]et|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|oris|orls|onsg|onsst|urisg|drisq|drts|dtts|abga|aby\b|mitg|wohn|mohn|wolm|beru|scan|geburts|gebo|geb\b|oc?h?bor|sebo|selv|srbe|ecbo|zebo|gcbo|gcber|derehl|berchl|vereh\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b)/i
+const FORM_LABEL_NOISE_RE = /^(?:wied?er|wied\b|[wdmv][ilcs]{1,2}e?der|[bvzr]emer[kf]|bemei\b|auf[ga][ec]h|aufge|aufgel|aufna|[zs]urü|zuri\b|[gbs][cefl][fst]t?ri|selttid|gestorb|gestor\b|gestr\b|gestt\b|gelös|auss[ce]h|aussd?cl|aussdil|aus[gsv]et|austrit|ausg\b|eingetr|lingetr|eing\b|ling\b|orts|oftsg|oris|orls|onsg|onsst|urisg|drisq|drts|dtts|abga|aby\b|mitg|wohn|mohn|wolm|beru|scan|geburts|gebo|geb\b|oc?h?bor|sebo|selv|srbe|ecbo|zebo|gcbo|gcber|derehl|berchl|vereh\b|ledi|lodi|leci|lesi|ort\b|frau\b|mt\b)/i
 
 /** Short OCR hallucinations / non-German noise tokens that frequently appear on smudged lines. */
 const OCR_NOISE_WORDS = new Set([
@@ -279,7 +279,25 @@ const NON_SURNAME_OCCUPATIONS = new Set([
   'soldat', 'student', 'witwe',
 ])
 
-const RESIDENCE_PROFESSION_RE = /\b(Prokurist|Betriebsleiter|Betriebsleit|Krim\.?\s*Oberassist\.?|Rt-?Insp\.?|Gend\.?\s*Insp\.?|Oberinsp\.?|Reg\.?\s*Insp\.?|Kaufmann|Bautechniker|Bauingenieur|Ingenieur|Werkmeister|Obermeister|Schlosser|Tischler|Maurer|Arbeiter|Angestellter|Beamter|Landwirt|Bauer|Lehrer|Mechaniker|Elektriker|Buchhalter|Architekt|Techniker|Schuldiener|Zahnarzt|Buchbinder|Ehefrau|Hausfrau)\b/
+const RESIDENCE_PROFESSION_RE = /\b(Prokurist|Betriebsleiter|Betriebsleit|Krim\.?\s*Oberassist\.?|Pol\.?-?\s*Beamter|Vermessungs-?Ing\.?|Rt-?Insp\.?|Gend\.?\s*Insp\.?|Oberinsp\.?|Reg\.?\s*Insp\.?|Kaufmann|Bautechniker|Bauingenieur|Ingenieur|Werkmeister|Obermeister|Schlosser|Tischler|Maurer|Arbeiter|Angestellter|Beamter|Landwirt|Bauer|Lehrer|Mechaniker|Elektriker|Buchhalter|Architekt|Techniker|Schuldiener|Zahnarzt|Buchbinder|Ehefrau|Hausfrau)\b/i
+
+/**
+ * Recover a known German occupation that landed on the `Geborene:` line when the
+ * adjacent `Beruf:` label on an MFKL card was faint (never adopting a maiden surname).
+ */
+function recoverProfessionFromGeborene(text: string): string | undefined {
+  const m = normalizeFraktur(text).match(/Gebor(?:e?n[ens]{0,2})\s*[.:]{0,2}\s*([^\n]{3,40})/i)
+  if (!m?.[1])
+    return undefined
+  const hit = m[1].match(RESIDENCE_PROFESSION_RE)?.[1]?.trim()
+  if (!hit)
+    return undefined
+  if (/^pol\.?-?\s*beamter$/i.test(hit))
+    return 'Pol.-Beamter'
+  if (/^vermessungs-?ing\.?$/i.test(hit))
+    return 'Vermessungs-Ing.'
+  return cleanProfession(hit)
+}
 
 /**
  * Recover an adjacent-column profession that bled into the right half of a
@@ -298,7 +316,7 @@ export function recoverProfessionFromResidence(rawResidence: string | undefined)
   return cleanProfession(hit)
 }
 
-const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,})?\s*(?:Str\.?|str\.?|straße|strasse|st\.|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof))\s*\.?\s*(\d{1,4}(?:\s*[a-d](?=\b))?|la\b)?/
+const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,}){0,2}\s*(?:Str\.?|str\.?|straße|strasse|st\.|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof|park))\s*\.?\s*(\d{1,4}(?:\s*[a-d](?=\b))?|la\b)?/i
 
 /**
  * Clean a `Wohnung:` (residence) OCR field:
@@ -703,7 +721,9 @@ const SURNAME_OCR_REPAIRS: Record<string, string> = {
 }
 
 function repairSurnameOcr(surname: string): string {
-  const repaired = surname.replace(/oht$/, 'cht')
+  // Normalize typewriter shift-bounce (`AScher` -> `Ascher`) and Fraktur `oht` -> `cht`.
+  const shiftFixed = surname.replace(/^ASch([a-zäöüß]{2,})$/, 'Asch$1')
+  const repaired = shiftFixed.replace(/oht$/, 'cht')
   return SURNAME_OCR_REPAIRS[repaired] ?? repaired
 }
 
@@ -887,7 +907,7 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
   // MFKL cards often stamp the bold 6-7 digit membership number directly between
   // `Geb.-Datum:`/`Geb.-Ort:` and `Aufn.:`/`Aufnahme beantragt` when the left-edge `Nr.:` label was faint.
   if (primary === 'MFKL') {
-    const mfklStamped = text.match(/[GB]eb\s*[.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}\b([1-9]\d{5,7})\b(?=[^\n]{0,40}\n[^\n]{0,30}(?:aufn|beantragt))/i)
+    const mfklStamped = text.match(/[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}\b([1-9]\d{5,7})\b(?=(?:[^\n]*\n){1,3}[^\n]{0,35}(?:aufn|beantragt|wiederaufn))/i)
     if (mfklStamped?.[1])
       return digits(mfklStamped[1])
   }
@@ -938,12 +958,22 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
   const text = rawText.replace(/\u00A0/g, ' ')
   const primary = resolvePrimaryProfile(text, profile)
 
-  const parsedName = matchFirstValidated(text, primary, set => set.name, (raw) => {
+  let parsedName = matchFirstValidated(text, primary, set => set.name, (raw) => {
     const sp = splitName(raw)
     if (!sp.surname || !looksLikeName(sp.surname) || MAJOR_GERMAN_CITIES.has(sp.surname.toLowerCase()))
       return undefined
     return sp
   })
+  // When a typist typed the person's name slightly ABOVE the printed `Name:` baseline
+  // (common on 1938-1944 MFKL cards), check the line immediately preceding `Name:`.
+  if (!parsedName && primary === 'MFKL') {
+    const above = text.match(/(?:^|\n)[^\n]{0,8}\b([A-ZÄÖÜ][a-zäöüß]{2,24}(?:\s+[A-ZÄÖÜ][a-zäöüß]{2,24})?)\s*\n\s*[MN][ao]m[ecor]/i)
+    if (above?.[1]) {
+      const sp = splitName(above[1])
+      if (sp.surname && looksLikeName(sp.surname) && !MAJOR_GERMAN_CITIES.has(sp.surname.toLowerCase()) && matchesRollInitial(sp.surname, rollInitial))
+        parsedName = sp
+    }
+  }
   let surname = parsedName?.surname
   let given_name = parsedName?.given_name
   const membership_number = extractBestMembershipNumber(text, primary)
@@ -972,6 +1002,7 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
 
   const fields = {
     profession: matchFirstValidated(text, primary, set => set.profession, cleanProfession)
+      || recoverProfessionFromGeborene(text)
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
     birth_date: matchFirstValidated(text, primary, set => set.birth, v => cleanDate(v, 'birth')),
     birth_place: matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
@@ -1079,6 +1110,7 @@ export function parseCardWithHtr(
   const fields = {
     profession: cleanProfession(htr.profession)
       || matchFirstValidated(text, primary, set => set.profession, cleanProfession)
+      || recoverProfessionFromGeborene(text)
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
     birth_date: matchFirstValidated(text, primary, set => set.birth, v => cleanDate(v, 'birth')),
     birth_place: cleanPlace(htr.birth_place) || matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
@@ -1161,7 +1193,7 @@ export function splitCards(rawText: string): string[] {
 
   for (const boundary of [
     /(?=mitgl(?:ieds)?[.\s-]*(?:nr|no))/i,
-    /(?=(?:^|\n|\s)[MN][ao]me\s*[.:]\s*[A-ZÄÖÜ])/i,
+    /(?=(?:^|\n|\s)[MN][ao]me\s*[.:,;‘’'"„-]{1,4}\s*[A-ZÄÖÜ])/i,
   ]) {
     const parts = rawText.split(boundary).filter(p => p.trim().length > 20)
     if (parts.length < 2)

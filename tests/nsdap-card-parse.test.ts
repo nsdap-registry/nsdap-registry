@@ -498,6 +498,54 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(parsed!.given_name).toBe('Herma')
     expect(parsed!.membership_number).toBe('6703343')
   })
+
+  it('parses full-page zig-ocr 0.8.10 MFKL cards with MitgtNr.z, Wohnune, and pre-label names', () => {
+    const p981 = [
+      'Name: Albrecht Rudolf',
+      'Geborenes Pol.-Beamter',
+      'Oeb-Datumi 30+3412',
+      'MitgtNr.z 6430945',
+      'Aufnahme beantagt am: 20.5.39',
+      'wWohnune: Z+ Peter Rosegger Park 29',
+    ].join('\n')
+    const r1 = parseCard(p981, 74, 'MFKL', 'A')
+    expect(r1).not.toBeNull()
+    expect(r1!.surname).toBe('Albrecht')
+    expect(r1!.given_name).toBe('Rudolf')
+    expect(r1!.membership_number).toBe('6430945')
+    expect(r1!.profession).toBe('Pol.-Beamter')
+    expect(r1!.residence).toBe('Peter Rosegger Park 29')
+
+    const p918 = [
+      'Name: ......AScher Reinhold',
+      'Geborens: Arbeiter',
+      'Geb.-Ort: Rautenberg',
+      'Mitgt-ne.685689',
+      'Aufnahme beantragt am: 4.2.39',
+    ].join('\n')
+    const r3 = parseCard(p918, 80, 'MFKL', 'A')
+    expect(r3).not.toBeNull()
+    expect(r3!.surname).toBe('Ascher')
+    expect(r3!.given_name).toBe('Reinhold')
+    expect(r3!.membership_number).toBe('685689')
+    expect(r3!.profession).toBe('Arbeiter')
+    expect(r3!.birth_place).toBe('Rautenberg')
+    expect(r3!.parse_confidence).toBeGreaterThanOrEqual(70)
+
+    const p1000 = [
+      'Y Albrecht',
+      'Namer DTDTCTTTTDTT',
+      '8 GebeDat: -- Geb-Ort: £',
+      '9148158',
+      'N Y7777 Aufna',
+      'Aufnahme beaniragt am:727',
+      'Wiederaufn, beantragt am: . genehm.',
+    ].join('\n')
+    const r2 = parseCard(p1000, 77, 'MFKL', 'A')
+    expect(r2).not.toBeNull()
+    expect(r2!.surname).toBe('Albrecht')
+    expect(r2!.membership_number).toBe('9148158')
+  })
 })
 
 describe('parseTesseractTsv', () => {
