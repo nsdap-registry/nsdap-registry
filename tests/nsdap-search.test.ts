@@ -9,6 +9,7 @@ import {
   NSDAP_SEARCHHQ_SCHEMA,
   parseBoundedInt,
   parseOptionalPositiveInt,
+  rerankExactMatches,
   resolveSortKey,
   searchEngineHealth,
   searchMembers,
@@ -319,5 +320,23 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(csv).toContain('"Preßburg, ""Nord"""')
     expect(csv).toContain("'=CMD()")
     expect(csv).toContain("'+123")
+  })
+
+  test('reranks exact surname, full-name, and membership-number hits above German-stemmed BM25 matches', () => {
+    const docs = [
+      { membership_number: 8645281, membership_number_text: '8645281', surname: 'Adam', given_name: 'Gerhard' },
+      { membership_number: 921336, membership_number_text: '921336', surname: 'Adam', given_name: 'Franz' },
+      { membership_number: 9197663, membership_number_text: '9197663', surname: 'Adamheit', given_name: '' },
+      { membership_number: 7648152, membership_number_text: '7648152', surname: 'Adami', given_name: 'Karl' },
+    ]
+    const bySurname = rerankExactMatches(docs, 'Adamheit')
+    expect(bySurname[0]?.surname).toBe('Adamheit')
+    expect(bySurname[1]?.surname).toBe('Adam')
+
+    const byFull = rerankExactMatches(docs, 'Adam Franz')
+    expect(byFull[0]?.membership_number).toBe(921336)
+
+    const byNumber = rerankExactMatches(docs, '7648152')
+    expect(byNumber[0]?.surname).toBe('Adami')
   })
 })

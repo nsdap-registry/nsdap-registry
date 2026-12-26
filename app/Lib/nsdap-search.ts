@@ -487,6 +487,48 @@ function normalizeSearchHqFacets(
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+/**
+ * Rerank SearchHQ relevance hits so exact and prefix matches on membership
+ * number, surname, or full name always outrank German-stemmed or typo-tolerant
+ * hits (e.g. searching `Adamheit` puts `Adamheit` #1 instead of `Adam`, which
+ * the German `-heit` stemmer maps to the same stem).
+ */
+export function rerankExactMatches(
+  hits: Array<Record<string, unknown>>,
+  query: string,
+): Array<Record<string, unknown>> {
+  const q = query.trim().toLowerCase()
+  if (!q || hits.length <= 1)
+    return hits
+
+  const rankOf = (doc: Record<string, unknown>): number => {
+    const num = String(doc.membership_number_text ?? doc.membership_number ?? '').trim().toLowerCase()
+    const sur = String(doc.surname ?? '').trim().toLowerCase()
+    const giv = String(doc.given_name ?? '').trim().toLowerCase()
+    const full = giv ? `${sur} ${giv}` : sur
+    const rev = giv ? `${giv} ${sur}` : sur
+    const place = String(doc.birth_place ?? '').trim().toLowerCase()
+    const lg = String(doc.local_group ?? '').trim().toLowerCase()
+
+    if (num === q || sur === q || full === q || rev === q)
+      return 0
+    if (giv === q || place === q || lg === q)
+      return 1
+    if (sur.startsWith(q) || full.startsWith(q) || num.startsWith(q))
+      return 2
+    if (giv.startsWith(q) || place.startsWith(q) || lg.startsWith(q))
+      return 3
+    if (sur.includes(q) || giv.includes(q) || place.includes(q) || lg.includes(q))
+      return 4
+    return 5
+  }
+
+  return hits
+    .map((doc, idx) => ({ doc, idx, rank: rankOf(doc) }))
+    .sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx))
+    .map(entry => entry.doc)
+}
+
 export async function searchMembersViaSearchHQ(
   rawParams: MemberSearchParams,
   conn: SearchHqConnection,
@@ -547,7 +589,8 @@ export async function searchMembersViaSearchHQ(
       facets?: Array<{ column?: string, values?: Array<{ value?: unknown, count?: unknown }> }>
     }
 
-    const hits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
+    const rawHits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
+    const hits = (sortKey === 'relevance' && q) ? rerankExactMatches(rawHits, q) : rawHits
     const total = Number(payload.found ?? hits.length)
     const facets = includeFacets ? normalizeSearchHqFacets(payload.facets) : undefined
 
