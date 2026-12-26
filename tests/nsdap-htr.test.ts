@@ -182,4 +182,9 @@ describe('HTR training safeguards', () => {
     expect(isBlankMarriedFieldBleed('Verehelichte: Müller', 'Müller')).toBe(false)
     expect(isBlankMarriedFieldBleed('Hoffmann', 'Hoffmann')).toBe(false)
   })
+
+  test('strips Voname: and Hohnnngr (Wohnung:) OCR variants from HTR name readings', () => {
+    expect(cleanHtrNameReading('Abel Voname: Charlotte')).toBe('Abel Charlotte')
+    expect(cleanHtrNameReading('Adamheit Liselotte Hohnnngr E')).toBe('Adamheit Liselotte')
+  })
 })

@@ -144,14 +144,14 @@ export function cleanHtrNameReading(raw: string): string {
   const base = cleanFormName(String(raw ?? ''))
   const tokens = base
     .split(/\s+/)
-    .filter(tok => tok && !/^vor[mnar]{2,5}e[:.;,]?$/i.test(tok))
+    .filter(tok => tok && !/^vor?[mnar]{2,5}e[:.;,]?$/i.test(tok))
   while (tokens.length >= 3) {
     const tail = tokens[tokens.length - 1]!
     const lower = tail.toLowerCase()
     if (PARTICLES.has(lower))
       break
     const lettersOnly = tail.replace(/[^a-zäöüß]/gi, '')
-    const isColumnBleed = /^w+o[hlmnrug]*$|^oh[n]?$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
+    const isColumnBleed = /^w+o[hlmnrug]*$|^[whm]+o[hlmnrug]{3,}$|^oh[n]?$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
     const isTinyDebris = lettersOnly.length <= 1
     if (isColumnBleed || isTinyDebris) {
       tokens.pop()
