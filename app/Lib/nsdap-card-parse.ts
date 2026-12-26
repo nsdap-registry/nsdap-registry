@@ -114,7 +114,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|geborgne?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|gebe\b|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|abgang|zugang|ausl\.?\b|gestorben|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen[a-z]*|bemerk[a-z]*|ausgeschieden|ausgeschlossen|verzogen|überwiesen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|geborgne?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|gebe\b|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|orisgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|abgang|zugang|ausl\.?\b|gestorben|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen[a-z]*|bemerk[a-z]*|ausgeschieden|ausgeschlossen|verzogen|überwiesen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -179,7 +179,7 @@ function cleanProfession(value: string | undefined): string | undefined {
   // German professions are nouns (capitalized) or standard abbreviations like `Kfm.`, `Gend.Insp.`.
   if (!/^[A-ZÄÖÜ]/.test(cleaned))
     return undefined
-  if (/[A-ZÄÖÜ]{4,}|^[A-ZÄÖÜ]{2}[a-zäöüß]/.test(cleaned))
+  if (/[A-ZÄÖÜ]{4,}|^[A-ZÄÖÜ]{2}[a-zäöüß]|^[A-ZÄÖÜ]{2,}(?:\s+[A-ZÄÖÜ]{2,})+$/.test(cleaned))
     return undefined
   const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
   if (letters < 3 || letters / cleaned.length < 0.72)
@@ -252,8 +252,14 @@ export function cleanResidence(value: string | undefined): string | undefined {
 
   let text = normalizeFraktur(value)
     .split(FIELD_STOP)[0] ?? ''
-  // Repair split `str.` (`Brentanos tr. 17` -> `Brentanostr. 17`).
-  text = text.replace(/([a-zäöüß])s\s+tr\./g, '$1str.')
+  // Repair split `str.` (`Brentanos tr. 17` -> `Brentanostr. 17`, `Klosterneub urgerstr.` -> `Klosterneuburgerstr.`).
+  text = text
+    .replace(/([a-zäöüß])s\s+tr\./g, '$1str.')
+    .replace(/([A-ZÄÖÜ][a-zäöüß]{3,})\s+((?:urger|er|en)?str\.)/g, '$1$2')
+    .replace(/\bFiehtestr\./g, 'Fichtestr.')
+    .replace(/\bWilhelnstr\./g, 'Wilhelmstr.')
+    .replace(/\bHagdalenenst\./g, 'Magdalenenstr.')
+    .replace(/\bBesirksstr\./g, 'Bezirksstr.')
   // Truncate right-column profession bleed and `SS.Kaserne` / `_ ` noise tails.
   text = text.replace(/\s+_\s+.*$/, '')
   const profMatch = text.match(RESIDENCE_PROFESSION_RE)
@@ -342,6 +348,11 @@ const FRAKTUR_PLACE_REPAIRS: Record<string, string> = {
   Stuttgarl: 'Stuttgart',
   Franklurt: 'Frankfurt',
   Künigsberg: 'Königsberg',
+  Dermstadt: 'Darmstadt',
+  Veckensteädt: 'Veckenstedt',
+  Kunronitz: 'Kumrowitz',
+  Neugtettän: 'Neustettin',
+  Narienhafe: 'Marienhafe',
 }
 
 const PLACE_PREPOSITIONS = new Set([
@@ -400,8 +411,8 @@ export function cleanPlace(value: string | undefined): string | undefined {
   }
   if (tokens.length >= 2 && tokens.every(t => t.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length <= 2))
     return undefined
-  // Strip trailing Fraktur `Gau` misread as `Bau`/`Gay`/`Sau` (`Velbert Bau` -> `Velbert`, `Buchbergsthal Gay` -> `Buchbergsthal`) and reject mid-word uppercase (`ReäChenbach`).
-  const deBau = cleaned.replace(/\s+(?:Bau|Gay|Sau)$/, '').trim()
+  // Strip trailing Fraktur `Gau` misread as `Bau`/`Gay`/`Sau` or glued `Gaivandenburg` and reject mid-word uppercase (`ReäChenbach`).
+  const deBau = cleaned.replace(/\s+(?:Bau|Gay|Sau|Gai[a-zäöüß]{4,})$/, '').trim()
   if (!deBau || /[a-zäöüß][A-ZÄÖÜ]/.test(deBau))
     return undefined
   return FRAKTUR_PLACE_REPAIRS[deBau] ?? deBau
@@ -470,7 +481,7 @@ const UNAMBIGUOUS_GIVEN_NAMES = new Set([
   'Dieter', 'Dorothea', 'Edeltraud', 'Egon', 'Ekkehard', 'Eleonore', 'Elfriede',
   'Elisabeth', 'Franziska', 'Friederike', 'Gabriele', 'Gertrud', 'Hannelore',
   'Hartmut', 'Hedwig', 'Henriette', 'Herbert', 'Hildegard', 'Holger', 'Horst',
-  'Ingeborg', 'Irmgard', 'Joachim', 'Josefine', 'Jürgen', 'Karoline', 'Katharina',
+  'Ingeborg', 'Irmgard', 'Joachim', 'Josefine', 'Julius', 'Jürgen', 'Karoline', 'Katharina',
   'Kunigunde', 'Lieselotte', 'Lothar', 'Magdalena', 'Manfred', 'Margarete',
   'Marianne', 'Mathilde', 'Norbert', 'Philomena', 'Rainer', 'Rüdiger', 'Susanne',
   'Theresia', 'Volker', 'Waldemar', 'Waltraud', 'Wilhelmine', 'Winfried', 'Wolfgang',

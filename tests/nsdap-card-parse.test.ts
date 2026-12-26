@@ -334,6 +334,27 @@ describe('parseCard', () => {
     expect(parseCardWithHtr('Mitgl.-Nr.: (95958 Aufn.: 1.2.40', 74, { name: 'Achatz' }, 'MFKL')?.membership_number).toBe('95958')
     expect(parseCardWithHtr('Mitglieds Nr.: 4,5 17. 4 4 7 Eingetreten am 1.5.33', 61, { name: 'Ach' }, 'MFOK')?.membership_number).toBe('4517447')
   })
+
+  it('repairs split German street suffixes, Fraktur street/place typos, and scrubs AH TV / Orisgr / Gaivandenburg noise', () => {
+    const polished = parseCardWithHtr([
+      'Name: Allram',
+      'Beruf: AH TV',
+      'Geb.-Ort: Dermstadt',
+      'Wohnung: Klosterneub urgerstr.',
+      'Ortsgr.: Cottbus Gaivandenburg',
+      'Mitgl.-Nr.: 19495',
+    ].join('\n'), 85, { name: 'Allram' }, 'MFKL')
+    expect(polished?.profession).toBeUndefined()
+    expect(polished?.birth_place).toBe('Darmstadt')
+    expect(polished?.residence).toBe('Klosterneuburgerstr.')
+    expect(polished?.local_group).toBe('Cottbus')
+
+    const orisgr = parseCardWithHtr('Wohnung: Orisgr.\nMitgl.-Nr.: 8736', 85, { name: 'Allnoch' }, 'MFKL')
+    expect(orisgr?.residence).toBeUndefined()
+
+    // Pure-OCR bare given name (`Julius`) without a surname is refused.
+    expect(parseCard('Name: Julius\nGeb.-Ort: Bremen\nNr.: 9390794', 78, 'MFKL')).toBeNull()
+  })
 })
 
 describe('splitCards', () => {
