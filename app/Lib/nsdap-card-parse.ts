@@ -114,7 +114,7 @@ function normalizeFraktur(value: string): string {
 }
 
 /** Trailing form labels that bleed into field values on single-line merged OCR passes. */
-const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|geborgne?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|gebere?|gebe\b|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|orisgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|abgang|zugang|ausl\.?\b|gestorben|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurückgen[a-z]*|bemerk[a-z]*|ausgeschieden|ausgeschlossen|verzogen|überwiesen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
+const FIELD_STOP = /\s*(?:[|=]|(?:\b(?:mitgl(?:ieds)?|mitg\b|glied\b|nr\.?:|aufn(?:ahme)?\.?:|wiederauf[a-z]*\.?|[mn]onat[a-zäöü]*m(?:eld[a-z]*)?\.?|mont[a-zäöü]*meld[a-z]*|ömeldg?\.?|geb\.?-?(?:dat(?:um)?|ort)|geborene?n?|geborgne?|[sg]cborene?n?|seborene?n?|veborene?|erborene?|deborene?n?|gedore\b|gebere?|gebe\b|ledig|verheiratet|verw\.?|vefw\.?|wohnung|ortsgr\.?|orisgr\.?|ortögr\.?|ortgsgr\.?|ortser\.?|ortzer\.?|dttsgr\.?|gau(?=\b|[A-ZÄÖÜ])|gat\b|sau[!:\s]|beruf|stand\s*:|name\s*[.:]|vorname|zuname|eingetr|ausgetr|austritt|abgang|zugang|ausl\.?\b|gestorben|gelöscht|gestrich[a-z]*|gestrih[a-z]*|zurü[cd]k?gen[a-z]*|zurüdgen[a-z]*|aufgehoben|bemerk[a-z]*|ausgeschieden|ausgeschlossen|verzogen|überwiesen|verehlicht|erehlicht|vere?hli|lt\.?\s*rl\.?)))/i
 
 function clean(value: string | undefined): string | undefined {
   if (!value)
@@ -174,7 +174,7 @@ function cleanProfession(value: string | undefined): string | undefined {
   const cleaned = clean(value)
   if (!cleaned)
     return undefined
-  if (/[<>()[\]{}:„"“”‘’«»|/'\\]/.test(cleaned) || /\.{2,}/.test(cleaned))
+  if (/[<>()[\]{}:;„"“”‘’«»|/'\\]/.test(cleaned) || /\.{2,}/.test(cleaned))
     return undefined
   // German professions are nouns (capitalized) or standard abbreviations like `Kfm.`, `Gend.Insp.`.
   if (!/^[A-ZÄÖÜ]/.test(cleaned))
@@ -186,7 +186,7 @@ function cleanProfession(value: string | undefined): string | undefined {
     return undefined
   // Reject 2-letter stubs (`Sb`, `Pt`), single-letter trailing noise (`Maryager X`),
   // pure label remnants (`Gebe`, `Geber`, `Gebor`, `Scborene`), and given names (`Herta`).
-  if (/^(?:gebe\b|geber|gebor|[sg]c?bor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned))
+  if (/^(?:gebe\b|geber|gebor|gedor|debor|[sg]c?bor|vebor|erbor|ortsg|wieder|aufna)/i.test(cleaned))
     return undefined
   if (/\s+[A-Za-zÄÖÜäöüß]$/.test(cleaned))
     return undefined
@@ -252,10 +252,10 @@ export function cleanResidence(value: string | undefined): string | undefined {
 
   let text = normalizeFraktur(value)
     .split(FIELD_STOP)[0] ?? ''
-  // Repair split `str.` (`Brentanos tr. 17` -> `Brentanostr. 17`, `Klosterneub urgerstr.` -> `Klosterneuburgerstr.`).
+  // Repair split `str.` (`Brentanos tr. 17` -> `Brentanostr. 17`, `Klosterneub urgerstr` -> `Klosterneuburgerstr.`).
   text = text
     .replace(/([a-zäöüß])s\s+tr\./g, '$1str.')
-    .replace(/([A-ZÄÖÜ][a-zäöüß]{3,})\s+((?:urger|er|en)?str\.)/g, '$1$2')
+    .replace(/([A-ZÄÖÜ][a-zäöüß]{3,})\s+((?:urger|er|en)?str\.?)/g, '$1$2')
     .replace(/\bFiehtestr\./g, 'Fichtestr.')
     .replace(/\bWilhelnstr\./g, 'Wilhelmstr.')
     .replace(/\bHagdalenenst\./g, 'Magdalenenstr.')
@@ -369,8 +369,8 @@ export function cleanPlace(value: string | undefined): string | undefined {
   // Must start with an uppercase letter and contain no bracket/colon/quote/guillemet or non-German OCR debris.
   if (!/^[A-ZÄÖÜ]/.test(cleaned) || /[<>()[\]{}:„"“”‘’«»|!?*ı]/.test(cleaned))
     return undefined
-  // Reject ALL-CAPS gibberish (`ASCAENAILLELMI`, `KAT`, `RES`) and stray digits.
-  if (/[A-ZÄÖÜ]{4,}/.test(cleaned) || /\d/.test(cleaned))
+  // Reject ALL-CAPS gibberish (`ASCAENAILLELMI`, `KAT`, `RES`), stray digits, and broken 1-letter hyphen prefixes (`P-penburg`).
+  if (/[A-ZÄÖÜ]{4,}/.test(cleaned) || /\d/.test(cleaned) || /^[A-ZÄÖÜ]-/.test(cleaned))
     return undefined
   // Reject obvious OCR noise like "P + it Rt", "Sgr.t", "Ssgr", "Ga a", or single-letter stubs.
   const letters = (cleaned.match(/[A-Za-zÄÖÜäöüß]/g) ?? []).length
@@ -627,7 +627,7 @@ function matchWithFallback(text: string, primary: CardProfile, getter: (set: Lab
 function scoreCardConfidence(
   ocrConfidence: number,
   supportingFieldCount: number,
-  options: { htrName?: boolean, htrMembership?: boolean } = {},
+  options: { htrName?: boolean, htrMembership?: boolean, verifiedGivenName?: boolean } = {},
 ): number {
   if (options.htrName && options.htrMembership)
     return Math.min(98, Math.max(ocrConfidence, 92))
@@ -643,8 +643,14 @@ function scoreCardConfidence(
     return Math.round(base * completeness)
   }
   // Pure OCR: require both legible OCR and supporting fields beyond bare
-  // surname + number (4 supporting fields reaches full OCR confidence; sparse
-  // 2-field matches drop to ~55-66% so weak OCR stays below REVIEW_THRESHOLD).
+  // surname + number. When a printed card recovers a verified German given name
+  // alongside >= 2 extra validated fields (3+ supporting fields total) on a
+  // legible scan (>= 64), margin noise no longer disqualifies it.
+  if (options.verifiedGivenName && supportingFieldCount >= 3 && ocrConfidence >= 64) {
+    if (supportingFieldCount >= 4)
+      return Math.max(ocrConfidence, 70)
+    return Math.round(ocrConfidence)
+  }
   const completeness = 0.55 + 0.45 * (Math.min(supportingFieldCount, 4) / 4)
   return Math.round(ocrConfidence * completeness)
 }
@@ -668,7 +674,7 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
 
   // A membership number with an unreadable name is not a record about anyone.
   // Refusing here keeps the page and its raw text for a later, better pass.
-  if (!surname || !membership_number || !looksLikeName(surname))
+  if (!surname || !membership_number || !looksLikeName(surname) || MAJOR_GERMAN_CITIES.has(surname.toLowerCase()))
     return null
 
   const rawResidence = matchWithFallback(text, primary, set => set.residence)
@@ -690,7 +696,9 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
   if (!validGivenName && (NON_SURNAME_OCCUPATIONS.has(surname.toLowerCase()) || UNAMBIGUOUS_GIVEN_NAMES.has(surname)))
     return null
   const supporting = (validGivenName ? 1 : 0) + Object.values(fields).filter(Boolean).length
-  const parse_confidence = scoreCardConfidence(ocrConfidence, supporting)
+  const parse_confidence = scoreCardConfidence(ocrConfidence, supporting, {
+    verifiedGivenName: Boolean(validGivenName && ALL_GERMAN_GIVEN_NAMES.has(validGivenName)),
+  })
 
   return {
     membership_number,
