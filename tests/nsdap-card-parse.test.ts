@@ -727,5 +727,22 @@ describe('snapPerRollSurnameTypo', () => {
     const p3 = parseCard('Name: Adler Albert\nWohnung: Adler Albert\nOrtsgr.: Linget\nNr.: 1970824', 88, 'MFKL', 'A')
     expect(p3!.residence).toBeUndefined()
     expect(p3!.local_group).toBeUndefined()
+
+    const p4 = parseCard('Name: Albrecht Georg\nWohnung: Berlin Berlin\nOrtsgr.: Künchen San\nBeruf: Fevorene\nNr.: 7571419', 88, 'MFKL', 'A')
+    expect(p4!.residence).toBe('Berlin')
+    expect(p4!.local_group).toBe('München')
+    expect(p4!.profession).toBeUndefined()
+
+    const p5 = parseCard('Name: Ahn Joseph\nWohnung: Autgehoben\nOrtsgr.: Geltrigen Wege\nBeruf: Yohnung\nNr.: 8996249', 88, 'MFKL', 'A')
+    expect(p5!.residence).toBeUndefined()
+    expect(p5!.local_group).toBeUndefined()
+    expect(p5!.profession).toBeUndefined()
+
+    expect(snapPerRollSurnameTypo({
+      reading: 'Albrec Fritz',
+      pageNumber: 679,
+      rollCounts: new Map([['Albrecht', 20]]),
+      rollAnchors: [{ page: 650, surname: 'Albrecht' }, { page: 700, surname: 'Albrecht' }],
+    })).toBe('Albrecht Fritz')
   })
 })
