@@ -287,10 +287,12 @@ export default function (cli: CLI) {
         if (first && first.length >= 3)
           knownSurnames.add(first)
       }
-      const minedRawPages = readDb.query<{ raw_text: string }, []>(`
-        SELECT raw_text FROM nara_pages WHERE raw_text IS NOT NULL AND length(raw_text) > 40 LIMIT 6000
+      const minedRawPages = readDb.query<{ page_number: number, raw_text: string }, []>(`
+        SELECT page_number, raw_text FROM nara_pages WHERE raw_text IS NOT NULL AND length(raw_text) > 40 LIMIT 6000
       `).all()
-      const minedSurnames = extractRollSurnamesFromPages(minedRawPages.map(r => r.raw_text))
+      const minedSurnames = extractRollSurnamesFromPages(
+        minedRawPages.map(r => ({ pageNumber: Number(r.page_number), rawText: r.raw_text })),
+      ).map(e => e.surname)
       for (const s of minedSurnames)
         knownSurnames.add(s)
 
