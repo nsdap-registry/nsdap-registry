@@ -24,6 +24,7 @@ import {
 interface ExtractOptions {
   asset?: string
   collection?: string
+  lang?: string
   limit?: number
   pages?: number
   start?: number
@@ -51,6 +52,7 @@ export default function (cli: CLI) {
     .command('nsdap:extract', 'Read text off the pages of harvested rolls')
     .option('--asset <id>', 'Extract a single asset by id')
     .option('--collection <name>', 'Only extract one collection: MFKL or MFOK')
+    .option('--lang <spec>', 'Override zig-ocr language spec (e.g. deu or deu+deu_latf)')
     .option('--limit <n>', 'Stop after this many rolls')
     .option('--pages <n>', 'Only read N pages of each roll (for a bounded trial)')
     .option('--start <n>', 'First page to read. Roll leaders occupy the first frames.', { default: 1 })
@@ -225,7 +227,7 @@ export default function (cli: CLI) {
             }
 
             const batchOcr = ocrImages.length > 0
-              ? await extractBatchWithOcrBytes(ocrImages, undefined, ocrOpts)
+              ? await extractBatchWithOcrBytes(ocrImages, options.lang || undefined, ocrOpts)
               : []
             const ocrByIndex = new Map<number, Awaited<ReturnType<typeof extractWithOcr>>>()
             for (let k = 0; k < ocrIndices.length; k++)
@@ -238,7 +240,7 @@ export default function (cli: CLI) {
 
               // Fallback for renderers (e.g. Ghostscript) that cannot stream PNG to stdout.
               if (!item.textLayer && !item.pngBytes && await renderPage(localPdf, page, pageImage, dpi))
-                ocr = await extractWithOcr(pageImage, undefined, ocrOpts)
+                ocr = await extractWithOcr(pageImage, options.lang || undefined, ocrOpts)
 
               const { result, status } = decide([item.textLayer, ocr])
 
