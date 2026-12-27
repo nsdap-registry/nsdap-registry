@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  isValidCalendarDay,
   normalizeGermanDate,
   normalizeMembershipNumber,
   normalizeNsdapRecord,
@@ -7,6 +8,12 @@ import {
 } from '../app/Lib/nsdap-normalize'
 
 describe('normalizeGermanDate', () => {
+  test('rejects impossible calendar months and years', () => {
+    expect(isValidCalendarDay(5, 13, 1944)).toBe(false)
+    expect(isValidCalendarDay(5, 0, 1944)).toBe(false)
+    expect(isValidCalendarDay(5, 1, 0)).toBe(false)
+  })
+
   test('expands two-digit NSDAP card years into 18xx and 19xx, never 20xx', () => {
     expect(normalizeGermanDate('16.2.12')).toBe('1912-02-16')
     expect(normalizeGermanDate('1. 5. 37')).toBe('1937-05-01')
@@ -51,6 +58,9 @@ describe('splitGermanName & normalizeMembershipNumber', () => {
   test('normalizes valid membership numbers and rejects invalid ones', () => {
     expect(normalizeMembershipNumber('6 310 369')).toBe(6310369)
     expect(normalizeMembershipNumber(12345)).toBe(12345)
+    expect(normalizeMembershipNumber('6.310.369')).toBe(6310369)
+    for (const input of [-123, 12.3, '1x234', '123/456', '12-34'])
+      expect(() => normalizeMembershipNumber(input)).toThrow()
     expect(() => normalizeMembershipNumber('0')).toThrow()
     expect(() => normalizeMembershipNumber('abc')).toThrow()
     expect(() => normalizeMembershipNumber('60434094')).toThrow()

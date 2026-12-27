@@ -177,6 +177,8 @@ function isLeapYear(year: number): boolean {
 }
 
 export function isValidCalendarDay(day: number, month: number, year: number): boolean {
+  if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 1)
+    return false
   if (!Number.isInteger(day) || day < 1 || day > 31)
     return false
   if (month === 2)
@@ -233,8 +235,10 @@ export function splitGermanName(raw: string): { surname: string, given_name: str
 export const MAX_MEMBERSHIP_NUMBER = 10_500_000
 
 export function normalizeMembershipNumber(value: number | string | undefined): number {
-  const digits = String(value ?? '').replace(/\D/g, '')
-  const n = digits ? Number(digits) : Number.NaN
+  const digits = String(value ?? '').trim()
+  const n = /^\d+(?:[.\s]+\d+)*$/.test(digits) && (typeof value !== 'number' || Number.isSafeInteger(value))
+    ? Number(digits.replace(/[.\s]/g, ''))
+    : Number.NaN
   if (!Number.isSafeInteger(n) || n < 1 || n > MAX_MEMBERSHIP_NUMBER)
     throw new Error(`Invalid membership number: ${value}`)
   return n
