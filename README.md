@@ -74,8 +74,11 @@ both cards on the verified frame. Omit any strip whose position is unclear.
 
 To retry rejected name strips after a layout change, run
 `./buddy nsdap:htr:samples --asset <id> --repair-rejected --pages 0 --max-confidence 101 --allow-empty`.
-This checks the PDF digest and queues only changed images for previously
-rejected card positions. The original images and notes remain available.
+This checks the PDF digest and retries each rejected card position. When
+a rejected legacy strip identifies only a frame, the detector can recover
+both names. Existing readings and active crops keep their positions.
+Each replacement must differ from every earlier name crop on that frame.
+The original images and notes remain available.
 Use the blind review command to check the new strips before labeling them.
 
 ### Review physical cards before indexing

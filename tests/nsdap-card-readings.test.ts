@@ -553,6 +553,46 @@ test('archival requires a single unreviewed parser row, exact prior evidence and
   expect(db.query('SELECT id FROM nsdap_members').all()).toEqual([{ id: 20 }])
 })
 
+test('a rejected legacy strip can recover distinct crops at both free positions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'legacy-repair-'))
+  try {
+    const staged = join(dir, 'stage.png')
+    const legacy = join(dir, '1-p73-name.png')
+    writeFileSync(legacy, 'birth row')
+    db.run("INSERT INTO htr_samples(nara_page_id,crop_key,field,status) VALUES(8,'crops/1-p73-name.png','name','bad_crop')")
+    const repair = samplePlan(db, 1, 'name', false, true)
+    const input = { page: 73, position: 1, staged, directory: dir } as const
+    expect(repair.accepts(73)).toBe(true)
+    expect(repair.accepts(73, null)).toBe(false)
+    writeFileSync(staged, 'birth row')
+    expect(repair.publish(input)).toBe(false)
+    writeFileSync(staged, 'upper name')
+    for (const value of ["claimed_by='active'", "status='pending'", "transcription='saved'", 'nara_page_id=NULL']) {
+      db.run('SAVEPOINT change')
+      db.run('UPDATE htr_samples SET ' + value)
+      expect(repair.publish(input)).toBe(false)
+      db.run('ROLLBACK TO change')
+      db.run('RELEASE change')
+    }
+    expect(repair.publish(input)).toBe(true)
+    expect(repair.accepts(73, 1)).toBe(false)
+    expect(repair.publish({ ...input, position: 2 })).toBe(false)
+    rmSync(staged)
+    writeFileSync(staged, 'lower name')
+    expect(repair.publish({ ...input, position: 2 })).toBe(true)
+    expect(repair.accepts(73)).toBe(false)
+    expect(db.query('SELECT status, card_position FROM htr_samples ORDER BY id').all()).toEqual([
+      { status: 'bad_crop', card_position: null },
+      { status: 'pending', card_position: 1 },
+      { status: 'pending', card_position: 2 },
+    ])
+    expect(readFileSync(legacy, 'utf8')).toBe('birth row')
+  }
+  finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
 test('a retry adds new evidence only to the rejected position and keeps its history', () => {
   const dir = mkdtempSync(join(tmpdir(), 'repair-test-'))
   try {

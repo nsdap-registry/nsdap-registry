@@ -24,7 +24,7 @@ interface ExistingCrop {
 /** Recheck a single frame using indexed lookups, including uncited imports. */
 export function samplePlan(db: Database, assetId: number, field: string, onlyCandidates: boolean, repairRejected = false) {
   if (repairRejected && field !== 'name')
-    throw new Error('Only positioned name strips can be repaired')
+    throw new Error('Only name strips can be repaired')
   const frames = db.query<SampleFrame, [number, number]>(`
     SELECT p.id, p.page_number, p.extracted_at, p.card_count, p.raw_text,
       (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL) AS excluded, c.position
@@ -82,6 +82,14 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
         // rejected legacy strip can be superseded, under a new key.
         if (field !== 'name' || crop.crop_key !== legacy || !crop.replaceable)
           return false
+        if (repairRejected) {
+          if (crop.nara_page_id !== frame?.id)
+            return false
+          // An unlocated rejection only identifies the frame. Let the
+          // layout detector supply positions and respect occupied slots.
+          rejected.add(1)
+          rejected.add(2)
+        }
       }
       else if (repairRejected && crop.replaceable && crop.card_position === slot && crop.nara_page_id === frame?.id) {
         rejected.add(slot)
@@ -121,7 +129,7 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
           if (!bytes.length)
             throw new Error('Empty replacement crop')
           for (const crop of cropsFor(page)) {
-            if (crop.card_position === position && bytes.equals(readFileSync(join(input.directory, basename(crop.crop_key)))))
+            if (bytes.equals(readFileSync(join(input.directory, basename(crop.crop_key)))))
               return false
           }
           const hash = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')

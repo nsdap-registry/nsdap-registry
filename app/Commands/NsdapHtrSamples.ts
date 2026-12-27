@@ -85,7 +85,7 @@ export default function (cli: CLI) {
     .option('--batch <n>', 'Pages per parallel in-memory detection batch (default 4)', { default: 4 })
     .option('--threads <n>', 'Worker threads for parallel detection (0 = auto)', { default: 0 })
     .option('--fast-labels', 'Use deu-only model for faster printed label detection', { default: false })
-    .option('--repair-rejected', 'Retry only rejected, positioned name crops on one asset', { default: false })
+    .option('--repair-rejected', 'Retry rejected name crops on one asset, including legacy strips', { default: false })
     .option('--only-candidates', 'Only sample already-extracted unparsed pages that carry a printed membership number', { default: false })
     .option('--cleanup', 'Remove cached local PDF from tmpdir after finishing this roll', { default: false })
     .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
