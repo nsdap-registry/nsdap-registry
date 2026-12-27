@@ -37,6 +37,22 @@ The training loop is:
 5. Correct those machine readings at `/review`, retrain, and repeat. Contributor
    names remain on human readings so the ground truth has provenance.
 
+### Compare AI readings with name crops
+
+Run `./buddy nsdap:htr:review --limit 50` for a JSON array of pending
+strips without OCR guesses. Continue with `--after <last-sample-id>`.
+Keep the files private. Read the image at each `crop_key` and preserve
+the spelling and punctuation. Add `transcription` to each clear strip.
+For a clipped or misplaced strip, add `bad_crop` with a short explanation
+instead. Omit uncertain entries and leave the evidence fields unchanged.
+
+Validate with `./buddy nsdap:htr:review --file reviewed.json`. Back up the
+database and repeat with `--apply` to save. A changed image, source or
+volunteer claim aborts the batch. The command preserves the original OCR
+guess and records `htr:auto:visual-audit` as the reader. These labels stay
+outside the human training and evaluation sets. Names alone never create
+a membership record.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole
