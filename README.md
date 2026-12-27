@@ -232,7 +232,11 @@ The separate `unpositioned` totals describe agreement anywhere on a frame.
 case, spacing, commas, Unicode composition and name order. Surnames alone,
 multiple matching positions and missing readings have their own counts.
 Use `--details` for private JSON lines with the crop ID and matching
-positions. The comparison leaves labels and review status unchanged.
+positions. For disagreements, `readings` lists the names at eligible
+positions. On a missing or different reading, `otherPositions` flags any
+other card on the frame with the same full name. Check the original
+page for a misplaced crop or two people with the same name. These hints
+leave the counts, labels and review status unchanged.
 
 To compare number stamps on separate rolls, put the source PDFs in a
 private directory as `<asset ID>.pdf`. Choose assets with located cards.

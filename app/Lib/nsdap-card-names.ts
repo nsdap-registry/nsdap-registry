@@ -14,6 +14,14 @@ interface Sample {
   exception: 'cross_reference' | 'repeat' | 'crossed_out' | null
 }
 
+interface Comparison extends Sample {
+  positions: number[]
+  partialPositions?: number[]
+  readings?: { position: number, full: string, partial: boolean }[]
+  otherPositions?: number[]
+  result: keyof ReturnType<typeof counts>
+}
+
 function fold(value: string) {
   return value.normalize('NFC').toLowerCase().replace(/[,\s]+/g, ' ').trim()
 }
@@ -25,7 +33,7 @@ export function compareCardNames(db: Database, details = false) {
     const { byPage } = loadCardReadings(db)
     const positioned = counts()
     const unpositioned = counts()
-    const rows: (Sample & { positions: number[], partialPositions?: number[], result: keyof ReturnType<typeof counts> })[] = []
+    const rows: Comparison[] = []
     const partials = new Map<number, ReturnType<typeof partialEvidence>>()
     for (const frame of db.query<{ id: number, page_number: number, sha256: string, partial_cards: string }, []>(`
       SELECT p.id, p.page_number, a.sha256, p.partial_cards
@@ -47,7 +55,7 @@ export function compareCardNames(db: Database, details = false) {
       const label = fold(transcription ?? '')
       const cards = page === null ? [] : byPage.get(page) ?? []
       const incomplete = page === null ? [] : partials.get(page) ?? []
-      const eligible = [
+      const frame = [
         ...cards.map(card => ({ ...card, position: Number(JSON.parse(card.source_raw).position), partial: false })),
         ...incomplete.map(item => ({ ...item.reading, partial: true })),
       ].map(card => ({
@@ -56,7 +64,8 @@ export function compareCardNames(db: Database, details = false) {
         surname: card.surname,
         full: `${card.surname} ${card.given_name}`,
         reversed: `${card.given_name} ${card.surname}`,
-      })).filter(card => position === null || position === card.position)
+      }))
+      const eligible = frame.filter(card => position === null || position === card.position)
       const matches = eligible.filter(card => label && [card.full, card.reversed, card.surname].some(name => fold(name) === label))
       const match = matches[0]
       let result: keyof ReturnType<typeof counts>
@@ -80,7 +89,20 @@ export function compareCardNames(db: Database, details = false) {
       if (details) {
         const positions = matches.filter(card => !card.partial).map(card => card.position)
         const partialPositions = matches.filter(card => card.partial).map(card => card.position)
-        rows.push({ ...sample, result, positions, ...(partialPositions.length ? { partialPositions } : {}) })
+        const row: Comparison = { ...sample, result, positions }
+        if (partialPositions.length)
+          row.partialPositions = partialPositions
+        if (result === 'different')
+          row.readings = eligible.map(({ position, full, partial }) => ({ position, full, partial }))
+        // A full name on a neighboring card can explain a mismatch, but
+        // never establishes a match for this crop or changes the totals.
+        if (position !== null && (result === 'different' || result === 'missing')) {
+          const others = frame.filter(card => card.position !== position
+            && (fold(card.full) === label || fold(card.reversed) === label))
+          if (others.length)
+            row.otherPositions = others.map(card => card.position)
+        }
+        rows.push(row)
       }
     }
     return { total, positioned, unpositioned, details: details ? rows : undefined }

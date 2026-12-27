@@ -138,10 +138,19 @@ test('completed crop comparisons distinguish position, surname, ambiguity and fo
   expect(report.positioned).toMatchObject({ exact: 1, formatted: 1, different: 1, surname: 1 })
   expect(report.unpositioned).toMatchObject({ ambiguous: 1, exact: 1 })
   expect(report.details).toBeUndefined()
+  const comparison = compareCardNames(db, true)
+  expect(comparison.details?.[1]).toMatchObject({
+    result: 'different',
+    positions: [],
+    readings: [{ position: 1, full: 'Beispiel Anna', partial: false }],
+    otherPositions: [2],
+  })
+  expect(comparison.details?.[0]).not.toHaveProperty('otherPositions')
+  expect(comparison.details?.[2]).not.toHaveProperty('readings')
   db.run("UPDATE nara_card_readings SET given_name='Anna' WHERE position=2")
   expect(compareCardNames(db).unpositioned.ambiguous).toBe(2)
   db.run('DELETE FROM nara_card_readings WHERE position=1')
-  expect(compareCardNames(db, true).details?.[0]).toMatchObject({ card_position: 1, result: 'missing', positions: [] })
+  expect(compareCardNames(db, true).details?.[0]).toMatchObject({ card_position: 1, result: 'missing', positions: [], otherPositions: [2] })
 })
 
 test('dry runs validate the complete batch and leave the database unchanged', () => {
@@ -937,4 +946,15 @@ test('a matching partial name cannot certify a member or be mistaken for a diffe
   expect(report.unpositioned).toMatchObject({ ambiguous: 1, partial: 1, different: 0 })
   expect(report.details?.[0]).toMatchObject({ result: 'partial', positions: [], partialPositions: [1] })
   expect(report.details?.[1]).toMatchObject({ result: 'ambiguous', positions: [2], partialPositions: [1] })
+  db.run("UPDATE htr_samples SET transcription='Eva, Beispiel' WHERE crop_key='upper'")
+  expect(compareCardNames(db, true).details?.[0]).toMatchObject({
+    result: 'different',
+    readings: [{ position: 1, full: 'Beispiel Anna', partial: true }],
+    otherPositions: [2],
+  })
+  db.run("UPDATE htr_samples SET transcription='Beispiel Anna' WHERE crop_key='lower'")
+  const mismatch = compareCardNames(db, true).details?.[2]
+  expect(mismatch?.result).toBe('different')
+  expect(mismatch?.positions).toEqual([])
+  expect(mismatch?.otherPositions).toEqual([1])
 })
