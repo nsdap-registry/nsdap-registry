@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { canAutoPromoteZigOcr, editDistance1, hasNameSupport, parseCard, parseCardWithHtr, reconcileNameGuess, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, editDistance1, givenNameRetryCandidate, hasNameSupport, parseCard, parseCardWithHtr, reconcileNameGuess, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -666,6 +666,43 @@ describe('hardened German coherence & membership guards', () => {
     const parsed = parseCard(twoPass, 85, 'MFKL', 'A')
     expect(parsed).not.toBeNull()
     expect(parsed!.given_name).toBe('Günther')
+  })
+})
+
+describe('givenNameRetryCandidate', () => {
+  const sample = { field: 'name', card_position: 2, field_ocr: null }
+  const roll = new Map([['Albrecht', 3]])
+
+  it('proposes only a unique close spelling with the original initial for a second reading', () => {
+    expect(givenNameRetryCandidate('Albrecht Erch', sample, roll)).toBe('Albrecht Erich')
+    expect(givenNameRetryCandidate('Albrecht Hernrich', sample, roll)).toBe('Albrecht Heinrich')
+    for (const given of ['Erich', 'Helmar', 'Frich', 'Hans Georg', 'Ernst,', 'Hans-', 'Hns', 'Herrmann'])
+      expect(givenNameRetryCandidate(`Albrecht ${given}`, sample, roll)).toBeNull()
+  })
+
+  it('protects the printed reading and requires a positioned name on the same roll', () => {
+    for (const row of [
+      { ...sample, field_ocr: 'Albrecht, ERCH' },
+      { ...sample, field_ocr: 'Name: Albrecht Erwin' },
+      { ...sample, field: 'geborene' },
+      { ...sample, card_position: null },
+    ])
+      expect(givenNameRetryCandidate('Albrecht Erch', row, roll)).toBeNull()
+    expect(givenNameRetryCandidate('Albrecht Erch', sample, new Map())).toBeNull()
+    expect(givenNameRetryCandidate('Allrich Erch', sample, roll)).toBeNull()
+  })
+
+  it('only vetoes a retry when the surrounding given initials agree against it', () => {
+    const propose = (...pages: [number, string][]) => givenNameRetryCandidate('Albrecht Erch', sample, roll,
+      { pageNumber: 42, rollPages: new Map(pages) })
+    expect(propose([41, 'Name: Albrecht, Kurt'], [44, 'Albrecht Kurt'])).toBeNull()
+    expect(propose([41, 'Albrecht Karl'], [44, 'Albrecht Kurt'])).toBeNull()
+    expect(propose([41, 'Albrecht Ernst'], [44, 'Albrecht Ernst'])).toBe('Albrecht Erich')
+    expect(propose([41, 'Albrecht Kurt'], [42, 'Albrecht Kurt'])).toBe('Albrecht Erich')
+    expect(propose([40, 'Albrecht Kurt'], [41, 'Albrecht Ernst'], [44, 'Albrecht Kurt'])).toBe('Albrecht Erich')
+    expect(propose([20, 'Albrecht Kurt'], [44, 'Albrecht Kurt'])).toBe('Albrecht Erich')
+    expect(propose([41, 'Ahlbrecht Kurt'], [44, 'Albrecht Kurt'])).toBe('Albrecht Erich')
+    expect(propose([41, 'Albrecht Erich'], [44, 'Albrecht Erich'])).toBe('Albrecht Erich')
   })
 })
 

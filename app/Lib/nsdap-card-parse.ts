@@ -1514,6 +1514,62 @@ function levenshtein(a: string, b: string): number {
   return dp[lb]!
 }
 
+/** Long surname runs often group given names by initial. Use a consistent
+ * initial on both sides only as a veto, never to supply a name. */
+function conflictsWithNearbyNames(family: string, candidate: string, pageNumber: number, pages: ReadonlyMap<number, string>): boolean {
+  let initial: string | undefined
+  let before = false
+  let after = false
+  for (let page = pageNumber - 20; page <= pageNumber + 20; page++) {
+    const text = pages.get(page)
+    if (page === pageNumber || !text?.includes(family))
+      continue
+    const words = text.match(/\p{L}+(?:-\p{L}+)*/gu) ?? []
+    for (let i = 1; i < words.length; i++) {
+      const name = words[i]!
+      if (words[i - 1] !== family || !ALL_GERMAN_GIVEN_NAMES.has(name))
+        continue
+      if (name[0] === candidate[0] || (initial && name[0] !== initial))
+        return false
+      initial = name[0]
+      before ||= page < pageNumber
+      after ||= page > pageNumber
+    }
+  }
+  return before && after
+}
+
+/** A possible second reading, never evidence for automatic approval.
+ * Count competing spellings before checking the initial or suffix. */
+export function givenNameRetryCandidate(
+  reading: string,
+  sample: { field: string, card_position: number | null, field_ocr: string | null },
+  rollCounts: ReadonlyMap<string, number>,
+  context?: { pageNumber: number, rollPages?: ReadonlyMap<number, string> },
+): string | null {
+  const [family, given, extra] = reading.split(' ')
+  if (sample.field !== 'name' || !sample.card_position || !family || !rollCounts.has(family)
+    || !given || extra || !/^[A-ZÄÖÜ][a-zäöüß]{3,}$/.test(given) || ALL_GERMAN_GIVEN_NAMES.has(given))
+    return null
+  const printed = sample.field_ocr?.match(/[\p{L}-]+/gu) ?? []
+  if (printed.some(word => word.toLowerCase() === given.toLowerCase()
+    || (word !== family && ALL_GERMAN_GIVEN_NAMES.has(word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()))))
+    return null
+  let candidate: string | undefined
+  for (const name of ALL_GERMAN_GIVEN_NAMES) {
+    if (Math.abs(name.length - given.length) > 1 || levenshtein(given, name) !== 1)
+      continue
+    if (candidate)
+      return null
+    candidate = name
+  }
+  if (!candidate || !editDistance1(given, candidate) || given.startsWith(candidate) || candidate.startsWith(given))
+    return null
+  if (context?.rollPages && conflictsWithNearbyNames(family, candidate, context.pageNumber, context.rollPages))
+    return null
+  return family + ' ' + candidate
+}
+
 /** For pending guesses only. The field OCR used here cannot independently
  * corroborate a change it supplied for automatic promotion. */
 export function reconcileNameGuess(reading: string, sample: {
