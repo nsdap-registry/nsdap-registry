@@ -1,9 +1,10 @@
-import type { ConfirmedHtrFields } from '../Lib/nsdap-card-parse'
+import type { NormalizedNsdapMember } from '../Lib/nsdap-normalize'
 import type { CLI } from '@stacksjs/types'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { parseCardWithHtr, splitCards } from '../Lib/nsdap-card-parse'
+import { parseCard, splitCards } from '../Lib/nsdap-card-parse'
+import { loadCardReadings } from '../Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../Lib/nsdap-normalize'
 import { REVIEW_THRESHOLD } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
@@ -55,7 +56,7 @@ export default function (cli: CLI) {
 
       const readDb = getReadDatabase()
       const whereParts = [
-        `((status IN ('ok', 'needs_review') AND raw_text IS NOT NULL AND TRIM(raw_text) != '') OR id IN (SELECT DISTINCT nara_page_id FROM htr_samples WHERE status = 'done' AND nara_page_id IS NOT NULL))`,
+        `((status IN ('ok', 'needs_review') AND raw_text IS NOT NULL AND TRIM(raw_text) != '') OR id IN (SELECT nara_page_id FROM nara_card_readings))`,
       ]
       const baseBindings: Array<number> = []
       if (assetIdFilter !== null && Number.isFinite(assetIdFilter)) {
@@ -85,6 +86,7 @@ export default function (cli: CLI) {
       let unparsed = 0
       let belowThreshold = 0
       let processedPages = 0
+      let held = 0
       let withBirthDate = 0
       let withBirthPlace = 0
       let withAdmission = 0
@@ -110,25 +112,24 @@ export default function (cli: CLI) {
         rollInitialByAsset.set(assetId, /^[A-ZÄÖÜ]/i.test(label) ? label[0]!.toUpperCase() : undefined)
       }
 
-      // Load confirmed HTR transcriptions indexed by nara_page_id so handwritten
-      // cards read by family volunteers (or promoted after review) complete
-      // pages where OCR could only read the printed membership number.
-      const htrByPage = new Map<number, ConfirmedHtrFields>()
-      const doneSamples = readDb.query<{ nara_page_id: number | null, field: string | null, transcription: string | null }, []>(`
-        SELECT nara_page_id, field, transcription
-        FROM htr_samples
-        WHERE status = 'done' AND nara_page_id IS NOT NULL AND transcription IS NOT NULL
+      // A page can contain two cards even when the text parser found just
+      // one number. A crop without a card position cannot identify its owner.
+      // Preserve existing rows pending inspection, without publishing new
+      // page-level combinations or letting another frame take their number.
+      const readings = loadCardReadings(readDb)
+      const pendingPages = new Set<number>()
+      const reservedNumbers = new Set(readings.numbers)
+      const unlocated = readDb.query<{ nara_page_id: number, membership_number: number | null }, []>(`
+        SELECT DISTINCT h.nara_page_id, m.membership_number
+        FROM htr_samples h LEFT JOIN nsdap_members m ON m.nara_page_id = h.nara_page_id
+        WHERE h.status = 'done' AND h.nara_page_id IS NOT NULL
       `).all()
-      for (const sample of doneSamples) {
-        const pageId = Number(sample.nara_page_id)
-        const text = String(sample.transcription ?? '').trim()
-        const field = String(sample.field ?? '').trim()
-        if (!pageId || !text || !field)
-          continue
-        const bucket = htrByPage.get(pageId) ?? {}
-        if (field === 'name' || field === 'membership' || field === 'birth_place' || field === 'profession' || field === 'geborene' || field === 'verehelichte')
-          bucket[field] = text
-        htrByPage.set(pageId, bucket)
+      for (const row of unlocated) {
+        if (!readings.byPage.has(row.nara_page_id)) {
+          pendingPages.add(row.nara_page_id)
+          if (row.membership_number !== null)
+            reservedNumbers.add(row.membership_number)
+        }
       }
 
       const batchQuery = readDb.query<PageRow, number[]>(`
@@ -151,48 +152,43 @@ export default function (cli: CLI) {
           lastId = Number(page.id)
           processedPages++
 
-          const rawText = page.raw_text || ''
-          const profile = profileByAsset.get(Number(page.nara_asset_id))
-          const rollInitial = rollInitialByAsset.get(Number(page.nara_asset_id))
-          const htrFields = htrByPage.get(Number(page.id)) ?? {}
-          const cards = splitCards(rawText)
-          const effectiveCards = cards.length > 0
-            ? cards
-            : (Object.keys(htrFields).length > 0 ? [''] : [])
+          if (pendingPages.has(page.id)) {
+            held++
+            continue
+          }
+
+          const records: Array<{ normalized: NormalizedNsdapMember, confidence: number | null }> = []
+          const located = readings.byPage.get(page.id)
+          if (located) {
+            for (const normalized of located)
+              records.push({ normalized, confidence: null })
+          }
+          else {
+            const profile = profileByAsset.get(Number(page.nara_asset_id))
+            const rollInitial = rollInitialByAsset.get(Number(page.nara_asset_id))
+            for (const card of splitCards(page.raw_text || '')) {
+              const parsed = parseCard(card, page.ocr_confidence ?? 0, profile, rollInitial)
+              if (!parsed) {
+                unparsed++
+                continue
+              }
+              if (parsed.parse_confidence < minConfidence) {
+                belowThreshold++
+                continue
+              }
+              try {
+                const normalized = normalizeNsdapRecord(parsed)
+                if (!reservedNumbers.has(normalized.membership_number))
+                  records.push({ normalized, confidence: parsed.parse_confidence })
+              }
+              catch {
+                unparsed++
+              }
+            }
+          }
+
           let parsedOnPage = 0
-
-          for (let cardIndex = 0; cardIndex < effectiveCards.length; cardIndex++) {
-            const card = effectiveCards[cardIndex]!
-            // Only apply page-level HTR samples to the first card on a page when
-            // a single card is present so two-card frames never cross-contaminate.
-            const parsed = parseCardWithHtr(
-              card,
-              page.ocr_confidence ?? 0,
-              effectiveCards.length === 1 ? htrFields : {},
-              profile,
-              rollInitial,
-            )
-
-            if (!parsed) {
-              unparsed++
-              continue
-            }
-
-            const needsReview = parsed.parse_confidence < minConfidence
-            if (needsReview) {
-              belowThreshold++
-              continue
-            }
-
-            let normalized
-            try {
-              normalized = normalizeNsdapRecord(parsed)
-            }
-            catch {
-              unparsed++
-              continue
-            }
-
+          for (const { normalized, confidence } of records) {
             parsedOnPage++
             if (normalized.birth_date) withBirthDate++
             if (normalized.birth_place) withBirthPlace++
@@ -204,7 +200,7 @@ export default function (cli: CLI) {
             const attrs = {
               ...normalized,
               nara_page_id: page.id,
-              extraction_confidence: parsed.parse_confidence,
+              extraction_confidence: confidence,
               review_status: 'unreviewed',
             }
 
@@ -216,8 +212,9 @@ export default function (cli: CLI) {
             if (existing) {
               // Preserve human-reviewed/disputed statuses; refresh unreviewed rows
               // on --reindex or whenever a higher-confidence reading arrives.
-              const isHumanReviewed = existing.review_status === 'confirmed' || existing.review_status === 'corrected' || existing.review_status === 'disputed'
-              const shouldUpdate = !isHumanReviewed && (options.reindex || (existing.extraction_confidence ?? 0) < parsed.parse_confidence)
+              const shouldUpdate = existing.review_status === 'unreviewed'
+                && Number(existing.nara_page_id) === page.id
+                && (options.reindex || (existing.extraction_confidence ?? 0) < (confidence ?? 0))
               if (shouldUpdate) {
                 if (!options.dryRun)
                   await existing.update(attrs)
@@ -243,7 +240,7 @@ export default function (cli: CLI) {
       if (options.reindex && options.prune && !options.asset && !options.limit) {
         const allMembers = await NsdapMember.where('review_status', 'unreviewed').get()
         for (const row of Array.isArray(allMembers) ? allMembers : [allMembers].filter(Boolean)) {
-          if (!seenMembershipNumbers.has(Number(row.membership_number))) {
+          if (!reservedNumbers.has(Number(row.membership_number)) && !seenMembershipNumbers.has(Number(row.membership_number))) {
             if (!options.dryRun)
               await NsdapMember.delete(row.id)
             pruned++
@@ -252,6 +249,7 @@ export default function (cli: CLI) {
       }
 
       log.info('')
+      log.info(`  awaiting card identification  ${held} page(s)`)
       log.info(`  created           ${created}`)
       log.info(`  updated           ${updated}`)
       if (options.prune)
