@@ -49,13 +49,13 @@ export function pairedSurnameBounds(field: string, label: OcrWord, words: OcrWor
 // Positions of printed headings relative to the name line, expressed
 // in frame widths and heights. The earlier form has names on the right.
 const headings = [
-  { text: /^(?:[am]u|mhu)[fs]t[er]i/i, damaged: /^\p{L}ustritt\P{L}*$/iu, dy: 0.103, wide: false },
+  { text: /^(?:[am]u|mhu)[fs]t[er]i/i, damaged: /^\p{L}{1,2}ustritt\P{L}*$/iu, dy: 0.103, wide: false },
   { text: /^gel[öo]sch/i, dy: 0.117, wide: false },
   { text: /^aus[fs][ci]hl/i, dy: 0.135, wide: false },
   { text: /^[am]ufgehob/i, damaged: /^\p{L}ufgehoben\P{L}*$/iu, dy: 0.15, wide: false },
   { text: /^eingetr/i, dy: 0.089, wide: true },
   { text: /^ausgetr/i, dy: 0.114, wide: true },
-  { text: /^wiedereing/i, dy: 0.135, wide: true },
+  { text: /^wiedereing/i, damaged: /^wicdereingetr\p{L}*\P{L}*$/iu, dy: 0.135, wide: true },
 ]
 
 function inferNameLines(words: OcrWord[], { width, height }: PngDimensions) {
@@ -78,7 +78,7 @@ function inferNameLines(words: OcrWord[], { width, height }: PngDimensions) {
     // text in the predicted name line. The heading alone can be page noise.
     const pair = anchors.find(a => a.heading !== heading && heading.wide === a.heading.wide
       && Math.abs(a.x - x) < 0.01 && Math.abs(a.y - y) < 0.008)
-    // A damaged Fraktur initial (Qustritt, Uufgehoben) is useful only
+    // A damaged Fraktur heading (MNustritt, Wicdereingetr) is useful only
     // when a second heading independently predicts the same name line.
     if (!pair && !heading.text.test(word.text))
       return []

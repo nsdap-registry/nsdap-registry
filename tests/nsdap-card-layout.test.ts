@@ -235,3 +235,26 @@ test('paired status headings with damaged initials locate the corrected name on 
   expect(locateNameRegions([status[0]!, box('Original', 487, 824)], size, pattern)).toEqual([])
   expect(locateNameRegions([status[0]!, box('Uufgehoben:', 218, 1100)], size, pattern)).toEqual([])
 })
+
+test('paired damaged headings recover both layouts on a mixed frame', () => {
+  const frame = { width: 2336, height: 3008 }
+  const upper = [box('MNustritt”', 414, 720), box('Aufgehoben”', 415, 859)]
+  const lower = [box('Ausgetreten', 411, 1958), box('Wicdereingetr', 410, 2025)]
+  const lines = [box('Example', 556, 373), box('Example', 1161, 1573)]
+  const regions = locateNameRegions([...lower, ...lines, ...upper], frame, pattern)
+  expect(regions.map(r => r.position)).toEqual([1, 2])
+  for (const [i, { bounds, fieldOcr }] of regions.entries()) {
+    expect(fieldOcr).toBeUndefined()
+    expect(bounds!.x).toBeLessThan(lines[i]!.left)
+    expect(bounds!.y).toBeLessThan(lines[i]!.top)
+    expect(bounds!.y + bounds!.h).toBeGreaterThan(lines[i]!.top + 80)
+  }
+  // The lower line rises above the printed heading. Keep the extra
+  // space for corrections while excluding the membership number.
+  const bottom = regions[1]!.bounds!
+  expect(bottom.x).toBeGreaterThan(800)
+  expect(bottom.x + bottom.w).toBeGreaterThan(1870)
+  expect(locateNameRegions([upper[0]!, box('Example', 556, 410)], frame, pattern)).toEqual([])
+  expect(locateNameRegions([lower[1]!, box('Example', 1161, 1618)], frame, pattern)).toEqual([])
+  expect(locateNameRegions([lower[0]!, box('Wicdereingetr', 410, 2125)], frame, pattern)).toEqual([])
+})
