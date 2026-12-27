@@ -291,6 +291,30 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(fallback.meta.warning).toContain('database results')
   })
 
+  test('number searches and suggestions reflect corrections on the very next request', async () => {
+    clearSearchCache()
+    let number = 1234567
+    const options = {
+      database,
+      searchHq: { baseUrl: 'https://search.example', readKey: 'test', ingestKey: '' },
+      useCache: true,
+      fetchImpl: (async () => Response.json({
+        hits: number ? [{ document: { membership_number: number } }] : [],
+      })) as typeof fetch,
+    }
+    const exact = { ...baseParams, membershipNumber: number }
+    const numeric = { ...baseParams, q: String(number) }
+    for (const params of [exact, numeric])
+      expect((await searchMembers(params, options)).meta.total).toBe(1)
+    expect(await suggestMembers('membershipNumber', '123', 5, options)).toEqual(['1234567'])
+    number = 0
+    for (const params of [exact, numeric])
+      expect((await searchMembers(params, options)).meta.total).toBe(0)
+    expect(await suggestMembers('membership_number', '123', 5, options)).toEqual([])
+    number = 1234567
+    expect((await searchMembers(exact, options)).meta.total).toBe(1)
+  })
+
   test('splits highlight tokens safely and formats RFC-4180 CSV with formula neutralization', () => {
     expect(splitHighlightTokens('Preßburg', ['preß'])).toEqual([
       { text: 'Preß', match: true },

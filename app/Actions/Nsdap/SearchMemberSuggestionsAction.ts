@@ -1,6 +1,6 @@
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
-import { isKnownSuggestField, parseBoundedInt, suggestMembers } from '../../Lib/nsdap-search'
+import { isKnownSuggestField, isMemberNumberField, parseBoundedInt, suggestMembers } from '../../Lib/nsdap-search'
 
 export default new Action({
   name: 'SearchMemberSuggestionsAction',
@@ -24,7 +24,7 @@ export default new Action({
       const dur = Number((performance.now() - started).toFixed(1))
       return response.json({ suggestions }, {
         headers: {
-          'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
+          'Cache-Control': isMemberNumberField(fieldKey) ? 'no-store' : 'public, max-age=30, stale-while-revalidate=120',
           'Server-Timing': `suggest;dur=${dur}`,
         },
       })

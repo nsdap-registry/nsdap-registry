@@ -322,6 +322,16 @@ export function isKnownSuggestField(field: string): boolean {
   return Object.hasOwn(SUGGEST_COLUMNS, field)
 }
 
+// A correction can move a number to a different card. Serving an old
+// response while revalidating would still associate it with the wrong person.
+export function isMemberNumberLookup(params: MemberSearchParams): boolean {
+  return params.membershipNumber != null || /^\d+$/.test(params.q.trim())
+}
+
+export function isMemberNumberField(field: string): boolean {
+  return isKnownSuggestField(field) && SUGGEST_COLUMNS[field]!.includes('membership_number')
+}
+
 export function escapeSqlLike(value: string): string {
   return value.replace(/[\\%_]/g, char => `\\${char}`)
 }
@@ -579,7 +589,7 @@ export async function searchMembersViaSearchHQ(
   const sort = SORT_MAP[sortKey] ?? SORT_MAP.surname!
   const filter = buildSearchHqFilter(rawParams)
   const includeFacets = Boolean(options.includeFacets)
-  const canUseCache = options.useCache ?? (fetchImpl === fetch)
+  const canUseCache = !isMemberNumberLookup(rawParams) && (options.useCache ?? fetchImpl === fetch)
 
   const bodyObj: Record<string, unknown> = {
     q,
@@ -1332,13 +1342,13 @@ export async function suggestMembers(
     return []
 
   const limit = parseBoundedInt(rawLimit, 12, 1, 30)
-  const isNumericField = columns.includes('membership_number')
+  const isNumericField = isMemberNumberField(fieldKey)
   const searchHqConn = options.searchHq !== undefined ? options.searchHq : resolveSearchHqConnection()
   const driver = options.searchHq ? 'searchhq' : activeSearchDriver()
 
   if (driver === 'searchhq' && searchHqConn && (!options.database || options.searchHq)) {
     try {
-      return await suggestViaSearchHQ(columns, trimmed, limit, searchHqConn, options.fetchImpl, options.useCache)
+      return await suggestViaSearchHQ(columns, trimmed, limit, searchHqConn, options.fetchImpl, isNumericField ? false : options.useCache)
     }
     catch (err) {
       console.warn('[nsdap-search] SearchHQ suggest unavailable; falling back to SQLite:', err)
