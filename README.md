@@ -113,6 +113,21 @@ also requires both names. Missing and ambiguous predictions count against
 coverage. An unmatched proposal may refer to an unread second card.
 Agreement with a machine reading still needs independent verification.
 
+To compare number stamps on separate rolls, put the source PDFs in a
+private directory as `<asset ID>.pdf`. Choose assets with located cards.
+For example, to train on assets 1 and 2 and evaluate on 3 and 4, run
+
+```sh
+./buddy nsdap:cards:stamps --pdf-dir /private/rolls --train 1,2 --evaluate 3,4 --details
+```
+
+The command verifies each PDF checksum, rejects shared files and renders
+frames at 1550 pixels on the long edge. It compares the full number at each
+card position. With `--details` each card gets a JSON line before the totals.
+The score ranks candidates within a card. It is not a probability. An
+`adjacent` flag means another digit may sit just outside the detected line.
+The command never writes readings or changes review status.
+
 [![npm version](https://img.shields.io/npm/v/stacks?style=flat-square)](https://npmjs.com/package/stacks)
 [![GitHub Actions](https://img.shields.io/github/actions/workflow/status/stacksjs/stacks/ci.yml?style=flat-square&branch=main)](https://github.com/stacksjs/stacks/actions?query=workflow%3Aci)
 [![Commitizen friendly](https://img.shields.io/badge/commitizen-friendly-brightgreen.svg)](http://commitizen.github.io/cz-cli/)
