@@ -22,8 +22,9 @@ The training loop is:
    duplicating completed work. Its corpus summary reports pending, confirmed,
    illegible, and bad-crop counts. Use `--asset`, `--pages`, and `--field` only
    for a bounded pilot.
-2. Transcribe until the page reports no remaining work. Only nonempty, confirmed
-   readings become training pairs; illegible and bad crops never do.
+2. Transcribe until the page reports no remaining work. Full name training
+   requires complete lines. Machine readings, surname-only labels, illegible
+   entries and bad crops are excluded from that training set.
 3. Run `buddy nsdap:htr:train --dry-run` to export and audit the eligible pairs.
    The command refuses the first evaluation run below 500 pairs and reports
    missing crops or text. This is a checkpoint, not a promise that 500 is
@@ -35,6 +36,45 @@ The training loop is:
    `buddy nsdap:htr:read` to apply the resulting model to pending crops.
 5. Correct those machine readings at `/review`, retrain, and repeat. Contributor
    names remain on human readings so the ground truth has provenance.
+
+### Review physical cards before indexing
+
+Two people on a single frame can have identical names. Inspect the whole
+frame and keep each number, name and date on its own card. Preserve the
+spelling on the image. Leave uncertain optional fields out. If the number
+or name is ambiguous, keep the card open.
+
+1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
+   pages. Page OCR stays in the review queue. The indexer only publishes
+   identities with a located card reading.
+2. Run `./buddy nsdap:cards:queue --limit 50` to see private JSON lines
+   with PDF keys, checksums, page numbers, proposals and separate name
+   crops. Continue with `--after <last-nara-page-id>`. Keep these files
+   outside the web root and version control.
+3. Verify the PDF checksum and open the indicated page. Build a JSON array
+   with one object per legible card. Copy `nara_page_id`, `page_number`
+   and `asset_sha256` from the frame. Set numeric `position` (1 for upper
+   or single, 2 for lower), numeric `membership_number`, `surname`,
+   `given_name` and `transcribed_by`. Use an `htr:auto:` actor for automated
+   readings. Put any additional observed values in `fields` using
+   `birth_date`, `birth_place`, `admission_date`, `application_date`,
+   `profession`, `residence`, `local_group` or `remarks`.
+4. For an existing unreviewed record, include its current `id`,
+   `membership_number`, `surname` and `given_name` in `replaces`. Amending
+   a located machine reading also requires the exact previous
+   `nsdap_members.source_raw` string in `replaces.source_raw`. Include all
+   retained fields in the new reading. Omitted fields will be cleared.
+   The importer saves the prior evidence and rejects stale or disputed rows.
+5. Back up the database and validate with
+   `./buddy nsdap:cards:import --file cards.json --dry-run`. Repeat without
+   `--dry-run` to commit the batch. Run `./buddy nsdap:search:sync` and check
+   the published records against the database.
+
+`./buddy nsdap:cards:eval` compares raw OCR with the located readings.
+`numbers` counts unique number matches on the same frame. `identities`
+also requires both names. Missing and ambiguous predictions count against
+coverage. An unmatched proposal may refer to an unread second card.
+Agreement with a machine reading still needs independent verification.
 
 [![npm version](https://img.shields.io/npm/v/stacks?style=flat-square)](https://npmjs.com/package/stacks)
 [![GitHub Actions](https://img.shields.io/github/actions/workflow/status/stacksjs/stacks/ci.yml?style=flat-square&branch=main)](https://github.com/stacksjs/stacks/actions?query=workflow%3Aci)
