@@ -126,42 +126,62 @@ test('blind rechecks preserve the previous AI reading and exclude volunteer work
   legacyReview()
   db.run("UPDATE htr_samples SET status='done', transcription='Alt Anna', transcribed_by='htr:auto:zig-ocr', transcribed_at='2026-03-01' WHERE id=1")
   db.run("UPDATE htr_samples SET status='done', transcription='Neu Karl', transcribed_by='volunteer', transcribed_at='2026-03-02' WHERE id=2")
-  const rows = nameReviewSources(db, root, 0, 5, true)
+  const rows = nameReviewSources(db, root, 0, 5, 'recheck')
   expect(rows).toHaveLength(1)
   expect(JSON.stringify(rows)).not.toContain('Alt Anna')
   expect(rows[0]).toHaveProperty('revision_sha256')
   const input = [{ ...rows[0], transcription: 'Neu Anna', observed_position: 1 }]
   expect(() => applyNameReviews(db, root, input, false)).toThrow()
-  expect(() => applyNameReviews(db, root, [{ ...rows[0], bad_crop: 'Wrong' }], false, true)).toThrow()
-  expect(() => applyNameReviews(db, root, [{ ...rows[0], transcription: 'Alt Anna' }], false, true)).toThrow()
+  expect(() => applyNameReviews(db, root, [{ ...rows[0], bad_crop: 'Wrong' }], false, 'recheck')).toThrow()
+  expect(() => applyNameReviews(db, root, [{ ...rows[0], transcription: 'Alt Anna' }], false, 'recheck')).toThrow()
   for (const change of [
     "transcription='Changed'", "transcribed_by='volunteer'", "transcribed_by='htr:auto:visual-audit'",
     "transcribed_at='later'", "claimed_by='active'", 'derived_from_membership=1',
   ]) {
     db.run('SAVEPOINT changed')
     db.run('UPDATE htr_samples SET ' + change + ' WHERE id=1')
-    expect(() => applyNameReviews(db, root, input, false, true)).toThrow()
+    expect(() => applyNameReviews(db, root, input, false, 'recheck')).toThrow()
     db.run('ROLLBACK TO changed')
     db.run('RELEASE changed')
   }
-  applyNameReviews(db, root, input, true, true)
+  applyNameReviews(db, root, input, true, 'recheck')
   expect(db.query('SELECT body FROM htr_notes').get()).toBeNull()
-  applyNameReviews(db, root, input, false, true)
+  applyNameReviews(db, root, input, false, 'recheck')
   expect(db.query('SELECT transcription, transcribed_by, machine_guess, card_position FROM htr_samples WHERE id=1').get())
     .toEqual({ transcription: 'Neu Anna', transcribed_by: 'htr:auto:visual-audit', machine_guess: 'Wrong', card_position: 1 })
   const note = db.query<{ body: string }, []>("SELECT body FROM htr_notes WHERE kind='misreading' AND status='applied'").get()
   expect(JSON.parse(note!.body)).toMatchObject({ previous: { transcription: 'Alt Anna', transcribed_by: 'htr:auto:zig-ocr', transcribed_at: '2026-03-01', card_position: null } })
-  expect(() => applyNameReviews(db, root, input, false, true)).toThrow()
+  expect(() => applyNameReviews(db, root, input, false, 'recheck')).toThrow()
 })
 
 test('a location alone retains the reader and timestamp', () => {
   legacyReview()
   db.run("UPDATE htr_samples SET status='done', transcription='Alt Anna', transcribed_by='htr:auto:zig-ocr', transcribed_at='2026-03-01' WHERE id=1")
-  const [row] = nameReviewSources(db, root, 0, 1, true)
-  applyNameReviews(db, root, [{ ...row, transcription: 'Alt Anna', observed_position: 1 }], false, true)
+  const [row] = nameReviewSources(db, root, 0, 1, 'recheck')
+  applyNameReviews(db, root, [{ ...row, transcription: 'Alt Anna', observed_position: 1 }], false, 'recheck')
   expect(db.query('SELECT card_position, transcribed_by, transcribed_at FROM htr_samples WHERE id=1').get())
     .toEqual({ card_position: 1, transcribed_by: 'htr:auto:zig-ocr', transcribed_at: '2026-03-01' })
   expect(db.query('SELECT kind, status FROM htr_notes').get()).toEqual({ kind: 'confirmation', status: 'applied' })
+})
+
+test('position-only review cannot edit confirmed text or claim credit for it', () => {
+  legacyReview()
+  db.run("UPDATE htr_samples SET status='done', transcription='Bär', transcribed_by='volunteer', transcribed_at='2026-03-01'")
+  const original = confirmedSamples('name', db)
+  const rows = nameReviewSources(db, root, 0, 5, 'locate')
+  expect(rows).toHaveLength(1)
+  expect(JSON.stringify(rows)).not.toContain('volunteer')
+  const [row] = rows
+  const located = { ...row, observed_position: 1 }
+  for (const invalid of [row, { ...located, observed_position: 2 }, { ...located, transcription: 'Bär' }, { ...located, bad_crop: 'Clipped' }])
+    expect(() => applyNameReviews(db, root, [invalid], false, 'locate')).toThrow()
+  expect(applyNameReviews(db, root, [located], true, 'locate')).toEqual({ done: 0, bad_crop: 0, located: 1 })
+  expect(nameReviewSources(db, root, 0, 5, 'locate')).toEqual(rows)
+  applyNameReviews(db, root, [located], false, 'locate')
+  expect(nameReviewSources(db, root, 0, 5, 'locate')).toEqual([])
+  expect(confirmedSamples('name', db)).toEqual(original)
+  expect(db.query('SELECT kind, status FROM htr_notes').get()).toEqual({ kind: 'crop_geometry', status: 'applied' })
+  expect(() => applyNameReviews(db, root, [located], false, 'locate')).toThrow()
 })
 
 test('review CLI reads a single file path and requires explicit apply', () => {
@@ -184,4 +204,6 @@ test('review CLI reads a single file path and requires explicit apply', () => {
   expect(run('--file', file, '--apply')).toEqual({ applied: true, done: 1, bad_crop: 0 })
   expect(run('--after', '1')).toEqual([])
   expect(run('--recheck')).toMatchObject([{ id: 2, revision_sha256: expect.any(String) }])
+  expect(run('--locate')).toEqual([])
+  expect(() => run('--locate', '--recheck')).toThrow()
 }, 30000)

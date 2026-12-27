@@ -13,11 +13,16 @@ interface Source {
   previous: string | null
 }
 
-function sources(recheck: boolean) {
-  const filter = recheck
-    ? `h.status = 'done' AND h.transcribed_by IN ('htr:auto:zig-ocr', 'htr:auto:visual-audit')
-      AND h.transcribed_at IS NOT NULL AND length(trim(h.transcription)) BETWEEN 1 AND 500`
-    : `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`
+type ReviewMode = 'pending' | 'recheck' | 'locate'
+
+function sources(mode: ReviewMode) {
+  const completed = `h.status = 'done' AND h.transcribed_at IS NOT NULL AND length(trim(h.transcription)) BETWEEN 1 AND 500`
+  const filter = {
+    pending: `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`,
+    recheck: `${completed} AND h.transcribed_by IN ('htr:auto:zig-ocr', 'htr:auto:visual-audit')`,
+    locate: `${completed} AND h.card_position IS NULL
+      AND h.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-name.png'`,
+  }[mode]
   return `
   SELECT h.id, h.uuid, h.nara_page_id, p.page_number, a.sha256 AS asset_sha256, h.card_position, h.crop_key,
     CASE WHEN h.status = 'done' THEN json_object('transcription', h.transcription, 'transcribed_by', h.transcribed_by,
@@ -41,23 +46,24 @@ function evidence(root: string, { previous, ...source }: Source) {
 }
 
 // Expose the strip and its identity without priming the reader with OCR.
-export function nameReviewSources(db: Database, root: string, after: number, limit: number, recheck = false) {
+export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending') {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
-  return db.query<Source, [number, number]>(sources(recheck) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
+  return db.query<Source, [number, number]>(sources(mode) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
     .all(after, limit).map(row => evidence(root, row))
 }
 
 // AI readings stay separate from volunteer labels, even when they agree.
 // The write lock keeps claims and sample publication out of the validation gap.
-export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, recheck = false) {
+export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, mode: ReviewMode = 'pending') {
   if (!Array.isArray(input) || !input.length)
     throw new Error('Expected a nonempty array of name reviews')
   const counts = { done: 0, bad_crop: 0 }
+  let located = 0
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
     const now = new Date().toISOString()
-    const find = db.query<Source, [number]>(sources(recheck) + ' AND h.id = ?')
+    const find = db.query<Source, [number]>(sources(mode) + ' AND h.id = ?')
     // Only the original, unnumbered strip can be located during review.
     // Account for older imports keyed by filename without a page citation.
     const available = db.query(`
@@ -86,14 +92,23 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
       if (!sample)
         throw new Error('Unavailable name sample ' + row.id)
       const current = evidence(root, sample)
-      const key = 'bad_crop' in row ? 'bad_crop' : 'transcription'
+      const key = mode === 'locate' ? 'observed_position' : 'bad_crop' in row ? 'bad_crop' : 'transcription'
       if (Object.entries(current).some(([k, v]) => row[k] !== v)
         || Object.keys(row).some(k => k !== key && k !== 'observed_position' && !Object.hasOwn(current, k)))
         throw new Error('Mismatched name evidence ' + row.id)
-      if ('observed_position' in row && (key !== 'transcription' || sample.card_position !== null
+      if ((mode === 'locate' || 'observed_position' in row) && (key === 'bad_crop' || sample.card_position !== null
         || ![1, 2].includes(row.observed_position)
         || !available.get(sample.nara_page_id, sample.crop_key, sample.id, row.observed_position)))
         throw new Error('Invalid or occupied card position ' + row.id)
+      if (mode === 'locate') {
+        // A location is independent of the original contributor's reading.
+        const body = JSON.stringify({ card_position: row.observed_position, reviewed_by: 'htr:auto:visual-audit',
+          crop_sha256: current.crop_sha256, asset_sha256: current.asset_sha256 })
+        note.run('crop_geometry', body, sample.crop_key, 'applied', now, crypto.randomUUID())
+        locate.run(row.observed_position, now, row.id)
+        located++
+        continue
+      }
       const value = row[key]
       if (typeof value !== 'string' || !value.trim() || value !== value.trim() || /[\r\n]/.test(value)
         || (key === 'bad_crop' ? value.length > 2000 : value.length > 500 || /[?\uFFFD]/.test(value) || !/\p{L}/u.test(value)))
@@ -134,5 +149,5 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
     if (error !== rollback)
       throw error
   }
-  return counts
+  return mode === 'locate' ? { ...counts, located } : counts
 }

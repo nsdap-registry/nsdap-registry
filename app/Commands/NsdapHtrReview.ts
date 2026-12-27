@@ -13,13 +13,17 @@ export default defineCommand({
     '--limit <n>': { description: 'Maximum crops to list', type: [Number], default: 50 },
     '--file <path>': 'Validate a JSON array of reviewed crops',
     '--recheck': { description: 'Revisit completed AI readings with revision checks', default: false },
+    '--locate': { description: 'Locate completed legacy strips without changing the label or reader', default: false },
     '--apply': { description: 'Commit the validated file in one transaction', default: false },
   },
   async handle(options) {
+    if (options.locate && options.recheck)
+      throw new Error('Choose either --locate or --recheck')
+    const mode = options.locate ? 'locate' : options.recheck ? 'recheck' : 'pending'
     if (!options.file) {
       if (options.apply)
         throw new Error('Provide --file to apply reviews')
-      const rows = nameReviewSources(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit), options.recheck)
+      const rows = nameReviewSources(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit), mode)
       await printAsync(JSON.stringify(rows, null, 2))
       return
     }
@@ -27,7 +31,7 @@ export default defineCommand({
     const db = new Database(resolveDatabasePath(), { readwrite: true, create: false })
     try {
       db.run('PRAGMA busy_timeout = 5000')
-      const counts = applyNameReviews(db, cropDir(), input, !options.apply, options.recheck)
+      const counts = applyNameReviews(db, cropDir(), input, !options.apply, mode)
       await printAsync(JSON.stringify({ applied: Boolean(options.apply), ...counts }))
     }
     finally {

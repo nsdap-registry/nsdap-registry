@@ -66,6 +66,12 @@ only when correcting the text or adding a verified position. Position-only
 updates keep the original reader and time. Each change records the previous
 reading in an applied note. Volunteer readings stay outside this mode.
 
+Use `--locate` throughout a position-only review of completed legacy strips.
+This mode accepts only `observed_position` alongside the exported evidence.
+It preserves the original transcription, reader and reading time, including
+for volunteer work. Compare handwriting, adjacent lines and layout against
+both cards on the verified frame. Omit any strip whose position is unclear.
+
 To retry rejected name strips after a layout change, run
 `./buddy nsdap:htr:samples --asset <id> --repair-rejected --pages 0 --max-confidence 101 --allow-empty`.
 This checks the PDF digest and queues only changed images for previously
