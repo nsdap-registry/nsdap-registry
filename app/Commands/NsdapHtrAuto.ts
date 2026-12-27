@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { canAutoPromoteZigOcr, hasNameSupport, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, givenNameRetryCandidate, hasNameSupport, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { confirmedSamples, importGroundTruth, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
@@ -148,7 +148,8 @@ export default function (cli: CLI) {
       // Use the same decoder during evaluation and live recognition. Promotion
       // uses greedy decoding so cross-roll name priors cannot override the crop.
       const useLexicon = useLocalHtr && !options.noLexicon && promoteFloor === null
-      const beamWidth = useLexicon ? Math.max(1, Number(options.beamWidth) || 5) : 1
+      const requestedWidth = Math.max(1, Number(options.beamWidth) || 5)
+      const beamWidth = useLexicon ? requestedWidth : 1
 
       if (options.eval) {
         if (evaluation.length === 0) {
@@ -324,12 +325,22 @@ export default function (cli: CLI) {
         return true
       }
 
-      const liveLexicon = useLexicon
+      const retryNames = isLocalHtr && promoteFloor !== null && !options.noLexicon && requestedWidth > 1
+        && pending.some(row => row.field === 'name' && row.card_position)
+      const liveLexicon = useLexicon || retryNames
         ? buildFamilyLexicon(groundTruth.map(p => p.transcription), { includeGermanGivenNames: true })
         : undefined
       try {
         // Fast parallel native batch path when running `--provider zig-ocr` (8x faster than 1-by-1).
         if (isLocalHtr) {
+          const saveReading = (row: MachineSample, guess: string, promotion: string | null) => {
+            if (!options.dryRun && !saveMachineReading(row, guess, promotion))
+              skipped++
+            else if (promotion)
+              promoted++
+            else
+              guessed++
+          }
           const CHUNK = 64
           for (let start = 0; start < pending.length; start += CHUNK) {
             const slice = pending.slice(start, start + CHUNK)
@@ -350,12 +361,13 @@ export default function (cli: CLI) {
               validRows.map((v, i) => ({ id: i, path: v.path, field: v.field })),
               {
                 beamWidth,
-                lexicon: liveLexicon,
+                lexicon: useLexicon ? liveLexicon : undefined,
                 quantizeInt8: Boolean(options.int8),
                 tta: true,
               },
             )
 
+            const retries: Array<{ row: MachineSample, path: string, guess: string, candidate: string }> = []
             for (let i = 0; i < validRows.length; i++) {
               const { row, field } = validRows[i]!
               const res = batchRes[i]
@@ -401,13 +413,28 @@ export default function (cli: CLI) {
                 rollCounts: meta && rollSurnameCounts.get(meta.assetId),
                 confirmedSurnames,
               })
-              if (!options.dryRun && !saveMachineReading(row, guess, promotion)) {
-                skipped++
-                continue
-              }
+              const counts = meta && rollSurnameCounts.get(meta.assetId)
+              const candidate = retryNames && !promotion && meta && counts
+                ? givenNameRetryCandidate(guess, row, counts, { pageNumber: meta.pageNumber, rollPages: rollPages.get(meta.assetId) })
+                : null
+              if (candidate)
+                retries.push({ row, path: validRows[i]!.path, guess, candidate })
+              else
+                saveReading(row, guess, promotion)
+            }
 
-              if (shouldPromote) promoted++
-              else guessed++
+            // The second decoder must read the entire proposed name from the
+            // same crop. Its result can only change a pending suggestion.
+            if (retries.length) {
+              const second = await readBatchWithZigOcr(
+                retries.map(({ row, path }) => ({ id: row.id, path, field: row.field })),
+                { beamWidth: requestedWidth, lexicon: liveLexicon, quantizeInt8: Boolean(options.int8), tta: true },
+              )
+              for (const [index, { row, guess, candidate }] of retries.entries()) {
+                const result = second[index]
+                const agrees = result?.ok && result.id === row.id && result.text === candidate
+                saveReading(row, agrees ? candidate : guess, null)
+              }
             }
           }
         }
