@@ -32,6 +32,7 @@ export interface TranscriptionProgress {
   confirmed: number
   illegible: number
   badCrops: number
+  absent: number
 }
 
 export interface TranscriptionSession {
@@ -474,6 +475,7 @@ export function transcriptionProgress(options: DatabaseOptions = {}): Transcript
       SUM(CASE WHEN status = 'pending' AND claim_expires_at > ?1 THEN 1 ELSE 0 END) AS in_progress,
       SUM(CASE WHEN ${CONFIRMED_LABEL} THEN 1 ELSE 0 END) AS confirmed,
       SUM(CASE WHEN status = 'illegible' THEN 1 ELSE 0 END) AS illegible,
+      SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent,
       SUM(CASE WHEN status = 'bad_crop' THEN 1 ELSE 0 END) AS bad_crops
     FROM htr_samples
   `).get(nowIso) ?? {}
@@ -485,6 +487,7 @@ export function transcriptionProgress(options: DatabaseOptions = {}): Transcript
     inProgress: Number(row.in_progress ?? 0),
     confirmed: Number(row.confirmed ?? 0),
     illegible: Number(row.illegible ?? 0),
+    absent: Number(row.absent ?? 0),
     badCrops: Number(row.bad_crops ?? 0),
   }
 }

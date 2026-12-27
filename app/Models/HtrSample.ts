@@ -70,7 +70,9 @@ export default defineModel({
     },
 
     /**
-     * `pending` | `done` | `illegible` | `skipped`
+     * `pending` | `done` | `illegible` | `bad_crop` | `absent`
+     *
+     * `absent` records a verified missing optional surname on a located card.
      *
      * `illegible` is a real answer and a separate one from `skipped`: a card
      * a person genuinely cannot read is information about the corpus, and

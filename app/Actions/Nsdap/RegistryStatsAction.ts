@@ -35,12 +35,14 @@ export default new Action({
       done: number
       pending: number
       illegible: number
+      absent: number
       bad_crop: number
     }, []>(`
       SELECT
         SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done,
         SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN status = 'illegible' THEN 1 ELSE 0 END) AS illegible,
+        SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent,
         SUM(CASE WHEN status = 'bad_crop' THEN 1 ELSE 0 END) AS bad_crop
       FROM htr_samples
     `).get()
@@ -60,6 +62,7 @@ export default new Action({
         done: Number(htr?.done ?? 0),
         pending: Number(htr?.pending ?? 0),
         illegible: Number(htr?.illegible ?? 0),
+        absent: Number(htr?.absent ?? 0),
         bad_crop: Number(htr?.bad_crop ?? 0),
       },
       open_disputes: Number(disputes?.open ?? 0),

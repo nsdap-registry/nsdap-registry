@@ -263,6 +263,7 @@ describe('collaborative transcription leases', () => {
     saveTranscription({ database, id: 'sample-2', now, status: 'illegible', workerToken: karl })
 
     expect(transcriptionProgress({ database, now })).toEqual({
+      absent: 0,
       available: 1,
       badCrops: 0,
       confirmed: 1,

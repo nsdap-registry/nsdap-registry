@@ -145,7 +145,7 @@ export default function (cli: CLI) {
           }
         }
 
-        const { total, pending, confirmed, illegible, badCrops } = transcriptionProgress()
+        const { total, pending, confirmed, illegible, absent, badCrops } = transcriptionProgress()
 
         log.info('')
         log.info(`  corpus batches  ${attempted - failed}/${attempted}`)
@@ -153,6 +153,7 @@ export default function (cli: CLI) {
         log.info(`  pending         ${pending}`)
         log.info(`  confirmed       ${confirmed}`)
         log.info(`  illegible       ${illegible}`)
+        log.info(`  absent          ${absent}`)
         log.info(`  bad crops       ${badCrops}`)
 
         if (failed > 0) {
