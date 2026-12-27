@@ -314,36 +314,54 @@ function recoverProfessionFromGeborene(text: string): string | undefined {
 export function recoverProfessionFromResidence(rawResidence: string | undefined): string | undefined {
   if (!rawResidence)
     return undefined
-  const m = normalizeFraktur(rawResidence).match(RESIDENCE_PROFESSION_RE)
-  if (!m?.[1])
+  const { occupation } = splitResidence(normalizeResidence(rawResidence))
+  if (!occupation)
     return undefined
-  const hit = m[1].trim()
-  if (/^Betriebsleit$/i.test(hit))
+  if (/^Betriebsleit$/i.test(occupation))
     return 'Betriebsleiter'
-  return cleanProfession(hit)
+  return cleanProfession(occupation)
+}
+
+// A street name can itself contain a profession. Look for adjacent-column
+// text only after a numbered street or village, within the residence field.
+function splitResidence(text: string): { address: string, occupation?: string } {
+  const street = text.match(STREET_ADDR_RE)
+  const village = street ? undefined : text.match(/^[A-ZÄÖÜ][a-zäöüß-]{2,}\s+/)
+  const start = street ? (street.index ?? 0) + street[0].length : village?.[0].length
+  if (!start)
+    return { address: text }
+  const house = text.slice(start).match(HOUSE_NUMBER_RE)?.[0]
+  if (!house)
+    return { address: text }
+  const end = start + house.length
+  const tail = text.slice(end)
+  const match = tail.match(RESIDENCE_PROFESSION_RE)
+  if (!match?.[1] || match.index == null)
+    return { address: text }
+  const occupation = match[1]
+  const prefix = tail.slice(0, match.index)
+  // A short OCR fragment like "En." can precede an abbreviated job title.
+  // Leave names such as "Dr. Bauer" and "J. Kaufmann" alone.
+  const abbreviation = /(?:Betriebsleit|Insp|Assist|Ing)$/i.test(occupation)
+  if (!/^[.,]?\s+$/.test(prefix) && !(abbreviation && /^[.,]?\s+[a-z]{2}\.\s+$/i.test(prefix)))
+    return { address: text }
+  if (/^[-\p{L}]/u.test(tail.slice(match.index + occupation.length)) || STREET_ADDR_RE.test(tail))
+    return { address: text }
+  return { address: text.slice(0, end), occupation }
 }
 
 // A street suffix must end the word. Otherwise Hauptstraße and Buchbergsthal
 // are truncated to Hauptstr. and Buchberg. Require a number for the ambiguous st.
-const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,}){0,2}\s*(?:[Ss]tra(?:ß|ss)e|[Ss]tr\.?|st\.(?=\s*\d)|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof|Park|park))(?![a-zäöüß])\s*\.?\s*/
+const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,}){0,2}(?:\s*|-)(?:[Ss]tra(?:ß|ss)e|[Ss]tr\.?|st\.(?=\s*\d)|[Ww]eg|[Pp]latz|[Pp]l\.|[Gg]asse|[Aa]llee|[Rr]ing|[Dd]amm|[Uu]fer|[Cc]haussee|[Gg]raben|[Ww]all|[Mm]arkt|[Bb]erg|[Bb]rücke|[Hh]of|[Pp]ark))(?![a-zäöüß])\s*\.?\s*/
 // A house number may include a range, fraction, or staircase. Do not
 // interpret the initial of the next column ("3 J. Müller") as a suffix.
 const HOUSE_NUMBER_RE = /^(?:\d{1,4}(?:[¼½¾]|[-/]\d{1,4}|\/[A-Za-z]|[A-Za-z]|\s+[A-Za-z](?!\.))?|la)(?![\p{L}\d¼½¾/-])/u
 
-/**
- * Clean a `Wohnung:` (residence) OCR field:
- *  - strips form-line dot-placeholder prefixes (`He...`, `D...`, `C+»...`, `N»`)
- *  - extracts clean German street + house-number phrases and drops right-column bleed
- *  - rejects pure OCR symbol/uppercase/fragment gibberish (`&- 4 ZZG EA x`, `ZEFA SEE Bi 0`, etc.)
- */
-export function cleanResidence(value: string | undefined): string | undefined {
-  if (!value)
-    return undefined
-
-  let text = normalizeFraktur(value)
+function normalizeResidence(value: string): string {
+  const text = normalizeFraktur(value)
     .split(FIELD_STOP)[0] ?? ''
   // Repair split `str.` (`Brentanos tr. 17` -> `Brentanostr. 17`, `Klosterneub urgerstr` -> `Klosterneuburgerstr.`).
-  text = text
+  return text
     .replace(/([a-zäöüß])s\s+tr\./g, '$1str.')
     .replace(/([A-ZÄÖÜ][a-zäöüß]{3,})\s+((?:urger|er|en)?str\.?)/g, '$1$2')
     .replace(/\bFiehtestr\./g, 'Fichtestr.')
@@ -371,15 +389,25 @@ export function cleanResidence(value: string | undefined): string | undefined {
     .replace(/\bXreisstr\.?/g, 'Kreisstr.')
     .replace(/\bFgerplatz\b/g, 'Egerplatz')
     .replace(/\b([A-ZÄÖÜ][a-zäöüß]{2,}),\s*borfstr\.?/g, '$1, Dorfstr.')
+}
+
+/**
+ * Clean a `Wohnung:` (residence) OCR field:
+ *  - strips form-line dot-placeholder prefixes (`He...`, `D...`, `C+»...`, `N»`)
+ *  - extracts clean German street + house-number phrases and drops right-column bleed
+ *  - rejects pure OCR symbol/uppercase/fragment gibberish (`&- 4 ZZG EA x`, `ZEFA SEE Bi 0`, etc.)
+ */
+export function cleanResidence(value: string | undefined): string | undefined {
+  if (!value)
+    return undefined
+
+  let text = splitResidence(normalizeResidence(value)).address
   // Truncate right-column profession bleed and `SS.Kaserne` / `_ ` noise tails.
   text = text.replace(/\s+_\s+.*$/, '')
   // Abbreviations in the adjacent profession column can follow a house number.
   const afterHouse = text.match(/\d[a-d]?\s+([A-Za-z]+\.)\s*$/)
   if (afterHouse?.[1] && VALID_PROFESSION_ABBR_RE.test(afterHouse[1]))
     text = text.slice(0, text.lastIndexOf(afterHouse[1])).trimEnd()
-  const profMatch = text.match(RESIDENCE_PROFESSION_RE)
-  if (profMatch?.index != null && profMatch.index > 4)
-    text = text.slice(0, profMatch.index)
 
   // Strip leading dot-placeholder/stub debris (`He... `, `D...`, `C+»... `, `2. `, `N» `, `ße `, `r `, `Br `, `Bra. `, `Pos `, `Wey `).
   text = text

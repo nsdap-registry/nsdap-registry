@@ -425,6 +425,31 @@ describe('parseCard', () => {
     expect(parseCard(header + '14/895 Linzerstrel4 Bedienst.“', 92)?.residence).toBeUndefined()
   })
 
+  it('reads occupations only beyond the street and house number in the same column pair', () => {
+    for (const [row, address, profession] of [
+      ['Berlin | Geborene: Bauer', 'Berlin'],
+      ['Berlin, Bauer-Straße 5', 'Berlin, Bauer-Straße 5'],
+      ['Berlin, Schlosser Straße 4', 'Berlin, Schlosser Straße 4'],
+      ['Berlin, Maurer-Allee 4a', 'Berlin, Maurer-Allee 4a'],
+      ['Buchbergsthal 8 Kaufmann', 'Buchbergsthal 8', 'Kaufmann'],
+      ['Kaufmann-Platz 5', 'Kaufmann-Platz 5'],
+      ['Hauptstraße 12 Geborene: Kaufmann', 'Hauptstraße 12'],
+      ['Gartenweg 3 | Ortsgr. Maurer', 'Gartenweg 3'],
+      ['Gartenweg 3 bei Kaufmann', 'Gartenweg 3'],
+      ['Gartenweg 3 J. Bauer', 'Gartenweg 3'],
+      ['Gartenweg 3 Dr. Bauer', 'Gartenweg 3'],
+      ['Gartenweg 3 Bauer-Straße 5', 'Gartenweg 3'],
+      ['Kaufmann-Platz 5. Prokurist GS', 'Kaufmann-Platz 5', 'Prokurist'],
+      ['Bra. Wilhelnstr.57. Prokurist GS', 'Wilhelmstr. 57', 'Prokurist'],
+    ] as const) {
+      const text = 'Name: Becker Anna\nWohnung: ' + row + '\nNr.: 7654321'
+      for (const result of [parseCard(text, 98, 'MFKL'), parseCardWithHtr(text, 98, { name: 'Becker Anna' }, 'MFKL')]) {
+        expect(result?.residence).toBe(address)
+        expect(result?.profession).toBe(profession)
+      }
+    }
+  })
+
   it('cleans live-production residence bleed, recovers professions, repairs Fraktur cities, and rejects impossible dates & shifted names', () => {
     // Fraktur OCR admission months + residence cleaning + adjacent-column profession recovery.
     const alschweig = parseCard([
