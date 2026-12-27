@@ -418,9 +418,16 @@ export function cleanResidence(value: string | undefined): string | undefined {
       return undefined
     const full = house ? `${street} ${house}` : street
     if (full.length >= 6 && !/[£€&<>[\]{}|!?*+=]/.test(full)) {
-      // Keep a validated town separated from the street by an explicit comma.
-      const prefix = text.slice(0, streetMatch.index).match(/^[„"“]?([^,]+),\s*$/)
-      const town = prefix && cleanPlace(prefix[1])
+      // Keep the printed initial without expanding it to a guessed town.
+      // Dotted form leaders also appear between city and postal district.
+      const prefix = text.slice(0, streetMatch.index).trim().replace(/^[„"“]/, '')
+      const initial = prefix.match(/^([A-ZÄÖÜ]\.,?)[»«]?$/)
+      if (initial)
+        return `${initial[1]} ${full}`
+      const district = prefix.match(/^([A-ZÄÖÜ][a-zäöüß]{2,})\.*\s+((?:[NS][OW]?|[OCW])\.?\s*\d{1,3})$/)
+      if (district && MAJOR_GERMAN_CITIES.has(district[1]!.toLowerCase()))
+        return `${district[1]} ${district[2]} ${full}`
+      const town = cleanPlace(prefix.match(/^([^,]+),$/)?.[1])
       return town ? `${town}, ${full}` : full
     }
     return undefined

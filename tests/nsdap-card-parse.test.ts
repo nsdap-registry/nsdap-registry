@@ -407,6 +407,13 @@ describe('parseCard', () => {
       ['Hauptstrasse 14', 'Hauptstrasse 14'],
       ['„Hagen, Buscheystr.. 67. =', 'Hagen, Buscheystr. 67'],
       ['Hagen, Buscheystr. 67 Ortsgr. Hagen', 'Hagen, Buscheystr. 67'],
+      ['G. Grünerweg 34', 'G. Grünerweg 34'],
+      ['T.» Moritzengasse 412', 'T. Moritzengasse 412'],
+      ['B., Gartenweg 3', 'B., Gartenweg 3'],
+      ['Berlin.... SW 68 Fürstenstr. 17', 'Berlin SW 68 Fürstenstr. 17'],
+      ['Berlin N.31 Ramlerstr. 15', 'Berlin N.31 Ramlerstr. 15'],
+      ['X...» Hauptstr. 65', 'Hauptstr. 65'],
+      ['ZZG SW 68 Gartenweg 3', 'Gartenweg 3'],
       ['Hauptst. 5', 'Hauptst. 5'],
       ['ZZG, Buscheystr. 67', 'Buscheystr. 67'],
     ] as const) {
