@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { canAutoPromoteZigOcr, editDistance1, hasNameSupport, parseCard, parseCardWithHtr, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, editDistance1, hasNameSupport, parseCard, parseCardWithHtr, reconcileNameGuess, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -666,6 +666,25 @@ describe('hardened German coherence & membership guards', () => {
     const parsed = parseCard(twoPass, 85, 'MFKL', 'A')
     expect(parsed).not.toBeNull()
     expect(parsed!.given_name).toBe('Günther')
+  })
+})
+
+describe('reconcileNameGuess', () => {
+  const sample = { field: 'name', card_position: 2, field_ocr: 'Name: Albrecht, walter' }
+
+  it('uses a nearby given name actually read on the same line', () => {
+    expect(reconcileNameGuess('Albrecht Halter', sample)).toBe('Albrecht Walter')
+    expect(reconcileNameGuess('Albrecht Hilhelm', { ...sample, field_ocr: 'Albrecht 7 wilhelm. —' })).toBe('Albrecht Wilhelm')
+    expect(reconcileNameGuess('Ime Albrecht Walter', sample)).toBe('Albrecht Walter')
+    expect(reconcileNameGuess('Albrecht Rishard', { ...sample, field_ocr: 'Stame- Aldrocht Richard' })).toBe('Albrecht Richard')
+  })
+
+  it('preserves other names and requires unambiguous position-specific evidence', () => {
+    for (const reading of ['Albrecht Walther', 'Albrecht Peter', 'Albrecht Hans Halter', 'von Albrecht Halter', 'Prinz Halter'])
+      expect(reconcileNameGuess(reading, sample)).toBe(reading)
+    for (const row of [{ ...sample, field: 'geborene' }, { ...sample, card_position: null },
+      { ...sample, field_ocr: 'Albrecht Walter Otto' }, { ...sample, field_ocr: 'Walter' }, { ...sample, field_ocr: null }])
+      expect(reconcileNameGuess('Albrecht Halter', row)).toBe('Albrecht Halter')
   })
 })
 

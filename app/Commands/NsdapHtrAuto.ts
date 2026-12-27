@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { canAutoPromoteZigOcr, hasNameSupport, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, hasNameSupport, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { confirmedSamples, importGroundTruth, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
@@ -391,7 +391,8 @@ export default function (cli: CLI) {
               }) && hasNameSupport(text, rawTrimmed, evidence, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [], knownSurnames)
 
               const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
-              if (!options.dryRun && !saveMachineReading(row, text, promotion)) {
+              const guess = shouldPromote ? text : reconcileNameGuess(text, row)
+              if (!options.dryRun && !saveMachineReading(row, guess, promotion)) {
                 skipped++
                 continue
               }

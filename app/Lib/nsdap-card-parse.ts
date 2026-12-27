@@ -1515,6 +1515,44 @@ function levenshtein(a: string, b: string): number {
   return dp[lb]!
 }
 
+/** For pending guesses only. The field OCR used here cannot independently
+ * corroborate a change it supplied for automatic promotion. */
+export function reconcileNameGuess(reading: string, sample: {
+  field: string
+  card_position: number | null
+  field_ocr: string | null
+}): string {
+  if (sample.field !== 'name' || !sample.card_position || !sample.field_ocr)
+    return reading
+  const parts = reading.split(/\s+/)
+  const label = parts.length === 3 && /^(?:[ai]?me[s:]?|amne)$/i.test(parts[0]!)
+  if (label)
+    parts.shift()
+  const [surname, given] = parts
+  if (parts.length !== 2 || !surname || surname.length < 3 || !given || given.length < 3)
+    return reading
+  const tokens = (sample.field_ocr.match(/[\p{L}-]+/gu) ?? [])
+    .filter(word => /\p{L}/u.test(word))
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+  const candidates = new Set<string>()
+  for (let i = 1; i < tokens.length; i++) {
+    const family = tokens[i - 1]!
+    const name = tokens[i]!
+    if (!ALL_GERMAN_GIVEN_NAMES.has(name) || ALL_GERMAN_GIVEN_NAMES.has(tokens[i + 1] ?? ''))
+      continue
+    if (family !== surname) {
+      const length = Math.min(family.length, surname.length)
+      if (label || length < 4 || family[0] !== surname[0] || levenshtein(family, surname) > (length >= 8 ? 2 : 1))
+        continue
+    }
+    if (given !== name && (ALL_GERMAN_GIVEN_NAMES.has(given)
+      || levenshtein(given, name) > Math.max(1, Math.floor(name.length / 3))))
+      continue
+    candidates.add(name)
+  }
+  return candidates.size === 1 ? surname + ' ' + [...candidates][0] : reading
+}
+
 /**
  * Fix single-character greedy HTR surname typos (`Adoreit` -> `Adomeit`, `Adller` -> `Adler`,
  * `Allers` -> `Albers`, `Alezander` -> `Alexander`, `Arnstddter` -> `Arnstädter`) strictly

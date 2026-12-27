@@ -3,6 +3,7 @@ import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { OcrLexicon } from 'zig-ocr'
+import { reconcileNameGuess } from '../Lib/nsdap-card-parse'
 import {
   buildFamilyLexicon,
   cropDir,
@@ -196,7 +197,7 @@ export default function (cli: CLI) {
               continue
             }
 
-            if (saveMachineReading(item.row, text, null))
+            if (saveMachineReading(item.row, reconcileNameGuess(text, item.row), null))
               read++
           }
 
