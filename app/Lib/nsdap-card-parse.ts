@@ -833,31 +833,35 @@ function repairGivenNameOcr(given: string | undefined): string | undefined {
   return GIVEN_NAME_OCR_REPAIRS[given] ?? given
 }
 
-function splitName(value: string): { surname?: string, given_name?: string } {
-  const cleaned = value.replace(/[^A-Za-zÄÖÜäöüßéèê,\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+function splitName(value: string, source: 'ocr' | 'transcription' = 'ocr'): { surname?: string, given_name?: string } {
+  const cleaned = value.normalize('NFC').replace(/[^A-Za-zÄÖÜäöüßéèê,\s-]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!cleaned)
     return {}
 
+  // A real family name can be one edit away from a frequent OCR error.
+  // Separate word order from spelling so confirmed text survives reindexing.
+  const result = (family: string | undefined, given?: string) => ({
+    surname: family && source === 'ocr' ? repairSurnameOcr(family) : family || undefined,
+    given_name: source === 'ocr' ? repairGivenNameOcr(given) : given || undefined,
+  })
+
   if (cleaned.includes(',')) {
     const [a, b] = cleaned.split(',').map(x => x.trim())
-    return {
-      surname: a ? repairSurnameOcr(a) : undefined,
-      given_name: repairGivenNameOcr(b || undefined),
-    }
+    return result(a, b)
   }
 
   const parts = cleaned.split(' ').filter(t => t.length > 1)
   if (parts.length === 0)
     return {}
 
+  if (source === 'transcription' && parts.length >= 2 && NOBILIARY_PARTICLE_RE.test(parts[0]!))
+    return result(parts.slice(0, 2).join(' '), parts.slice(2).join(' '))
+
   // Flip unambiguous `GivenName Surname` cards (e.g. `Egon Ach` -> `Ach, Egon`).
   if (parts.length === 2 && UNAMBIGUOUS_GIVEN_NAMES.has(parts[0]!) && !ALL_GERMAN_GIVEN_NAMES.has(parts[1]!))
-    return { surname: repairSurnameOcr(parts[1]!), given_name: repairGivenNameOcr(parts[0]) }
+    return result(parts[1], parts[0])
 
-  return {
-    surname: repairSurnameOcr(parts[0]!),
-    given_name: repairGivenNameOcr(parts.slice(1).join(' ') || undefined),
-  }
+  return result(parts[0], parts.slice(1).join(' '))
 }
 
 /** Which form this text came off, inferred from whichever labels survived. */
@@ -1189,7 +1193,7 @@ export function parseCardWithHtr(
     const sp = splitName(raw)
     return sp.surname && looksLikeName(sp.surname) ? sp : undefined
   })
-  const parsedName = htrName ? splitName(htrName) : (ocrParsed ?? {})
+  const parsedName = htrName ? splitName(htrName, 'transcription') : (ocrParsed ?? {})
   let surname = parsedName.surname
   let given_name = parsedName.given_name
   // When a volunteer confirmed only the handwritten surname (`Ackermann`, `Arendt`)

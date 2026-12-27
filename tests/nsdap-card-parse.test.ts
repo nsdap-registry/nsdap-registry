@@ -115,6 +115,22 @@ describe('parseCard', () => {
     expect(merged!.parse_confidence).toBeGreaterThanOrEqual(70)
   })
 
+  it('preserves literal transcriptions when a spelling is also an OCR repair candidate', () => {
+    const cardText = 'Name: Alders Ernst\nNr.: 123456'
+    expect(parseCard(cardText, 86, 'MFKL')?.surname).toBe('Albers')
+    for (const [name, surname, given] of [
+      ['Alders Ernst', 'Alders', 'Ernst'],
+      ['Alsches, Ernst', 'Alsches', 'Ernst'],
+      ['Adan Clar', 'Adan', 'Clar'],
+      ['Egon Ach', 'Ach', 'Egon'],
+      ['von Ahlborn Maria', 'von Ahlborn', 'Maria'],
+    ] as const) {
+      const parsed = parseCardWithHtr(cardText, 86, { name }, 'MFKL')
+      expect(parsed?.surname).toBe(surname)
+      expect(parsed?.given_name).toBe(given)
+    }
+  })
+
   it('promotes human-confirmed surname + printed membership number and retains valid OCR given name', () => {
     // Handwritten card where volunteer confirmed surname (`Ackermann`), OCR read printed membership
     // number cleanly (`ocrConfidence = 76`), and OCR also caught a clean given name (`Erich`).
