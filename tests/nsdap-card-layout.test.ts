@@ -202,6 +202,19 @@ test('typed name headings can end in a quote or a damaged colon', () => {
   }
 })
 
+test('a damaged Name initial requires the matching address heading across the divider', () => {
+  for (const label of ['NRame:', 'Rame-', 'stame:,', 'tame:']) {
+    const line = [box(label, 235, 850), box('Klein', 320, 850), box('Jan', 430, 850)]
+    const address = box('Mohnung:', 627, 845)
+    expect(locateNameRegions(line, size, pattern)).toEqual([])
+    expect(locateNameRegions([...line, { ...address, top: 957 }], size, pattern)).toEqual([])
+    expect(locateNameRegions([...line, { ...address, left: 515 }], size, pattern)).toEqual([])
+    const [region] = locateNameRegions([...line, address], size, pattern)
+    expect(region?.position).toBe(2)
+    expect(region?.fieldOcr).toBe('Klein Jan')
+  }
+})
+
 test('a surname joined to the label survives with its original spelling', () => {
   for (const label of ['Name:Groß', 'Mame:.Groß', 'Name-Groß', 'NameGroß']) {
     const row = [box('Erna', 510, 191), { ...box(label, 215, 191), width: 160 }]

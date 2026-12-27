@@ -352,7 +352,10 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left, top, true, 3, true)
       continue
     }
-    if ((typed || handwritten) && ((pattern.test(word.text) && !/^zum/i.test(word.text))
+    const pairedName = typed && /^(?:n?r|s?t)ame[.:,;‘’“”*-]+$/i.test(word.text)
+      && words.some(w => /^m?[wmb]ohnun/i.test(w.text) && Math.abs(w.top / height - top) < 0.014
+        && Math.abs(w.left / width - left - 0.325) < 0.015)
+    if ((typed || handwritten) && (pairedName || (pattern.test(word.text) && !/^zum/i.test(word.text))
       || (typed && (/^(?:nme|wne|[gksnm]ame|nam|nm:|ame|nane|namo)[.:,?‘’“”*-]*$/i.test(word.text)
         || joinedSurname.test(word.text) || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {
