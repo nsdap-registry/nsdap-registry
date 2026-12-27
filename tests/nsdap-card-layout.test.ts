@@ -77,6 +77,22 @@ test('a lone surname heading must not expand into occupation and birth rows', ()
   expect(region?.bounds).toMatchObject({ y: 1730, h: 20 })
 })
 
+test('a short heading cannot cut a word in half or pull in the next column', () => {
+  const frame = { width: 2342, height: 3020 }
+  const first = { ...box('Geberne', 660, 376), width: 74, height: 45 }
+  const second = { ...box('Verehlichte', 653, 419), width: 87, height: 23 }
+  const value = { ...box('Fabrearbe', 822, 376), width: 169, height: 45 }
+  const address = { ...box('Wohnung:', 1196, 341), width: 241, height: 69 }
+  const edge = (word: typeof value) => {
+    const [region] = locateSurnameRegions('geborene', [first, second, address, word], frame, /geborene/i, 3)
+    return region!.bounds!.x + region!.bounds!.w
+  }
+  expect(edge(value)).toBeGreaterThan(value.left + value.width)
+  expect(edge({ ...value, top: 435 })).toBe(956)
+  expect(edge({ ...value, left: 940, width: 390 })).toBeLessThan(address.left)
+  expect(edge({ ...value, text: 'Wohnung:' })).toBe(956)
+})
+
 test('two cards keep their own name evidence despite reversed OCR order', () => {
   const bottom = [box('Name', 220, 850), box('Two', 410, 850)]
   const top = [box('Name:', 220, 200), box('One', 470, 198), box('Other', 640, 200)]

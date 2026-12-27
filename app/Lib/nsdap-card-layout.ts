@@ -174,7 +174,26 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
     return []
   return [...found.values()].sort((a, b) => a.label.top - b.label.top).flatMap((region) => {
     const bounds = region.bounds ?? singleSurnameBounds(region.label, words, widthFactor)
-    return bounds ? [{ ...region, bounds }] : []
+    if (!bounds)
+      return []
+    // A narrow heading can underestimate the line length. Finish only
+    // words already crossing the edge, stopping before the address column.
+    const edge = bounds.x + bounds.w
+    let end = edge
+    let limit = width / 2
+    for (const word of words) {
+      if (/^(?:m?[wmb]ohnun|ortsgr)/i.test(word.text)) {
+        if (word.left > width * 0.42 && Math.abs(word.top - bounds.y) < height * 0.04)
+          limit = Math.min(limit, word.left - width * 0.01)
+        continue
+      }
+      const mid = word.top + word.height / 2
+      if (mid >= bounds.y && mid < bounds.y + bounds.h && word.left >= bounds.x && word.left < edge
+        && word.left + word.width > edge && /\p{L}{2}/u.test(word.text))
+        end = Math.max(end, word.left + word.width + Math.round(bounds.h / 4))
+    }
+    bounds.w = Math.max(edge, Math.min(end, Math.floor(limit))) - bounds.x
+    return [{ ...region, bounds }]
   })
 }
 
