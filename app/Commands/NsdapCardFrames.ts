@@ -17,7 +17,7 @@ export default defineCommand({
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
-    '--ocr': { description: 'Include fresh whole-page OCR and located name lines for comparison', default: false },
+    '--ocr': { description: 'Include whole-page OCR with located names and membership numbers', default: false },
   },
   async handle(options) {
     if (!options.pdf || !options.asset)

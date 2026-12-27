@@ -1,5 +1,6 @@
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
+import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
 import { hasSlipHeadings } from './nsdap-reference-slips'
 
 export const nameHeading = /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?m?[nm][ao]{1,2}m[ec][rsz]?(?:[.:;,/_-]|$)|m?[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uvwa]n?a?m)/i
@@ -19,7 +20,67 @@ export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
   const slip = hasSlipHeadings(words.map(w => w.text).join(' '))
   const names = slip ? [] : locateNameRegions(words, size, nameHeading).flatMap(({ position, bounds, fieldOcr }) =>
     position && bounds ? [{ position, bounds, text: fieldOcr || null }] : [])
-  return { size, words, possible_reference: slip, names }
+  const numbers = slip ? [] : locateNumberRegions(words, size, names)
+  return { size, words, possible_reference: slip, names, numbers }
+}
+
+interface NumberRegion {
+  position: 1 | 2
+  digits: string
+  confidence: number
+  bounds: { x: number, y: number, w: number, h: number }
+}
+
+// Typewriters often leave a space between thousands. Read the complete
+// field to the left of Aufn. on one OCR line, keeping it independent of
+// the fixed-pitch stamp classifier and any previously recorded number.
+function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[]) {
+  if (width / height < 0.65 || width / height > 0.93)
+    return []
+  const numberLabel = /^(?:mitgl[. -]*)?[.-]*nr\W*/i
+  const found: NumberRegion[] = []
+  for (const label of words) {
+    if (!/^(?:aufn|aufsahme|mufn\W|afn\W)/i.test(label.text) || label.left < width * 0.26 || label.left > width * 0.45)
+      continue
+    const y = label.top / height
+    if (y < 0.12 || y > 0.68)
+      continue
+    const position = y < 0.51 ? 1 : 2
+    const row = words.filter(w => w.top === label.top && w.height === label.height
+      && w.left < label.left && w.left > width * 0.08).sort((a, b) => a.left - b.left)
+    const nr = row.findLastIndex(w => numberLabel.test(w.text))
+    // A damaged Nr. needs a separately located name on the typed form.
+    if (nr < 0 && (label.conf < 80 || !names.some(name => name.position === position && name.bounds.x < width * 0.3
+      && y - name.bounds.y / height >= 0.055 && y - name.bounds.y / height <= 0.09)))
+      continue
+
+    // Keep the actual word box when the label and digits share one token.
+    const start = nr < 0 ? row.findIndex(w => /\d/.test(w.text)) : nr
+    if (start < 0)
+      continue
+    const field = row.slice(start)
+      .map((w, i) => i === 0 && nr >= 0 ? { ...w, text: w.text.replace(numberLabel, '') } : w)
+      .filter(w => !/^[.:]*$/.test(w.text))
+    const first = field[0]
+    const last = field.at(-1)
+    if (!first || !last || first.left < width * 0.16 || first.left > width * 0.34
+      || last.left + last.width > label.left || field.some((w, i) => w.conf < 90 || w.width <= 0
+        || (i > 0 && field[i - 1]!.left + field[i - 1]!.width > w.left)))
+      continue
+    const grouped = field.map(w => w.text).join(' ').replace(/\.$/, '')
+    if (!/^[1-9](?:\d{4,7}|\d{0,2}(?:[. ]\d{3}){1,2})$/.test(grouped))
+      continue
+    const digits = grouped.replace(/[. ]/g, '')
+    // A dotted rule can appear as a single repeated character.
+    if (digits.length < 5 || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits))
+      continue
+    found.push({
+      position, digits, confidence: Math.min(...field.map(w => w.conf)),
+      bounds: { x: first.left, y: first.top, w: last.left + last.width - first.left, h: first.height },
+    })
+  }
+  return found.filter(r => !found.some(other => other !== r && other.position === r.position))
+    .sort((a, b) => a.position - b.position)
 }
 
 // Use these Fraktur variants only as a pair. Geboren on its own can

@@ -531,3 +531,77 @@ test('paired damaged headings recover both layouts on a mixed frame', () => {
   expect(locateNameRegions([lower[1]!, box('Example', 1161, 1618)], frame, pattern)).toEqual([])
   expect(locateNameRegions([lower[0]!, box('Wicdereingetr', 410, 2125)], frame, pattern)).toEqual([])
 })
+
+test('whole-page OCR locates grouped number fields without joining cards or dates', () => {
+  const label = box('Nr.:', 220, 300)
+  const group = (text: string, left: number, width: number) => ({ ...box(text, left, 300), width, conf: 96 })
+  const top = [label, group('9', 290, 10), group('590', 315, 31), group('857.', 360, 40), box('Aufn.', 435, 300)]
+  const bottom = [
+    box('Mitgl.-Nr.:', 235, 930), { ...box('6.818.963', 310, 930), conf: 92, width: 90 },
+    box('Aufnahme:1.5.37', 417, 930),
+  ]
+  const birth = group('1744425', 304, 78)
+  const words = [...bottom, ...top.toReversed(), { ...birth, top: 257 }, group('1441939', 500, 72)]
+  expect(frameOcrEvidence(words, size).numbers).toEqual([
+    { position: 1, digits: '9590857', confidence: 96, bounds: { x: 290, y: 300, w: 110, h: 25 } },
+    { position: 2, digits: '6818963', confidence: 92, bounds: { x: 310, y: 930, w: 90, h: 25 } },
+  ])
+  expect(frameOcrEvidence(bottom, size).numbers[0]?.position).toBe(2)
+  expect(frameOcrEvidence(top.slice(0, -1), size).numbers).toEqual([])
+  expect(frameOcrEvidence([...top, box('Hinweis', 200, 400), box('siehe', 250, 400), box('unter', 300, 400)], size).numbers).toEqual([])
+  expect(frameOcrEvidence(top, { width: 1600, height: 1200 }).numbers).toEqual([])
+})
+
+test('damaged number labels need independent layout evidence on the same card', () => {
+  const value = { ...box('7213198', 314, 300), width: 79, conf: 96 }
+  const row = [box('N', 224, 300), value, box('Aufn.', 450, 300)]
+  const name = box('Name:', 224, 220)
+  expect(frameOcrEvidence(row, size).numbers).toEqual([])
+  expect(frameOcrEvidence([box('Name:', 224, 865), ...row], size).numbers).toEqual([])
+  expect(frameOcrEvidence([name, ...row], size).numbers[0]?.digits).toBe('7213198')
+  const center = [name, ...row].map(w => ({ ...w, top: w.top + 320 }))
+  expect(frameOcrEvidence(center, size).numbers[0]?.position).toBe(1)
+})
+
+test('number evidence withholds broken groups, uncertain digits and competing rows', () => {
+  const field = (value: string, conf = 96) => [
+    box('Nr.', 230, 305), { ...box(value, 307, 305), width: 84, conf }, box('Aufn.', 418, 305),
+  ]
+  for (const invalid of ['7.2.1938', '103.7.40', '9.527..774', '10500001', '0293847', '65I8217', '777777', '1941'])
+    expect(frameOcrEvidence(field(invalid), size).numbers).toEqual([])
+  expect(frameOcrEvidence(field('1234567', 61), size).numbers).toEqual([])
+  const row = field('10500000')
+  expect(frameOcrEvidence(row, size).numbers[0]?.digits).toBe('10500000')
+  expect(frameOcrEvidence([...row, ...field('5829330').map(w => ({ ...w, top: 340 }))], size).numbers).toEqual([])
+  expect(frameOcrEvidence([...row, box('1', 255, 305)], size).numbers).toEqual([])
+})
+
+test('whole-page numbers survive detached punctuation and fused headings', () => {
+  const value = { ...box('6373632', 335, 300), width: 78, conf: 94 }
+  const label = box('Mitgl-Nr', 222, 300)
+  const end = box('Aufnahme:', 430, 300)
+  const spaced = [label, box(':', 272, 300), value, end]
+  const fused = { ...value, text: 'Mitgl-Nr*6373632', left: 222, width: 191 }
+  expect(frameOcrEvidence(spaced, size).numbers[0]?.digits).toBe('6373632')
+  expect(frameOcrEvidence([label, value, { ...end, text: 'Aufsahme:1.5.37' }], size).numbers[0]?.digits).toBe('6373632')
+  const split = [label, { ...value, text: '637', width: 40 }, { ...value, text: '632', left: 360, width: 35 }, end]
+  expect(frameOcrEvidence(split, size).numbers).toEqual([])
+  expect(frameOcrEvidence([fused, end], size).numbers[0]).toMatchObject({
+    digits: '6373632', bounds: { x: 222, y: 300, w: 191 },
+  })
+  expect(frameOcrEvidence([{ ...fused, text: 'Mitgl-Nr*16.3.1941' }, end], size).numbers).toEqual([])
+  expect(frameOcrEvidence([label, value, { ...value, left: 370 }, end], size).numbers).toEqual([])
+})
+
+test('a weak admission label cannot locate a number without a clear number heading', () => {
+  const name = box('Name:', 222, 220)
+  const fragment = box('Nt', 224, 300)
+  const value = { ...box('4601372', 315, 300), width: 91, conf: 99 }
+  const weak = { ...box('Aufn-', 435, 300), conf: 75 }
+  expect(frameOcrEvidence([name, fragment, value, weak], size).numbers).toEqual([])
+  expect(frameOcrEvidence([name, box('Nr.', 223, 300), value, weak], size).numbers[0]?.digits).toBe(value.text)
+  for (const heading of ['Mufn:', 'Afn-']) {
+    const other = { ...weak, text: heading, conf: 92 }
+    expect(frameOcrEvidence([name, fragment, value, other], size).numbers[0]?.digits).toBe(value.text)
+  }
+})

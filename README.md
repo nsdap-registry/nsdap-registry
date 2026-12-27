@@ -118,11 +118,19 @@ step 3, then compare with the existing evidence before importing it.
 For a second pass, add `--ocr` to the same command. It reads each full page
 in memory without creating strips or writing to the database. The private
 JSON includes `ocr.text`, all words with pixel coordinates and confidence,
-and `ocr.names` with positions and bounds on the 200 dpi image. With
-`--images`, the saved image is the one OCR read. A null name means the
-reader found a location but could not supply usable text. Reference slip
-candidates keep their page text and omit name suggestions. Check the scan
-even when the list is empty.
+and two lists of suggestions on the 200 dpi image. With `--images`, the
+saved image is the one OCR read.
+
+- `ocr.names` gives the position and bounds of each name. A null name
+  means the reader located the field but could not read the text.
+- `ocr.numbers` gives the digits, position and bounds of membership
+  numbers on the same line as the admission heading. For example,
+  `9 590 857` appears as `9590857`. The confidence is the lowest OCR
+  score among the words carrying the digits. A high score can still
+  include a wrong digit. Check the original before recording a number.
+
+Possible reference slips retain their page text and omit both kinds of
+suggestions. An empty list leaves the field open for visual review.
 
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
    pages. Page OCR stays in the review queue. The indexer only publishes
@@ -272,10 +280,11 @@ A prediction can come from a date or a form label, even on an empty half.
 Check the digits and the name on the same physical card before importing.
 
 Add `--ocr` to the scan command to include the same whole-page text, words
-and name locations as `nsdap:cards:frames --ocr`. Both readers work in memory
-on the original PDF. Match `ocr.names` to `stamps` by `position`. A missing
-upper name can leave the lower name first in the list. Stamp coordinates
-use `stampSize`, while names and words use `ocr.size` at 200 dpi.
+and field locations as `nsdap:cards:frames --ocr`. Both readers work in memory
+on the original PDF. Match `ocr.names` and `ocr.numbers` to `stamps` by
+`position`. A missing upper name can leave the lower name first in the
+list. Stamp coordinates use `stampSize`. Whole-page OCR coordinates use
+`ocr.size` at 200 dpi. Inspect disagreements on the original page.
 
 For either scan or evaluation, `--details` adds `prediction.checks` in
 order of increasing margin. Inspect the closest calls first. Each
