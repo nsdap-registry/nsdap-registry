@@ -142,3 +142,41 @@ test('queue retains a lower-card name after locating the upper card and keeps so
   importCardReadings(db, [second])
   expect(cardReviewQueue(db, 0, 1)).toEqual([])
 })
+
+test('a revised machine reading retains the original evidence and rejects stale submissions', () => {
+  importCardReadings(db, [first])
+  const prior = loadCardReadings(db).byPage.get(8)![0]!
+  const revision = {
+    ...first,
+    membership_number: 1234569,
+    fields: { ...first.fields, application_date: '6.4.37' },
+    replaces: { id: 20, membership_number: first.membership_number, surname: first.surname, given_name: first.given_name, source_raw: prior.source_raw },
+  }
+  expect(() => importCardReadings(db, [{ ...revision, position: 2 }])).toThrow()
+  expect(() => importCardReadings(db, [{ ...revision, replaces: { ...revision.replaces, source_raw: '{}' } }])).toThrow()
+  importCardReadings(db, [revision], true)
+  expect(loadCardReadings(db).numbers.has(first.membership_number)).toBe(true)
+  importCardReadings(db, [revision])
+  expect(loadCardReadings(db).byPage.get(8)![0]).toMatchObject({ membership_number: 1234569, application_date: '1937-04-06' })
+  expect(db.query("SELECT json_extract(fields, '$.history[0].source_raw') AS previous FROM nara_card_readings").get())
+    .toEqual({ previous: prior.source_raw })
+  expect(() => importCardReadings(db, [revision])).toThrow()
+})
+
+test('revision cannot overwrite a volunteer, dispute or intervening field change', () => {
+  importCardReadings(db, [first])
+  function revise() {
+    const prior = loadCardReadings(db).byPage.get(8)![0]!
+    importCardReadings(db, [{ ...first, surname: 'Changed', replaces: { id: 20, ...prior } }])
+  }
+  db.run("UPDATE nsdap_members SET profession = 'Changed'")
+  expect(revise).toThrow()
+  db.run('UPDATE nsdap_members SET profession = NULL')
+  db.run("INSERT INTO nsdap_disputes(nsdap_member_id,field,message) VALUES(20,'surname','review')")
+  expect(revise).toThrow()
+  db.run('DELETE FROM nsdap_disputes')
+  db.run("UPDATE nara_card_readings SET transcribed_by='volunteer'")
+  const prior = loadCardReadings(db).byPage.get(8)![0]!
+  db.run('UPDATE nsdap_members SET source_raw = ?', [prior.source_raw])
+  expect(revise).toThrow()
+})

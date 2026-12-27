@@ -15,7 +15,7 @@ interface Reading extends Identity {
   position: number
   transcribed_by: string
   fields?: Record<string, string>
-  replaces?: Identity & { id: number }
+  replaces?: Identity & { id: number, source_raw?: string }
 }
 
 interface Source {
@@ -105,8 +105,8 @@ function applyRecord(db: Database, row: Reading, record: NormalizedNsdapMember) 
       WHERE id = ? AND nara_page_id = ? AND membership_number = ? AND surname = ? AND given_name = ?
         AND review_status = 'unreviewed'
         AND NOT EXISTS (SELECT 1 FROM nsdap_disputes WHERE nsdap_member_id = nsdap_members.id)
-        AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE membership_number = nsdap_members.membership_number)
-    `).run(...values, old.id, row.nara_page_id, old.membership_number, old.surname, old.given_name)
+        AND (source_raw = ? OR NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE membership_number = nsdap_members.membership_number))
+    `).run(...values, old.id, row.nara_page_id, old.membership_number, old.surname, old.given_name, old.source_raw ?? null)
     if (result.changes !== 1)
       throw new Error(`Stale or protected member ${old.id}`)
   }
@@ -116,6 +116,32 @@ function applyRecord(db: Database, row: Reading, record: NormalizedNsdapMember) 
       VALUES (${columns.map(() => '?').join(', ')}, ?, 'unreviewed', ?)
     `).run(...values, row.nara_page_id, crypto.randomUUID())
   }
+}
+
+// An amendment is a full replacement of a prior machine reading. Require
+// the exact previous evidence and retain it so every correction is traceable.
+function amendCard(db: Database, row: Reading, record: NormalizedNsdapMember) {
+  const old = row.replaces!
+  const prior = loadCardReadings(db, row.nara_page_id).byPage.get(row.nara_page_id)
+    ?.find(item => item.membership_number === old.membership_number)
+  const member = db.query<NormalizedNsdapMember, [number]>('SELECT * FROM nsdap_members WHERE id = ?').get(old.id)
+  const card = db.query<{ id: number, fields: string, transcribed_by: string }, [number, number, number]>(`
+    SELECT id, fields, transcribed_by FROM nara_card_readings
+    WHERE nara_page_id = ? AND position = ? AND membership_number = ?
+  `).get(row.nara_page_id, row.position, old.membership_number)
+  if (!prior || !member || !card || !card.transcribed_by.startsWith('htr:auto:')
+    || old.source_raw !== prior.source_raw
+    || (Object.keys(prior) as (keyof NormalizedNsdapMember)[]).some(key => member[key] !== prior[key]))
+    throw new Error(`Stale or protected reading for member ${old.id}`)
+
+  const evidence = JSON.parse(card.fields)
+  const history = [...(evidence.history ?? []), { replaced_at: new Date().toISOString(), source_raw: prior.source_raw }]
+  applyRecord(db, row, record)
+  db.query(`
+    UPDATE nara_card_readings SET membership_number = ?, surname = ?, given_name = ?, fields = ?,
+      transcribed_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+  `).run(record.membership_number, record.surname, record.given_name,
+    JSON.stringify({ page_number: row.page_number, fields: row.fields, history }), row.transcribed_by, card.id)
 }
 
 export function importCardReadings(db: Database, input: unknown, dryRun = false): number {
@@ -133,15 +159,24 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ?
     `)
     const pages = new Set<number>()
+    const positions = new Set<string>()
     for (const row of readings) {
       const record = normalizeReading(row, source.get(row.nara_page_id))
+      const key = `${row.nara_page_id}:${row.position}`
+      if (positions.has(key))
+        throw new Error(`Duplicate position ${key}`)
+      positions.add(key)
+      pages.add(row.nara_page_id)
+      if (row.replaces?.source_raw !== undefined) {
+        amendCard(db, row, record)
+        continue
+      }
       applyRecord(db, row, record)
       db.query(`
         INSERT INTO nara_card_readings (nara_page_id, position, membership_number, surname, given_name,
           fields, asset_sha256, transcribed_by, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(row.nara_page_id, row.position, record.membership_number, record.surname, record.given_name,
         JSON.stringify({ page_number: row.page_number, fields: row.fields }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
-      pages.add(row.nara_page_id)
     }
 
     const cards = loadCardReadings(db)
