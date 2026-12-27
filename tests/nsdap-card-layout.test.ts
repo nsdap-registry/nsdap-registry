@@ -127,3 +127,16 @@ test('a misread admission heading beside the number cannot replace the typed nam
   expect(region.bounds!.y + region.bounds!.h).toBeLessThan(530)
   expect(region.fieldOcr).toBeUndefined()
 })
+
+test('corrected surnames above typed and handwritten labels stay visible only to the reader', () => {
+  const typed = [box('NameExample', 233, 867), box('Change', 320, 819), box('Grete', 490, 846)] as const
+  const wide = [box('Zuname', 520, 192), box('Change', 465, 171), box('Name', 603, 171)] as const
+  for (const [label, correction, given] of [typed, wide]) {
+    const region = locateNameRegions([label, correction, given], size, pattern)[0]!
+    expect(region.bounds!.x).toBeLessThan(correction.left)
+    expect(region.bounds!.y).toBeLessThan(correction.top)
+    expect(region.fieldOcr).toBeUndefined()
+  }
+  const printed = [box('Name', 235, 867), box('Example', 319, 847), box('Grete', 440, 847)]
+  expect(locateNameRegions(printed, size, pattern)[0]!.fieldOcr).toBe('Example Grete')
+})

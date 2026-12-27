@@ -84,12 +84,13 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
 
     // A projected line needs more room for skew and long descenders.
     const margin = projected ? 0.008 : 0
-    // A replacement surname can sit directly above the printed Zuname
-    // heading. Include the annotation, but leave both spellings to a reader.
-    const correction = wide && words.find(w => w.left / width >= x - 0.065 && w.left / width < x + 0.04
-      && w.top / height >= y - 0.043 && w.top / height < y - 0.014 && /\p{L}{3}/u.test(w.text))
+    // Marriage corrections can sit above the original surname or extend
+    // left over Zuname. Only a reader can decide which spelling is current.
+    const correction = words.some(w => w.left / width >= x - (wide ? 0.065 : 0) && w.left / width < x + 0.13
+      && w.top / height >= y - 0.043 && w.top / height < y - (wide ? 0.012 : 0.021)
+      && /\p{L}{3}/u.test(w.text))
     const extraTop = correction ? 0.025 : projected ? 0.008 : 0
-    const start = correction ? x - 0.075 : x + (wide ? 0.023 : 0.012) - margin
+    const start = wide && correction ? x - 0.075 : x + (wide ? 0.023 : 0.012) - margin
     // Long given names sometimes straddle the divider. Keep their final
     // letters in the image without including the address in the evidence.
     const reachesDivider = !wide && words.some(w => Math.abs(w.top / height - y) <= 0.014
