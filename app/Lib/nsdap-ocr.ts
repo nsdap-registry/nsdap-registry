@@ -626,7 +626,14 @@ export async function readFieldStrip(
   pdfPath: string,
   page: number,
   label: OcrWord,
-  options: { detectDpi: number, readDpi?: number, widthFactor?: number, outPath: string, skipOcr?: boolean },
+  options: {
+    detectDpi: number
+    readDpi?: number
+    widthFactor?: number
+    outPath: string
+    skipOcr?: boolean
+    bounds?: StripResult['geometry']
+  },
 ): Promise<StripResult> {
   const fail = (reason: string, geometry = { x: 0, y: 0, w: 0, h: 0 }): StripResult =>
     ({ ok: false, text: '', confidence: 0, path: null, reason, geometry })
@@ -646,12 +653,21 @@ export async function readFieldStrip(
   const padBottom = Math.round(labelH * 1.6 * scale)
   const padLeft = Math.round(labelH * 0.8 * scale)
 
-  const x = Math.max(0, Math.round((label.left + labelW) * scale) - padLeft)
-  const y = Math.max(0, Math.round(label.top * scale) - padTop)
-  const w = Math.round(labelW * (options.widthFactor ?? 6) * scale) + padLeft
-  const h = Math.round(labelH * scale) + padTop + padBottom
-
-  const geometry = { x, y, w, h }
+  const bounds = options.bounds
+  const geometry = bounds
+    ? {
+        x: Math.round(bounds.x * scale),
+        y: Math.round(bounds.y * scale),
+        w: Math.round(bounds.w * scale),
+        h: Math.round(bounds.h * scale),
+      }
+    : {
+        x: Math.max(0, Math.round((label.left + labelW) * scale) - padLeft),
+        y: Math.max(0, Math.round(label.top * scale) - padTop),
+        w: Math.round(labelW * (options.widthFactor ?? 6) * scale) + padLeft,
+        h: Math.round(labelH * scale) + padTop + padBottom,
+      }
+  const { x, y, w, h } = geometry
 
   // Zero-disk fast path: stream the crop PNG from pdftoppm stdout, trim dark
   // microfilm borders and reject narrow label slivers in memory before ever

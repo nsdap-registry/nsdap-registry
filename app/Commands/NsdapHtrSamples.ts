@@ -1,3 +1,4 @@
+import type { FieldRegion } from '../Lib/nsdap-card-layout'
 import type { CLI } from '@stacksjs/types'
 import { mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,6 +7,8 @@ import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { downloadRoll } from '../Lib/nara-storage'
+import { locateNameRegions } from '../Lib/nsdap-card-layout'
+import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { transcriptionProgress } from '../Lib/nsdap-transcription'
@@ -305,7 +308,9 @@ export default function (cli: CLI) {
           if (pdfPages > 0 && page > pdfPages)
             break
           const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
-          if (existingCropKeys.has(cropKey)) {
+          // The position of an older crop is unknown. Never relabel it
+          // or create a duplicate in the volunteer queue.
+          if (existingCropKeys.has(cropKey) || [1, 2].every(pos => existingCropKeys.has(`crops/${asset.id}-p${page}-c${pos}-${options.field}.png`))) {
             duplicate++
             continue
           }
@@ -349,8 +354,9 @@ export default function (cli: CLI) {
             resultByIdx.set(memIndices[k]!, batchResults[k]!)
 
           for (let j = 0; j < rendered.length; j++) {
-            const { page, cropKey, memPng } = rendered[j]!
+            const { page, cropKey: legacyKey, memPng } = rendered[j]!
             let result = resultByIdx.get(j)
+            let size = memPng ? readPngDimensionsFromBytes(memPng) : null
             let pngBytes = memPng?.byteLength ?? 0
 
             if (!result) {
@@ -360,6 +366,7 @@ export default function (cli: CLI) {
                 continue
               }
               result = await recognizePageWords(detectPng, langs, 'auto', { threads: ocrThreads })
+              size = await readPngDimensions(detectPng)
               pngBytes = Bun.file(detectPng).size
               await rm(detectPng, { force: true })
             }
@@ -371,40 +378,16 @@ export default function (cli: CLI) {
               process.exit(ExitCode.FatalError)
             }
 
-            let label = result.words.find(word => labelPattern.test(word.text))
-
-            // Top-of-card geometrical fallback for `name` when the `Name:`/`Zuname:` label itself
-            // was smudged, anchoring off `Geb.-Datum:` (2.5 lines below) or top-right `Wohnung:` (same row).
-            if (!label && options.field === 'name') {
-              const gd = result.words.find(w => /[gb]eb[.\-,]{0,3}dat/i.test(w.text) && w.top > 120 && w.top < 1100)
-              if (gd) {
-                const lh = Math.min(Math.max(gd.height, 24), 60)
-                label = {
-                  text: 'Name:',
-                  conf: gd.conf,
-                  left: gd.left,
-                  top: Math.max(20, gd.top - Math.round(lh * 2.5)),
-                  width: Math.max(40, Math.round(gd.width * 0.45)),
-                  height: lh,
-                }
-              }
-              else {
-                const wohn = result.words.find(w => /^[^\wÄÖÜäöüß]{0,2}[wm]ohnun/i.test(w.text) && w.top > 120 && w.top < 850 && w.left > 850)
-                if (wohn) {
-                  const lh = Math.min(Math.max(wohn.height, 24), 60)
-                  label = {
-                    text: 'Name:',
-                    conf: wohn.conf,
-                    left: Math.max(40, Math.round(wohn.left * 0.24)),
-                    top: wohn.top,
-                    width: Math.max(40, Math.round(wohn.width * 0.45)),
-                    height: lh,
-                  }
-                }
-              }
+            const regions: FieldRegion[] = []
+            if (size && options.field === 'name')
+              regions.push(...locateNameRegions(result.words, size, labelPattern))
+            else {
+              const label = result.words.find(word => labelPattern.test(word.text))
+              if (label)
+                regions.push({ label })
             }
 
-            if (!label) {
+            if (regions.length === 0) {
               noLabel++
 
               if (noLabel === 1) {
@@ -417,73 +400,83 @@ export default function (cli: CLI) {
               continue
             }
 
-            const cropPath = `${cropDir()}/${cropKey.split('/').pop()}`
+            for (const { label, bounds, position, fieldOcr } of regions) {
+              const cropKey = position ? `crops/${asset.id}-p${page}-c${position}-${options.field}.png` : legacyKey
+              if (existingCropKeys.has(cropKey)) {
+                duplicate++
+                continue
+              }
+              const cropPath = `${cropDir()}/${cropKey.split('/').pop()}`
 
-            const strip = await readFieldStrip(localPdf, page, label, {
-              detectDpi,
-              readDpi: 600,
-              widthFactor,
-              outPath: cropPath,
-              skipOcr: skipStripOcr,
-            })
+              const strip = await readFieldStrip(localPdf, page, label, {
+                bounds,
+                detectDpi,
+                readDpi: 600,
+                widthFactor,
+                outPath: cropPath,
+                skipOcr: skipStripOcr,
+              })
 
-            if (!strip.ok) {
-              cropFailed++
+              if (!strip.ok) {
+                cropFailed++
 
-              if (cropFailed === 1)
-                log.warn(`  p${page}: ${strip.reason} (x=${strip.geometry.x} y=${strip.geometry.y} w=${strip.geometry.w} h=${strip.geometry.h})`)
+                if (cropFailed === 1)
+                  log.warn(`  p${page}: ${strip.reason} (x=${strip.geometry.x} y=${strip.geometry.y} w=${strip.geometry.w} h=${strip.geometry.h})`)
 
-              continue
-            }
+                continue
+              }
 
-            if (!(await Bun.file(cropPath).exists())) {
-              cropFailed++
+              if (!(await Bun.file(cropPath).exists())) {
+                cropFailed++
 
-              if (cropFailed === 1)
-                log.warn(`  p${page}: label found at x=${label.left} y=${label.top}, but no crop reached ${cropPath}`)
+                if (cropFailed === 1)
+                  log.warn(`  p${page}: label found at x=${label.left} y=${label.top}, but no crop reached ${cropPath}`)
 
-              continue
-            }
+                continue
+              }
 
-            const confidence = strip.confidence
+              const confidence = strip.confidence
 
-            if (confidence >= Number(options.maxConfidence)) {
-              machineReadable++
-              await rm(cropPath, { force: true })
-              continue
-            }
+              if (confidence >= Number(options.maxConfidence)) {
+                machineReadable++
+                await rm(cropPath, { force: true })
+                continue
+              }
 
-            let pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
+              let pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
 
-            if (!pageRow) {
-              pageRow = await NaraPage.create({
-                nara_asset_id: asset.id,
-                page_number: page,
-                card_count: 0,
+              if (!pageRow) {
+                pageRow = await NaraPage.create({
+                  nara_asset_id: asset.id,
+                  page_number: page,
+                  card_count: 0,
+                  status: 'pending',
+                })
+              }
+
+              const existing = await HtrSample.where('crop_key', cropKey).first()
+
+              if (existing) {
+                duplicate++
+                continue
+              }
+
+              await HtrSample.create({
+                nara_page_id: pageRow?.id ?? null,
+                field: options.field,
+                card_position: position ?? null,
+                field_ocr: fieldOcr ?? null,
+                crop_key: cropKey,
+                machine_guess: strip.text || null,
                 status: 'pending',
               })
+
+              existingCropKeys.add(cropKey)
+              queued++
+
+              if (queued % 10 === 0)
+                log.info(`  queued ${queued}`)
             }
-
-            const existing = await HtrSample.where('crop_key', cropKey).first()
-
-            if (existing) {
-              duplicate++
-              continue
-            }
-
-            await HtrSample.create({
-              nara_page_id: pageRow?.id ?? null,
-              field: options.field,
-              crop_key: cropKey,
-              machine_guess: strip.text || null,
-              status: 'pending',
-            })
-
-            existingCropKeys.add(cropKey)
-            queued++
-
-            if (queued % 10 === 0)
-              log.info(`  queued ${queued}`)
           }
         }
       }
