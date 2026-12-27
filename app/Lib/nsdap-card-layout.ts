@@ -46,6 +46,8 @@ export function pairedSurnameBounds(field: string, label: OcrWord, words: OcrWor
   }
 }
 
+const entryHeading = { text: /^eingetr/i, damaged: /^fingetreten\P{L}*$/iu }
+
 // Positions of printed headings relative to the name line, expressed
 // in frame widths and heights. The earlier form has names on the right.
 const headings = [
@@ -53,7 +55,7 @@ const headings = [
   { text: /^gel[öo]sch/i, dy: 0.117, wide: false },
   { text: /^aus[fs][ci]hl/i, dy: 0.135, wide: false },
   { text: /^[am]ufgehob/i, damaged: /^\p{L}ufgehoben\P{L}*$/iu, dy: 0.15, wide: false },
-  { text: /^eingetr/i, damaged: /^fingetreten\P{L}*$/iu, dy: 0.089, wide: true },
+  { ...entryHeading, dy: 0.089, wide: true },
   { text: /^ausgetr/i, dy: 0.114, wide: true },
   { text: /^wiedereing/i, damaged: /^wicdereingetr\p{L}*\P{L}*$/iu, dy: 0.135, wide: true },
 ]
@@ -202,7 +204,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let rank = 0
     // The compact form puts re-entry beside entry. On the other
     // handwritten form the same headings are stacked below birthplace.
-    if (typed && /^eingetr/i.test(word.text) && words.some(w =>
+    if (typed && (entryHeading.text.test(word.text) || entryHeading.damaged.test(word.text)) && words.some(w =>
       /^wi[ec]dereing/i.test(w.text) && Math.abs(w.top / height - top) < 0.008
       && w.left / width > left + 0.16 && w.left / width < left + 0.24)) {
       register(word, left + 0.255, top - 0.05, true, 3, true)

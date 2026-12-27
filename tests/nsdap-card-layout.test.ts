@@ -164,6 +164,22 @@ test('side-by-side entry headings locate the compact form above the dates', () =
   }
 })
 
+test('a damaged entry heading beside re-entry still identifies the compact lower card', () => {
+  const entry = box('Fingetreten', 392, 1763)
+  const reentry = box('wiedereingetr,', 855, 1763)
+  const frame = { width: 2336, height: 3008 }
+  const regions = locateNameRegions([entry, reentry, box('Ausgetretenam', 395, 1833),
+    box('Wohnung', 1308, 1826)], frame, pattern)
+  expect(regions).toHaveLength(1)
+  const region = regions[0]!
+  expect(region.position).toBe(2)
+  expect(region.fieldOcr).toBeUndefined()
+  expect(region.bounds!.y).toBeLessThan(1609)
+  expect(region.bounds!.y + region.bounds!.h).toBeGreaterThan(1680)
+  expect(region.bounds!.y + region.bounds!.h).toBeLessThan(entry.top)
+  expect(locateNameRegions([entry, { ...reentry, top: 1890 }], frame, pattern)).toEqual([])
+})
+
 test('a misread admission heading beside the number cannot replace the typed name', () => {
   const row = [box('4580978', 280, 538), box('zum}t', 410, 538),
     box('Mustritt:', 208, 629), box('Aufgehoben:', 208, 702)]
