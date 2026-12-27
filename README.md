@@ -75,6 +75,17 @@ or name is ambiguous, keep the card open.
    Only birth date and place belong in `fields` for a slip. Inspect these
    separately with `./buddy nsdap:cards:queue --references`.
 
+   For a single card with both the number and admission date struck
+   through, check the entire frame for a replacement number or readmission.
+   If neither exists and the cancellation note is legible, use
+   `"kind": "crossed_out"` with the source, actor, names, `struck_number`,
+   `struck_date` and the original wording in `annotation`. Omit position
+   and membership number. A matching unreviewed OCR row can move to this
+   archive only with its exact identity and `source_raw` in `replaces`.
+   Inspect the original row and the reading with
+   `./buddy nsdap:cards:queue --crossed`. After moving a public row, run
+   `./buddy nsdap:search:sync --recreate` to remove the stale document.
+
    Compare apparent repeat exposures side by side. If the entire pair or
    single card is identical, locate every card on one frame first. On the
    extra exposure use `"kind": "repeat"`, the frame identifiers, digest and
