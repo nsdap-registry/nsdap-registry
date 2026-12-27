@@ -112,6 +112,17 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       w: Math.round((end - start) * width),
       h: Math.round(((wide ? 0.056 : 0.043) + margin + extraTop) * height),
     }
+    // Follow descenders on a sloping handwritten line. Limit the extension
+    // to the space above the next row, without widening the OCR evidence.
+    if (wide) {
+      for (const w of words) {
+        if (w.left / width < x + 0.04 || w.left / width >= end || Math.abs(w.top / height - y) > 0.011
+          || !/\p{L}{2}/u.test(w.text))
+          continue
+        const bottom = Math.min(w.top + w.height + 0.004 * height, (y + 0.04) * height)
+        bounds.h = Math.max(bounds.h, Math.round(bottom) - bounds.y)
+      }
+    }
     const fieldOcr = projected || correction ? undefined : words.filter((w) => {
       const mid = (w.left + w.width / 2) / width
       return w !== word && mid >= start && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011

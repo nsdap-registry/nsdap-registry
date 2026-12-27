@@ -163,3 +163,17 @@ test('a damaged label below a membership number cannot displace the inferred nam
   expect(locateNameRegions([fragment, number], size, pattern)).toEqual([])
   expect(locateNameRegions([fragment, box('4918568', 272, 192)], size, pattern)).toHaveLength(1)
 })
+
+test('tall handwriting at the end of a name can dip below Zuname', () => {
+  const label = box('Zuame', 547, 830)
+  const name = { ...box('Fendel', 883, 835), height: 51 }
+  const nextLine = box('Wohnung', 672, 898)
+  const [region] = locateNameRegions([label, name, nextLine], size, /^zuame$/i)
+  const bottom = region!.bounds!.y + region!.bounds!.h
+  expect(bottom).toBeGreaterThan(name.top + name.height)
+  expect(bottom).toBeLessThan(nextLine.top)
+  expect(region!.fieldOcr).toBe(name.text)
+  const outside = { ...name, left: 1090 }
+  const base = locateNameRegions([label], size, /^zuame$/i)
+  expect(locateNameRegions([label, outside, nextLine], size, /^zuame$/i)).toEqual(base)
+})
