@@ -109,6 +109,14 @@ export default defineModel({
       hidden: true,
       validation: { rule: schema.string() },
     },
+
+    /** Evidence for a second exposure of the same cards in the same order. */
+    repeat_of: {
+      order: 11,
+      fillable: false,
+      hidden: true,
+      validation: { rule: schema.string() },
+    },
   },
 
   dashboard: { highlight: false },
