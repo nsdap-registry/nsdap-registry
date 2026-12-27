@@ -93,6 +93,14 @@ export default defineModel({
       fillable: true,
       validation: { rule: schema.string().max(24) },
     },
+
+    /** Unlocated page-parser proposals for card review. No public member owns them yet. */
+    card_candidates: {
+      order: 9,
+      fillable: true,
+      hidden: true,
+      validation: { rule: schema.string() },
+    },
   },
 
   dashboard: { highlight: false },

@@ -283,6 +283,14 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "card_candidates",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
           }
         ],
         "indexes": [
@@ -1489,7 +1497,7 @@
       }
     ]
   },
-  "hash": "ab8057d5b4d94e227afd18ace4b5f231e78a579a139e491f10488955dc0fe50a",
+  "hash": "51565969c6dd857f47e075ec879490f24fc3763b852cf2186b15f9a917e728c8",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-27T05:03:45.438Z"
+  "updatedAt": "2026-12-27T05:07:56.778Z"
 }
