@@ -164,6 +164,22 @@ test('a damaged label below a membership number cannot displace the inferred nam
   expect(locateNameRegions([fragment, box('4918568', 272, 192)], size, pattern)).toHaveLength(1)
 })
 
+test('a damaged name fragment on the birth date line cannot displace the name above it', () => {
+  const fragment = box('ZAM', 299, 286)
+  const birth = box('eb-Datm', 228, 287)
+  const headings = [box('Mustritt:', 221, 397), box('Mufgehoben:', 220, 469)]
+  const surname = box('Example', 306, 230)
+  const label = /^z[uvwa]n?a?m/i
+  const [region] = locateNameRegions([fragment, birth, ...headings, surname], size, label)
+  expect(region!.bounds!.x).toBeLessThan(surname.left)
+  expect(region!.bounds!.y).toBeLessThan(surname.top)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(birth.top)
+  expect(region!.fieldOcr).toBeUndefined()
+  expect(locateNameRegions([birth, fragment], size, label)).toEqual([])
+  const real = box('nane', 226, 231)
+  expect(locateNameRegions([birth, real, surname], size, pattern)[0]?.fieldOcr).toBe('Example')
+})
+
 test('tall handwriting at the end of a name can dip below Zuname', () => {
   const label = box('Zuame', 547, 830)
   const name = { ...box('Fendel', 883, 835), height: 51 }

@@ -164,6 +164,12 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {
       rank = /^(?:name|zuname)[.:,]*$/i.test(word.text) ? 5 : 4
+      // A date fragment can resemble a damaged Zuname. Even a clipped
+      // Geb.-Datum heading identifies values to its right as another row.
+      if (typed && rank === 4 && words.some(w => /^[gb]?eb[.,-]{0,3}dat/i.test(w.text)
+        && w.left < word.left && left - w.left / width < 0.14
+        && Math.abs(top - w.top / height) < 0.008))
+        continue
       // On the typed form the membership number is below the name.
       // A damaged "Aufnahme" just below that number can resemble "Name".
       if (typed && rank === 4 && words.some(w => /^\d{5,8}$/.test(w.text)
