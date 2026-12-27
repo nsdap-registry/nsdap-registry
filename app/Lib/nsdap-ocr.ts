@@ -294,10 +294,18 @@ export async function extractTextLayer(pdfPath: string, page: number): Promise<O
  * Render one page directly to in-memory grayscale PNG bytes (zero temp-file disk I/O)
  * when `pdftoppm` or `mutool` is active; returns `null` for renderers that require a file path.
  */
-export async function renderPageBytes(pdfPath: string, page: number, dpi = 300): Promise<Uint8Array | null> {
+export async function renderPageBytes(pdfPath: string, page: number, scale: number | { longEdge: number } = 300): Promise<Uint8Array | null> {
   const renderer = await findRenderer()
   if (!renderer)
     return null
+  const size = typeof scale === 'number' ? scale : scale.longEdge
+  if (!Number.isFinite(size) || size <= 0 || (typeof scale !== 'number' && !Number.isSafeInteger(size)))
+    throw new Error('Invalid render scale')
+  const dimensions = typeof scale === 'number'
+    ? ['-r', String(size)]
+    : renderer.kind === 'pdftoppm'
+      ? ['-scale-to', String(size)]
+      : ['-w', String(size), '-h', String(size)]
 
   if (renderer.kind === 'mutool') {
     const { ok, stdout } = await runBytes([
@@ -305,8 +313,7 @@ export async function renderPageBytes(pdfPath: string, page: number, dpi = 300):
       'draw',
       '-F',
       'png',
-      '-r',
-      String(dpi),
+      ...dimensions,
       '-o',
       '-',
       pdfPath,
@@ -320,8 +327,7 @@ export async function renderPageBytes(pdfPath: string, page: number, dpi = 300):
       renderer.path,
       '-png',
       '-gray',
-      '-r',
-      String(dpi),
+      ...dimensions,
       '-f',
       String(page),
       '-l',
