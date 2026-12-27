@@ -160,6 +160,10 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(doc.membership_number_text).toBe('6310369')
     expect(doc.admission_year).toBe(1938)
     expect(doc.surname_sort).toBe('kalander')
+    expect(doc.extraction_confidence).toBeNull()
+    expect(toSearchDocument({ extraction_confidence: null }).extraction_confidence).toBeNull()
+    expect(toSearchDocument({ extraction_confidence: 0 }).extraction_confidence).toBe(0)
+    expect(toSearchDocument({ extraction_confidence: 92 }).extraction_confidence).toBe(92)
 
     // Missing birth dates sort last when sorting ascending by birth year.
     const undated = toSearchDocument({ id: 2, membership_number: 1000, surname: 'Abel', given_name: 'Otto' })

@@ -367,7 +367,7 @@ export function toSearchDocument(row: Record<string, unknown>): Record<string, u
     local_group_lc: localGroup.toLowerCase(),
     remarks: row.remarks ? String(row.remarks) : '',
     nara_source: row.nara_source ? String(row.nara_source) : '',
-    extraction_confidence: Number(row.extraction_confidence ?? 0) || 0,
+    extraction_confidence: row.extraction_confidence == null ? null : Number(row.extraction_confidence),
     review_status: row.review_status ? String(row.review_status) : 'unreviewed',
   }
 }
