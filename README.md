@@ -46,6 +46,12 @@ the spelling and punctuation. Add `transcription` to each clear strip.
 For a clipped or misplaced strip, add `bad_crop` with a short explanation
 instead. Omit uncertain entries and leave the evidence fields unchanged.
 
+For an original `<asset>-p<page>-name.png` strip with `card_position: null`,
+check the PDF against `asset_sha256` and match the strip to the whole frame.
+If the match is clear, add `observed_position` alongside `transcription`
+(1 for upper or single, 2 for lower). Keep `card_position` unchanged.
+Omit the observation for uncertain locations or rejected strips.
+
 Validate with `./buddy nsdap:htr:review --file reviewed.json`. Back up the
 database and repeat with `--apply` to save. A changed image, source or
 volunteer claim aborts the batch. The command preserves the original OCR

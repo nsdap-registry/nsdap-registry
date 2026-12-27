@@ -49,9 +49,21 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
   const run = db.transaction(() => {
     const now = new Date().toISOString()
     const find = db.query<Source, [number]>(pending + ' AND h.id = ?')
+    // Only the original, unnumbered strip can be located during review.
+    // Account for older imports keyed by filename without a page citation.
+    const available = db.query(`
+      SELECT 1 FROM nara_pages p WHERE p.id = ?1
+        AND ?2 = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-name.png'
+        AND NOT EXISTS (
+          SELECT 1 FROM htr_samples s WHERE s.id != ?3 AND (
+            (s.nara_page_id = p.id AND s.field = 'name' AND (s.card_position IS NULL OR s.card_position = ?4))
+            OR s.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-c' || ?4 || '-name.png'
+          )
+        )
+    `)
     const save = db.query(`
       UPDATE htr_samples SET status = ?1, transcription = ?2, transcribed_by = 'htr:auto:visual-audit',
-        transcribed_at = ?3, updated_at = ?3 WHERE id = ?4
+        transcribed_at = ?3, updated_at = ?3, card_position = ?5 WHERE id = ?4
     `)
     const note = db.query(`
       INSERT INTO htr_notes (kind, body, target, status, created_at, uuid)
@@ -66,19 +78,23 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
       const current = evidence(root, sample)
       const key = 'bad_crop' in row ? 'bad_crop' : 'transcription'
       if (Object.entries(current).some(([k, v]) => row[k] !== v)
-        || Object.keys(row).some(k => k !== key && !Object.hasOwn(current, k)))
+        || Object.keys(row).some(k => k !== key && k !== 'observed_position' && !Object.hasOwn(current, k)))
         throw new Error('Mismatched name evidence ' + row.id)
+      if ('observed_position' in row && (key !== 'transcription' || sample.card_position !== null
+        || ![1, 2].includes(row.observed_position)
+        || !available.get(sample.nara_page_id, sample.crop_key, sample.id, row.observed_position)))
+        throw new Error('Invalid or occupied card position ' + row.id)
       const value = row[key]
       if (typeof value !== 'string' || !value.trim() || value !== value.trim() || /[\r\n]/.test(value)
         || (key === 'bad_crop' ? value.length > 2000 : value.length > 500 || /[?\uFFFD]/.test(value) || !/\p{L}/u.test(value)))
         throw new Error('Invalid name review ' + row.id)
       if (key === 'bad_crop') {
-        save.run('bad_crop', null, now, row.id)
+        save.run('bad_crop', null, now, row.id, sample.card_position)
         note.run(value, sample.crop_key, now, crypto.randomUUID())
         counts.bad_crop++
       }
       else {
-        save.run('done', value, now, row.id)
+        save.run('done', value, now, row.id, row.observed_position ?? sample.card_position)
         counts.done++
       }
     }

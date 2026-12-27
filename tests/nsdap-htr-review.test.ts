@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { applyNameReviews, pendingNameReviews } from '../app/Lib/nsdap-htr-review'
+import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { confirmedSamples } from '../app/Lib/nsdap-transcription'
 
 let db: Database
@@ -74,6 +75,51 @@ test('a changed crop, source or lease rolls back the whole batch', () => {
   writeFileSync(join(root, '2.png'), 'different bytes')
   expect(() => applyNameReviews(db, root, rows, false)).toThrow()
   expect(db.query("SELECT id FROM htr_samples WHERE status='pending'").all()).toHaveLength(2)
+})
+
+function legacyReview() {
+  writeFileSync(join(root, '1-p73-name.png'), 'original')
+  db.run("UPDATE htr_samples SET crop_key='crops/1-p73-name.png' WHERE id=1")
+  return { ...pendingNameReviews(db, root, 0, 1)[0], transcription: 'Bär Anna', observed_position: 1 }
+}
+
+test('locating a legacy strip leaves only the opposite card open for sampling', () => {
+  db.run('DELETE FROM htr_samples WHERE id=2')
+  const row = legacyReview()
+  const plan = samplePlan(db, 1, 'name', false)
+  expect(plan.accepts(73, 2)).toBe(false)
+  for (const observed_position of [1, 2]) {
+    db.run('SAVEPOINT card')
+    const input = [{ ...row, observed_position }]
+    applyNameReviews(db, root, input, true)
+    expect(plan.accepts(73, 2)).toBe(false)
+    applyNameReviews(db, root, input, false)
+    expect(db.query('SELECT card_position, crop_key, transcription FROM htr_samples').get())
+      .toEqual({ card_position: observed_position, crop_key: row.crop_key, transcription: row.transcription })
+    expect(plan.accepts(73, observed_position)).toBe(false)
+    expect(plan.accepts(73, 3 - observed_position)).toBe(true)
+    db.run('ROLLBACK TO card')
+    db.run('RELEASE card')
+  }
+})
+
+test('legacy positions require an original strip, a clear reading and a free slot', () => {
+  const [unknown, located] = pendingNameReviews(db, root, 0, 2)
+  for (const row of [unknown, located])
+    expect(() => applyNameReviews(db, root, [{ ...row, transcription: 'Bär Anna', observed_position: 1 }], false)).toThrow()
+  const row = legacyReview()
+  for (const observed_position of [null, false, '1', 0, 1.5, 3, 2])
+    expect(() => applyNameReviews(db, root, [{ ...row, observed_position }], false)).toThrow()
+  const [strip] = pendingNameReviews(db, root, 0, 1)
+  expect(() => applyNameReviews(db, root, [{ ...strip, observed_position: 1, bad_crop: 'Clipped' }], false)).toThrow()
+  expect(() => applyNameReviews(db, root, [{ ...located, transcription: 'Mann Hans' }, { ...row, observed_position: 2 }], false)).toThrow()
+  expect(pendingNameReviews(db, root, 0, 2)).toHaveLength(2)
+  db.run('UPDATE htr_samples SET card_position=NULL WHERE id=2')
+  expect(() => applyNameReviews(db, root, [row], false)).toThrow()
+  db.run("UPDATE htr_samples SET nara_page_id=NULL, crop_key='crops/1-p73-c1-name.png' WHERE id=2")
+  expect(() => applyNameReviews(db, root, [row], false)).toThrow()
+  db.run("UPDATE htr_samples SET nara_page_id=8, crop_key='crops/2.png', field='birth_place' WHERE id=2")
+  expect(applyNameReviews(db, root, [row], false).done).toBe(1)
 })
 
 test('review CLI reads a single file path and requires explicit apply', () => {
