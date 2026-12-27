@@ -36,6 +36,7 @@ export default {
   'nsdap:cards:names': 'NsdapCardNames',
   'nsdap:cards:stamps': 'NsdapCardStamps',
   'nsdap:cards:queue': 'NsdapCardQueue',
+  'nsdap:cards:frames': 'NsdapCardFrames',
   'nsdap:search:sync': 'NsdapSearchSync',
   'nsdap:seed': 'NsdapSeed',
   'nsdap:storage:setup': 'NsdapStorage',

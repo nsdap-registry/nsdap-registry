@@ -2,6 +2,31 @@ import type { Database } from 'bun:sqlite'
 import { partialEvidence, repeatMatches, validateReference } from './nsdap-card-readings'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
+/** Walk physical PDF pages, including gaps in extraction. Never expose guesses to a blind reader. */
+export function originalFrames(db: Database, asset: number, start: number, limit: number) {
+  if (![asset, start, limit].every(n => Number.isSafeInteger(n) && n > 0))
+    throw new Error('Expected positive integer asset, start and limit')
+  return db.transaction(() => {
+    const source = db.query<{ sha256: string, page_count: number }, [number]>(
+      'SELECT sha256, page_count FROM nara_assets WHERE id = ?',
+    ).get(asset)
+    if (!source || !/^[a-f0-9]{64}$/.test(source.sha256) || !Number.isSafeInteger(source.page_count) || source.page_count < 1)
+      throw new Error('Expected a registered PDF with checksum and page count')
+    const last = Math.min(source.page_count, start + limit - 1)
+    const pages = db.query<{ id: number, page_number: number }, [number, number, number]>(`
+      SELECT id, page_number FROM nara_pages WHERE nara_asset_id = ? AND page_number BETWEEN ? AND ?
+    `).all(asset, start, last)
+    const ids = new Map(pages.map(page => [page.page_number, page.id]))
+    if (ids.size !== pages.length)
+      throw new Error('Ambiguous PDF page registration')
+    return Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => ({
+      nara_page_id: ids.get(start + offset) ?? null,
+      page_number: start + offset,
+      asset_sha256: source.sha256,
+    }))
+  })()
+}
+
 interface ReviewPage {
   nara_page_id: number
   page_number: number

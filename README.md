@@ -99,6 +99,22 @@ frame and keep each number, name and date on its own card. Preserve the
 spelling on the image. Leave uncertain optional fields out. If the number
 or name is ambiguous, keep the card open.
 
+For a blind reading, start with the original PDF. This command verifies
+the roll checksum and emits one link per page in film order. It works
+without OCR or name strips and includes pages missed by extraction.
+
+```sh
+./buddy nsdap:cards:frames --asset 14 --pdf /private/rolls/14.pdf --start 31 --limit 10
+```
+
+Open each link in a local PDF viewer. For an image reader, add
+`--images /private/frames-31` to write full pages to a new directory.
+Keep this directory and the JSON lines private. A null `nara_page_id`
+means the page has yet to be registered. Keep its reading separate until
+extraction registers the page. Use the numeric position on the original
+frame even when only the lower card is legible. Record your reading as in
+step 3, then compare with the existing evidence before importing it.
+
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
    pages. Page OCR stays in the review queue. The indexer only publishes
    identities with a located card reading.

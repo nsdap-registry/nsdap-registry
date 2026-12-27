@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareCardNames } from '../app/Lib/nsdap-card-names'
 import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
-import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
+import { cardReviewQueue, originalFrames } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
 import { hasSlipHeadings } from '../app/Lib/nsdap-reference-slips'
@@ -38,6 +38,28 @@ beforeEach(() => {
 })
 
 afterEach(() => db.close())
+
+test('original frames follow PDF order even without OCR, strips or registered pages', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=75;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(2,1,75);
+  `)
+  const before = db.query('SELECT total_changes()').get()
+  const frames = originalFrames(db, 1, 73, 10)
+  expect(frames).toEqual([8, null, 2].map((id, i) => ({
+    nara_page_id: id, page_number: 73 + i, asset_sha256: first.asset_sha256,
+  })))
+  expect(originalFrames(db, 1, 73, 1)).toEqual(frames.slice(0, 1))
+  expect(originalFrames(db, 1, 76, 1)).toEqual([])
+  for (const value of [0, -1, 1.2, Number.NaN, Infinity]) {
+    expect(() => originalFrames(db, 1, value, 5)).toThrow()
+    expect(() => originalFrames(db, 1, 73, value)).toThrow()
+  }
+  expect(() => originalFrames(db, 2, 73, 5)).toThrow()
+  expect(db.query('SELECT total_changes()').get()).toEqual(before)
+  db.run("UPDATE nara_assets SET sha256='invalid'")
+  expect(() => originalFrames(db, 1, 73, 5)).toThrow()
+})
 
 test('citations identify the matching card and never borrow confidence or a neighboring position', () => {
   db.run("INSERT INTO nara_rolls(id,na_id,collection,roll_label,pdf_url) VALUES(1,123,'MFOK','A1','https://example.org/roll.pdf#page=1')")
