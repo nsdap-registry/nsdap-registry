@@ -255,7 +255,6 @@ export default function (cli: CLI) {
                 ocr_confidence: result?.confidence ?? null,
                 raw_text: result?.text ?? null,
                 script: result?.script ?? null,
-                card_count: 0,
                 extracted_at: new Date().toISOString(),
                 status,
               }
@@ -263,7 +262,7 @@ export default function (cli: CLI) {
               if (stub)
                 await stub.update(pageAttrs)
               else
-                await NaraPage.create(pageAttrs)
+                await NaraPage.create({ ...pageAttrs, card_count: 0 })
 
               extractedThisPass++
               pagesRead++
