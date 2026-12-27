@@ -32,6 +32,26 @@ test('trimmed stamps flag neighboring digits even for high scoring runs', () => 
     expect(model.read([{ ...run('1234567'), [edge]: cell(0) }])?.adjacent).toBe(true)
 })
 
+test('smaller admission dates do not outrank a slightly worn membership stamp', () => {
+  const model = buildStampReader(samples)
+  const date = { ...run('11131', 1009), pitch: 14 }
+  const number = run('703433', 873)
+  number.cells[0]![11] = 40
+  const alone = model.read([number])!
+  expect(model.read([date])!.score).toBeGreaterThan(alone.score)
+  for (const runs of [[date, number], [number, date]])
+    expect(model.read(runs)).toEqual(alone)
+})
+
+test('the stamp reader still accepts short numbers and rejects weak wide bands', () => {
+  const model = buildStampReader(samples)
+  const short = { ...run('15723'), pitch: 12 }
+  const label = { ...run('12345678'), pitch: 18, cells: Array.from({ length: 8 }, () => Array(140).fill(60)) }
+  expect(model.read([label, short])?.digits).toBe('15723')
+  expect(model.read([short, run('12345678')])?.digits).toBe('12345678')
+  expect(model.read([short, { ...run('12345678'), pitch: 12 }])?.digits).toBe('15723')
+})
+
 test('edge evidence restores clipped digits while preserving the fitted line', () => {
   const model = buildStampReader(samples)
   expect(model.read([{ ...run('23456'), before: cell(1), after: cell(7) }])).toMatchObject({

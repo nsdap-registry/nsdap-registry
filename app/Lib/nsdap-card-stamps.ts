@@ -158,10 +158,13 @@ export function buildStampReader(training: StampExample[]) {
       const minimum = Math.min(...digits.map(d => d.score))
       const average = digits.reduce((sum, d) => sum + d.score, 0) / digits.length
       const margin = Math.min(...digits.map(d => d.margin))
-      // Rank the original grid before interpreting its edges.
-      return { line, digits, score: margin + (minimum + average) / 2 }
+      const score = margin + (minimum + average) / 2
+      // Admission dates can have clearer digits but tighter spacing than
+      // the number on the same card. Give wider pitch a sublinear advantage
+      // within this slot, independent of digit count and image scale.
+      return { line, digits, score, rank: score * Math.sqrt(line.pitch) }
     })
-    const best = readings.sort((a, b) => b.score - a.score)[0]
+    const best = readings.sort((a, b) => b.rank - a.rank)[0]
     if (!best)
       return null
     const { x, y, pitch } = best.line
