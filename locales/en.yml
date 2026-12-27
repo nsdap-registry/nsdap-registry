@@ -104,17 +104,19 @@ registry:
     normalized_fields: Normalized fields
     provenance:
       title: Where this record comes from
-      lead: This is a reading of a photographed index card, not the card itself. Everything below identifies the exact frame it was read from, so the reading can be checked against the original.
+      lead: A frame can contain two cards. Count from the top and check the name and number on the same card.
       page: Page in roll
       roll: Microfilm roll
       checksum: File checksum
-      confidence: Reading confidence
+      card: Card
+      unknown_card: Unconfirmed
       catalog: View at the National Archives
       pdf: Source microfilm PDF
       citation: Archival citation
       dispute: Report a problem with this record
       none: No source page is recorded for this entry, so it cannot be traced to a scan. Treat it as unverified.
-      needs_review: The engine that read this card was not confident. It is shown because withholding it would hide a record that exists, but it has not been confirmed by a person.
+      needs_review: This transcription awaits review. Check the original card before citing the record.
+      unlocated: The name and membership number have yet to be verified together on one card. They may refer to different people.
     disputed_banner: This record has been disputed and is waiting to be checked against the source scan. The extracted reading is shown unchanged until a reviewer verifies the original card.
     dispute_recorded: Your dispute has been recorded. This entry now shows as disputed until someone checks it against the source scan.
     profession: Profession

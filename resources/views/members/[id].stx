@@ -1,5 +1,5 @@
 <script server>
-const { getReadDatabase } = require('~/app/Lib/nsdap-search')
+const { getReadDatabase, memberProvenance } = require('~/app/Lib/nsdap-search')
 
 // Dynamic member detail (dispute banner + query param) must not serve stale cached HTML.
 const __stx_skip_cache = true
@@ -16,37 +16,7 @@ if (validId !== null) {
     const database = getReadDatabase()
     member = database.query('SELECT * FROM nsdap_members WHERE id = ? LIMIT 1').get(validId) ?? null
     if (member) {
-      if (member.nara_page_id) {
-        const joined = database.query(`
-          SELECT
-            p.page_number AS page_number,
-            p.ocr_driver AS ocr_driver,
-            p.ocr_confidence AS ocr_confidence,
-            a.sha256 AS sha256,
-            r.collection AS collection,
-            r.roll_label AS roll_label,
-            r.na_id AS na_id,
-            r.pdf_url AS pdf_url
-          FROM nara_pages p
-          JOIN nara_assets a ON a.id = p.nara_asset_id
-          JOIN nara_rolls r ON r.id = a.nara_roll_id
-          WHERE p.id = ?
-          LIMIT 1
-        `).get(Number(member.nara_page_id))
-
-        if (joined) {
-          provenance = {
-            page: joined.page_number,
-            driver: joined.ocr_driver,
-            confidence: member.extraction_confidence ?? joined.ocr_confidence,
-            sha256: joined.sha256,
-            rollLabel: `A3340-${joined.collection}-${joined.roll_label}`,
-            catalogUrl: `https://catalog.archives.gov/id/${joined.na_id}`,
-            pdfUrl: joined.pdf_url,
-          }
-        }
-      }
-
+      provenance = memberProvenance(validId, database)
       const disputeRow = database.query(`SELECT COUNT(*) AS total FROM nsdap_disputes WHERE nsdap_member_id = ? AND status = 'open'`).get(validId)
       openDisputeCount = Number(disputeRow?.total ?? 0)
     }
@@ -119,18 +89,23 @@ const provLead = t('registry.member.provenance.lead')
 const provPage = t('registry.member.provenance.page')
 const provRoll = t('registry.member.provenance.roll')
 const provChecksum = t('registry.member.provenance.checksum')
-const provConfidence = t('registry.member.provenance.confidence')
+const provCard = t('registry.member.provenance.card')
+const provPosition = provenance?.position || t('registry.member.provenance.unknown_card')
+const isUnreviewed = member?.review_status === 'unreviewed'
+const reviewMessage = provenance?.position
+  ? t('registry.member.provenance.needs_review')
+  : t('registry.member.provenance.unlocated')
 const provCatalog = t('registry.member.provenance.catalog')
 const provPdf = t('registry.member.provenance.pdf')
 const provCitation = t('registry.member.provenance.citation')
 const provDispute = t('registry.member.provenance.dispute')
 const provNone = t('registry.member.provenance.none')
-const provReview = t('registry.member.provenance.needs_review')
 
+const cardCitation = provenance?.position ? `, ${provCard} ${provenance.position}` : ''
 const citationText = member
   ? (provenance
-      ? `NARA RG 242, Series 12044361, ${provenance.rollLabel}, p. ${provenance.page}; NSDAP Membership No. ${member.membership_number} (${displayName}).`
-      : `${member.nara_source || 'NARA RG 242'}; NSDAP Membership No. ${member.membership_number} (${displayName}).`)
+      ? `NARA RG 242, Series 12044361, ${provenance.rollLabel}, p. ${provenance.page}${cardCitation}. NSDAP Membership No. ${member.membership_number} (${displayName}).`
+      : `${member.nara_source || 'NARA RG 242'}. NSDAP Membership No. ${member.membership_number} (${displayName}).`)
   : ''
 
 const memberStructuredData = member
@@ -194,6 +169,10 @@ const memberStructuredData = member
       @elseif (isDisputed)
         <p class="mt-5 px-4 py-3 max-w-2xl leading-relaxed text-amber-950 text-sm bg-amber-50 border-amber-700 border-l-[3px]" role="status">
           {{ disputedBanner }}@if(openDisputeCount > 0) ({{ openDisputeCount }})@endif
+        </p>
+      @elseif (isUnreviewed)
+        <p class="mt-5 px-4 py-3 max-w-2xl leading-relaxed text-amber-950 text-sm bg-amber-50 border-amber-700 border-l-[3px]">
+          {{ reviewMessage }}
         </p>
       @endif
 
@@ -266,12 +245,6 @@ const memberStructuredData = member
         <p class="mt-2 leading-relaxed text-sm text-stone-600">{{ provLead }}</p>
 
         @if (provenance)
-          @if (provenance.confidence !== null && provenance.confidence < 70)
-            <p class="mt-4 px-4 py-3 leading-relaxed text-sm text-stone-700 bg-amber-700/5 border-amber-700 border-l-[3px]">
-              {{ provReview }}
-            </p>
-          @endif
-
           <dl class="grid gap-2 mt-4 text-sm">
             <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provRoll }}</dt>
@@ -282,8 +255,8 @@ const memberStructuredData = member
               <dd class="m-0 font-mono">{{ provenance.page }}</dd>
             </div>
             <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
-              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provConfidence }}</dt>
-              <dd class="m-0 font-mono">{{ provenance.confidence ?? '-' }}% · {{ provenance.driver || '-' }}</dd>
+              <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provCard }}</dt>
+              <dd class="m-0 font-mono">{{ provPosition }}</dd>
             </div>
             <div class="grid gap-3 grid-cols-[9rem_minmax(0,1fr)]">
               <dt class="font-bold text-[0.72rem] text-stone-500 uppercase">{{ provChecksum }}</dt>

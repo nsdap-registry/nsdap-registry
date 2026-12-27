@@ -104,17 +104,19 @@ registry:
     normalized_fields: Normalisierte Felder
     provenance:
       title: Woher dieser Eintrag stammt
-      lead: Dies ist eine Lesung einer fotografierten Karteikarte, nicht die Karte selbst. Die Angaben unten benennen die genaue Aufnahme, aus der gelesen wurde, damit die Lesung am Original überprüft werden kann.
+      lead: Eine Aufnahme kann zwei Karten zeigen. Zählen Sie von oben und prüfen Sie Namen und Mitgliedsnummer auf derselben Karte.
       page: Seite in der Rolle
       roll: Mikrofilmrolle
       checksum: Prüfsumme der Datei
-      confidence: Sicherheit der Lesung
+      card: Karte
+      unknown_card: Unbestätigt
       catalog: Im National-Archives-Katalog ansehen
       pdf: Quell-Mikrofilm-PDF
       citation: Archivzitat
       dispute: Problem mit diesem Eintrag melden
       none: Für diesen Eintrag ist keine Quellseite hinterlegt, er lässt sich also keinem Scan zuordnen. Bitte als ungeprüft behandeln.
-      needs_review: Die Erkennung war sich bei dieser Karte nicht sicher. Der Eintrag wird gezeigt, weil sein Zurückhalten einen vorhandenen Datensatz verbergen würde, er ist aber nicht von einem Menschen bestätigt.
+      needs_review: Diese Abschrift ist noch ungeprüft. Vergleichen Sie die Angaben mit der Originalkarte, bevor Sie den Eintrag zitieren.
+      unlocated: Es ist noch ungeklärt, ob Name und Mitgliedsnummer auf derselben Karte stehen. Die Angaben können zu verschiedenen Personen gehören.
     disputed_banner: Dieser Eintrag wurde beanstandet und wartet auf eine Prüfung am Quellscan. Die gelesenen Angaben bleiben unverändert sichtbar, bis jemand die Originalkarte geprüft hat.
     dispute_recorded: Ihre Meldung wurde gespeichert. Der Eintrag gilt nun als beanstandet, bis ihn jemand am Quellscan geprüft hat.
     profession: Beruf
