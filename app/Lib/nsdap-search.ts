@@ -260,6 +260,41 @@ export function formatMembersCsv(rows: ReadonlyArray<Record<string, unknown>>): 
   return `\uFEFF${[header, ...lines].join('\r\n')}\r\n`
 }
 
+/** A frame can contain two different people, sometimes with the same name.
+ * Attach a position only when both the source and the identity still agree. */
+export function memberProvenance(memberId: number, db = getReadDatabase()) {
+  const row = db.query<{
+    page_number: number
+    sha256: string
+    collection: string
+    roll_label: string
+    na_id: string
+    pdf_url: string | null
+    position: number | null
+  }, [number]>(`
+    SELECT p.page_number, a.sha256, r.collection, r.roll_label, r.na_id, r.pdf_url, c.position
+    FROM nsdap_members m
+    JOIN nara_pages p ON p.id = m.nara_page_id
+    JOIN nara_assets a ON a.id = p.nara_asset_id
+    JOIN nara_rolls r ON r.id = a.nara_roll_id
+    LEFT JOIN nara_card_readings c ON c.nara_page_id = p.id
+      AND c.membership_number = m.membership_number AND c.asset_sha256 = a.sha256
+      AND c.surname = m.surname AND c.given_name = m.given_name
+      AND CASE WHEN json_valid(c.fields) THEN json_extract(c.fields, '$.page_number') END = p.page_number
+    WHERE m.id = ?
+  `).get(memberId)
+  if (!row)
+    return null
+  return {
+    page: row.page_number,
+    position: row.position,
+    sha256: row.sha256,
+    rollLabel: `A3340-${row.collection}-${row.roll_label}`,
+    catalogUrl: `https://catalog.archives.gov/id/${row.na_id}`,
+    pdfUrl: row.pdf_url ? `${row.pdf_url.split('#')[0]}#page=${row.page_number}` : null,
+  }
+}
+
 /** Single-JOIN lookup of `A3340-<collection>-<roll> · p<n>` for a page ID. */
 export function getPageProvenanceRef(pageId: number, providedDb?: SqliteDatabase): string {
   if (!Number.isInteger(pageId) || pageId <= 0)

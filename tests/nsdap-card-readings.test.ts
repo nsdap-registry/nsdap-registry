@@ -7,6 +7,7 @@ import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
+import { memberProvenance } from '../app/Lib/nsdap-search'
 
 let db: Database
 const first = {
@@ -34,6 +35,26 @@ beforeEach(() => {
 })
 
 afterEach(() => db.close())
+
+test('citations identify the matching card and never borrow confidence or a neighboring position', () => {
+  db.run("INSERT INTO nara_rolls(id,na_id,collection,roll_label,pdf_url) VALUES(1,123,'MFOK','A1','https://example.org/roll.pdf#page=1')")
+  db.run('UPDATE nara_assets SET nara_roll_id=1')
+  db.run('UPDATE nara_pages SET ocr_confidence=99')
+  expect(memberProvenance(20, db)).toMatchObject({ page: 73, position: null })
+  importCardReadings(db, [first, second])
+  const source = memberProvenance(20, db)
+  expect(source).toMatchObject({ page: 73, position: 1, pdfUrl: 'https://example.org/roll.pdf#page=73' })
+  expect(source).not.toHaveProperty('confidence')
+  expect(memberProvenance(21, db)?.position).toBe(2)
+  db.run("UPDATE nsdap_members SET given_name='Correction' WHERE id=20")
+  expect(memberProvenance(20, db)?.position).toBeNull()
+  db.run('UPDATE nara_pages SET page_number=74')
+  expect(memberProvenance(21, db)?.position).toBeNull()
+  db.run('UPDATE nara_pages SET page_number=73')
+  db.run("UPDATE nara_assets SET sha256='changed'")
+  expect(memberProvenance(21, db)?.position).toBeNull()
+  expect(memberProvenance(99, db)).toBeNull()
+})
 
 test('same-name cards keep separate numbers, dates and provenance without inheriting page OCR', () => {
   importCardReadings(db, [second, first])
