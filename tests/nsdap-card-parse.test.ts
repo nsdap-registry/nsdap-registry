@@ -738,6 +738,21 @@ describe('reconcileNameGuess', () => {
 })
 
 describe('snapPerRollSurnameTypo', () => {
+  it('protects a spelling repeated on nearby pages even when the Name headings were damaged', () => {
+    const input = {
+      reading: 'Alkier Arthur',
+      pageNumber: 2296,
+      rollAnchors: [],
+      rollCounts: new Map<string, number>(),
+      samePageSurnames: new Set(['Alkter']),
+      pageText: 'Alkter Arthur v.',
+    }
+    const read = (pages: [number, string][]) => snapPerRollSurnameTypo({ ...input, rollPages: new Map(pages) })
+    expect(read([[2299, 'wam Alkier Karl'], [2302, 'Alkier. Tassilo']])).toBe('Alkier Arthur')
+    expect(read([[2299, 'Alkier Alkier'], [2296, 'Alkier']])).toBe('Alkter Arthur')
+    expect(read([[2299, 'Alkier'], [2302, 'Valkier Alkiermann Alkier-Schulz'], [2500, 'Alkier']])).toBe('Alkter Arthur')
+  })
+
   it('keeps a known minority spelling inside a run of similar surnames', () => {
     const anchors = [{ page: 4, surname: 'Albrecht' }, { page: 6, surname: 'Albrecht' }]
     const known = new Set(['Albrecht', 'Ahlbrecht'])

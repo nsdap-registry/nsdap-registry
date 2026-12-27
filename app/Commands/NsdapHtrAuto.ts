@@ -253,6 +253,7 @@ export default function (cli: CLI) {
       const rollAnchors = new Map<number, Array<{ page: number, key: string, surname: string }>>()
       const rollSurnameCounts = new Map<number, Map<string, number>>()
       const samePageSurnames = new Map<string, Set<string>>()
+      const rollPages = new Map<number, Map<number, string>>()
       for (const p of groundTruth) {
         const first = p.transcription.trim().split(/[\s,]+/)[0]
         if (first && first.length >= 3)
@@ -261,10 +262,13 @@ export default function (cli: CLI) {
       const knownSurnames = new Set(confirmedSurnames)
       const foldKey = (s: string) => s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss')
       const assetIds = [...new Set([...pageMetaById.values()].map(m => m.assetId))]
+      const activeRolls = new Set(pending.map(row => pageMetaById.get(Number(row.nara_page_id))?.assetId))
       for (const aid of assetIds) {
         const rows = readDb.query<{ page_number: number, raw_text: string }, [number]>(`
           SELECT page_number, raw_text FROM nara_pages WHERE nara_asset_id = ? AND raw_text IS NOT NULL AND length(raw_text) > 40 ORDER BY page_number ASC
         `).all(aid)
+        if (activeRolls.has(aid))
+          rollPages.set(aid, new Map(rows.map(r => [Number(r.page_number), r.raw_text])))
         const entries = extractRollSurnamesFromPages(rows.map(r => ({ pageNumber: Number(r.page_number), rawText: r.raw_text })))
         const counts = new Map<string, number>()
         for (const e of entries) {
@@ -375,6 +379,7 @@ export default function (cli: CLI) {
                     rollCounts: rollSurnameCounts.get(meta.assetId) ?? new Map(),
                     rollAnchors: rollAnchors.get(meta.assetId) ?? [],
                     samePageSurnames: samePageSurnames.get(`${meta.assetId}:${meta.pageNumber}`),
+                    rollPages: rollPages.get(meta.assetId),
                     allKnownSurnames: knownSurnames,
                   })
                 : rawTrimmed

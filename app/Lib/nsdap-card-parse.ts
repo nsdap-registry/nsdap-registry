@@ -1619,6 +1619,7 @@ export function snapPerRollSurnameTypo(params: {
   rollCounts: ReadonlyMap<string, number>
   rollAnchors: ReadonlyArray<{ page: number, surname: string }>
   samePageSurnames?: ReadonlySet<string>
+  rollPages?: ReadonlyMap<number, string>
   pageText?: string
   confirmedSurnames?: ReadonlySet<string>
   allKnownSurnames?: ReadonlySet<string>
@@ -1644,8 +1645,25 @@ export function snapPerRollSurnameTypo(params: {
     const alternatives = [...samePageSurnames].filter(cand => editDistance1(rawSurname, cand))
     if (alternatives.length > 1)
       return reading
-    if (alternatives.length === 1)
+    if (alternatives.length === 1) {
+      // A one-off OCR typo can appear in both the field and page text.
+      // Nearby pages with damaged headings can still corroborate the strip.
+      // Count only distinct pages and never turn these hits into anchors.
+      if (params.rollPages && !rollCounts.has(alternatives[0]!)) {
+        let matches = 0
+        for (let page = pageNumber - 120; page <= pageNumber + 120; page++) {
+          if (page === pageNumber)
+            continue
+          const text = params.rollPages.get(page)
+          if (!text?.includes(rawSurname) || !text.split(/[^\p{L}-]+/u).includes(rawSurname))
+            continue
+          matches++
+          if (matches === 2)
+            return reading
+        }
+      }
       return replaceWith(alternatives[0]!)
+    }
   }
 
   // 2. Strict alphabetical bracket (`prev.surname === next.surname === S` within ±120 pages).
