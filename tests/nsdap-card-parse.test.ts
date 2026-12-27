@@ -49,6 +49,32 @@ describe('parseCard', () => {
       expect(parseCard(header + line, 92)!.admission_date).toBeUndefined()
   })
 
+  it('keeps fields with their numbered card when a second name has no legible number', () => {
+    const numbered = 'Name: Kalander Rudolf\nNr.: 6310369 Aufn.: 1.2.43\nWiederaufn. beantragt am: 29.5.31'
+    const other = 'Name: Hoffmann Karl\nBeruf: Maurer\nGeb.-Datum: 3.5.09\nAufnahme beantragt am 26.11.39'
+    for (const text of [numbered + '\n' + other, other + ' | ' + numbered]) {
+      for (const parsed of [parseCard(text, 92), parseCardWithHtr(text, 92, { membership: '6310369' })]) {
+        expect(parsed!.surname).toBe('Kalander')
+        expect(parsed!.admission_date).toBe('1.2.43')
+        expect(parsed!.application_date).toBeUndefined()
+        expect(parsed!.birth_date).toBeUndefined()
+        expect(parsed!.profession).toBeUndefined()
+      }
+    }
+    const repeated = numbered + '\nName: Kalander Rudolf\nNr.: 6310369\nGeb.-Datum: 7.4.89'
+    expect(parseCard(repeated, 92)!.birth_date).toBe('7.4.89')
+    const pair = numbered + '\n' + other + '\nNr.: 6310370'
+    expect(parseCardWithHtr(pair, 92, { membership: '6310370' })!.surname).toBe('Hoffmann')
+    expect(parseCard(numbered.replace('Nr.:', 'Mitglieds Nr.:'), 92)!.surname).toBe('Kalander')
+    const quoted = 'Name „Hoffmann Karl Nr.: 7217962 Aufn.: 1. Okt. 1941'
+    const next = parseCardWithHtr(numbered + '\n' + quoted, 92, { membership: '6310369' })
+    expect(next!.admission_date).toBe('1.2.43')
+    const alternate = 'Mitglieds Nr. 7217962 Vor- und Zuname Hoffmann Karl\nGeboren 8.5.02'
+    expect(parseCardWithHtr(numbered + '\n' + alternate, 92, { membership: '6310369' })!.birth_date).toBeUndefined()
+    const uncertain = 'Name: Alexander Han\nNr.: 9116992\nName: Alexander Hans\nName: Alexander Hannes'
+    expect(parseCard(uncertain, 92)!.given_name).not.toBe('Hans')
+  })
+
   it('withholds conflicting dates across OCR passes on both card layouts', () => {
     const second = '\nGeboren: 7.4.09\nEingetreten 1. Mai 1933\nAntrag: 2.9.38'
     for (const text of [card + second, second + '\n' + card]) {
@@ -461,6 +487,13 @@ describe('parseCard', () => {
 })
 
 describe('splitCards', () => {
+  it('keeps each name above its own number when the headings have dotted leaders', () => {
+    const first = 'Name: .... Kalander Rudolf | Beruf: Lehrer | Geb.-Datum: 7.4.89 | Mitgl.-Nr.: 6310369 Aufn.: 1.5.38'
+    const second = 'Name: .. Hoffmann Karl | Beruf: Maurer | Geb.-Datum: 8.5.02 | Mitgl.-Nr.: 4736581 Aufn.: 1.1.37'
+    const cards = splitCards(first + '\n' + second)
+    expect(cards.map(s => s.trim())).toEqual([first, second])
+  })
+
   it('splits a frame carrying two cards', () => {
     const two = 'Mitglieds Nr. 1867173 Vor- und Zuname Gorsler Paul\nGeboren 25.9.96 Ort Roehrsheim\n'
       + 'Mitglieds Nr. 1914297 Vor- und Zuname Hoffmann Karl\nGeboren 23.9.03 Ort Chemnitz'

@@ -1026,6 +1026,44 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
   return undefined
 }
 
+// Some passes lose the colon after Name. The older layout starts
+// with Mitglieds Nr. and places the name to its right.
+const cardHeading = /\b(?:Name\b|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/g
+
+// A second Name heading can survive even when the number beneath it
+// disappears. Only combine sections tied to the same printed number.
+function numberedCardText(text: string, primary: CardProfile, membership: string): string {
+  const headings = [...text.matchAll(cardHeading)]
+  if (headings.length < 2)
+    return text
+
+  const sections = headings.map((heading, i) => {
+    const section = text.slice(heading.index, headings[i + 1]?.index)
+    return { section, number: extractBestMembershipNumber(section, primary) }
+  })
+  const numbered = sections.filter(row => row.number === membership).map(row => row.section).join('\n')
+
+  // A second pass may complete a truncated given name. Retain only a
+  // unique completion of the same surname and prefix, never its fields.
+  const nameLabel = PROFILES.MFKL.name
+  if (!nameLabel)
+    return numbered
+  const name = numbered.match(nameLabel)?.[1]
+  const prefix = name && splitName(name).given_name
+  if (!name || !prefix || prefix.length < 3 || ALL_GERMAN_GIVEN_NAMES.has(prefix))
+    return numbered
+  const completions = new Map<string, string>()
+  for (const row of sections) {
+    if (row.number)
+      continue
+    const match = row.section.match(nameLabel)
+    const candidate = match?.[1]
+    if (match && candidate?.startsWith(name) && ALL_GERMAN_GIVEN_NAMES.has(splitName(candidate).given_name || ''))
+      completions.set(candidate, match[0])
+  }
+  return completions.size === 1 ? numbered + '\n' + [...completions.values()][0] : numbered
+}
+
 function scoreCardConfidence(
   ocrConfidence: number,
   supportingFieldCount: number,
@@ -1067,8 +1105,12 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
   if (!rawText || rawText.trim().length < 20)
     return null
 
-  const text = rawText.replace(/\u00A0/g, ' ')
-  const primary = resolvePrimaryProfile(text, profile)
+  const frame = rawText.replace(/\u00A0/g, ' ')
+  const primary = resolvePrimaryProfile(frame, profile)
+  const membership_number = extractBestMembershipNumber(frame, primary)
+  if (!membership_number)
+    return null
+  const text = numberedCardText(frame, primary, membership_number)
 
   let parsedName: { surname?: string, given_name?: string } | undefined
   {
@@ -1113,11 +1155,10 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
   }
   let surname = parsedName?.surname
   let given_name = parsedName?.given_name
-  const membership_number = extractBestMembershipNumber(text, primary)
 
   // A membership number with an unreadable name is not a record about anyone.
   // Refusing here keeps the page and its raw text for a later, better pass.
-  if (!surname || !membership_number || !looksLikeName(surname) || MAJOR_GERMAN_CITIES.has(surname.toLowerCase()))
+  if (!surname || !looksLikeName(surname) || MAJOR_GERMAN_CITIES.has(surname.toLowerCase()))
     return null
 
   // Enforce alphabetical cabinet consistency on pure-OCR cards (e.g. `A0001..A0017` -> `A`):
@@ -1210,8 +1251,13 @@ export function parseCardWithHtr(
   if (!hasHtr)
     return parseCard(rawText, ocrConfidence, profile, rollInitial)
 
-  const text = (rawText || '').replace(/\u00A0/g, ' ')
-  const primary = resolvePrimaryProfile(text, profile)
+  const frame = (rawText || '').replace(/\u00A0/g, ' ')
+  const primary = resolvePrimaryProfile(frame, profile)
+  const htrMembership = htr.membership ? digits(htr.membership) : undefined
+  const membership_number = htrMembership || extractBestMembershipNumber(frame, primary)
+  if (!membership_number)
+    return null
+  const text = numberedCardText(frame, primary, membership_number)
 
   const htrName = htr.name ? cleanHtrNameReading(htr.name) : ''
   const ocrParsed = matchFirstValidated(text, primary, set => set.name, (raw) => {
@@ -1231,10 +1277,7 @@ export function parseCardWithHtr(
       given_name = candidate
   }
 
-  const htrMembership = htr.membership ? digits(htr.membership) : undefined
-  const membership_number = htrMembership || extractBestMembershipNumber(text, primary)
-
-  if (!surname || !membership_number || !looksLikeName(surname))
+  if (!surname || !looksLikeName(surname))
     return null
 
   // Enforce roll-letter check only when the surname came from pure OCR (never blocking human-confirmed HTR names).
@@ -1345,6 +1388,7 @@ export function splitCards(rawText: string): string[] {
     extractBestMembershipNumber(chunk, detectProfile(chunk))
 
   for (const boundary of [
+    new RegExp(`(?=${cardHeading.source})`),
     /(?=mitgl(?:ieds)?[.\s-]*(?:nr|no))/i,
     /(?=(?:^|\n|\s)[MN][ao]me\s*[.:,;‘’'"„-]{1,4}\s*[A-ZÄÖÜ])/i,
   ]) {
