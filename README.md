@@ -121,7 +121,7 @@ For example, to train on assets 1 and 2 and evaluate on 3 and 4, run
 ./buddy nsdap:cards:stamps --pdf-dir /private/rolls --train 1,2 --evaluate 3,4 --details
 ```
 
-The command verifies each PDF checksum, rejects shared files and renders
+The command verifies each PDF checksum, rejects repeated rolls or files and renders
 frames at 1550 pixels on the long edge. It compares the full number at each
 card position. With `--details` each card gets a JSON line before the totals.
 The score ranks candidates within a card. It is not a probability. An

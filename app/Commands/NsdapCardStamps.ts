@@ -12,6 +12,7 @@ import { getReadDatabase } from '../Lib/nsdap-search'
 interface Frame {
   id: number
   asset: number
+  roll: number | null
   page: number
   sha256: string
 }
@@ -23,13 +24,13 @@ function snapshot() {
   return db.transaction(() => {
     const { byPage } = loadCardReadings(db)
     const frames = db.query<Frame, []>(`
-      SELECT p.id, p.nara_asset_id AS asset, p.page_number AS page, a.sha256
+      SELECT p.id, p.nara_asset_id AS asset, p.page_number AS page, a.sha256, a.nara_roll_id AS roll
       FROM nara_pages p JOIN nara_assets a ON a.id = p.nara_asset_id
       WHERE p.id IN (SELECT nara_page_id FROM nara_card_readings)
       ORDER BY p.nara_asset_id, p.page_number
     `).all()
-    const hashes = new Map(frames.map(f => [f.asset, f.sha256]))
-    return { frames, byPage, hashes }
+    const sources = new Map(frames.map(f => [f.asset, f]))
+    return { frames, byPage, sources }
   })()
 }
 
@@ -54,13 +55,13 @@ export default defineCommand({
     if (!options.pdfDir || !options.train || !options.evaluate)
       throw new Error('Provide --pdf-dir, --train and --evaluate')
     const directory = String(options.pdfDir)
-    const { hashes, frames, byPage } = snapshot()
-    const { train, evaluate } = stampGroups(String(options.train), String(options.evaluate), hashes)
+    const { sources, frames, byPage } = snapshot()
+    const { train, evaluate } = stampGroups(String(options.train), String(options.evaluate), sources)
 
     async function* examples(assets: number[]) {
       for (const asset of assets) {
         const file = join(directory, String(asset) + '.pdf')
-        await checkFile(file, hashes.get(asset)!)
+        await checkFile(file, sources.get(asset)!.sha256)
         for (const { id, page } of frames.filter(f => f.asset === asset)) {
           const bytes = await renderPageBytes(file, page, { longEdge: 1550 })
           const size = bytes && readPngDimensionsFromBytes(bytes)

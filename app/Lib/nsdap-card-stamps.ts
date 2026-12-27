@@ -13,15 +13,18 @@ export function splitStampRuns(runs: StampRun[], height: number): [StampRun[], S
   return slots
 }
 
-export function stampGroups(training: string, evaluation: string, assets: Map<number, string>) {
+export function stampGroups(training: string, evaluation: string, assets: ReadonlyMap<number, { roll: number | null, sha256: string }>) {
   const seen = new Set<string>()
+  const rolls = new Set<number>()
   function group(ids: string) {
     return ids.split(',').map((part) => {
       const id = Number(part)
-      const hash = assets.get(id)
-      if (!/^[1-9]\d*$/.test(part) || !Number.isSafeInteger(id) || !hash || seen.has(hash))
-        throw new Error('Expected distinct assets with located cards and unique PDF hashes')
-      seen.add(hash)
+      const source = assets.get(id)
+      if (!/^[1-9]\d*$/.test(part) || !Number.isSafeInteger(id) || !source?.sha256 || !source.roll
+        || seen.has(source.sha256) || rolls.has(source.roll))
+        throw new Error('Expected distinct rolls with located cards and unique PDF hashes')
+      seen.add(source.sha256)
+      rolls.add(source.roll)
       return id
     })
   }

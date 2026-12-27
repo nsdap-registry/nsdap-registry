@@ -68,9 +68,15 @@ test('position comes from image geometry independent of the reference order or c
   expect(splitStampRuns([run('333333', 850)], 1000)).toEqual([[], []])
 })
 
-test('evaluation excludes shared assets and duplicate PDFs', () => {
-  const assets = new Map([[1, 'a'], [2, 'b'], [3, 'a']])
+test('evaluation excludes duplicate PDFs and different scans of the same roll', () => {
+  const assets = new Map([
+    [1, { roll: 10, sha256: 'a' }],
+    [2, { roll: 11, sha256: 'b' }],
+    [3, { roll: 12, sha256: 'a' }],
+    [5, { roll: 10, sha256: 'c' }],
+    [6, { roll: null, sha256: 'd' }],
+  ])
   expect(stampGroups('1', '2', assets)).toEqual({ train: [1], evaluate: [2] })
-  for (const target of ['1', '3', '4', '2,2', '2,', '0', '2.1', ''])
+  for (const target of ['1', '3', '4', '5', '6', '2,2', '2,', '0', '2.1', ''])
     expect(() => stampGroups('1', target, assets)).toThrow()
 })
