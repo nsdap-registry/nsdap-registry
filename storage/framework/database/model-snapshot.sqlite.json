@@ -315,6 +315,14 @@
             "isUnique": false,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "partial_cards",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
           }
         ],
         "indexes": [
@@ -1521,7 +1529,7 @@
       }
     ]
   },
-  "hash": "cad845f5b6dc8e57060aa064a65e14e1ca2b5c08c5144900ce0ebe994633bdd9",
+  "hash": "c539790695fd9fb08143972e5c714bea62630f3930fa679b665dc1975f221ca8",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-27T07:38:27.949Z"
+  "updatedAt": "2026-12-27T09:21:43.722Z"
 }

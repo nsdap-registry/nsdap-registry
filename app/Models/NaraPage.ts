@@ -125,6 +125,14 @@ export default defineModel({
       hidden: true,
       validation: { rule: schema.string() },
     },
+
+    /** Located cards with incomplete number stamps, including any displaced parser evidence. */
+    partial_cards: {
+      order: 13,
+      fillable: false,
+      hidden: true,
+      validation: { rule: schema.string() },
+    },
   },
 
   dashboard: { highlight: false },
