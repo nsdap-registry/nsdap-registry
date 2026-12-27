@@ -137,6 +137,20 @@ test('smaller admission dates do not outrank a slightly worn membership stamp', 
     expect(model.read(runs)).toEqual(alone)
 })
 
+test('a clearer date below a stronger stamp grid does not win a close call', () => {
+  const model = buildStampReader(samples)
+  const date = { ...run('15333', 360), pitch: 17.5, score: 23 }
+  const number = { ...run('703433', 220), pitch: 17 }
+  number.cells[0]![11] = 40
+  for (const candidates of [[date, number], [number, date]])
+    expect(model.read(candidates)).toEqual(model.read([number]))
+
+  // A weak grid, a nearby alternative fit and a much smaller line
+  // above the stamp do not offer the same evidence.
+  for (const alternative of [{ score: 18 }, { y: 355 }, { pitch: 11 }])
+    expect(model.read([date, { ...number, ...alternative }])).toEqual(model.read([date]))
+})
+
 test('the stamp reader still accepts short numbers and rejects weak wide bands', () => {
   const model = buildStampReader(samples)
   const short = { ...run('15723'), pitch: 12 }

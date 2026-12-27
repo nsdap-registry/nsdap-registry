@@ -167,6 +167,7 @@ export interface StampExample {
 }
 
 export function buildStampReader(training: StampExample[]) {
+  const minimumGridScore = 20
   const examples = Array.from({ length: 10 }, (): Float32Array[] => [])
   const prefixes: Float32Array[] = []
   const suffixes: Float32Array[] = []
@@ -176,7 +177,7 @@ export function buildStampReader(training: StampExample[]) {
     const digits = String(number)
     // Select by geometry alone. Never search the image for an arrangement
     // that agrees with a known answer.
-    if (!line || line.score < 20 || line.cells.length !== digits.length)
+    if (!line || line.score < minimumGridScore || line.cells.length !== digits.length)
       continue
     line.cells.forEach((cell, i) => examples[Number(digits[i])]!.push(normalize(cell)))
     prefixes.push(normalize(line.before))
@@ -411,9 +412,15 @@ export function buildStampReader(training: StampExample[]) {
       // within this slot, independent of digit count and image scale.
       return { line, digits, score, rank: score * Math.sqrt(line.pitch) }
     })
-    const best = readings.sort((a, b) => b.rank - a.rank)[0]
-    if (!best)
+    const strongest = readings.sort((a, b) => b.rank - a.rank)[0]
+    if (!strongest)
       return null
+    // Earlier forms put the admission date several lines below the number,
+    // sometimes at the same pitch. Only break close calls when the upper
+    // grid is stronger and clear enough to qualify as a training example.
+    const best = readings.find(r => r.rank >= strongest.rank * 0.9
+      && r.line.score >= minimumGridScore && r.line.score > strongest.line.score
+      && r.line.y < strongest.line.y - 2 * strongest.line.pitch) ?? strongest
     const { x, y, pitch } = best.line
     return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits, details) }
   }
