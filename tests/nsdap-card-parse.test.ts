@@ -733,6 +733,24 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(parsed!.membership_number).toBe('6703343')
   })
 
+  it('keeps surnames and birth details out of the occupation field', () => {
+    const line = (row: string) => 'Name: Becker Anna\n' + row + '\nNr.: 7654321'
+    for (const row of [
+      'Geborene: Bauer', 'Beruf: Geborene: Maurer', 'Geborens: Kaufmann',
+      'Geborene: Schlosser-Bauer', 'Geboren: Arbeiter', 'Geborene: Klein | Ortsgr.: Arbeiter',
+      'Geborene:\nArbeiter', 'Geborene: Klein, Arbeiter',
+    ]) {
+      const result = parseCard(line(row), 98, 'MFKL')
+      expect(result?.membership_number).toBe('7654321')
+      expect(result?.profession).toBeUndefined()
+      expect(parseCardWithHtr(line(row), 98, { name: 'Becker Anna' }, 'MFKL')?.profession).toBeUndefined()
+    }
+    const maiden = line('Geborene: Arbeiter')
+    expect(parseCardWithHtr(maiden, 98, { geborene: 'Arbeiter' }, 'MFKL')?.profession).toBeUndefined()
+    expect(parseCardWithHtr(maiden, 98, { profession: 'Bauer', geborene: 'Arbeiter' }, 'MFKL')?.profession).toBe('Bauer')
+    expect(parseCard(line('Beruf: Maurer Geborene: Bauer'), 98, 'MFKL')?.profession).toBe('Maurer')
+  })
+
   it('parses full-page zig-ocr 0.8.10 MFKL cards with MitgtNr.z, Wohnune, and pre-label names', () => {
     const p981 = [
       'Name: Albrecht Rudolf',

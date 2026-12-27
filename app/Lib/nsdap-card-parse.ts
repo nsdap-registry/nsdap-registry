@@ -287,22 +287,21 @@ const NON_SURNAME_OCCUPATIONS = new Set([
 
 const RESIDENCE_PROFESSION_RE = /\b(Prokurist|Betriebsleiter|Betriebsleit|Konstrukteur|Krim\.?\s*Oberassist\.?|Pol\.?-?\s*Beamter|Vermessungs-?Ing\.?|Rt-?Insp\.?|Gend\.?\s*Insp\.?|Oberinsp\.?|Reg\.?\s*Insp\.?|Kaufmann|Bautechniker|Bauingenieur|Ingenieur|Werkmeister|Obermeister|Schlosser|Tischler|Maurer|Arbeiter|Angestellter|Beamter|Landwirt|Bauer|Lehrer|Mechaniker|Elektriker|Buchhalter|Architekt|Techniker|Schuldiener|Zahnarzt|Buchbinder|Ehefrau|Hausfrau)\b/i
 
-/**
- * Recover a known German occupation that landed on the `Geborene:` line when the
- * adjacent `Beruf:` label on an MFKL card was faint (never adopting a maiden surname).
- */
+// A displaced occupation can follow the birth-name label. Require the
+// entire value on that line and exclude plausible surnames such as
+// Bauer, Maurer or Kaufmann. "Geboren" alone introduces a birth date.
 function recoverProfessionFromGeborene(text: string): string | undefined {
-  const m = normalizeFraktur(text).match(/Gebor(?:e?n[ens]{0,2})\s*[.:]{0,2}\s*([^\n]{3,40})/i)
-  if (!m?.[1])
+  const value = normalizeFraktur(text).match(/\bGeboren(?:es?|s)\b[ \t.:]*([^\r\n]+)/i)?.[1]?.trim()
+  if (!value)
     return undefined
-  const hit = m[1].match(RESIDENCE_PROFESSION_RE)?.[1]?.trim()
-  if (!hit)
+  const hit = value.match(RESIDENCE_PROFESSION_RE)?.[1]
+  if (!hit || (value !== hit && value !== hit + '.'))
     return undefined
   if (/^pol\.?-?\s*beamter$/i.test(hit))
     return 'Pol.-Beamter'
-  if (/^vermessungs-?ing\.?$/i.test(hit))
+  if (/^vermessungs-?\s*ing\.?$/i.test(hit))
     return 'Vermessungs-Ing.'
-  return cleanProfession(hit)
+  return NON_SURNAME_OCCUPATIONS.has(hit.toLowerCase()) ? cleanProfession(hit) : undefined
 }
 
 /**
@@ -1355,7 +1354,7 @@ export function parseCardWithHtr(
   const fields = {
     profession: cleanProfession(htr.profession)
       || matchFirstValidated(text, primary, set => set.profession, cleanProfession)
-      || recoverProfessionFromGeborene(text)
+      || (htr.geborene ? undefined : recoverProfessionFromGeborene(text))
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
     birth_date: matchCardDate(text, primary, 'birth'),
     birth_place: cleanPlace(htr.birth_place) || matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
