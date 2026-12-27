@@ -304,6 +304,30 @@ export function buildStampReader(training: StampExample[]) {
       return Number(fitted) > MAX_MEMBERSHIP_NUMBER
         && cells.every((other, i) => i === index || strength(other) > score + 0.1)
     }
+    // A faint digit can be weaker than an ordinary stamp cell. Require
+    // a clear run and a better match to digits than to the printed label.
+    // Ink concentrated on a rule or the edges of a box is insufficient.
+    function faint(cell: number[], digit: Digit, labels: Float32Array[]) {
+      if (strength(digit) < 0.65 || digit.margin < 0.04 || cells.some(d => strength(d) < 0.8)
+        || digit.score < similarity(normalize(cell), labels) + 0.06)
+        return false
+      let total = 0
+      let upper = 0
+      let middle = 0
+      let peak = 0
+      for (let row = 0; row < 14; row++) {
+        let ink = 0
+        for (let x = 0; x < 10; x++)
+          ink += cell[row * 10 + x]!
+        total += ink
+        if (row < 7)
+          upper += ink
+        if (row >= 2 && row < 12)
+          middle += ink
+        peak = Math.max(peak, ink)
+      }
+      return Math.min(upper, total - upper) >= total * 0.2 && middle >= total * 0.6 && peak < total * 0.5
+    }
     const left = weak(0, prefixes)
     const right = weak(cells.length - 1, suffixes)
     if (cells.length > 5 && left !== right) {
@@ -321,6 +345,14 @@ export function buildStampReader(training: StampExample[]) {
       // impossible, keep the original grid and flag the adjacent ink.
       const prefix = strong(before) ? [readDigit(before)] : []
       const suffix = strong(after) ? [readDigit(after)] : []
+      if (!prefix.length && !suffix.length && !left && !right) {
+        const first = faint(line.before, before, prefixes)
+        const last = faint(line.after, after, suffixes)
+        if (first && !last)
+          prefix.push(readDigit(before))
+        if (last && !first)
+          suffix.push(readDigit(after))
+      }
       const extended = [...prefix, ...digits, ...suffix]
       if (extended[0] !== 0 && Number(extended.join('')) <= MAX_MEMBERSHIP_NUMBER) {
         start -= prefix.length

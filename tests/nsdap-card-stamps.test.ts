@@ -299,3 +299,43 @@ test('stamp comparisons keep uncertain or competing OCR evidence open', () => {
   expect(read(word, { ...word, top: 269, text: '9133456' })).toBeNull()
   expect(read(word, { ...word, text: '1', left: 222, width: 12 })).toBeNull()
 })
+
+test('a faded end digit needs distributed ink, clear neighbors and separation from form labels', () => {
+  const reader = buildStampReader(samples)
+  const faded = cell()
+  faded[71] = 40
+  faded[41] = 32
+  faded[38] = 26
+  faded[97] = 26
+  // The faint five is below the standalone digit threshold.
+  const line = run('23461')
+  const after = reader.read([{ ...line, after: faded }], true)!
+  expect(after).toMatchObject({ fitted: '23461', digits: '234615', end: 6, adjacent: true })
+  expect(after.checks?.find(c => c.position === 6)?.digit).toBe(5)
+  expect(reader.read([{ ...line, before: faded }])).toMatchObject({ digits: '523461', start: -1 })
+  const labeled = buildStampReader(samples.map(s => ({ ...s, runs: [{ ...s.runs[0]!, after: faded }] })))
+  expect(labeled.read([{ ...line, after: faded }])?.digits).toBe('23461')
+  const rule = cell()
+  rule[71] = 40
+  rule[41] = 32
+  rule[76] = 26
+  rule[78] = 26
+  expect(reader.read([{ ...line, after: rule }])?.digits).toBe('23461')
+  const border = cell()
+  border[71] = 40
+  border[41] = 32
+  border[8] = 26
+  border[137] = 26
+  expect(reader.read([{ ...line, after: border }])?.digits).toBe('23461')
+  // The smaller Nr. label sits low beside a tall stamp.
+  const low = cell()
+  low[71] = 40
+  low[91] = 32
+  low[88] = 26
+  low[117] = 26
+  expect(reader.read([{ ...line, before: low }])?.digits).toBe('23461')
+  const unclear = run('23461')
+  unclear.cells[2] = Array(140).fill(55)
+  expect(reader.read([{ ...unclear, after: faded }])?.end).toBe(5)
+  expect(reader.read([{ ...line, before: faded, after: faded }])?.digits).toBe('23461')
+})
