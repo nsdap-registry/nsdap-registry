@@ -551,6 +551,20 @@ describe('parseCard', () => {
 })
 
 describe('splitCards', () => {
+  it('separates consecutive stamps with distinct births even when both names match', () => {
+    const first = 'Name: Hoffmann Karl | Geb.-Datum: 3.9.24 | Nr.: 9184762'
+    const second = 'Name: Hoffmann Karl | Geb.-Datum: 23.10.24 | Nr.: 9184761'
+    const dates = (text: string) => splitCards(text).map(section => parseCard(section, 90)?.birth_date)
+    expect(dates(first + '\n' + second)).toEqual(['3.9.24', '23.10.24'])
+    const old = 'Mitglieds Nr. 2173531 Vor- und Zuname Hoffmann Karl\nGeboren 5.6.99'
+    const next = 'Mitglieds Nr. 2173532 Vor- und Zuname Hoffmann Karl\nGeboren 22.11.00'
+    expect(dates(old + '\n' + next)).toEqual(['5.6.99', '22.11.00'])
+    for (const date of ['03.09.1924', '3.9.23', '31.11.20', '']) {
+      expect(splitCards(first + '\n' + second.replace('23.10.24', date))).toHaveLength(1)
+    }
+    expect(splitCards(first + '\n' + second.replace('9184761', '9184762'))).toHaveLength(1)
+  })
+
   it('keeps each name above its own number when the headings have dotted leaders', () => {
     const first = 'Name: .... Kalander Rudolf | Beruf: Lehrer | Geb.-Datum: 7.4.89 | Mitgl.-Nr.: 6310369 Aufn.: 1.5.38'
     const second = 'Name: .. Hoffmann Karl | Beruf: Maurer | Geb.-Datum: 8.5.02 | Mitgl.-Nr.: 4736581 Aufn.: 1.1.37'

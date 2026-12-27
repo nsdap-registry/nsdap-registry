@@ -1047,6 +1047,7 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
 // OCR can fuse a stray capital with Name or damage the membership
 // label while leaving a number followed by the old name label intact.
 const cardHeading = /\b(?:[A-Z]?Name\b|^[MA]i[^|\n]{0,14}\b[1-9]\d{4,7}\b(?=[. -]*Vor[ .-]*und\b[^|\n]{0,10}\bZuname\b)|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/gm
+const startsWithHeading = new RegExp(`^${cardHeading.source}`)
 
 // A second Name heading can survive even when the number beneath it
 // disappears. Only combine sections tied to the same printed number.
@@ -1389,6 +1390,21 @@ function isOcrNumberVariant(a: string, b: string): boolean {
   return si === shorter.length
 }
 
+// Two people filed under the same full name can have consecutive stamps.
+// Require separate form headings and differences in at least two parts of
+// the birth date so a single misread day, month or year cannot split a pass.
+function consecutiveCards(parts: string[], numbers: (string | undefined)[]): boolean {
+  if (parts.length !== 2 || !numbers[0] || !numbers[1] || Math.abs(Number(numbers[0]) - Number(numbers[1])) !== 1)
+    return false
+  if (!parts.every(part => startsWithHeading.test(part)))
+    return false
+  const [first, second] = parts.map((part) => {
+    const date = matchCardDate(part, detectProfile(part), 'birth')
+    return normalizeGermanDate(date)?.split('-')
+  })
+  return !!first && !!second && first.filter((value, i) => value !== second[i]).length >= 2
+}
+
 /**
  * Cards per page.
  *
@@ -1405,8 +1421,9 @@ export function splitCards(rawText: string): string[] {
   const extractNumber = (chunk: string): string | undefined =>
     extractBestMembershipNumber(chunk, detectProfile(chunk))
 
+  const headingBoundary = new RegExp(`(?=${cardHeading.source})`, 'm')
   for (const boundary of [
-    new RegExp(`(?=${cardHeading.source})`, 'm'),
+    headingBoundary,
     /(?=mitgl(?:ieds)?[.\s-]*(?:nr|no))/i,
     /(?=(?:^|\n|\s)[MN][ao]me\s*[.:,;‘’'"„-]{1,4}\s*[A-ZÄÖÜ])/i,
   ]) {
@@ -1426,7 +1443,7 @@ export function splitCards(rawText: string): string[] {
       if (!distinctNumbers.some(prev => isOcrNumberVariant(prev, num)))
         distinctNumbers.push(num)
     }
-    if (distinctNumbers.length >= 2)
+    if (distinctNumbers.length >= 2 || (boundary === headingBoundary && consecutiveCards(parts, partNumbers)))
       return parts
   }
 
