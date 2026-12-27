@@ -86,9 +86,17 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const margin = projected ? 0.008 : 0
     // Marriage corrections can sit above the original surname or extend
     // left over Zuname. Only a reader can decide which spelling is current.
-    const correction = words.some(w => w.left / width >= x - (wide ? 0.065 : 0) && w.left / width < x + 0.13
-      && w.top / height >= y - 0.043 && w.top / height < y - (wide ? 0.012 : 0.021)
-      && /\p{L}{3}/u.test(w.text))
+    const correction = words.some((w) => {
+      const offset = w.left / width - x
+      const above = y - w.top / height
+      if (offset < (wide ? -0.065 : 0) || offset >= 0.13 || above > 0.043)
+        return false
+      // An inferred baseline may follow the higher handwritten text.
+      // Keep fragments to its left even when only two letters survived.
+      if (wide && projected && offset < 0)
+        return above > 0.008 && /\p{L}{2}/u.test(w.text)
+      return above > (wide ? 0.012 : 0.021) && /\p{L}{3}/u.test(w.text)
+    })
     const extraTop = correction ? 0.025 : projected ? 0.008 : 0
     const start = wide && correction ? x - 0.075 : x + (wide ? 0.023 : 0.012) - margin
     // Long given names sometimes straddle the divider. Keep their final

@@ -140,3 +140,13 @@ test('corrected surnames above typed and handwritten labels stay visible only to
   const printed = [box('Name', 235, 867), box('Example', 319, 847), box('Grete', 440, 847)]
   expect(locateNameRegions(printed, size, pattern)[0]!.fieldOcr).toBe('Example Grete')
 })
+
+test('a short fragment above a projected heading can start a replacement surname', () => {
+  const row = [box('Wiedereingetr.', 236, 384), box('Surname', 627, 163), box('km)', 491, 147)]
+  const region = locateNameRegions(row, size, pattern)[0]!
+  expect(region.bounds!.x).toBeLessThan(490)
+  expect(region.bounds!.x + region.bounds!.w).toBeGreaterThan(1010)
+  expect(region.fieldOcr).toBeUndefined()
+  const ordinary = locateNameRegions([row[0]!, row[1]!, box('und', 491, 163)], size, pattern)[0]!
+  expect(ordinary.bounds!.x).toBeGreaterThan(540)
+})
