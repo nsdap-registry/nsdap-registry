@@ -172,6 +172,28 @@ function gradients(vector: Float32Array) {
   return normalize(changes)
 }
 
+// Look for a clear two-column channel flanked by continuous strokes.
+// In the 10 x 14 grid, a six or nine usually crosses the channel or
+// loses a side within six rows. Allow one sample of alignment drift.
+function openZeroCenter(ink: Float32Array) {
+  for (let y = 3; y <= 5; y++) {
+    for (let x = 3; x <= 5; x++) {
+      let side = 1
+      let center = 0
+      for (let row = y; row < y + 6; row++) {
+        const i = row * 10 + x
+        const left = Math.max(ink[i - 3]!, ink[i - 2]!, ink[i - 1]!)
+        const right = Math.max(ink[i + 2]!, ink[i + 3]!, ink[i + 4]!)
+        side = Math.min(side, left, right)
+        center = Math.max(center, ink[i]!, ink[i + 1]!)
+      }
+      if (side > center + 0.05)
+        return true
+    }
+  }
+  return false
+}
+
 // Average the three closest exemplars per digit. A single mislabeled
 // or badly worn stamp should not decide the classification on its own.
 function similarity(pixel: Float32Array, examples: Float32Array[]) {
@@ -332,16 +354,9 @@ export function buildStampReader(training: StampExample[]) {
     if (inner.score > full.score && inner.margin > full.margin + 0.01 && inner.digit !== full.digit)
       return inner.digit
 
-    // A zero still looks like a zero after a half turn. A faint side
-    // can mimic the opening of a six or nine. Require a better match
-    // than the upright reading and both rotated alternatives.
-    if (full.second === 0 && (full.digit === 6 || full.digit === 9)) {
-      const turned = full.vector.toReversed()
-      const zero = similarity(turned, examples[0]!)
-      if (zero > full.score + full.margin + 0.01
-        && zero > Math.max(similarity(turned, examples[6]!), similarity(turned, examples[9]!)) + 0.01)
-        return 0
-    }
+    if (full.margin < 0.02 && full.second === 0 && (full.digit === 6 || full.digit === 9)
+      && openZeroCenter(full.vector))
+      return 0
 
     // Limit the stroke comparison to the two closest digits. Require a
     // clear advantage even on a tie, and more as the ink scores diverge.

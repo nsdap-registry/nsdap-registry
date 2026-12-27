@@ -477,7 +477,7 @@ test('resampling respects the registry range and never extends a complete large 
   expect(model.read([run('123456')], false, () => [[repeated], [repeated]])?.digits).toBe('1123456')
 })
 
-test('a faded zero can match the opposite side of another zero better than six or nine', () => {
+function checkZeroExample(reference: 'solid' | 'faded') {
   const zero = cell()
   for (let row = 2; row < 12; row++) {
     zero[row * 10 + 2] = 200
@@ -485,16 +485,14 @@ test('a faded zero can match the opposite side of another zero better than six o
   }
   zero.fill(200, 23, 27)
   zero.fill(200, 113, 117)
-  // The upper right side of the zero printed faintly, on the opposite
-  // side to the damage in our reference examples.
   const faded = zero.slice()
   for (let row = 3; row < 6; row++)
     faded[row * 10 + 7] = 90
   const six = faded.slice()
-  six.fill(120, 63, 67)
+  six.fill(reference === 'solid' ? 60 : 120, 63, 67)
   const training = samples.map(({ number }) => {
     const line = run(String(number))
-    line.cells[String(number).indexOf('0')] = faded.toReversed()
+    line.cells[String(number).indexOf('0')] = reference === 'solid' ? zero : faded.toReversed()
     if (number === 987650) {
       line.cells[3] = six
       line.cells[0] = six.toReversed()
@@ -505,8 +503,18 @@ test('a faded zero can match the opposite side of another zero better than six o
   const line = run('120345')
   line.cells[2] = faded
   expect(model.read([line])?.digits).toBe('120345')
+  line.cells[2] = faded.toReversed()
+  expect(model.read([line])?.digits).toBe('120345')
   line.cells[2] = six
   expect(model.read([line])?.digits).toBe('126345')
   line.cells[2] = six.toReversed()
   expect(model.read([line])?.digits).toBe('129345')
+}
+
+test('a zero with a faint side matches a zero faint on the opposite side', () => {
+  checkZeroExample('faded')
+})
+
+test('a zero with a faint side stays distinct from a six or nine with a faint crossbar', () => {
+  checkZeroExample('solid')
 })
