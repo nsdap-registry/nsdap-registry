@@ -269,6 +269,30 @@ const slipPair = {
   ],
 }
 
+test('a surname index reference preserves spelling variants without creating a person', () => {
+  const index = {
+    kind: 'surname_reference', nara_page_id: 8, page_number: 73, asset_sha256: first.asset_sha256,
+    transcribed_by: first.transcribed_by, surname: 'Meier/Meyer', see_under: 'Phon. unter Meier',
+  }
+  expect(() => importCardReadings(db, [index])).toThrow()
+  db.run('DELETE FROM nsdap_members')
+  for (const edit of [
+    { surname: '' }, { see_under: '' }, { transcribed_by: '' }, { asset_sha256: 'b'.repeat(64) },
+    { page_number: 74 }, { kind: 'cross_reference' }, { given_name: 'Anna' }, { given_name: null },
+    { fields: { birth_place: 'Berlin' } }, { position: 1 }, { membership_number: 1234 },
+  ])
+    expect(() => importCardReadings(db, [{ ...index, ...edit }], true)).toThrow()
+  expect(importCardReadings(db, [index], true)).toBe(1)
+  expect(cardReviewQueue(db, 0, 1, 'references')).toEqual([])
+  expect(importCardReadings(db, [index])).toBe(1)
+  expect(cardReviewQueue(db, 0, 1, 'references')[0]?.reference).toEqual(index)
+  expect(samplePlan(db, 1, 'name', false).accepts(73)).toBe(false)
+  expect(db.query('SELECT * FROM nsdap_members').all()).toEqual([])
+  expect(loadCardReadings(db).numbers.size).toBe(0)
+  db.run("UPDATE nara_pages SET cross_reference=json_set(cross_reference, '$.given_name', 'Anna')")
+  expect(() => cardReviewQueue(db, 0, 1, 'references')).toThrow()
+})
+
 test('two reference slips preserve separate names and destinations on one frame', () => {
   db.run('DELETE FROM nsdap_members')
   db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position) VALUES('name','crop.png',8,'bad_crop',2)")

@@ -124,14 +124,20 @@ or name is ambiguous, keep the card open.
    only when the event and full calendar date are legible. Keep the
    original wording of `struck_off_reason` and `arrival_from`.
 
-   Run `./buddy nsdap:cards:queue --slips` to find possible English
+   Run `./buddy nsdap:cards:queue --slips` to find possible German and English
    reference slips, including frames with no name crop. The sampler skips
-   frames with paired English headings to keep both names together. Verify the
+   frames with paired headings to keep both names together. Verify the
    entire frame and destination on the scan. If it is a "See under" slip, use
    `"kind": "cross_reference"` and copy the destination into `see_under`.
    Keep the source, names and actor. Omit position and membership number.
    Only birth date and place belong in `fields` for a slip. Inspect these
    separately with `./buddy nsdap:cards:queue --references`.
+
+   For a surname index with the personal fields deliberately struck out,
+   use `"kind": "surname_reference"`. Keep the frame identifiers and
+   `transcribed_by`. Copy all spelling variants into `surname` as written
+   and the full destination into `see_under`. Omit `given_name` and `fields`.
+   Leave a personal slip open if the given name is illegible.
 
    For two slips on the same frame, use one `"kind": "reference_pair"`
    object with the frame identifiers and `transcribed_by`. In its `slips`
