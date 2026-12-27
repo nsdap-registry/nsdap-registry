@@ -52,6 +52,12 @@ interface LabelSet {
   residence: RegExp
 }
 
+// The same labels recur inside Wiedereingetr. and Wiederaufn.
+// OCR can split the Wieder prefix off the rest of the word.
+function initialEntry(label: RegExp): RegExp {
+  return new RegExp(String.raw`\b(?<!wieder[\s-]*)${label.source}`, 'i')
+}
+
 const PROFILES: Record<CardProfile, LabelSet> = {
   MFKL: {
     // `Nr.` with an optional `Mitgl.-` prefix, followed by 5-8 digits.
@@ -77,8 +83,8 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     birthPlace: /[OGB]eb[e.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
     // application, and matching `aufnahme` first would swap the two.
-    admission: /Au(?:fn[g]?|gen|nz)\s*[.:,\s]{1,3}\s*([0-9]{1,2}\s*[.,+]?\s*[A-Za-zÄÖÜäöü]{0,9}\s*[.,+]?\s*[0-9]{1,4}(?:\s*[.,]\s*[0-9]{2,4})?)/,
-    application: /beantragt\s*am\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
+    admission: initialEntry(/Au(?:fn[g]?|gen|nz)\s*[.:,\s]{1,3}\s*([0-9]{1,2}\s*[.,+]?\s*[A-Za-zÄÖÜäöü]{0,9}\s*[.,+]?\s*[0-9]{1,4}(?:\s*[.,]\s*[0-9]{2,4})?)/),
+    application: initialEntry(/aufnahme\s+beantragt\s*am\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/),
     localGroup: /Ort?s?g[erz]{1,2}\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
     residence: /[WM]ohnun[gec]\s*[.:]{0,2}\s*([^\n;]{2,60})/i,
   },
@@ -93,8 +99,8 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     profession: /(?:beruf|stand)\s*[.:]{0,2}\s*([^\n]{2,40})/i,
     birth: /geb(?:oren)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})/i,
     birthPlace: /\bOrt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
-    admission: /(?:eingetr(?:eten)?|aufgen(?:ommen)?)\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
-    application: /(?:antrag|gesuch)\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/i,
+    admission: initialEntry(/(?:eingetr(?:eten)?|aufgen(?:ommen)?)\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/),
+    application: initialEntry(/(?:antrag|gesuch)\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9]{1,2}\s*[.,]\s*[0-9]{2,4})/),
     localGroup: /(?:ortsgruppe|o[.\s-]*gr)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
     residence: /(?:wohnort|wohnhaft|anschrift|wohnung)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
   },

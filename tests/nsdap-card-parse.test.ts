@@ -33,6 +33,21 @@ describe('parseCard', () => {
     expect(parsed!.application_date).toBe('29.7.38')
   })
 
+  it('keeps readmission rows separate from the initial admission and application', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
+    for (const label of ['Wiedereingetr.', 'Wiedereingetreten', 'Wieder eingetr.', 'Wiederaufgenommen', 'Wiederaufn.:']) {
+      const text = header + 'Eingetreten\nAusgetreten\n' + label + ' 1.5.33'
+      expect(parseCard(text, 92, 'MFOK')!.admission_date).toBeUndefined()
+      expect(parseCardWithHtr(text, 92, { name: 'Kalander Rudolf' }, 'MFKL')!.admission_date).toBeUndefined()
+    }
+    for (const label of ['Wiederaufn.', 'Wiederaufn,', 'Wiederaufnahme', 'Wieder Aufnahme']) {
+      const text = header + 'Aufnahme beantragt am:\n' + label + ' beantragt am: 20.5.43'
+      expect(parseCard(text, 92)!.application_date).toBeUndefined()
+      expect(parseCard(text + '\nAufnahme beantragt am: 29.7.38', 92)!.application_date).toBe('29.7.38')
+    }
+    expect(parseCard(header + 'Wiederantrag: 1.2.34', 92)!.application_date).toBeUndefined()
+  })
+
   /**
    * A surname with no membership number identifies nobody, and a number with
    * no name is not contestable. Guessing either would put a claim about a
