@@ -33,6 +33,22 @@ describe('parseCard', () => {
     expect(parsed!.application_date).toBe('29.7.38')
   })
 
+  it('reads stamped months and the longer entry label on older forms', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
+    for (const [line, date] of [
+      ['Eingetreten 1. Mai 1933', '1.Mai 1933'],
+      ['Eingetreten am 1. Okt. 1930', '1.Okt.1930'],
+      ['Eingetr.: 1. Juni 1933', '1.Juni 1933'],
+      ['Aufn. . 1, Sept, 1938', '1.Sept.1938'],
+      ['Aufn.: 1. April 1941', '1.April 1941'],
+    ]) {
+      expect(parseCard(header + line, 92, 'MFOK')!.admission_date).toBe(date)
+      expect(parseCardWithHtr(header + line, 92, { name: 'Kalander Rudolf' }, 'MFKL')!.admission_date).toBe(date)
+    }
+    for (const line of ['Eingetreten 31. April 1933', 'Aufnahme beantragt am: 1.5.33', 'Wiedereingetr. 1. Mai 1933', 'Eingetreten 1.5.19338', 'Aufn.: 1. Sept. 19428'])
+      expect(parseCard(header + line, 92)!.admission_date).toBeUndefined()
+  })
+
   it('keeps readmission rows separate from the initial admission and application', () => {
     const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
     for (const label of ['Wiedereingetr.', 'Wiedereingetreten', 'Wieder eingetr.', 'Wiederaufgenommen', 'Wiederaufn.:']) {
@@ -45,6 +61,8 @@ describe('parseCard', () => {
       expect(parseCard(text, 92)!.application_date).toBeUndefined()
       expect(parseCard(text + '\nAufnahme beantragt am: 29.7.38', 92)!.application_date).toBe('29.7.38')
     }
+    for (const label of ['Auſnahme', 'Aufuahme', 'fnahme', 'Aufnah'])
+      expect(parseCard(header + label + ' beantragt am: 29.7.38', 92)!.application_date).toBe('29.7.38')
     expect(parseCard(header + 'Wiederantrag: 1.2.34', 92)!.application_date).toBeUndefined()
   })
 
