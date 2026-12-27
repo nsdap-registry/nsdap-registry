@@ -62,6 +62,13 @@ or name is ambiguous, keep the card open.
    readings. Put any additional observed values in `fields` using
    `birth_date`, `birth_place`, `admission_date`, `application_date`,
    `profession`, `residence`, `local_group` or `remarks`.
+   Check the lower lines of the same card for corrections and events.
+   Record `readmission_requested_at`, `readmission_approved_at`,
+   `resignation_date`, `membership_deleted_at`, `expulsion_date`,
+   `annulled_at`, `withdrawn_at`, `wehrmacht_departure_at` and `died_at`
+   only when the event and full calendar date are legible. Keep the
+   original wording of `struck_off_reason` and `arrival_from`.
+
    If the entire frame is an unnumbered "See under" slip, use
    `"kind": "cross_reference"` and copy the destination into `see_under`.
    Keep the source, names and actor. Omit position and membership number.

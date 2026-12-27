@@ -37,7 +37,9 @@ interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'as
 
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
-  'residence', 'local_group', 'remarks',
+  'residence', 'local_group', 'remarks', 'readmission_requested_at', 'readmission_approved_at',
+  'resignation_date', 'membership_deleted_at', 'expulsion_date', 'annulled_at',
+  'struck_off_reason', 'withdrawn_at', 'wehrmacht_departure_at', 'arrival_from', 'died_at',
 ])
 
 function validLine(value: unknown, max: number): value is string {
@@ -58,7 +60,7 @@ function validateSource(row: Reading | ReferenceSlip, source: Source | null) {
   for (const [key, value] of Object.entries(fields)) {
     if (!allowedFields.has(key) || !validLine(value, 500))
       throw new Error(`Invalid card field: ${key}`)
-    if (key.endsWith('_date')) {
+    if (key.endsWith('_date') || key.endsWith('_at')) {
       const date = normalizeGermanDate(value)
       if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)
         || !isValidCalendarDay(Number(date.slice(8)), Number(date.slice(5, 7)), Number(date.slice(0, 4))))

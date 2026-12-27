@@ -409,3 +409,33 @@ test('a stale render or a conflicting file cannot create a dangling sample or st
     rmSync(dir, { recursive: true })
   }
 })
+
+test('card history is normalized, attributed to one position and preserved through reindex', () => {
+  const fields = {
+    readmission_requested_at: '2.6.37', readmission_approved_at: '3.8.37',
+    resignation_date: '9.1.36', membership_deleted_at: '10.1.36',
+    expulsion_date: '5. Sept. 1940', annulled_at: '23.4.41',
+    struck_off_reason: 'Verzogen', withdrawn_at: '11.5.41', wehrmacht_departure_at: '20.8.39',
+    arrival_from: 'Köln', died_at: '29.2.44',
+  }
+  importCardReadings(db, [{ ...first, fields }, second])
+  const [upper, lower] = loadCardReadings(db).byPage.get(8)!
+  expect(upper).toMatchObject({
+    readmission_requested_at: '1937-06-02', readmission_approved_at: '1937-08-03',
+    resignation_date: '1936-01-09', membership_deleted_at: '1936-01-10',
+    expulsion_date: '1940-09-05', annulled_at: '1941-04-23',
+    struck_off_reason: 'Verzogen', withdrawn_at: '1941-05-11', wehrmacht_departure_at: '1939-08-20',
+    arrival_from: 'Köln', died_at: '1944-02-29',
+  })
+  expect(JSON.parse(upper!.source_raw)).toMatchObject(fields)
+  for (const key of Object.keys(fields))
+    expect(lower![key as keyof typeof fields]).toBeNull()
+  expect(indexLocatedCard(db, 8, upper!, false)).toBe('unchanged')
+})
+
+test('invalid event dates abort the whole import, including ISO dates', () => {
+  for (const fields of [{ died_at: '29.2.43' }, { withdrawn_at: '1940-04-31' }, { expulsion_date: '32.1.36' }]) {
+    expect(() => importCardReadings(db, [first, { ...second, fields }])).toThrow('Invalid card date')
+    expect(db.query('SELECT * FROM nara_card_readings').all()).toEqual([])
+  }
+})
