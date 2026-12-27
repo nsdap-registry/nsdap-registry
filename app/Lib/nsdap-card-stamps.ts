@@ -332,6 +332,17 @@ export function buildStampReader(training: StampExample[]) {
     if (inner.score > full.score && inner.margin > full.margin + 0.01 && inner.digit !== full.digit)
       return inner.digit
 
+    // A zero still looks like a zero after a half turn. A faint side
+    // can mimic the opening of a six or nine. Require a better match
+    // than the upright reading and both rotated alternatives.
+    if (full.second === 0 && (full.digit === 6 || full.digit === 9)) {
+      const turned = full.vector.toReversed()
+      const zero = similarity(turned, examples[0]!)
+      if (zero > full.score + full.margin + 0.01
+        && zero > Math.max(similarity(turned, examples[6]!), similarity(turned, examples[9]!)) + 0.01)
+        return 0
+    }
+
     // Limit the stroke comparison to the two closest digits. Require a
     // clear advantage even on a tie, and more as the ink scores diverge.
     const edges = gradients(full.vector)
