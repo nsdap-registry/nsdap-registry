@@ -7,6 +7,7 @@ import { compareCardNames } from '../app/Lib/nsdap-card-names'
 import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
 import { cardReviewQueue, originalFrames } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
+import { stampPlan } from '../app/Lib/nsdap-card-stamp-plan'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
 import { hasSlipHeadings } from '../app/Lib/nsdap-reference-slips'
 import { sampleDirectory, samplePlan } from '../app/Lib/nsdap-sample-plan'
@@ -59,6 +60,29 @@ test('original frames follow PDF order even without OCR, strips or registered pa
   expect(db.query('SELECT total_changes()').get()).toEqual(before)
   db.run("UPDATE nara_assets SET sha256='invalid'")
   expect(() => originalFrames(db, 1, 73, 5)).toThrow()
+})
+
+test('stamp scans use only training labels and include unregistered target frames', () => {
+  db.run("INSERT INTO nara_rolls(id,na_id,collection,roll_label,pdf_url) VALUES(1,123,'MFOK','A1','https://example.org/roll.pdf'),(2,124,'MFOK','A2','https://example.org/next.pdf')")
+  db.run('UPDATE nara_assets SET nara_roll_id=1')
+  db.run("INSERT INTO nara_assets(id,storage_key,nara_roll_id,sha256,page_count) VALUES(2,'next.pdf',2,?,4)", ['b'.repeat(64)])
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,2,3)')
+  importCardReadings(db, [first, second])
+  const scan = { scan: '2', start: 2, limit: 5 }
+  const before = stampPlan(db, '1', scan)
+  expect(before.targets?.map(f => f.nara_page_id)).toEqual([null, 9, null])
+  expect(before.frames.map(f => f.id)).toEqual([8])
+  expect([...before.byPage.keys()]).toEqual([8])
+  expect(() => stampPlan(db, '1', { evaluate: '2' })).toThrow()
+  expect(() => stampPlan(db, '1', { ...scan, evaluate: '2' })).toThrow()
+  expect(() => stampPlan(db, '1', { ...scan, scan: '1' })).toThrow()
+  expect(() => stampPlan(db, '1', { ...scan, scan: '2,1' })).toThrow()
+  expect(() => stampPlan(db, '1', { ...scan, start: 0 })).toThrow()
+  importCardReadings(db, [{ ...first, replaces: undefined, nara_page_id: 9, page_number: 3, asset_sha256: 'b'.repeat(64), membership_number: 1111111 }])
+  expect(stampPlan(db, '1', { evaluate: '2' }).byPage.get(9)).toHaveLength(1)
+  db.run("UPDATE nara_card_readings SET fields='broken' WHERE nara_page_id=9")
+  expect(stampPlan(db, '1', scan)).toEqual(before)
+  expect(() => stampPlan(db, '1', { evaluate: '2' })).toThrow()
 })
 
 test('citations identify the matching card and never borrow confidence or a neighboring position', () => {

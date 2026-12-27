@@ -303,16 +303,18 @@ function storeReference(db: Database, row: Reference, source: Source | null) {
     throw new Error(`Conflicting reference slip on page ${row.nara_page_id}`)
 }
 
-export function loadCardReadings(db: Database, pageId?: number) {
+export function loadCardReadings(db: Database, scope?: number | { assets: number[] }) {
   const numbers = new Set<number>()
   const byPage = new Map<number, NormalizedNsdapMember[]>()
-  const rows = db.query<Omit<Reading, 'fields'> & Source & { fields: string }, number[]>(`
+  const filter = typeof scope === 'number' ? 'WHERE c.nara_page_id = ?'
+    : scope ? 'WHERE p.nara_asset_id IN (SELECT value FROM json_each(?))' : ''
+  const rows = db.query<Omit<Reading, 'fields'> & Source & { fields: string }, (number | string)[]>(`
     SELECT c.*, p.page_number, a.sha256 FROM nara_card_readings c
     LEFT JOIN nara_pages p ON p.id = c.nara_page_id
     LEFT JOIN nara_assets a ON a.id = p.nara_asset_id
-    ${pageId === undefined ? '' : 'WHERE c.nara_page_id = ?'}
+    ${filter}
     ORDER BY c.nara_page_id, c.position
-  `).all(...(pageId === undefined ? [] : [pageId]))
+  `).all(...(scope === undefined ? [] : [typeof scope === 'number' ? scope : JSON.stringify(scope.assets)]))
   for (const row of rows) {
     const evidence = JSON.parse(row.fields)
     const record = normalizeReading({ ...row, page_number: evidence.page_number, fields: evidence.fields }, row)

@@ -245,6 +245,19 @@ preceding cell. The totals track how many adjustments recovered an exact
 match and how many lost one. Inspect both kinds against the source.
 The command never writes readings or changes review status.
 
+To read stamps on an original roll without looking up its answers, replace
+`--evaluate` with `--scan`. For example, after a blind visual pass, run
+
+```sh
+./buddy nsdap:cards:stamps --pdf-dir /private/rolls --train 2 --scan 14 --start 1492 --limit 6
+```
+
+The command walks the PDF in order, including blanks and unregistered pages.
+Each private JSON line includes a page link and two possible stamp positions.
+A centered card uses position 1. A null prediction means no run was found.
+A prediction can come from a date or a form label, even on an empty half.
+Check the digits and the name on the same physical card before importing.
+
 [![npm version](https://img.shields.io/npm/v/stacks?style=flat-square)](https://npmjs.com/package/stacks)
 [![GitHub Actions](https://img.shields.io/github/actions/workflow/status/stacksjs/stacks/ci.yml?style=flat-square&branch=main)](https://github.com/stacksjs/stacks/actions?query=workflow%3Aci)
 [![Commitizen friendly](https://img.shields.io/badge/commitizen-friendly-brightgreen.svg)](http://commitizen.github.io/cz-cli/)
