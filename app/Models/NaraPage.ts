@@ -101,6 +101,14 @@ export default defineModel({
       hidden: true,
       validation: { rule: schema.string() },
     },
+
+    /** A whole-frame "Siehe unter" / "See under" slip with no membership number. */
+    cross_reference: {
+      order: 10,
+      fillable: false,
+      hidden: true,
+      validation: { rule: schema.string() },
+    },
   },
 
   dashboard: { highlight: false },

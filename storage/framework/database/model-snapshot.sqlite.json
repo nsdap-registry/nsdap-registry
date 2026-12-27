@@ -291,6 +291,14 @@
             "isUnique": false,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "cross_reference",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
           }
         ],
         "indexes": [
@@ -1497,7 +1505,7 @@
       }
     ]
   },
-  "hash": "51565969c6dd857f47e075ec879490f24fc3763b852cf2186b15f9a917e728c8",
+  "hash": "16a8106c996923733cffd3b984db6bc9e0d5ebc4dc7825ca875ee2daf66bbd64",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-27T05:07:56.778Z"
+  "updatedAt": "2026-12-27T05:43:23.205Z"
 }
