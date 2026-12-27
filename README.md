@@ -268,6 +268,15 @@ preceding cell. The totals track how many adjustments recovered an exact
 match and how many lost one. Inspect both kinds against the source.
 The command never writes readings or changes review status.
 
+Add `--ocr` to evaluate each page with both readers. The top-level totals
+still measure stamps alone. In `combined`, each position counts once as
+`exact`, `different`, `missing`, `conflict` or `reference`. The last two
+withhold a number when the readings disagree or the page looks like a
+reference slip. `fieldOnly` counts number fields located without a stamp.
+`agreed` counts matching reader outputs and `agreedWrong` counts those
+that differ from the stored transcription. Inspect the original to
+resolve these cases. The two readers use the same source image.
+
 To read stamps on an original roll without looking up its answers, replace
 `--evaluate` with `--scan`. For example, after a blind visual pass, run
 
@@ -288,7 +297,10 @@ on the original PDF. Match `ocr.names` and `ocr.numbers` to `stamps` by
 list. Stamp coordinates use `stampSize`. Whole-page OCR coordinates use
 `ocr.size` at 200 dpi.
 
-With `--ocr`, each stamp also has a `comparison`. It checks for one intact
+With `--ocr`, scan results and detailed evaluations include `evidence` for
+each position. Its `source` identifies a stamp, a field, both, a conflict,
+a possible reference slip or a missing reading. The `comparison` is also
+available directly on each scanned stamp. It checks for one intact
 number in the whole-page OCR at the adjusted stamp coordinates, even when
 the printed labels have faded. A null comparison means there was no clear
 second reading there. Inspect `comparison.digits` and its `bounds` on the

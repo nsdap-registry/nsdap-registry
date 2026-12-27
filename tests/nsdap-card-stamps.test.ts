@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { buildStampReader, compareStampOcr, splitStampRuns, stampGroups } from '../app/Lib/nsdap-card-stamps'
+import { buildStampReader, compareStampOcr, splitStampRuns, stampEvidence, stampEvidenceReport, stampGroups } from '../app/Lib/nsdap-card-stamps'
 
 function cell(digit?: number) {
   const pixels = Array(140).fill(0)
@@ -413,4 +413,32 @@ test('only ambiguous stamp positions need full-frame line segmentation', () => {
   }
   expect(splitStampRuns([upper, lower], 1000, unexpected)).toEqual([[upper], [lower]])
   expect(splitStampRuns([run('1234567', 440)], 1000, unexpected)[1]).toEqual([])
+})
+
+test('whole-page evaluation keeps the typed field tied to its physical position', () => {
+  const lower = { position: 2 as const, digits: '1234567', confidence: 98, bounds: { x: 220, y: 570, w: 95, h: 24 } }
+  const page = { numbers: [lower], words: [], size: { width: 800, height: 1000 }, possible_reference: false }
+  expect(stampEvidence(1, null, page.size, page)).toEqual({ field: null, comparison: null, source: 'missing', digits: null })
+  expect(stampEvidence(2, null, page.size, page)).toEqual({ field: lower, comparison: null, source: 'field', digits: '1234567' })
+  expect(stampEvidence(2, null, page.size, { ...page, possible_reference: true }).digits).toBeNull()
+  expect(stampEvidence(2, null, page.size, { ...page, numbers: [lower, lower] }).digits).toBeNull()
+})
+
+test('keep disagreements visible without choosing whichever reader matches a label', () => {
+  const stamp = { x: 220, y: 580, pitch: 14, start: 0, end: 7, digits: '1234567' }
+  const size = { width: 800, height: 1000 }
+  const field = { position: 2 as const, digits: stamp.digits, confidence: 98, bounds: { x: 220, y: 570, w: 98, h: 24 } }
+  const page = { numbers: [field], words: [], size, possible_reference: false }
+  expect(stampEvidence(2, stamp, size, page)).toMatchObject({ source: 'both', digits: stamp.digits })
+  expect(stampEvidence(2, stamp, size, { ...page, numbers: [] })).toMatchObject({ source: 'stamp', digits: stamp.digits })
+  const other = { ...field, digits: '1234561' }
+  expect(stampEvidence(2, stamp, size, { ...page, numbers: [other] })).toMatchObject({ source: 'conflict', field: other, digits: null })
+  const report = stampEvidenceReport()
+  report.count(stampEvidence(2, stamp, size, page), 1234561)
+  report.count(stampEvidence(2, stamp, size, { ...page, numbers: [other] }), 1234567)
+  report.count(stampEvidence(2, null, size, page), 1234567)
+  report.count(stampEvidence(1, null, size, page), 1234567)
+  expect(report.totals).toEqual({ agreed: 1, agreedWrong: 1, conflict: 1, exact: 1, fieldOnly: 1, different: 1, missing: 1, reference: 0 })
+  const word = { text: '1234561', conf: 93, left: 220, top: 570, width: 98, height: 24 }
+  expect(stampEvidence(2, stamp, size, { ...page, words: [word] })).toMatchObject({ source: 'conflict', digits: null, comparison: { result: 'different' } })
 })

@@ -6,7 +6,7 @@ import { printAsync } from '@stacksjs/cli/output'
 import { segmentBytes, segmentStampBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { stampPlan } from '../Lib/nsdap-card-stamp-plan'
-import { buildStampReader, compareStampOcr, splitStampRuns } from '../Lib/nsdap-card-stamps'
+import { buildStampReader, splitStampRuns, stampEvidence, stampEvidenceReport } from '../Lib/nsdap-card-stamps'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { availableLanguages, checkRollChecksum, ocrLanguages, renderPageBytes } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
@@ -32,7 +32,7 @@ export default defineCommand({
     '--train <ids>': { description: 'Comma-separated training asset IDs' },
     '--evaluate <ids>': { description: 'Comma-separated evaluation asset IDs' },
     '--scan <id>': { description: 'Read original frames from a separate asset without consulting its labels' },
-    '--ocr': { description: 'Include whole-page OCR and stamp comparisons with each --scan result', default: false },
+    '--ocr': { description: 'Compare whole-page OCR with stamps during scanning or evaluation', default: false },
     '--start <page>': { description: 'First PDF page for --scan (default 1)', type: [Number] },
     '--limit <n>': { description: 'Maximum frames for --scan (default 10)', type: [Number] },
     '--details': { description: 'Rank digits for review and emit individual cards during evaluation', default: false },
@@ -49,15 +49,17 @@ export default defineCommand({
       limit: options.limit === undefined ? undefined : Number(options.limit),
     })
 
-    async function* examples(assets: number[]) {
+    const languages = options.ocr ? ocrLanguages(await availableLanguages()) : null
+    async function* examples(assets: number[], readText = false) {
       for (const asset of assets) {
         const file = join(directory, String(asset) + '.pdf')
         await checkRollChecksum(file, sources.get(asset)!.sha256)
         for (const { id, page } of frames.filter(f => f.asset === asset)) {
-          const { slots } = await readSlots(file, asset, page)
+          const { slots, size } = await readSlots(file, asset, page)
+          const ocr = readText && languages ? (await readOriginalFrame(file, page, languages)).ocr : undefined
           for (const card of byPage.get(id)!) {
             const position = Number(JSON.parse(card.source_raw).position)
-            yield { asset, page, position, number: card.membership_number, runs: slots[position - 1] ?? [] }
+            yield { asset, page, position, size, ocr, number: card.membership_number, runs: slots[position - 1] ?? [] }
           }
         }
       }
@@ -65,13 +67,12 @@ export default defineCommand({
 
     const training: StampExample[] = []
     for await (const card of examples(train))
-      training.push(card)
+      training.push({ runs: card.runs, number: card.number })
     const reader = buildStampReader(training)
     if (targets) {
       const asset = evaluate[0]!
       const file = join(directory, String(asset) + '.pdf')
       await checkRollChecksum(file, sources.get(asset)!.sha256)
-      const languages = options.ocr ? ocrLanguages(await availableLanguages()) : null
       for (const frame of targets) {
         const source = pathToFileURL(file)
         source.hash = 'page=' + frame.page_number
@@ -79,20 +80,25 @@ export default defineCommand({
         const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages)).ocr : undefined
         const stamps = slots.map((runs, index) => {
           const prediction = reader.read(runs, options.details)
-          const comparison = ocr ? compareStampOcr(prediction, size, ocr) : undefined
-          return { position: index + 1, prediction, comparison }
+          const evidence = ocr ? stampEvidence(index + 1, prediction, size, ocr) : undefined
+          return { position: index + 1, prediction, comparison: evidence?.comparison, evidence }
         })
         await printAsync(JSON.stringify({ ...frame, source: source.href, asset, train, stamps, stampSize: ocr ? size : undefined, ocr }))
       }
       return
     }
+    const combined = languages ? stampEvidenceReport() : undefined
     const report = {
+      combined: combined?.totals,
       train, evaluate, training: training.length, used: reader.used,
       cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0, adjusted: 0, recovered: 0, lost: 0,
     }
-    for await (const { runs, ...card } of examples(evaluate)) {
+    for await (const { runs, size, ocr, ...card } of examples(evaluate, true)) {
       const prediction = reader.read(runs, options.details)
       const result = !prediction ? 'missing' : prediction.digits === String(card.number) ? 'exact' : 'different'
+      const evidence = ocr ? stampEvidence(card.position, prediction, size, ocr) : undefined
+      if (evidence)
+        combined?.count(evidence, card.number)
       report.cards++
       report[result]++
       if (prediction?.adjacent)
@@ -105,7 +111,7 @@ export default defineCommand({
           report.lost++
       }
       if (options.details)
-        await printAsync(JSON.stringify({ ...card, prediction, result }))
+        await printAsync(JSON.stringify({ ...card, prediction, result, evidence, stampSize: ocr ? size : undefined, ocrSize: ocr?.size }))
     }
     await printAsync(JSON.stringify(report))
   },

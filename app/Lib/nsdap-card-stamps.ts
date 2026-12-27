@@ -1,4 +1,5 @@
 import type { SegmentationResult, StampRun } from 'zig-ocr'
+import type { frameOcrEvidence } from './nsdap-card-layout'
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
@@ -49,6 +50,42 @@ export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, oc
       ? Array.from(digits).flatMap((digit, i) => digit === stamp.digits[i] ? [] : [i + 1])
       : null,
   }
+}
+
+// Compare readers before consulting any transcription. Page OCR may
+// locate a typed number even when there is no fixed-pitch stamp.
+export function stampEvidence(position: number, stamp: StampSpan | null, size: PngDimensions,
+  page: Pick<ReturnType<typeof frameOcrEvidence>, 'numbers' | 'words' | 'size' | 'possible_reference'>) {
+  const comparison = compareStampOcr(stamp, size, page)
+  const fields = page.numbers.filter(n => n.position === position)
+  const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
+  if (page.possible_reference)
+    return { field, comparison, source: 'reference', digits: null } as const
+  if (fields.length > 1 || comparison?.result === 'different' || (stamp && field && stamp.digits !== field.digits))
+    return { field, comparison, source: 'conflict', digits: null } as const
+  if (stamp)
+    return { field, comparison, source: field || comparison ? 'both' : 'stamp', digits: stamp.digits } as const
+  return { field, comparison, source: field ? 'field' : 'missing', digits: field?.digits ?? null } as const
+}
+
+export function stampEvidenceReport() {
+  const totals = { exact: 0, different: 0, missing: 0, conflict: 0, reference: 0, fieldOnly: 0, agreed: 0, agreedWrong: 0 }
+  function count({ source, digits }: ReturnType<typeof stampEvidence>, expected: number) {
+    if (source === 'reference' || source === 'conflict' || source === 'missing') {
+      totals[source]++
+      return
+    }
+    const exact = digits === String(expected)
+    totals[exact ? 'exact' : 'different']++
+    if (source === 'field')
+      totals.fieldOnly++
+    if (source === 'both') {
+      totals.agreed++
+      if (!exact)
+        totals.agreedWrong++
+    }
+  }
+  return { count, totals }
 }
 
 // A single form may sit low on an otherwise empty frame. Look for

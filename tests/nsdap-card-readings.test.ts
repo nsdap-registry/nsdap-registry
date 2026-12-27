@@ -71,7 +71,6 @@ test('stamp scans use only training labels and include unregistered target frame
   const scan = { scan: '2', start: 2, limit: 5 }
   const before = stampPlan(db, '1', scan)
   expect(stampPlan(db, '1', { ...scan, ocr: true })).toEqual(before)
-  expect(() => stampPlan(db, '1', { evaluate: '2', ocr: true })).toThrow(/--scan/)
   expect(before.targets?.map(f => f.nara_page_id)).toEqual([null, 9, null])
   expect(before.frames.map(f => f.id)).toEqual([8])
   expect([...before.byPage.keys()]).toEqual([8])
@@ -81,7 +80,9 @@ test('stamp scans use only training labels and include unregistered target frame
   expect(() => stampPlan(db, '1', { ...scan, scan: '2,1' })).toThrow()
   expect(() => stampPlan(db, '1', { ...scan, start: 0 })).toThrow()
   importCardReadings(db, [{ ...first, replaces: undefined, nara_page_id: 9, page_number: 3, asset_sha256: 'b'.repeat(64), membership_number: 1111111 }])
-  expect(stampPlan(db, '1', { evaluate: '2' }).byPage.get(9)).toHaveLength(1)
+  const evaluation = stampPlan(db, '1', { evaluate: '2' })
+  expect(evaluation.byPage.get(9)).toHaveLength(1)
+  expect(stampPlan(db, '1', { evaluate: '2', ocr: true })).toEqual(evaluation)
   db.run("UPDATE nara_card_readings SET fields='broken' WHERE nara_page_id=9")
   expect(stampPlan(db, '1', scan)).toEqual(before)
   expect(stampPlan(db, '1', { ...scan, ocr: true })).toEqual(before)
