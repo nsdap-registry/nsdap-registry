@@ -10,6 +10,42 @@ export interface FieldRegion {
 
 type Band = 'upper' | 'center' | 'lower'
 
+/** On typed cards the two small surname labels are a single row apart.
+ * Split their overlapping OCR line boxes instead of applying the generous
+ * padding used for free-standing handwriting. */
+export function pairedSurnameBounds(field: string, label: OcrWord, words: OcrWord[], widthFactor: number): FieldRegion['bounds'] {
+  if (field !== 'geborene' && field !== 'verehelichte')
+    return
+  const first = field === 'geborene'
+  const neighbor = first ? /^[vy]erehlichte\P{L}*$/iu : /^geborene?\P{L}*$/iu
+  const adjacent = words.filter((word) => {
+    if (!neighbor.test(word.text))
+      return false
+    const unit = Math.min(label.width, word.width)
+    const step = (word.top - label.top) * (first ? 1 : -1)
+    return unit > 0 && Math.abs(word.left - label.left) < unit / 4
+      && Math.max(label.width, word.width) < unit * 1.5
+      && step >= unit * 0.18 && step <= unit * 0.55
+      && Math.min(word.height, label.height) >= unit * 0.12
+      && Math.max(word.height, label.height) <= unit * 0.6
+  })
+  const other = adjacent[0]
+  if (!other || adjacent.length !== 1)
+    return
+  const [upper, lower] = first ? [label, other] : [other, label]
+  const boundary = Math.round((upper.top + upper.height + lower.top) / 2)
+  if (boundary >= lower.top + lower.height / 2 || boundary <= upper.top + upper.height / 2)
+    return
+  const y = first ? upper.top : boundary
+  const x = Math.round(label.left + label.width * 0.93)
+  return {
+    x,
+    y,
+    w: Math.round(label.left + label.width * (1 + widthFactor)) - x,
+    h: (first ? boundary : lower.top + lower.height) - y,
+  }
+}
+
 // Positions of printed headings relative to the name line, expressed
 // in frame widths and heights. The earlier form has names on the right.
 const headings = [

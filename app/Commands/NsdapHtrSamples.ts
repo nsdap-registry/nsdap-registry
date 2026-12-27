@@ -8,7 +8,7 @@ import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { Database } from 'bun:sqlite'
 import { downloadRoll } from '../Lib/nara-storage'
-import { locateNameRegions } from '../Lib/nsdap-card-layout'
+import { locateNameRegions, pairedSurnameBounds } from '../Lib/nsdap-card-layout'
 import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
 import { samplePlan } from '../Lib/nsdap-sample-plan'
@@ -358,7 +358,7 @@ export default function (cli: CLI) {
             else {
               const label = result.words.find(word => labelPattern.test(word.text))
               if (label)
-                regions.push({ label })
+                regions.push({ label, bounds: pairedSurnameBounds(options.field, label, result.words, widthFactor) })
             }
 
             if (regions.length === 0) {

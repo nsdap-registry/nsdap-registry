@@ -1,11 +1,39 @@
 import { expect, test } from 'bun:test'
-import { locateNameRegions } from '../app/Lib/nsdap-card-layout'
+import { locateNameRegions, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
 function box(text: string, left: number, top: number) {
   return { text, left, top, width: 45, height: 25, conf: 84 }
 }
+
+test('paired surname crops split overlapping OCR boxes without expanding into other rows', () => {
+  const birth = { ...box('Geborene:', 649, 1726), width: 92, height: 43 }
+  const married = { ...box('Verehlichte:', 646, 1759), width: 108, height: 24 }
+  const words = [box('Otto', 800, 1668), married, birth, box('Zahorzan', 908, 1775)]
+  const upper = pairedSurnameBounds('geborene', birth, words, 3)!
+  const lower = pairedSurnameBounds('verehelichte', married, words, 3)!
+  expect(upper.y).toBe(1726)
+  expect(upper.y + upper.h).toBe(lower.y)
+  expect(lower.y).toBeGreaterThan(1759)
+  expect(lower.y + lower.h).toBe(1783)
+  expect(upper.x).toBeLessThanOrEqual(741)
+  expect(upper.x + upper.w).toBe(741 + 3 * birth.width)
+})
+
+test('only a neighboring printed label on the same card can set the boundary', () => {
+  const upper = { ...box('Geborene:', 723, 1634), width: 93, height: 37 }
+  const lower = { ...box('Yerehlichte:', 722, 1670), width: 96, height: 23 }
+  const otherCard = { ...lower, text: 'Verehlichte:', top: 490 }
+  const find = (words: typeof lower[]) => pairedSurnameBounds('geborene', upper, words, 3)
+  expect(find([otherCard, lower])?.h).toBe(37)
+  expect(find([otherCard])).toBeUndefined()
+  expect(find([{ ...lower, left: 1120 }])).toBeUndefined()
+  expect(find([{ ...lower, top: 1632 }])).toBeUndefined()
+  expect(find([{ ...lower, height: 300 }])).toBeUndefined()
+  expect(pairedSurnameBounds('profession', lower, [upper], 3)).toBeUndefined()
+  expect(pairedSurnameBounds('verehelichte', lower, [{ ...upper, text: 'Geboren:' }], 3)?.h).toBe(22)
+})
 
 test('two cards keep their own name evidence despite reversed OCR order', () => {
   const bottom = [box('Name', 220, 850), box('Two', 410, 850)]
