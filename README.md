@@ -122,6 +122,13 @@ or name is ambiguous, keep the card open.
    Only birth date and place belong in `fields` for a slip. Inspect these
    separately with `./buddy nsdap:cards:queue --references`.
 
+   For two slips on the same frame, use one `"kind": "reference_pair"`
+   object with the frame identifiers and `transcribed_by`. In its `slips`
+   array, put the upper slip first (`position` 1) and the lower slip second
+   (`position` 2). Give each its own `surname`, `given_name`, `see_under`
+   and optional birth fields in `fields`. Leave the frame open if either
+   name or destination is unclear.
+
    When the name and number of digit positions are clear but ink is
    missing, use `"kind": "partial"` and `"number_pattern": "123?567"`.
    Use one question mark per unreadable digit. Include the position,

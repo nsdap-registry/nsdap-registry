@@ -260,6 +260,47 @@ const slip = {
   fields: { birth_date: '3.2.09', birth_place: 'Berlin' },
 }
 
+const slipPair = {
+  kind: 'reference_pair', nara_page_id: 8, page_number: 73, asset_sha256: first.asset_sha256,
+  transcribed_by: first.transcribed_by,
+  slips: [
+    { position: 1, surname: 'Beispiel', given_name: 'Anna', see_under: 'A', fields: { birth_date: '3.2.09' } },
+    { position: 2, surname: 'Beispiel', given_name: 'Anne', see_under: 'K', fields: { birth_place: 'Berlin' } },
+  ],
+}
+
+test('two reference slips preserve separate names and destinations on one frame', () => {
+  db.run('DELETE FROM nsdap_members')
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position) VALUES('name','crop.png',8,'bad_crop',2)")
+  expect(importCardReadings(db, [slipPair], true)).toBe(1)
+  expect(cardReviewQueue(db, 0, 1, 'references')).toEqual([])
+  expect(importCardReadings(db, [slipPair])).toBe(1)
+  expect(cardReviewQueue(db, 0, 1, 'references')[0]?.reference).toEqual(slipPair)
+  expect(samplePlan(db, 1, 'name', false).accepts(73)).toBe(false)
+  expect(loadCardReadings(db).numbers.size).toBe(0)
+  expect(db.query('SELECT * FROM nsdap_members').all()).toEqual([])
+  expect(() => importCardReadings(db, [slip])).toThrow()
+  db.run("UPDATE nara_pages SET cross_reference=json_remove(cross_reference, '$.slips[1]')")
+  expect(() => cardReviewQueue(db, 0, 1, 'references')).toThrow()
+})
+
+test('both reference positions must validate together against one source without a claim or member', () => {
+  expect(() => importCardReadings(db, [slipPair])).toThrow()
+  db.run('DELETE FROM nsdap_members')
+  const [upper, lower] = slipPair.slips
+  for (const edit of [
+    { slips: [upper] }, { slips: [lower, upper] }, { slips: [upper, lower, lower] },
+    { page_number: 72 }, { position: 1 }, { asset_sha256: '0'.repeat(64) }, { membership_number: 34567 },
+    ...[{ position: 1 }, { surname: '' }, { see_under: '' }, { given_name: '' }, { membership_number: 789 },
+      { page_number: 76 }, { fields: { birth_date: '31.2.01' } }, { fields: { profession: 'wrong' } }]
+      .map(row => ({ slips: [upper, { ...lower, ...row }] })),
+  ])
+    expect(() => importCardReadings(db, [{ ...slipPair, ...edit }])).toThrow()
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,claimed_by) VALUES('name','crop.png',8,'pending','reader')")
+  expect(() => importCardReadings(db, [slipPair])).toThrow()
+  expect(db.query('SELECT cross_reference FROM nara_pages').get()).toEqual({ cross_reference: null })
+})
+
 test('paired English headings surface unconfirmed slips for whole-frame review', () => {
   db.run('DELETE FROM nsdap_members')
   db.exec(`

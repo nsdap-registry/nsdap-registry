@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite'
-import { partialEvidence, repeatMatches } from './nsdap-card-readings'
+import { partialEvidence, repeatMatches, validateReference } from './nsdap-card-readings'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 interface ReviewPage {
@@ -81,6 +81,8 @@ export function cardReviewQueue(db: Database, after: number, limit: number, mode
       if ((cross_reference !== null || repeat_of !== null || crossed_out_card !== null) && (evidence?.nara_page_id !== frame.nara_page_id
         || evidence.page_number !== frame.page_number || evidence.asset_sha256 !== frame.asset_sha256))
         throw new Error(`Source mismatch on page ${frame.nara_page_id}`)
+      if (reference)
+        validateReference(reference, { page_number: frame.page_number, sha256: frame.asset_sha256 })
       return {
         ...frame,
         ...(partials.length ? { partials } : {}),

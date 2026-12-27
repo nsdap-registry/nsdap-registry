@@ -34,9 +34,15 @@ interface PartialEvidence {
   previous: unknown
 }
 
-interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' | 'replaces'> {
+interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' | 'replaces' | 'resolves'> {
   kind: 'cross_reference'
   see_under: string
+}
+
+type ReferenceSource = Pick<Reading, 'nara_page_id' | 'page_number' | 'asset_sha256' | 'transcribed_by'>
+interface ReferencePair extends ReferenceSource {
+  kind: 'reference_pair'
+  slips: (Pick<ReferenceSlip, 'surname' | 'given_name' | 'fields' | 'see_under'> & { position: number })[]
 }
 
 interface CrossedCard extends Omit<Reading, 'membership_number' | 'position'> {
@@ -233,21 +239,43 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
 
 // Some whole frames are finding aids. Their "See under" target and film
 // counters are never membership numbers, even when OCR finds digits.
-function storeReference(db: Database, row: ReferenceSlip, source: Source | null) {
+export function validateReference(row: ReferenceSlip | ReferencePair, source: Source | null) {
+  const error = new Error(`Invalid reference slip on page ${row.nara_page_id}`)
+  const frameKeys = ['kind', 'nara_page_id', 'page_number', 'asset_sha256', 'transcribed_by']
+  const slipKeys = ['surname', 'given_name', 'fields', 'see_under']
+  if (row.kind === 'reference_pair') {
+    if (!Array.isArray(row.slips) || row.slips.length !== 2
+      || Object.keys(row).some(key => key !== 'slips' && !frameKeys.includes(key)))
+      throw error
+    const { nara_page_id, page_number, asset_sha256, transcribed_by } = row
+    for (const [index, slip] of row.slips.entries()) {
+      if (slip?.position !== index + 1 || Object.keys(slip).some(key => key !== 'position' && !slipKeys.includes(key)))
+        throw error
+      const { surname, given_name, fields, see_under } = slip
+      validateReference({
+        kind: 'cross_reference', nara_page_id, page_number, asset_sha256, transcribed_by,
+        surname, given_name, fields, see_under,
+      }, source)
+    }
+    return
+  }
   validateSource(row, source)
   if (row.kind !== 'cross_reference' || !validLine(row.see_under, 500)
-    || 'membership_number' in row || 'position' in row || 'replaces' in row
+    || Object.keys(row).some(key => !frameKeys.includes(key) && !slipKeys.includes(key))
     || Object.keys(row.fields ?? {}).some(key => key !== 'birth_date' && key !== 'birth_place'))
-    throw new Error(`Invalid reference slip on page ${row.nara_page_id}`)
+    throw error
+}
 
+function storeReference(db: Database, row: ReferenceSlip | ReferencePair, source: Source | null) {
+  validateReference(row, source)
   const result = db.query(`
     UPDATE nara_pages SET cross_reference = ?, card_candidates = NULL, card_count = 0, updated_at = CURRENT_TIMESTAMP
     WHERE id = ? AND partial_cards IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
-        AND (card_position > 1 OR claimed_by IS NOT NULL))
-  `).run(JSON.stringify(row), row.nara_page_id)
+        AND (card_position > ? OR claimed_by IS NOT NULL))
+  `).run(JSON.stringify(row), row.nara_page_id, row.kind === 'reference_pair' ? 2 : 1)
   if (result.changes !== 1)
     throw new Error(`Conflicting reference slip on page ${row.nara_page_id}`)
 }
@@ -377,7 +405,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
 
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
-    const readings: (Reading | ReferenceSlip | RepeatFrame | CrossedCard | PartialCard)[] = [...input]
+    const readings: (Reading | ReferenceSlip | ReferencePair | RepeatFrame | CrossedCard | PartialCard)[] = [...input]
     // Apply explicit replacements before adding a second person whose real
     // number may have been assigned to the first person by the page parser.
     const priority = (row: typeof readings[number]) =>
