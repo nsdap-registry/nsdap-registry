@@ -103,7 +103,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     admission: initialEntry(/(?:eingetr(?:eten)?|aufgen(?:ommen)?)\b(?:\s+am\b)?/),
     application: initialEntry(/(?:antrag|gesuch)\b/),
     localGroup: /(?:ortsgruppe|o[.\s-]*gr)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
-    residence: /(?:wohnort|wohnhaft|anschrift|wohnung)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    residence: /(?:wohnort|wohnhaft|anschrift|wohnung)\s*[.:]{0,2}\s*([^\n;]{2,60})/i,
   },
 }
 
@@ -325,7 +325,9 @@ export function recoverProfessionFromResidence(rawResidence: string | undefined)
   return cleanProfession(hit)
 }
 
-const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,}){0,2}\s*(?:Str\.?|str\.?|straße|strasse|st\.|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof|Park|park))\s*\.?\s*(\d{1,4}(?:\s*[a-d](?=\b))?|la\b)?/
+// A street suffix must end the word. Otherwise Hauptstraße and Buchbergsthal
+// are truncated to Hauptstr. and Buchberg. Require a number for the ambiguous st.
+const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,}){0,2}\s*(?:[Ss]tra(?:ß|ss)e|[Ss]tr\.?|st\.(?=\s*\d)|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof|Park|park))(?![a-zäöüß])\s*\.?\s*(\d{1,4}(?:\s*[a-d](?=\b))?|la\b)?/
 
 /**
  * Clean a `Wohnung:` (residence) OCR field:
@@ -370,6 +372,10 @@ export function cleanResidence(value: string | undefined): string | undefined {
     .replace(/\b([A-ZÄÖÜ][a-zäöüß]{2,}),\s*borfstr\.?/g, '$1, Dorfstr.')
   // Truncate right-column profession bleed and `SS.Kaserne` / `_ ` noise tails.
   text = text.replace(/\s+_\s+.*$/, '')
+  // Abbreviations in the adjacent profession column can follow a house number.
+  const afterHouse = text.match(/\d[a-d]?\s+([A-Za-z]+\.)\s*$/)
+  if (afterHouse?.[1] && VALID_PROFESSION_ABBR_RE.test(afterHouse[1]))
+    text = text.slice(0, text.lastIndexOf(afterHouse[1])).trimEnd()
   const profMatch = text.match(RESIDENCE_PROFESSION_RE)
   if (profMatch?.index != null && profMatch.index > 4)
     text = text.slice(0, profMatch.index)
@@ -405,8 +411,12 @@ export function cleanResidence(value: string | undefined): string | undefined {
     if (/[a-zäöüß][A-ZÄÖÜ]/.test(street))
       return undefined
     const full = house ? `${street} ${house}` : street
-    if (full.length >= 6 && !/[£€&<>[\]{}|!?*+=]/.test(full))
-      return full
+    if (full.length >= 6 && !/[£€&<>[\]{}|!?*+=]/.test(full)) {
+      // Keep a validated town separated from the street by an explicit comma.
+      const prefix = text.slice(0, streetMatch.index).match(/^[„"“]?([^,]+),\s*$/)
+      const town = prefix && cleanPlace(prefix[1])
+      return town ? `${town}, ${full}` : full
+    }
     return undefined
   }
 

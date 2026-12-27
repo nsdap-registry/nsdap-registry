@@ -349,6 +349,24 @@ describe('parseCard', () => {
     expect(struck?.birth_place).toBe('Salzgitter')
   })
 
+  it('keeps complete streets, towns and house numbers in the residence field', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 6310369\nWohnung: '
+    for (const [address, expected] of [
+      ['Buchbergsthal 8 Kaufm. Geborene:', 'Buchbergsthal 8'],
+      ['Buchbergsthal 8 Kaufmann', 'Buchbergsthal 8'],
+      ['Hauptstraße 12 a', 'Hauptstraße 12 a'],
+      ['Hauptstrasse 14', 'Hauptstrasse 14'],
+      ['„Hagen, Buscheystr.. 67. =', 'Hagen, Buscheystr. 67'],
+      ['Hagen, Buscheystr. 67 Ortsgr. Hagen', 'Hagen, Buscheystr. 67'],
+      ['Hauptst. 5', 'Hauptst. 5'],
+      ['ZZG, Buscheystr. 67', 'Buscheystr. 67'],
+    ] as const) {
+      expect(parseCard(header + address, 92)?.residence).toBe(expected)
+      expect(parseCardWithHtr(header + address, 92, { name: 'Kalander Rudolf' }, 'MFOK')?.residence).toBe(expected)
+    }
+    expect(parseCard(header + '14/895 Linzerstrel4 Bedienst.“', 92)?.residence).toBeUndefined()
+  })
+
   it('cleans live-production residence bleed, recovers professions, repairs Fraktur cities, and rejects impossible dates & shifted names', () => {
     // Fraktur OCR admission months + residence cleaning + adjacent-column profession recovery.
     const alschweig = parseCard([
@@ -477,7 +495,7 @@ describe('parseCard', () => {
     expect(parsed?.surname).toBe('Albrecht')
     expect(parsed?.given_name).toBe('August')
     expect(parsed?.birth_place).toBe('Weissenborn')
-    expect(parsed?.residence).toBe('Bahnhofstr. 135')
+    expect(parsed?.residence).toBe('Kundl, Bahnhofstr. 135')
     expect(parsed?.profession).toBe('Tischler')
 
     // Spaced 7-digit number (`4 2 7 6 21 1`) and pre-label MFOK number (`3646526 ... Mitglieds Nr.`).
