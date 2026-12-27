@@ -113,6 +113,15 @@ also requires both names. Missing and ambiguous predictions count against
 coverage. An unmatched proposal may refer to an unread second card.
 Agreement with a machine reading still needs independent verification.
 
+Run `./buddy nsdap:cards:names` to compare all completed name labels with
+located readings. A crop with a known position can only match that card.
+The separate `unpositioned` totals describe agreement anywhere on a frame.
+`exact` requires the full surname-first line. `formatted` allows changes in
+case, spacing, commas, Unicode composition and name order. Surnames alone,
+multiple matching positions and missing readings have their own counts.
+Use `--details` for private JSON lines with the crop ID and matching
+positions. The comparison leaves labels and review status unchanged.
+
 To compare number stamps on separate rolls, put the source PDFs in a
 private directory as `<asset ID>.pdf`. Choose assets with located cards.
 For example, to train on assets 1 and 2 and evaluate on 3 and 4, run

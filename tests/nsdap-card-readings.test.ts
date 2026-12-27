@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { compareCardNames } from '../app/Lib/nsdap-card-names'
 import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
 import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
@@ -70,6 +71,30 @@ test('same-name cards keep separate numbers, dates and provenance without inheri
   expect(db.query('SELECT card_count FROM nara_pages').get()).toEqual({ card_count: 2 })
   db.run("UPDATE nara_assets SET sha256 = 'changed'")
   expect(() => loadCardReadings(db)).toThrow()
+})
+
+test('completed crop comparisons distinguish position, surname, ambiguity and formatting', () => {
+  importCardReadings(db, [first, { ...second, given_name: 'Bärbel' }])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','a','done',1,'Beispiel Anna'),
+      (8,'name','b','done',1,'Beispiel Bärbel'),
+      (8,'name','c','done',2,'Bärbel, Beispiel'),
+      (8,'name','d','done',2,'Beispiel'),
+      (8,'name','e','done',NULL,'Beispiel'),
+      (8,'name','f','done',NULL,'Beispiel Anna'),
+      (8,'name','g','pending',1,NULL),
+      (8,'profession','h','done',1,'Other');
+  `)
+  const report = compareCardNames(db)
+  expect(report.total).toBe(6)
+  expect(report.positioned).toMatchObject({ exact: 1, formatted: 1, different: 1, surname: 1 })
+  expect(report.unpositioned).toMatchObject({ ambiguous: 1, exact: 1 })
+  expect(report.details).toBeUndefined()
+  db.run("UPDATE nara_card_readings SET given_name='Anna' WHERE position=2")
+  expect(compareCardNames(db).unpositioned.ambiguous).toBe(2)
+  db.run('DELETE FROM nara_card_readings WHERE position=1')
+  expect(compareCardNames(db, true).details?.[0]).toMatchObject({ card_position: 1, result: 'missing', positions: [] })
 })
 
 test('dry runs validate the complete batch and leave the database unchanged', () => {
@@ -322,6 +347,7 @@ test('a second exposure preserves both frames without duplicating people or reop
   expect(loadCardReadings(db).byPage.size).toBe(1)
   expect(cardReviewQueue(db, 0, 10)).toHaveLength(0)
   expect(cardReviewQueue(db, 0, 10, 'repeats')).toMatchObject([{ repeat, matches: true }])
+  expect(compareCardNames(db).unpositioned.repeat).toBe(1)
   expect(samplePlan(db, 1, 'name', false).accepts(75)).toBe(false)
   const page = { id: 9, card_count: 2, raw_text: null, card_candidates: null }
   stageCandidates(db, page, [normalizeNsdapRecord(first)], { prune: true, dryRun: false })
