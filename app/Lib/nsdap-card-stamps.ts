@@ -1,4 +1,5 @@
 import type { StampRun } from 'zig-ocr'
+import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
 
 /** Assign each run to at most one physical position before looking at labels. */
 export function splitStampRuns(runs: StampRun[], height: number): [StampRun[], StampRun[]] {
@@ -257,14 +258,17 @@ export function buildStampReader(training: StampExample[]) {
         digits.pop()
       }
     }
-    else if (cells.length + Number(strong(before)) + Number(strong(after)) <= 8) {
-      if (strong(before)) {
-        start--
-        digits.unshift(readDigit(before))
-      }
-      if (strong(after)) {
-        end++
-        digits.push(readDigit(after))
+    else {
+      // Check both neighbors together. If their combined span is
+      // impossible, keep the original grid and flag the adjacent ink.
+      const prefix = strong(before) ? [readDigit(before)] : []
+      const suffix = strong(after) ? [readDigit(after)] : []
+      const extended = [...prefix, ...digits, ...suffix]
+      if (extended[0] !== 0 && Number(extended.join('')) <= MAX_MEMBERSHIP_NUMBER) {
+        start -= prefix.length
+        end += suffix.length
+        digits.unshift(...prefix)
+        digits.push(...suffix)
       }
     }
     const result = { fitted, start, end, digits: digits.join(''), adjacent: before.score >= 0.75 || after.score >= 0.75 || start < 0 || end > cells.length }

@@ -1,7 +1,7 @@
 import type { RawNsdapRecord } from './nsdap-normalize'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { cleanHtrNameReading } from './nsdap-htr'
-import { expandCardYear, isValidCalendarDay, normalizeGermanDate, parseGermanMonth } from './nsdap-normalize'
+import { expandCardYear, isValidCalendarDay, MAX_MEMBERSHIP_NUMBER, normalizeGermanDate, parseGermanMonth } from './nsdap-normalize'
 
 /**
  * Pull card fields out of a page's OCR text.
@@ -111,9 +111,6 @@ export interface ParsedCard extends RawNsdapRecord {
   /** 0-100. Reflects how much of the card was actually legible. */
   parse_confidence: number
 }
-
-/** Historical upper bound on issued NSDAP membership numbers (~10.2M through May 1945). */
-const MAX_MEMBERSHIP_NUMBER = 10_500_000
 
 /** Normalize Fraktur long-s (`ſ`) so stop-word and form-label guards catch Fraktur OCR. */
 function normalizeFraktur(value: string): string {

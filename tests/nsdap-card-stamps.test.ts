@@ -157,6 +157,23 @@ test('edge evidence restores clipped digits while preserving the fitted line', (
   expect(model.read([crowded])).toMatchObject({ digits: '1234567', adjacent: true })
 })
 
+test('neighboring ink cannot extend a stamp beyond the membership number range', () => {
+  const reader = buildStampReader(samples)
+  for (const line of [
+    { ...run('7291865'), before: cell(6) },
+    { ...run('7291865'), after: cell(1) },
+    { ...run('7291865'), before: cell(0) },
+    { ...run('729186'), before: cell(1), after: cell(5) },
+  ]) {
+    const result = reader.read([line], true)!
+    expect(result).toMatchObject({ digits: result.fitted, start: 0, end: line.cells.length, adjacent: true })
+    expect(result.checks).toHaveLength(line.cells.length)
+  }
+  expect(reader.read([{ ...run('0123456'), before: cell(1) }])).toMatchObject({ digits: '10123456', start: -1 })
+  expect(reader.read([{ ...run('1050000'), after: cell(0) }])).toMatchObject({ digits: '10500000', end: 8 })
+  expect(reader.read([{ ...run('1050000'), after: cell(1) }])).toMatchObject({ digits: '1050000', end: 7 })
+})
+
 test('a weak label at one edge can be separated without dropping uncertain interior digits', () => {
   const model = buildStampReader(samples)
   const noisy = run('41378234')
