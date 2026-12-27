@@ -236,7 +236,11 @@ jobs:
           # than failing outright, which is the worse outcome.
           DOTENV_PRIVATE_KEY_PRODUCTION: ${{ secrets.DOTENV_PRIVATE_KEY_PRODUCTION }}
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-        run: bun buddy deploy production --yes
+        run: |
+          keep=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "root@${DEPLOY_HOST:-178.105.248.188}" 'bun -' < scripts/main-release-retention.ts)
+          [[ "$keep" =~ ^[1-9][0-9]*$ ]] && (( keep >= 8 )) || exit 1
+          echo "Keeping $keep main releases including active workers"
+          NSDAP_MAIN_KEEP_RELEASES="$keep" bun buddy deploy production --yes
 
   deploy-stage:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (startsWith(github.ref, 'refs/tags/') && contains(github.ref, '-beta.'))

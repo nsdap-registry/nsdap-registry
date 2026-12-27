@@ -136,9 +136,8 @@ export const tsCloud: TsCloudConfig = {
       domain: 'nsdap.stacksjs.com',
       start: 'bun node_modules/@stacksjs/buddy/dist/serve-entry.js',
       port: PORT_MAIN,
-      // A corpus worker stays in one main release for a whole film roll.
-      // Allow up to seven deployments during extraction and transcription.
-      keepReleases: 8,
+      // Production measures the oldest release in use before each deploy.
+      keepReleases: Math.max(8, Number(process.env.NSDAP_MAIN_KEEP_RELEASES ?? 8)),
       healthCheck: { path: '/api/health' },
       /*
        * State the app writes and must keep across releases.
