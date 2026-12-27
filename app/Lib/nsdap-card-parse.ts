@@ -1049,17 +1049,42 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
 const cardHeading = /\b(?:[A-Z]?Name\b|^[MA]i[^|\n]{0,14}\b[1-9]\d{4,7}\b(?=[. -]*Vor[ .-]*und\b[^|\n]{0,10}\bZuname\b)|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/gm
 const startsWithHeading = new RegExp(`^${cardHeading.source}`)
 
+// A lost Name label can leave the next card's birth and number below the
+// previous card's final rows. A right-hand address column alone is normal.
+function separateForms(section: string): string[] {
+  const ends = [...section.matchAll(/\b(?:ge[sſ]torben|[bv]emerkungen)\b/gi)]
+  if (!ends.length)
+    return [section]
+
+  const parts: string[] = []
+  let start = 0
+  for (const [i, match] of ends.entries()) {
+    const after = match.index + match[0].length
+    const tail = section.slice(after, ends[i + 1]?.index)
+    const row = tail.search(/\bgeb[.,-]{0,3}\s*(?:dat(?:um)?|ort)\b/i)
+    if (row < 0 || !extractBestMembershipNumber(tail.slice(row), 'MFKL'))
+      continue
+    parts.push(section.slice(start, after))
+    // A trailing address may still belong to the previous form. Resume
+    // only at a new heading or at the birth row itself.
+    const name = tail.search(cardHeading)
+    start = after + (name >= 0 && name < row ? name : row)
+  }
+  parts.push(section.slice(start))
+  return parts
+}
+
 // A second Name heading can survive even when the number beneath it
 // disappears. Only combine sections tied to the same printed number.
 function numberedCardText(text: string, primary: CardProfile, membership: string): string {
   const headings = [...text.matchAll(cardHeading)]
-  if (headings.length < 2)
+  const parts = headings.length < 2
+    ? separateForms(text)
+    : headings.flatMap((heading, i) => separateForms(text.slice(heading.index, headings[i + 1]?.index)))
+  if (parts.length < 2)
     return text
 
-  const sections = headings.map((heading, i) => {
-    const section = text.slice(heading.index, headings[i + 1]?.index)
-    return { section, number: extractBestMembershipNumber(section, primary) }
-  })
+  const sections = parts.map(section => ({ section, number: extractBestMembershipNumber(section, primary) }))
   const numbered = sections.filter(row => row.number === membership).map(row => row.section).join('\n')
 
   // A second pass may complete a truncated given name. Retain only a

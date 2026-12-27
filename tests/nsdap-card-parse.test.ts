@@ -88,6 +88,24 @@ describe('parseCard', () => {
     expect(parseCard(uncertain, 92)!.given_name).not.toBe('Hans')
   })
 
+  it('stops at the end of a form when the next name heading is missing', () => {
+    const first = 'Name: Hoffmann Karl | Ortsgr.: Leipzig | Geb.-Ort: Dresden'
+    const second = 'Geb.-Datum: 2.3.04 | Geb.-Ort: Berlin | Nr.: 8213456'
+    for (const end of ['Gestorben:', 'Geſtorben: | Vemerkungen', 'Bemerkungen:']) {
+      const text = [first, end, 'Wohnung: Hauptstr. 5', second].join(' ')
+      expect(parseCard(text, 92)).toBeNull()
+      const named = parseCardWithHtr(text, 92, { name: 'Kalander Rudolf', membership: '8213456' })
+      expect(named?.local_group).toBeUndefined()
+      expect(named?.residence).toBeUndefined()
+      expect(named?.birth_place).toBe('Berlin')
+      const upper = parseCard([first, 'Nr.: 6310369', end, second].join(' '), 92)
+      expect(upper?.birth_place).toBe('Dresden')
+      expect(upper?.birth_date).toBeUndefined()
+    }
+    const columns = first + ' Nr.: 6310369 Bemerkungen: Wohnung: Hauptstr. 5'
+    expect(parseCard(columns, 92)?.residence).toBe('Hauptstr. 5')
+  })
+
   it('withholds conflicting dates across OCR passes on both card layouts', () => {
     const second = '\nGeboren: 7.4.09\nEingetreten 1. Mai 1933\nAntrag: 2.9.38'
     for (const text of [card + second, second + '\n' + card]) {
