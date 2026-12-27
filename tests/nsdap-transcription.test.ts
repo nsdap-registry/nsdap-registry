@@ -9,6 +9,7 @@ import {
   claimTranscription as claimWithInvite,
   confirmedSamples,
   createTranscriptionSession,
+  pendingMachineSamples,
   readCookieFromHeader,
   readTranscriptionSession,
   saveMachineReading,
@@ -250,6 +251,21 @@ describe('collaborative transcription leases', () => {
     expect(transcriptionProgress({ database, now }).confirmed).toBe(1)
     expect(confirmedSamples('name', database).map(row => row.crop_key)).toEqual(['crops/5.png'])
     expect(confirmedSamples('profession', database)).toEqual([])
+  })
+
+  test('selects eligible readings before limiting a batch and revisits expired leases', () => {
+    seedSamples(7)
+    database.run("UPDATE htr_samples SET machine_guess = 'Adler' WHERE id = 1")
+    database.run("UPDATE htr_samples SET claim_expires_at = '2027-01-01' WHERE id = 2")
+    database.run("UPDATE htr_samples SET deferred_until = '2027-01-01' WHERE id = 3")
+    database.run("UPDATE htr_samples SET field = 'profession' WHERE id = 4")
+    database.run("UPDATE htr_samples SET transcription = 'Anna' WHERE id = 5")
+    database.run("UPDATE htr_samples SET machine_guess = ' ', claim_expires_at = '2025-01-01' WHERE id = 6")
+    const options = { database, now, field: 'name', limit: 1, onlyUnguessed: true }
+    expect(pendingMachineSamples(options).map(row => row.id)).toEqual([6])
+    expect(pendingMachineSamples({ ...options, field: '' }).map(row => row.id)).toEqual([4])
+    expect(pendingMachineSamples({ ...options, onlyUnguessed: false }).map(row => row.id)).toEqual([1])
+    expect(pendingMachineSamples({ ...options, limit: 10 }).map(row => row.id)).toEqual([6, 7])
   })
 
   test('in-flight recognition cannot replace a live claim, a human decision or a newer guess', () => {

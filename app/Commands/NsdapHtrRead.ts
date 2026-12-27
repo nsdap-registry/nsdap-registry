@@ -13,7 +13,7 @@ import {
   type RollPageSurnameEntry,
 } from '../Lib/nsdap-htr'
 import { resolveLanguageModelPath } from '../Lib/nsdap-ocr'
-import { confirmedSamples, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
 
 interface ReadOptions {
   limit: number
@@ -68,28 +68,20 @@ export default function (cli: CLI) {
 
       log.info(`models: ${models.map(m => m.split('/').pop()).join(' + ')}`)
 
-      let query = HtrSample.where('status', 'pending')
-
-      if (options.field)
-        query = query.where('field', options.field)
-
-      const samples = await query.limit(Number(options.limit)).get()
-      const rows = Array.isArray(samples) ? samples : [samples].filter(Boolean)
+      const rows = pendingMachineSamples({
+        field: options.field,
+        limit: Math.max(1, Number(options.limit) || 200),
+        onlyUnguessed: !options.all,
+      })
 
       let read = 0
       let empty = 0
-      let skipped = 0
       let missing = 0
       let slivers = 0
 
-      const queue: Array<{ row: any, path: string, field: string }> = []
+      const queue: Array<{ row: MachineSample, path: string, field: string }> = []
 
       for (const row of rows) {
-        if (!options.all && String(row.machine_guess ?? '').trim()) {
-          skipped++
-          continue
-        }
-
         const file = String(row.crop_key ?? '').split('/').pop()
         const path = file ? `${cropDir()}/${file}` : ''
 
@@ -220,7 +212,6 @@ export default function (cli: CLI) {
       log.info(`  read            ${read}`)
       log.info(`  returned empty  ${empty}`)
       log.info(`  slivers skipped ${slivers}`)
-      log.info(`  already guessed ${skipped}`)
       log.info(`  crop missing    ${missing}`)
 
       if (read === 0) {

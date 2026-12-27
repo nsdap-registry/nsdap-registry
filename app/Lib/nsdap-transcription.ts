@@ -334,6 +334,30 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
   return { ok: true, cropKey: saved.crop_key, status: saved.status }
 }
 
+export type MachineSample = Pick<TranscriptionSample, 'id' | 'field' | 'crop_key' | 'nara_page_id'> & {
+  machine_guess: string | null
+}
+
+/** Apply eligibility before LIMIT so an already-read prefix cannot starve the queue. */
+export function pendingMachineSamples(options: DatabaseOptions & {
+  field: string
+  limit: number
+  onlyUnguessed: boolean
+}): MachineSample[] {
+  const database = options.database ?? getReadDatabase()
+  const now = (options.now ?? new Date()).toISOString()
+  return database.query<MachineSample, [string, string, number, number]>(`
+    SELECT id, field, crop_key, nara_page_id, machine_guess
+    FROM htr_samples
+    WHERE status = 'pending' AND transcription IS NULL
+      AND (claim_expires_at IS NULL OR claim_expires_at <= ?1)
+      AND (deferred_until IS NULL OR deferred_until <= ?1)
+      AND (?2 = '' OR field = ?2)
+      AND (?3 = 0 OR TRIM(COALESCE(machine_guess, '')) = '')
+    ORDER BY id LIMIT ?4
+  `).all(now, options.field, Number(options.onlyUnguessed), options.limit)
+}
+
 /** Inference can take minutes. Recheck ownership and the original guess at write time. */
 export function saveMachineReading(
   sample: { id: number, machine_guess?: string | null },

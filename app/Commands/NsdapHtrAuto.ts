@@ -7,7 +7,7 @@ import { ExitCode } from '@stacksjs/types'
 import { canAutoPromoteZigOcr, hasSurnameSupport, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { confirmedSamples, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
 import {
   evaluateNameReadings,
   evaluateTranscriptions,
@@ -245,14 +245,11 @@ export default function (cli: CLI) {
         process.exit(ExitCode.Success)
       }
 
-      let query = HtrSample.where('status', 'pending')
-      if (options.field)
-        query = query.where('field', options.field)
-      if (options.onlyUnguessed)
-        query = query.whereNull('machine_guess')
-
-      const pendingRows = await query.orderBy('id', 'asc').limit(Math.max(1, Number(options.limit) || 100)).get()
-      const pending = Array.isArray(pendingRows) ? pendingRows : [pendingRows].filter(Boolean)
+      const pending = pendingMachineSamples({
+        field: options.field,
+        limit: Math.max(1, Number(options.limit) || 100),
+        onlyUnguessed: Boolean(options.onlyUnguessed),
+      })
 
       const promoteFloor = options.promoteMinConfidence !== undefined
         ? Math.min(Math.max(Number(options.promoteMinConfidence), 50), 100)
@@ -370,7 +367,7 @@ export default function (cli: CLI) {
           const CHUNK = 64
           for (let start = 0; start < pending.length; start += CHUNK) {
             const slice = pending.slice(start, start + CHUNK)
-            const validRows: Array<{ row: any, path: string, field: string }> = []
+            const validRows: Array<{ row: MachineSample, path: string, field: string }> = []
             for (const row of slice) {
               const file = String(row.crop_key ?? '').split('/').pop() ?? ''
               const cropPath = file ? `${cropDir()}/${file}` : ''
