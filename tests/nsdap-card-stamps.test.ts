@@ -44,6 +44,26 @@ test('resolves closely matched digits by reducing interference near the cell edg
   expect(model.read([stamp])?.digits).toBe('8218743')
 })
 
+test('uniform background ink does not add a crossbar to a narrow digit', () => {
+  const stem = cell()
+  for (let row = 2; row < 12; row++)
+    stem[row * 10 + 4] = 150
+  const bar = stem.slice()
+  bar.fill(100, 21, 24)
+  const examples = samples.map(({ number }) => {
+    const sample = run(String(number))
+    if (number === 123450)
+      sample.cells.splice(0, 2, stem, bar)
+    return { number, runs: [sample] }
+  })
+  const model = buildStampReader(examples)
+  const number = run('991499')
+  number.cells[2] = stem.map(value => value + 85)
+  expect(model.read([number])?.digits).toBe('991499')
+  number.cells[2] = bar.map(value => value + 85)
+  expect(model.read([number])?.digits).toBe('992499')
+})
+
 test('smaller admission dates do not outrank a slightly worn membership stamp', () => {
   const model = buildStampReader(samples)
   const date = { ...run('11131', 1009), pitch: 14 }

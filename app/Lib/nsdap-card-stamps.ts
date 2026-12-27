@@ -51,6 +51,20 @@ function centralInk(vector: Float32Array) {
   return normalize(Array.from(vector, (value, i) => value * centerWeights[i]!))
 }
 
+// Compare local changes in ink density. A constant background cancels
+// out. Use pairs from the same cell, never across a row boundary.
+function gradients(vector: Float32Array) {
+  const changes: number[] = []
+  for (let i = 0; i < vector.length; i++) {
+    const column = i % 10
+    if (column > 0 && column < 9)
+      changes.push(vector[i + 1]! - vector[i - 1]!)
+    if (i >= 10 && i < vector.length - 10)
+      changes.push(vector[i + 10]! - vector[i - 10]!)
+  }
+  return normalize(changes)
+}
+
 // Average the three closest exemplars per digit. A single mislabeled
 // or badly worn stamp should not decide the classification on its own.
 function similarity(pixel: Float32Array, examples: Float32Array[]) {
@@ -103,12 +117,13 @@ export function buildStampReader(training: StampExample[]) {
     throw new Error('Insufficient training stamps for all ten digits')
 
   const centered = examples.map(group => group.map(centralInk))
+  const strokes = examples.map(group => group.map(gradients))
 
   function classify(vector: Float32Array, trainingSet: Float32Array[][]) {
     const ranked = trainingSet.map((group, digit) => ({ digit, score: similarity(vector, group) }))
       .sort((a, b) => b.score - a.score)
     const winner = ranked[0]!
-    return { ...winner, vector, margin: winner.score - ranked[1]!.score }
+    return { ...winner, vector, second: ranked[1]!.digit, margin: winner.score - ranked[1]!.score }
   }
 
   function align(cell: number[]) {
@@ -130,9 +145,6 @@ export function buildStampReader(training: StampExample[]) {
     return best
   }
 
-  // Form labels can look periodic too. Compare an isolated weak endpoint
-  // with the interior, or check for strong digit evidence one cell beyond
-  // the fitted grid. Never resolve a tie by consulting the reference number.
   type Digit = ReturnType<typeof align>
   function readDigit(full: Digit) {
     // Only reconsider close calls after alignment. Keep line selection
@@ -140,9 +152,20 @@ export function buildStampReader(training: StampExample[]) {
     if (full.margin >= 0.05)
       return full.digit
     const inner = classify(centralInk(full.vector), centered)
-    return inner.score > full.score && inner.margin > full.margin + 0.01 ? inner.digit : full.digit
+    if (inner.score > full.score && inner.margin > full.margin + 0.01 && inner.digit !== full.digit)
+      return inner.digit
+
+    // Limit the stroke comparison to the two closest digits. Require a
+    // clear advantage even on a tie, and more as the ink scores diverge.
+    const edges = gradients(full.vector)
+    const first = similarity(edges, strokes[full.digit]!)
+    const second = similarity(edges, strokes[full.second]!)
+    return second > first + 2 * full.margin + 0.04 ? full.second : full.digit
   }
 
+  // Form labels can look periodic too. Compare an isolated weak endpoint
+  // with the interior, or check for strong digit evidence one cell beyond
+  // the fitted grid. Never resolve a tie by consulting the reference number.
   function boundaries(line: StampRun, cells: Digit[]) {
     const strength = (d: Digit) => d.score + d.margin / 2
     const interior = cells.slice(1, -1)
