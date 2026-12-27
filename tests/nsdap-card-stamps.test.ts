@@ -78,6 +78,34 @@ test('a weak label at one edge can be separated without dropping uncertain inter
   expect(model.read([interior])).toMatchObject({ start: 0, end: 6 })
 })
 
+test('learns the printed labels beside a stamp without treating them as interior digits', () => {
+  const suffix = cell(4)
+  suffix[85] = 150
+  const prefix = cell(2)
+  prefix[66] = 150
+  const model = buildStampReader(samples.map(({ number, runs }) => ({
+    number, runs: [{ ...runs[0]!, before: prefix, after: suffix }],
+  })))
+  const right = run('99653564')
+  right.cells[7] = suffix
+  expect(model.read([right])).toMatchObject({ fitted: '99653564', digits: '9965356', end: 7 })
+  const left = run('2123456')
+  left.cells[0] = prefix
+  expect(model.read([left])).toMatchObject({ fitted: '2123456', digits: '123456', start: 1 })
+  const real = run('274504')
+  real.cells[2] = suffix
+  expect(model.read([real])?.digits).toBe('274504')
+  real.cells[0] = prefix
+  real.cells[5] = suffix
+  expect(model.read([real])?.digits).toBe('274504')
+  const short = run('12344')
+  short.cells[4] = suffix
+  expect(model.read([short])?.digits).toBe('12344')
+  const faded = run('144444')
+  faded.cells.fill(suffix, 1)
+  expect(model.read([faded])?.digits).toBe('144444')
+})
+
 test('position comes from image geometry independent of the reference order or count', () => {
   const upper = run('1234567')
   const lower = run('7654321', 589)

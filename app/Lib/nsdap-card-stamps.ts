@@ -72,6 +72,8 @@ export interface StampExample {
 
 export function buildStampReader(training: StampExample[]) {
   const examples = Array.from({ length: 10 }, (): Float32Array[] => [])
+  const prefixes: Float32Array[] = []
+  const suffixes: Float32Array[] = []
   let used = 0
   for (const { number, runs } of training) {
     const line = runs[0]
@@ -81,6 +83,8 @@ export function buildStampReader(training: StampExample[]) {
     if (!line || line.score < 20 || line.cells.length !== digits.length)
       continue
     line.cells.forEach((cell, i) => examples[Number(digits[i])]!.push(normalize(cell)))
+    prefixes.push(normalize(line.before))
+    suffixes.push(normalize(line.after))
     used++
   }
   if (examples.some(group => group.length < 3))
@@ -121,7 +125,6 @@ export function buildStampReader(training: StampExample[]) {
     const strength = (d: Digit) => d.score + d.margin / 2
     const interior = cells.slice(1, -1)
     const mean = interior.reduce((sum, d) => sum + strength(d), 0) / interior.length
-    const weak = (d: Digit) => strength(d) < 0.7 && strength(d) < mean - 0.1
     const strong = (d: Digit) => strength(d) >= 0.8 && d.margin > 0.03
     const before = align(line.before)
     const after = align(line.after)
@@ -129,8 +132,18 @@ export function buildStampReader(training: StampExample[]) {
     const fitted = digits.join('')
     let start = 0
     let end = cells.length
-    if (cells.length > 5 && weak(cells[0]!) !== weak(cells.at(-1)!)) {
-      if (weak(cells[0]!)) {
+    // The A in "Aufn." can resemble a 4 even on a clear scan. Compare
+    // the unshifted edge with the same side of training stamps. Require
+    // stronger agreement than the best aligned digit before trimming.
+    function weak(index: number, labels: Float32Array[]) {
+      const digit = cells[index]!
+      return strength(digit) < mean - 0.1
+        && (strength(digit) < 0.7 || similarity(normalize(line.cells[index]!), labels) > digit.score)
+    }
+    const left = weak(0, prefixes)
+    const right = weak(cells.length - 1, suffixes)
+    if (cells.length > 5 && left !== right) {
+      if (left) {
         start++
         digits.shift()
       }
