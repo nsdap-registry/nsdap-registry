@@ -121,13 +121,21 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let y = top
     let x = left
     let rank = 0
+    // The compact form puts re-entry beside entry. On the other
+    // handwritten form the same headings are stacked below birthplace.
+    if (typed && /^eingetr/i.test(word.text) && words.some(w =>
+      /^wi[ec]dereing/i.test(w.text) && Math.abs(w.top / height - top) < 0.008
+      && w.left / width > left + 0.16 && w.left / width < left + 0.24)) {
+      register(word, left + 0.255, top - 0.05, true, 3, true)
+      continue
+    }
     if (handwritten && /^z(?:mm|uan|usam)e\P{L}*$/iu.test(word.text)
       && words.some(w => w.left / width >= 0.1 && w.left / width < 0.26
         && Math.abs(w.top / height - top) < 0.012 && /^(?:m\p{L}{3}|\p{L}*lied)/iu.test(w.text))) {
       register(word, left, top, true, 3, true)
       continue
     }
-    if ((typed || handwritten) && ((pattern.test(word.text) && !/^zum\p{L}/iu.test(word.text))
+    if ((typed || handwritten) && ((pattern.test(word.text) && !/^zum/i.test(word.text))
       || (typed && (/^(?:nme|wne|[gks]ame|nam|nm:|ame|nane|namo)[.:,?‘’“”]*$/i.test(word.text)
         || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {

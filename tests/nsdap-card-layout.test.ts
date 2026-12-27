@@ -103,3 +103,27 @@ test('misread status headings locate the name instead of a lower address row', (
   expect(result[0]!.fieldOcr).toBeUndefined()
   expect(locateNameRegions([box('game‘“', 209, 194), box('Test', 310, 194)], size, pattern)[0]!.fieldOcr).toBe('Test')
 })
+
+test('side-by-side entry headings locate the compact form above the dates', () => {
+  for (const y of [205, 545, 850]) {
+    const row = [box('123456', 315, y), box('Example', 680, y), box('Eingetreten', 185, y + 79),
+      box(y === 205 ? 'wicdereingetr.' : 'wiedereingetr.', 418, y + 79), box('Ausgetreten', 185, y + 117)]
+    const region = locateNameRegions(row, size, pattern)[0]!
+    expect(region.position).toBe(y === 850 ? 2 : 1)
+    expect(region.fieldOcr).toBeUndefined()
+    expect(region.bounds!.x).toBeGreaterThan(455)
+    expect(region.bounds!.y).toBeLessThan(y)
+    expect(region.bounds!.y + region.bounds!.h).toBeGreaterThan(y + 25)
+    expect(region.bounds!.y + region.bounds!.h).toBeLessThan(y + 79)
+  }
+})
+
+test('a misread admission heading beside the number cannot replace the typed name', () => {
+  const row = [box('4580978', 280, 538), box('zum}t', 410, 538),
+    box('Mustritt:', 208, 629), box('Aufgehoben:', 208, 702)]
+  const region = locateNameRegions(row, size, /^z[uvwa]n?a?m/i)[0]!
+  expect(region.bounds!.x).toBeLessThan(260)
+  expect(region.bounds!.y).toBeLessThan(440)
+  expect(region.bounds!.y + region.bounds!.h).toBeLessThan(530)
+  expect(region.fieldOcr).toBeUndefined()
+})
