@@ -65,3 +65,41 @@ test('a fused or damaged printed label still locates a name and direct evidence 
   expect(found[0]!.label).toBe(exact)
   expect(locateNameRegions([box('Namensänderung', 225, 203)], size, pattern)).toEqual([])
 })
+
+test('a narrow heading cannot trim a long given name at the address divider', () => {
+  const row = [box('Name:', 220, 200), box('Allard', 320, 200), box('Philipp', 570, 200), box('Wohnung:', 629, 200)]
+  const region = locateNameRegions(row, size, pattern)[0]!
+  expect(region.bounds!.x + region.bounds!.w).toBeGreaterThanOrEqual(615)
+  expect(region.fieldOcr).toBe('Allard Philipp')
+  const centered = locateNameRegions([box('Geb-Dat:', 216, 543), box('Margarete', 460, 493), box('MBohnung:', 590, 493)], size, pattern)[0]!
+  expect(centered.bounds!.y + centered.bounds!.h).toBeGreaterThan(518)
+  expect(centered.fieldOcr).toBe('Margarete')
+})
+
+test('a correction over Zuname belongs in the image without mixing the struck name into OCR evidence', () => {
+  const row = [box('Zuname', 538, 888), box('Mexander', 485, 851), box('Andreas', 665, 871)]
+  const region = locateNameRegions(row, size, pattern)[0]!
+  expect(region.bounds!.x).toBeLessThan(485)
+  expect(region.bounds!.y).toBeLessThan(845)
+  expect(region.fieldOcr).toBeUndefined()
+})
+
+test('handwritten forms keep the name row above Wohnung when Zuname is damaged', () => {
+  const row = [box('Milede', 193, 178), box('orumd', 446, 178), box('Zmme=', 511, 178), box('Wohnung', 599, 242)]
+  const region = locateNameRegions(row, size, pattern)[0]!
+  expect(region.bounds!.x).toBeGreaterThan(480)
+  expect(region.bounds!.y).toBeLessThan(165)
+  expect(region.fieldOcr).toBeUndefined()
+  const paired = [box('Ausgetreien', 204, 360), box('Wiedereingetr', 205, 394), box('Wohnung', 607, 229)]
+  expect(locateNameRegions(paired, size, pattern)[0]!.bounds!.x).toBeGreaterThan(480)
+})
+
+test('misread status headings locate the name instead of a lower address row', () => {
+  const damaged = [box('MHustritt:', 275, 383), box('Mufgehoben“', 275, 456), box('Example', 350, 207)]
+  const result = locateNameRegions([...damaged, box('ZUMEbvom', 585, 616)], size, /^z[uvwa]n?a?m/i)
+  expect(result).toHaveLength(1)
+  expect(result[0]!.bounds!.x).toBeLessThan(350)
+  expect(result[0]!.bounds!.y).toBeLessThan(200)
+  expect(result[0]!.fieldOcr).toBeUndefined()
+  expect(locateNameRegions([box('game‘“', 209, 194), box('Test', 310, 194)], size, pattern)[0]!.fieldOcr).toBe('Test')
+})

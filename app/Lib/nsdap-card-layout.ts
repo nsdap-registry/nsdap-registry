@@ -13,10 +13,10 @@ type Band = 'upper' | 'center' | 'lower'
 // Positions of printed headings relative to the name line, expressed
 // in frame widths and heights. The earlier form has names on the right.
 const headings = [
-  { text: /^au[fs]t[er]i/i, dy: 0.103, wide: false },
+  { text: /^(?:[am]u|mhu)[fs]t[er]i/i, dy: 0.103, wide: false },
   { text: /^gel[öo]sch/i, dy: 0.117, wide: false },
   { text: /^aus[fs][ci]hl/i, dy: 0.135, wide: false },
-  { text: /^aufgehob/i, dy: 0.15, wide: false },
+  { text: /^[am]ufgehob/i, dy: 0.15, wide: false },
   { text: /^eingetr/i, dy: 0.089, wide: true },
   { text: /^ausgetr/i, dy: 0.114, wide: true },
   { text: /^wiedereing/i, dy: 0.135, wide: true },
@@ -74,7 +74,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     return label ? [{ label }] : []
   }
   const found = new Map<Band, { rank: number, region: FieldRegion }>()
-  function register(word: OcrWord, x: number, y: number, wide: boolean, rank: number) {
+  function register(word: OcrWord, x: number, y: number, wide: boolean, rank: number, projected = false) {
     const slot = band(y)
     if (!slot)
       return
@@ -83,19 +83,30 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       return
 
     // A projected line needs more room for skew and long descenders.
-    const margin = rank === 0 ? 0.008 : 0
-    const extraTop = rank === 0 && slot === 'center' ? 0.008 : 0
-    const start = x + (wide ? 0.023 : 0.012) - margin
-    const end = Math.min(0.96, x + (wide ? 0.418 : slot === 'center' ? 0.388 : 0.314))
+    const margin = projected ? 0.008 : 0
+    // A replacement surname can sit directly above the printed Zuname
+    // heading. Include the annotation, but leave both spellings to a reader.
+    const correction = wide && words.find(w => w.left / width >= x - 0.065 && w.left / width < x + 0.04
+      && w.top / height >= y - 0.043 && w.top / height < y - 0.014 && /\p{L}{3}/u.test(w.text))
+    const extraTop = correction ? 0.025 : projected ? 0.008 : 0
+    const start = correction ? x - 0.075 : x + (wide ? 0.023 : 0.012) - margin
+    // Long given names sometimes straddle the divider. Keep their final
+    // letters in the image without including the address in the evidence.
+    const reachesDivider = !wide && words.some(w => Math.abs(w.top / height - y) <= 0.014
+      && w.left / width >= x + 0.15 && w.left / width < x + 0.3 && (w.left + w.width) / width >= x + 0.29
+      && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
+    const end = Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
+    const evidenceEnd = wide ? end : x + 0.314
     const bounds = {
       x: Math.round(start * width),
       y: Math.round((y - (wide ? 0.026 : 0.019) - extraTop) * height),
       w: Math.round((end - start) * width),
       h: Math.round(((wide ? 0.056 : 0.043) + margin + extraTop) * height),
     }
-    const fieldOcr = rank === 0 ? undefined : words.filter((w) => {
+    const fieldOcr = projected || correction ? undefined : words.filter((w) => {
       const mid = (w.left + w.width / 2) / width
-      return w !== word && mid >= start && mid < end && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
+      return w !== word && mid >= start && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
+        && !/^m?[wmb]ohnun/i.test(w.text)
     }).sort((a, b) => a.left - b.left).map(w => w.text).join(' ').slice(0, 500)
     found.set(slot, {
       rank,
@@ -110,15 +121,21 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let y = top
     let x = left
     let rank = 0
-    if ((typed || handwritten) && (pattern.test(word.text)
-      || (typed && (/^(?:nme|[gk]ame|nam|nm:|ame|nane|namo)[.:,?]*$/i.test(word.text)
+    if (handwritten && /^z(?:mm|uan|usam)e\P{L}*$/iu.test(word.text)
+      && words.some(w => w.left / width >= 0.1 && w.left / width < 0.26
+        && Math.abs(w.top / height - top) < 0.012 && /^(?:m\p{L}{3}|\p{L}*lied)/iu.test(w.text))) {
+      register(word, left, top, true, 3, true)
+      continue
+    }
+    if ((typed || handwritten) && ((pattern.test(word.text) && !/^zum\p{L}/iu.test(word.text))
+      || (typed && (/^(?:nme|wne|[gks]ame|nam|nm:|ame|nane|namo)[.:,?‘’“”]*$/i.test(word.text)
         || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {
-      rank = /^(?:name|zuname)[.:,]*$/i.test(word.text) ? 4 : 3
+      rank = /^(?:name|zuname)[.:,]*$/i.test(word.text) ? 5 : 4
     }
     else if (typed && /^[gb]eb[.\-,]{0,3}dat/i.test(word.text)) {
-      y -= 0.041
-      rank = 2
+      y -= 0.034
+      rank = 3
     }
     else if (left >= 0.46 && left <= 0.61 && top >= 0.09 && top <= 0.155 && /^[wm]ohnun/i.test(word.text)) {
       // Later address lines repeat the heading. Only the top line can
@@ -132,10 +149,10 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       continue
     }
 
-    register(word, x, y, handwritten && rank >= 3, rank)
+    register(word, x, y, handwritten && rank >= 4, rank)
   }
   for (const { word, x, y, wide } of inferNameLines(words, size))
-    register(word, x, y, wide, 0)
+    register(word, x, y, wide, wide ? 2 : 0, true)
 
   const upper = found.get('upper')
   const lower = found.get('lower')
