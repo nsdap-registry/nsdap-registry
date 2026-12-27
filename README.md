@@ -53,6 +53,12 @@ guess and records `htr:auto:visual-audit` as the reader. These labels stay
 outside the human training and evaluation sets. Names alone never create
 a membership record.
 
+To retry rejected name strips after a layout change, run
+`./buddy nsdap:htr:samples --asset <id> --repair-rejected --pages 0 --max-confidence 101 --allow-empty`.
+This checks the PDF digest and queues only changed images for previously
+rejected card positions. The original images and notes remain available.
+Use the blind review command to check the new strips before labeling them.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole

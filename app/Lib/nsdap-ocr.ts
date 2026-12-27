@@ -145,6 +145,14 @@ export async function findRenderer(): Promise<Renderer | null> {
   return null
 }
 
+export async function checkRollChecksum(pdf: string, sha256: string) {
+  const hash = new Bun.CryptoHasher('sha256')
+  for await (const chunk of Bun.file(pdf).stream())
+    hash.update(chunk)
+  if (hash.digest('hex') !== sha256)
+    throw new Error('PDF checksum mismatch for ' + pdf)
+}
+
 /** Used by the extract command's preflight. */
 export async function rendererPath(): Promise<string | null> {
   return (await findRenderer())?.path ?? null

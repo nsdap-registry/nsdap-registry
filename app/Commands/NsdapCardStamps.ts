@@ -6,7 +6,7 @@ import { segmentStampBytes } from 'zig-ocr'
 import { loadCardReadings } from '../Lib/nsdap-card-readings'
 import { buildStampReader, splitStampRuns, stampGroups } from '../Lib/nsdap-card-stamps'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
-import { renderPageBytes } from '../Lib/nsdap-ocr'
+import { checkRollChecksum, renderPageBytes } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 
 interface Frame {
@@ -34,14 +34,6 @@ function snapshot() {
   })()
 }
 
-async function checkFile(pdf: string, sha256: string) {
-  const hash = new Bun.CryptoHasher('sha256')
-  for await (const chunk of Bun.file(pdf).stream())
-    hash.update(chunk)
-  if (hash.digest('hex') !== sha256)
-    throw new Error('PDF checksum mismatch for ' + pdf)
-}
-
 export default defineCommand({
   name: 'nsdap:cards:stamps',
   description: 'Audit stamped numbers against located readings on separate rolls, without writes',
@@ -61,7 +53,7 @@ export default defineCommand({
     async function* examples(assets: number[]) {
       for (const asset of assets) {
         const file = join(directory, String(asset) + '.pdf')
-        await checkFile(file, sources.get(asset)!.sha256)
+        await checkRollChecksum(file, sources.get(asset)!.sha256)
         for (const { id, page } of frames.filter(f => f.asset === asset)) {
           const bytes = await renderPageBytes(file, page, { longEdge: 1550 })
           const size = bytes && readPngDimensionsFromBytes(bytes)

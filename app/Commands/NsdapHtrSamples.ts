@@ -16,6 +16,7 @@ import { resolveDatabasePath } from '../Lib/nsdap-search'
 import { transcriptionProgress } from '../Lib/nsdap-transcription'
 import {
   availableLanguages,
+  checkRollChecksum,
   ocrLanguages,
   ocrModelDir,
   pageCountViaPdfinfo,
@@ -38,6 +39,7 @@ interface SampleOptions {
   threads: number
   fastLabels?: boolean
   onlyCandidates?: boolean
+  repairRejected?: boolean
   cleanup?: boolean
   field: string
   maxConfidence: number
@@ -83,6 +85,7 @@ export default function (cli: CLI) {
     .option('--batch <n>', 'Pages per parallel in-memory detection batch (default 4)', { default: 4 })
     .option('--threads <n>', 'Worker threads for parallel detection (0 = auto)', { default: 0 })
     .option('--fast-labels', 'Use deu-only model for faster printed label detection', { default: false })
+    .option('--repair-rejected', 'Retry only rejected, positioned name crops on one asset', { default: false })
     .option('--only-candidates', 'Only sample already-extracted unparsed pages that carry a printed membership number', { default: false })
     .option('--cleanup', 'Remove cached local PDF from tmpdir after finishing this roll', { default: false })
     .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
@@ -91,6 +94,8 @@ export default function (cli: CLI) {
     .example('buddy nsdap:htr:samples --pages 40')
     .example('buddy nsdap:htr:samples --all')
     .action(async (options: SampleOptions) => {
+      if (options.repairRejected && (options.all || options.field !== 'name' || !options.asset))
+        throw new Error('Use --repair-rejected with one --asset and --field name')
       if (options.all) {
         const assets = (await NaraAsset.all()).filter((candidate: any) =>
           Boolean(candidate.storage_key) && Number(candidate.bytes) > 0)
@@ -235,6 +240,9 @@ export default function (cli: CLI) {
       else
         await downloadRoll(asset.storage_key, localPdf, asset.bytes)
 
+      if (options.repairRejected)
+        await checkRollChecksum(localPdf, asset.sha256)
+
       const pdfPages = await pageCountViaPdfinfo(localPdf)
       const requestedPages = Number(options.pages)
       const pagesToProcess = requestedPages > 0
@@ -262,7 +270,7 @@ export default function (cli: CLI) {
       try {
         db.run('PRAGMA busy_timeout = 5000')
         db.run('PRAGMA foreign_keys = ON')
-        const plan = samplePlan(db, Number(asset.id), options.field, Boolean(options.onlyCandidates))
+        const plan = samplePlan(db, Number(asset.id), options.field, Boolean(options.onlyCandidates), options.repairRejected)
         // Sampled from `start` and strided, because the first frames of every
         // roll are leaders and targets with no card on them at all: a run over
         // pages 1-12 found twelve leaders and queued nothing. Striding also
