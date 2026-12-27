@@ -249,12 +249,6 @@ export default function (cli: CLI) {
       if (!Number(asset.page_count) && pdfPages > 0)
         await asset.update({ page_count: pdfPages })
 
-      const existingSamples = await HtrSample.where('field', options.field).get()
-      const existingCropKeys = new Set(
-        (Array.isArray(existingSamples) ? existingSamples : [existingSamples].filter(Boolean))
-          .map((sample: any) => String(sample.crop_key ?? '')),
-      )
-
       const plan = samplePlan(getReadDatabase(), Number(asset.id), options.field, Boolean(options.onlyCandidates))
       let queued = 0
       let noLabel = 0
@@ -262,7 +256,7 @@ export default function (cli: CLI) {
       let renderFailed = 0
       let cropFailed = 0
       let duplicate = 0
-      let skippedBlankOrParsed = 0
+      let skippedFrames = 0
 
       try {
         // Sampled from `start` and strided, because the first frames of every
@@ -277,26 +271,19 @@ export default function (cli: CLI) {
 
         // Build candidate page list upfront so we can batch-render & parallel-OCR
         // mini-batches with 1-batch render-ahead prefetching (3-4x faster roll scans!).
-        const pendingPages: Array<{ page: number, cropKey: string }> = []
+        const pendingPages: Array<{ page: number }> = []
         for (let i = 0; i < pagesToProcess; i++) {
           const page = start + i * stride
           if (pdfPages > 0 && page > pdfPages)
             break
-          const cropKey = `crops/${asset.id}-p${page}-${options.field}.png`
-          // The position of an older crop is unknown. Never relabel it
-          // or create a duplicate in the volunteer queue.
-          if (existingCropKeys.has(cropKey) || [1, 2].every(pos => existingCropKeys.has(`crops/${asset.id}-p${page}-c${pos}-${options.field}.png`))) {
-            duplicate++
-            continue
-          }
           if (!plan.accepts(page)) {
-            skippedBlankOrParsed++
+            skippedFrames++
             continue
           }
-          pendingPages.push({ page, cropKey })
+          pendingPages.push({ page })
         }
 
-        const renderChunk = (chunk: Array<{ page: number, cropKey: string }>) =>
+        const renderChunk = (chunk: Array<{ page: number }>) =>
           Promise.all(chunk.map(async entry => ({
             ...entry,
             memPng: await renderPageBytes(localPdf, entry.page, detectDpi),
@@ -329,7 +316,7 @@ export default function (cli: CLI) {
             resultByIdx.set(memIndices[k]!, batchResults[k]!)
 
           for (let j = 0; j < rendered.length; j++) {
-            const { page, cropKey: legacyKey, memPng } = rendered[j]!
+            const { page, memPng } = rendered[j]!
             let result = resultByIdx.get(j)
             let size = memPng ? readPngDimensionsFromBytes(memPng) : null
             let pngBytes = memPng?.byteLength ?? 0
@@ -376,8 +363,8 @@ export default function (cli: CLI) {
             }
 
             for (const { label, bounds, position, fieldOcr } of regions) {
-              const cropKey = position ? `crops/${asset.id}-p${page}-c${position}-${options.field}.png` : legacyKey
-              if (!plan.accepts(page, position ?? null) || existingCropKeys.has(cropKey)) {
+              const cropKey = plan.keyFor(page, position ?? null)
+              if (!plan.accepts(page, position ?? null)) {
                 duplicate++
                 continue
               }
@@ -446,7 +433,6 @@ export default function (cli: CLI) {
                 status: 'pending',
               })
 
-              existingCropKeys.add(cropKey)
               queued++
 
               if (queued % 10 === 0)
@@ -467,8 +453,8 @@ export default function (cli: CLI) {
       log.info(`  render failed   ${renderFailed}`)
       log.info(`  crop failed     ${cropFailed}`)
       log.info(`  already queued  ${duplicate}`)
-      if (skippedBlankOrParsed > 0)
-        log.info(`  skipped parsed  ${skippedBlankOrParsed} (already blank or parsed in nara_pages)`)
+      if (skippedFrames > 0)
+        log.info(`  skipped frames  ${skippedFrames} (blank, ineligible or already sampled)`)
 
       // Zero queued is not success. Saying "open /transcribe" after finding
       // nothing sends someone to an empty screen and hides the real result.

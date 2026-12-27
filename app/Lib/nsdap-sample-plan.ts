@@ -11,38 +11,76 @@ interface SampleFrame {
   position: number | null
 }
 
-/** Read one asset at a time. A card count of one gives no assurance that
- * the other half of a stacked frame was ever sampled. */
+interface ExistingCrop {
+  crop_key: string
+  card_position: number | null
+  replaceable: number
+}
+
+/** Recheck a single frame using indexed lookups, including uncited imports. */
 export function samplePlan(db: Database, assetId: number, field: string, onlyCandidates: boolean) {
-  const pages = new Map<number, { eligible: boolean, located: Set<number> }>()
-  const frames = db.query<SampleFrame, [number]>(`
+  const frames = db.query<SampleFrame, [number, number]>(`
     SELECT p.page_number, p.extracted_at, p.card_count, p.raw_text,
       (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL) AS excluded, c.position
     FROM nara_pages p LEFT JOIN nara_card_readings c ON c.nara_page_id = p.id
-    WHERE p.nara_asset_id = ?
-  `).all(assetId)
-  for (const row of frames) {
-    const text = row.raw_text?.trim() ?? ''
-    const partial = row.position !== null && field === 'name'
-    const eligible = !row.excluded && (partial || (
-      !row.card_count && (!row.extracted_at || text.length >= 15)
-      && (!onlyCandidates || (!!row.extracted_at && printedNumRe.test(text)))
-    ))
-    const entry = pages.get(row.page_number) ?? { eligible, located: new Set<number>() }
-    if (row.position !== null)
-      entry.located.add(row.position)
-    pages.set(row.page_number, entry)
+    WHERE p.nara_asset_id = ? AND p.page_number = ?
+  `)
+  const samples = db.query<ExistingCrop, [string, string, string, number, number, string]>(`
+    SELECT crop_key, card_position, (status = 'bad_crop' AND field = 'name'
+      AND claimed_by IS NULL AND claim_expires_at IS NULL AND deferred_until IS NULL
+      AND transcription IS NULL) AS replaceable
+    FROM htr_samples WHERE crop_key IN (?, ?, ?) OR (
+      nara_page_id = (SELECT id FROM nara_pages WHERE nara_asset_id = ? AND page_number = ?)
+      AND field = ?)
+  `)
+
+  function keyFor(page: number, position: number | null) {
+    return `crops/${assetId}-p${page}${position === null ? '' : `-c${position}`}-${field}.png`
   }
-  return {
-    accepts(page: number, position?: number | null) {
-      const entry = pages.get(page)
-      if (!entry)
-        return !onlyCandidates
-      if (!entry.eligible || entry.located.size >= 2)
+
+  // Undefined asks whether to render the frame. Null is an unlocated crop.
+  function accepts(page: number, position?: number | null) {
+    const rows = frames.all(assetId, page)
+    const frame = rows[0]
+    const taken = new Set<number>()
+    if (!frame && onlyCandidates)
+      return false
+    if (frame) {
+      if (frame.excluded)
         return false
-      if (position === null)
-        return entry.located.size === 0
-      return position === undefined || !entry.located.has(position)
-    },
+      for (const row of rows) {
+        if (row.position !== null)
+          taken.add(row.position)
+      }
+      if (!taken.size || field !== 'name') {
+        const text = frame.raw_text?.trim() ?? ''
+        if (frame.card_count || (frame.extracted_at && text.length < 15)
+          || (onlyCandidates && (!frame.extracted_at || !printedNumRe.test(text))))
+          return false
+      }
+    }
+    const legacy = keyFor(page, null)
+    const first = keyFor(page, 1)
+    const second = keyFor(page, 2)
+    const crops = samples.all(legacy, first, second, assetId, page, field)
+    for (const crop of crops) {
+      const slot = crop.crop_key === first ? 1 : crop.crop_key === second ? 2 : crop.card_position
+      if (slot === null) {
+        // A volunteer's unlocated work may belong to either card. Only a
+        // rejected legacy strip can be superseded, under a new key.
+        if (field !== 'name' || crop.crop_key !== legacy || !crop.replaceable)
+          return false
+      }
+      else {
+        taken.add(slot)
+      }
+    }
+    if (position === null || field !== 'name')
+      return !taken.size && !crops.length
+    if (position === undefined)
+      return !taken.has(1) || !taken.has(2)
+    return !taken.has(position)
   }
+
+  return { accepts, keyFor }
 }

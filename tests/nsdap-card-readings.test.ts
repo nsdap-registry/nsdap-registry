@@ -326,3 +326,35 @@ test('a repeated exposure needs matching positions, identities, dates and source
   expect(() => importCardReadings(db, [repeat])).toThrow()
   expect(db.query('SELECT repeat_of FROM nara_pages WHERE id=9').get()).toEqual({ repeat_of: null })
 })
+
+test('only an unclaimed bad legacy crop allows a new positioned name crop', () => {
+  const plan = samplePlan(db, 1, 'name', false)
+  db.run("INSERT INTO htr_samples(nara_page_id,crop_key,field,status) VALUES(8,'crops/1-p73-name.png','name','pending')")
+  for (const status of ['pending', 'done', 'illegible', 'skipped']) {
+    db.run('UPDATE htr_samples SET status = ?', [status])
+    expect(plan.accepts(73)).toBe(false)
+    expect(plan.accepts(73, 2)).toBe(false)
+  }
+  db.run("UPDATE htr_samples SET status='bad_crop', claimed_by='reviewer'")
+  expect(plan.accepts(73)).toBe(false)
+  db.run('UPDATE htr_samples SET claimed_by=NULL')
+  expect(plan.accepts(73)).toBe(true)
+  expect(plan.accepts(73, null)).toBe(false)
+  expect(plan.accepts(73, 1)).toBe(true)
+  importCardReadings(db, [first])
+  expect(plan.accepts(73, 1)).toBe(false)
+  expect(plan.accepts(73, 2)).toBe(true)
+  db.run("INSERT INTO htr_samples(crop_key,field,status) VALUES('crops/1-p73-c2-name.png','name','done')")
+  expect(plan.accepts(73, 2)).toBe(false)
+  expect(plan.accepts(73)).toBe(false)
+})
+
+test('unpositioned samples cannot duplicate positioned readings or crops', () => {
+  const plan = samplePlan(db, 1, 'name', false)
+  db.run("INSERT INTO htr_samples(nara_page_id,crop_key,card_position,field,status) VALUES(8,'crops/alt-name.png',1,'name','pending')")
+  expect(plan.accepts(73, null)).toBe(false)
+  expect(plan.accepts(73, 1)).toBe(false)
+  expect(plan.accepts(73, 2)).toBe(true)
+  expect(samplePlan(db, 1, 'birth_place', false).accepts(73)).toBe(true)
+  expect(samplePlan(db, 2, 'name', false).accepts(73)).toBe(true)
+})
