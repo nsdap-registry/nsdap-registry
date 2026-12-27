@@ -116,6 +116,32 @@ function band(y: number): Band | undefined {
     return 'lower'
 }
 
+// Missing one label must not turn the other into a full-height handwriting
+// crop. Restrict it to its own line and trim overlap with adjacent lines.
+function singleSurnameBounds(label: OcrWord, words: OcrWord[], widthFactor: number): FieldRegion['bounds'] {
+  if (label.width <= 0 || label.height < label.width * 0.12 || label.height > label.width * 0.65)
+    return
+  const x = Math.round(label.left + label.width * 0.93)
+  const end = Math.round(label.left + label.width * (1 + widthFactor))
+  let y = label.top
+  let bottom = y + label.height
+  const center = (bottom + y) / 2
+  for (const word of words) {
+    if (word.left >= end || word.left + word.width <= label.left + label.width)
+      continue
+    const mid = word.top + word.height / 2
+    if (mid < label.top)
+      y = Math.max(y, word.top + word.height)
+    else if (mid > label.top + label.height)
+      bottom = Math.min(bottom, word.top)
+    else if (word.top < label.top && word.top + word.height > label.top + label.height && word.height > 2 * label.height)
+      return
+  }
+  if (y >= center || bottom <= center || bottom - y < label.height / 2)
+    return
+  return { x, y, w: end - x, h: bottom - y }
+}
+
 /** These two labels sit in the left column of the typed form. A match
  * on one card says nothing about the presence of either label on its neighbor. */
 export function locateSurnameRegions(field: string, words: OcrWord[], size: PngDimensions, pattern: RegExp, widthFactor: number): FieldRegion[] {
@@ -146,7 +172,10 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
   }
   if (found.has('center') && found.size > 1)
     return []
-  return [...found.values()].sort((a, b) => a.label.top - b.label.top)
+  return [...found.values()].sort((a, b) => a.label.top - b.label.top).flatMap((region) => {
+    const bounds = region.bounds ?? singleSurnameBounds(region.label, words, widthFactor)
+    return bounds ? [{ ...region, bounds }] : []
+  })
 }
 
 /**

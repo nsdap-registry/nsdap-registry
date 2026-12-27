@@ -57,6 +57,26 @@ test('damaged surname headings require a matching neighbor and a shared boundary
   expect(locateSurnameRegions('geborene', [damaged, { ...box('Derehlichte:', 858, 405), width: 86 }], frame, /^Other$/, 3)).toEqual([])
 })
 
+test('a lone surname heading must not expand into occupation and birth rows', () => {
+  const label = { ...box('Verehlichtes', 575, 466), width: 96, height: 23 }
+  const occupation = { ...box('Stenotypistin', 785, 422), width: 257, height: 49 }
+  const frame = { width: 2299, height: 2987 }
+  const get = (word: typeof label) =>
+    locateSurnameRegions('verehelichte', [word, occupation, box('Geb-Datum', 361, 476)], frame, /verehlichte/i, 3)
+  const bounds = get(label)[0]!.bounds!
+  expect(bounds.y).toBeGreaterThanOrEqual(occupation.top + occupation.height)
+  expect(bounds.y + bounds.h).toBe(label.top + label.height)
+  expect(bounds.x).toBeLessThanOrEqual(label.left + label.width)
+  expect(get({ ...label, height: 96 })).toEqual([])
+  expect(get({ ...label, top: 438 })).toEqual([])
+  const dateLine = { ...box('1071ET20Gu.0nDe', 550, 476), width: 428, height: 57 }
+  expect(locateSurnameRegions('verehelichte', [label, occupation, dateLine], frame, /verehlichte/i, 3)).toEqual([])
+  const birth = { ...box('Geborene:', 713, 1730), width: 72, height: 38 }
+  const place = { ...box('hanennelbold', 731, 1750), width: 342, height: 77 }
+  const [region] = locateSurnameRegions('geborene', [birth, place], frame, /geborene/i, 3)
+  expect(region?.bounds).toMatchObject({ y: 1730, h: 20 })
+})
+
 test('two cards keep their own name evidence despite reversed OCR order', () => {
   const bottom = [box('Name', 220, 850), box('Two', 410, 850)]
   const top = [box('Name:', 220, 200), box('One', 470, 198), box('Other', 640, 200)]
