@@ -59,6 +59,13 @@ guess and records `htr:auto:visual-audit` as the reader. These labels stay
 outside the human training and evaluation sets. Names alone never create
 a membership record.
 
+Use `--recheck` on the export, validation and apply commands to revisit
+completed AI readings. Keep `revision_sha256` unchanged. It guards against
+stale edits while hiding the earlier reading. Submit a clear transcription
+only when correcting the text or adding a verified position. Position-only
+updates keep the original reader and time. Each change records the previous
+reading in an applied note. Volunteer readings stay outside this mode.
+
 To retry rejected name strips after a layout change, run
 `./buddy nsdap:htr:samples --asset <id> --repair-rejected --pages 0 --max-confidence 101 --allow-empty`.
 This checks the PDF digest and queues only changed images for previously

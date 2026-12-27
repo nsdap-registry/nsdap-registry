@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyNameReviews, pendingNameReviews } from '../app/Lib/nsdap-htr-review'
+import { applyNameReviews, nameReviewSources } from '../app/Lib/nsdap-htr-review'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { confirmedSamples } from '../app/Lib/nsdap-transcription'
 
@@ -31,14 +31,14 @@ afterEach(() => {
 })
 
 test('blind review preserves OCR and excludes its decisions from human training data', () => {
-  const rows = pendingNameReviews(db, root, 0, 2)
+  const rows = nameReviewSources(db, root, 0, 2)
   expect(rows).toHaveLength(2)
   expect(rows[0]).not.toHaveProperty('machine_guess')
   expect(rows[0]).toMatchObject({ id: 1, page_number: 73, card_position: null })
-  expect(pendingNameReviews(db, root, 1, 1)[0]?.id).toBe(2)
+  expect(nameReviewSources(db, root, 1, 1)[0]?.id).toBe(2)
   const input = [{ ...rows[0], bad_crop: 'Name clipped' }, { ...rows[1], transcription: 'Bär Anna' }]
   expect(applyNameReviews(db, root, input, true)).toEqual({ done: 1, bad_crop: 1 })
-  expect(pendingNameReviews(db, root, 0, 2)).toHaveLength(2)
+  expect(nameReviewSources(db, root, 0, 2)).toHaveLength(2)
   expect(db.query('SELECT body FROM htr_notes').all()).toEqual([])
   applyNameReviews(db, root, input, false)
   expect(db.query('SELECT status, transcription, machine_guess, transcribed_by FROM htr_samples ORDER BY id').all()).toMatchObject([
@@ -51,7 +51,7 @@ test('blind review preserves OCR and excludes its decisions from human training 
 })
 
 test('a changed crop, source or lease rolls back the whole batch', () => {
-  const rows = pendingNameReviews(db, root, 0, 2).map(row => ({ ...row, transcription: 'Test Anna' }))
+  const rows = nameReviewSources(db, root, 0, 2).map(row => ({ ...row, transcription: 'Test Anna' }))
   for (const change of [
     "claimed_by='volunteer'", "claim_expires_at='2099-12-31'", "deferred_until='2099-12-31'",
     "status='done'", "transcription='Edited'", "transcribed_by='Volunteer'", 'derived_from_membership=3',
@@ -61,7 +61,7 @@ test('a changed crop, source or lease rolls back the whole batch', () => {
     db.run('UPDATE htr_samples SET ' + change + ' WHERE id = 2')
     expect(() => applyNameReviews(db, root, rows, false)).toThrow()
     expect(db.query('SELECT status FROM htr_samples WHERE id = 1').get()).toEqual({ status: 'pending' })
-    expect(pendingNameReviews(db, root, 0, 1)).toHaveLength(1)
+    expect(nameReviewSources(db, root, 0, 1)).toHaveLength(1)
     db.run('ROLLBACK TO change')
     db.run('RELEASE change')
   }
@@ -80,7 +80,7 @@ test('a changed crop, source or lease rolls back the whole batch', () => {
 function legacyReview() {
   writeFileSync(join(root, '1-p73-name.png'), 'original')
   db.run("UPDATE htr_samples SET crop_key='crops/1-p73-name.png' WHERE id=1")
-  return { ...pendingNameReviews(db, root, 0, 1)[0], transcription: 'Bär Anna', observed_position: 1 }
+  return { ...nameReviewSources(db, root, 0, 1)[0], transcription: 'Bär Anna', observed_position: 1 }
 }
 
 test('locating a legacy strip leaves only the opposite card open for sampling', () => {
@@ -104,22 +104,64 @@ test('locating a legacy strip leaves only the opposite card open for sampling', 
 })
 
 test('legacy positions require an original strip, a clear reading and a free slot', () => {
-  const [unknown, located] = pendingNameReviews(db, root, 0, 2)
+  const [unknown, located] = nameReviewSources(db, root, 0, 2)
   for (const row of [unknown, located])
     expect(() => applyNameReviews(db, root, [{ ...row, transcription: 'Bär Anna', observed_position: 1 }], false)).toThrow()
   const row = legacyReview()
   for (const observed_position of [null, false, '1', 0, 1.5, 3, 2])
     expect(() => applyNameReviews(db, root, [{ ...row, observed_position }], false)).toThrow()
-  const [strip] = pendingNameReviews(db, root, 0, 1)
+  const [strip] = nameReviewSources(db, root, 0, 1)
   expect(() => applyNameReviews(db, root, [{ ...strip, observed_position: 1, bad_crop: 'Clipped' }], false)).toThrow()
   expect(() => applyNameReviews(db, root, [{ ...located, transcription: 'Mann Hans' }, { ...row, observed_position: 2 }], false)).toThrow()
-  expect(pendingNameReviews(db, root, 0, 2)).toHaveLength(2)
+  expect(nameReviewSources(db, root, 0, 2)).toHaveLength(2)
   db.run('UPDATE htr_samples SET card_position=NULL WHERE id=2')
   expect(() => applyNameReviews(db, root, [row], false)).toThrow()
   db.run("UPDATE htr_samples SET nara_page_id=NULL, crop_key='crops/1-p73-c1-name.png' WHERE id=2")
   expect(() => applyNameReviews(db, root, [row], false)).toThrow()
   db.run("UPDATE htr_samples SET nara_page_id=8, crop_key='crops/2.png', field='birth_place' WHERE id=2")
   expect(applyNameReviews(db, root, [row], false).done).toBe(1)
+})
+
+test('blind rechecks preserve the previous AI reading and exclude volunteer work', () => {
+  legacyReview()
+  db.run("UPDATE htr_samples SET status='done', transcription='Alt Anna', transcribed_by='htr:auto:zig-ocr', transcribed_at='2026-03-01' WHERE id=1")
+  db.run("UPDATE htr_samples SET status='done', transcription='Neu Karl', transcribed_by='volunteer', transcribed_at='2026-03-02' WHERE id=2")
+  const rows = nameReviewSources(db, root, 0, 5, true)
+  expect(rows).toHaveLength(1)
+  expect(JSON.stringify(rows)).not.toContain('Alt Anna')
+  expect(rows[0]).toHaveProperty('revision_sha256')
+  const input = [{ ...rows[0], transcription: 'Neu Anna', observed_position: 1 }]
+  expect(() => applyNameReviews(db, root, input, false)).toThrow()
+  expect(() => applyNameReviews(db, root, [{ ...rows[0], bad_crop: 'Wrong' }], false, true)).toThrow()
+  expect(() => applyNameReviews(db, root, [{ ...rows[0], transcription: 'Alt Anna' }], false, true)).toThrow()
+  for (const change of [
+    "transcription='Changed'", "transcribed_by='volunteer'", "transcribed_by='htr:auto:visual-audit'",
+    "transcribed_at='later'", "claimed_by='active'", 'derived_from_membership=1',
+  ]) {
+    db.run('SAVEPOINT changed')
+    db.run('UPDATE htr_samples SET ' + change + ' WHERE id=1')
+    expect(() => applyNameReviews(db, root, input, false, true)).toThrow()
+    db.run('ROLLBACK TO changed')
+    db.run('RELEASE changed')
+  }
+  applyNameReviews(db, root, input, true, true)
+  expect(db.query('SELECT body FROM htr_notes').get()).toBeNull()
+  applyNameReviews(db, root, input, false, true)
+  expect(db.query('SELECT transcription, transcribed_by, machine_guess, card_position FROM htr_samples WHERE id=1').get())
+    .toEqual({ transcription: 'Neu Anna', transcribed_by: 'htr:auto:visual-audit', machine_guess: 'Wrong', card_position: 1 })
+  const note = db.query<{ body: string }, []>("SELECT body FROM htr_notes WHERE kind='misreading' AND status='applied'").get()
+  expect(JSON.parse(note!.body)).toMatchObject({ previous: { transcription: 'Alt Anna', transcribed_by: 'htr:auto:zig-ocr', transcribed_at: '2026-03-01', card_position: null } })
+  expect(() => applyNameReviews(db, root, input, false, true)).toThrow()
+})
+
+test('a location alone retains the reader and timestamp', () => {
+  legacyReview()
+  db.run("UPDATE htr_samples SET status='done', transcription='Alt Anna', transcribed_by='htr:auto:zig-ocr', transcribed_at='2026-03-01' WHERE id=1")
+  const [row] = nameReviewSources(db, root, 0, 1, true)
+  applyNameReviews(db, root, [{ ...row, transcription: 'Alt Anna', observed_position: 1 }], false, true)
+  expect(db.query('SELECT card_position, transcribed_by, transcribed_at FROM htr_samples WHERE id=1').get())
+    .toEqual({ card_position: 1, transcribed_by: 'htr:auto:zig-ocr', transcribed_at: '2026-03-01' })
+  expect(db.query('SELECT kind, status FROM htr_notes').get()).toEqual({ kind: 'confirmation', status: 'applied' })
 })
 
 test('review CLI reads a single file path and requires explicit apply', () => {
@@ -136,9 +178,10 @@ test('review CLI reads a single file path and requires explicit apply', () => {
     return JSON.parse(child.stdout.toString())
   }
   const rows = run('--after', '1', '--limit', '1')
-  expect(rows).toEqual(pendingNameReviews(db, root, 1, 1))
+  expect(rows).toEqual(nameReviewSources(db, root, 1, 1))
   writeFileSync(file, JSON.stringify([{ ...rows[0], transcription: 'Bär Anna' }]))
   expect(run('--file', file)).toEqual({ applied: false, done: 1, bad_crop: 0 })
   expect(run('--file', file, '--apply')).toEqual({ applied: true, done: 1, bad_crop: 0 })
   expect(run('--after', '1')).toEqual([])
+  expect(run('--recheck')).toMatchObject([{ id: 2, revision_sha256: expect.any(String) }])
 }, 30000)

@@ -2,7 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
 import { Database } from 'bun:sqlite'
 import { cropDir } from '../Lib/nsdap-htr'
-import { applyNameReviews, pendingNameReviews } from '../Lib/nsdap-htr-review'
+import { applyNameReviews, nameReviewSources } from '../Lib/nsdap-htr-review'
 import { getReadDatabase, resolveDatabasePath } from '../Lib/nsdap-search'
 
 export default defineCommand({
@@ -12,13 +12,14 @@ export default defineCommand({
     '--after <id>': { description: 'Continue after this sample ID', type: [Number], default: 0 },
     '--limit <n>': { description: 'Maximum crops to list', type: [Number], default: 50 },
     '--file <path>': 'Validate a JSON array of reviewed crops',
+    '--recheck': { description: 'Revisit completed AI readings with revision checks', default: false },
     '--apply': { description: 'Commit the validated file in one transaction', default: false },
   },
   async handle(options) {
     if (!options.file) {
       if (options.apply)
         throw new Error('Provide --file to apply reviews')
-      const rows = pendingNameReviews(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit))
+      const rows = nameReviewSources(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit), options.recheck)
       await printAsync(JSON.stringify(rows, null, 2))
       return
     }
@@ -26,7 +27,7 @@ export default defineCommand({
     const db = new Database(resolveDatabasePath(), { readwrite: true, create: false })
     try {
       db.run('PRAGMA busy_timeout = 5000')
-      const counts = applyNameReviews(db, cropDir(), input, !options.apply)
+      const counts = applyNameReviews(db, cropDir(), input, !options.apply, options.recheck)
       await printAsync(JSON.stringify({ applied: Boolean(options.apply), ...counts }))
     }
     finally {
