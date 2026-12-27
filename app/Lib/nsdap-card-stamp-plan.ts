@@ -6,17 +6,20 @@ import { stampGroups } from './nsdap-card-stamps'
 interface Target {
   evaluate?: string
   scan?: string
+  ocr?: boolean
   start?: number
   limit?: number
 }
 
 // Take one snapshot before rendering. In scan mode even a previously
 // transcribed target roll contributes no answers or frame selection.
-export function stampPlan(db: Database, training: string, { evaluate, scan, start, limit }: Target) {
+export function stampPlan(db: Database, training: string, { evaluate, scan, start, limit, ocr }: Target) {
   if (Boolean(scan) === Boolean(evaluate) || (scan && !/^[1-9]\d*$/.test(scan)))
     throw new Error('Choose --evaluate <ids> or --scan <single asset>')
   if (!scan && (start !== undefined || limit !== undefined))
     throw new Error('Page ranges require --scan')
+  if (ocr && !scan)
+    throw new Error('Whole-page OCR requires --scan')
   return db.transaction(() => {
     const assets = db.query<{ id: number, roll: number | null, sha256: string }, []>(
       'SELECT id, nara_roll_id AS roll, sha256 FROM nara_assets',

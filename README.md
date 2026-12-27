@@ -271,6 +271,12 @@ A centered card uses position 1. A null prediction means no run was found.
 A prediction can come from a date or a form label, even on an empty half.
 Check the digits and the name on the same physical card before importing.
 
+Add `--ocr` to the scan command to include the same whole-page text, words
+and name locations as `nsdap:cards:frames --ocr`. Both readers work in memory
+on the original PDF. Match `ocr.names` to `stamps` by `position`. A missing
+upper name can leave the lower name first in the list. Stamp coordinates
+use `stampSize`, while names and words use `ocr.size` at 200 dpi.
+
 [![npm version](https://img.shields.io/npm/v/stacks?style=flat-square)](https://npmjs.com/package/stacks)
 [![GitHub Actions](https://img.shields.io/github/actions/workflow/status/stacksjs/stacks/ci.yml?style=flat-square&branch=main)](https://github.com/stacksjs/stacks/actions?query=workflow%3Aci)
 [![Commitizen friendly](https://img.shields.io/badge/commitizen-friendly-brightgreen.svg)](http://commitizen.github.io/cz-cli/)

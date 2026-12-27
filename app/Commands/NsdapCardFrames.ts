@@ -3,10 +3,9 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
-import { frameOcrEvidence } from '../Lib/nsdap-card-layout'
+import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { originalFrames } from '../Lib/nsdap-card-queue'
-import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
-import { availableLanguages, checkRollChecksum, ocrLanguages, recognizePageWordsBytes, renderPageBytes } from '../Lib/nsdap-ocr'
+import { availableLanguages, checkRollChecksum, ocrLanguages } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 
 export default defineCommand({
@@ -36,26 +35,12 @@ export default defineCommand({
       const source = pathToFileURL(pdf)
       source.hash = 'page=' + frame.page_number
       let image: string | undefined
-      let ocr
-      if (output || languages) {
-        const bytes = await renderPageBytes(pdf, frame.page_number, 200)
-        if (!bytes)
-          throw new Error('Failed to render original page ' + frame.page_number)
-        if (languages) {
-          const size = readPngDimensionsFromBytes(bytes)
-          if (!size)
-            throw new Error('Invalid frame dimensions on page ' + frame.page_number)
-          const result = await recognizePageWordsBytes(bytes, languages, 'auto', { threads: 1 })
-          if (result.error)
-            throw new Error('OCR failed on page ' + frame.page_number + ' - ' + result.error)
-          ocr = { languages, text: result.text, ...frameOcrEvidence(result.words, size) }
-        }
-        if (output) {
-          image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
-          await writeFile(image, bytes, { flag: 'wx', mode: 0o600 })
-        }
+      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages) : undefined
+      if (output && rendered) {
+        image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
+        await writeFile(image, rendered.bytes, { flag: 'wx', mode: 0o600 })
       }
-      await printAsync(JSON.stringify({ ...frame, source: source.href, image, ocr }))
+      await printAsync(JSON.stringify({ ...frame, source: source.href, image, ocr: rendered?.ocr }))
     }
   },
 })
