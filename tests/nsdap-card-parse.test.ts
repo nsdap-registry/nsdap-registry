@@ -512,6 +512,22 @@ describe('parseCard', () => {
     expect(profGarbage?.residence).toBeUndefined()
   })
 
+  it('rejects a partial number ending at a damaged interior digit', () => {
+    for (const value of ['7 9 9 I 9 1 4', '73326 l 2', '9384L17', '923100 I.2', '7 9 9 I', '73326 L', '73326 i']) {
+      const text = 'Name: Albrecht Paul\nMitgl.-Nr.: ' + value + ' Aufn.: 1. Mai 1940'
+      expect(parseCard(text, 90, 'MFKL')).toBeNull()
+      expect(parseCardWithHtr(text, 90, { name: 'Albrecht Paul' }, 'MFOK')).toBeNull()
+    }
+    expect(parseCard('Name: Albrecht Paul\nNr.: 923100 I. Aufn.: 1. Mai 1940', 90)?.membership_number).toBe('9231001')
+    expect(parseCard('Name: Albrecht Paul\nNr.: 5412', 90)?.membership_number).toBe('5412')
+  })
+
+  it('requires a separator between a single M and a damaged number label', () => {
+    expect(parseCard('Name: Albus August\nGeborene Dande\nmuu 4.40812 - Beuenhaus\nGeb.-Datum: ', 89)).toBeNull()
+    for (const label of ['M.Nr.', 'M-Nr.', 'M Nr.', 'M.Ur.', 'MNr.', 'Mitgl.-Ur.'])
+      expect(parseCard('Name: Albus August\n' + label + ' 8058101', 89)?.membership_number).toBe('8058101')
+  })
+
   it('extracts membership numbers across dotted form placeholders and OCR punctuation variants', () => {
     expect(parseCardWithHtr('Nr.:... 2699129 Aufn.: 4. Aug. 1933', 67, { name: 'Abel Alice' }, 'MFKL')?.membership_number).toBe('2699129')
     expect(parseCardWithHtr('Mitgl.-Nr,; 19495 Aufn.: 1. Okt. 1940', 82, { name: 'Allram' }, 'MFKL')?.membership_number).toBe('19495')

@@ -72,7 +72,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // `[rnu]` covers tesseract reading `Nr` as `Ur` on this film stock, which
     // the same sample shows twice (`Mitgl.-Ur. - 1334192`). Trailing
     // punctuation is loose: `Nr.`, `Nr..`, `Nr.:` and `Nr:` all occur.
-    membership: /(?:^|\n|\s|-)(?:(?:mit[gq]?[l1it][a-zä]*|m\.?)\s*[.\-\s]*(?:[NUM][rnue]|no|Nun|N(?=\.{2,}))|[NU][rnu]|Nun)\s*[.:,;!\szf-]{0,12}\(?\s*([0-9][0-9\s.,)]{3,13}(?:\s*[lI](?=[.\s\n]|$))?)/im,
+    membership: /(?:^|\n|\s|-)(?:(?:mit[gq]?[l1it][a-zä]*|m(?=[.\s-]|nr))[\s.-]*(?:[NUM][rnue]|no|Nun|N(?=\.{2,}))|[NU][rnu]|Nun)\s*[.:,;!\szf-]{0,12}\(?\s*([0-9][0-9\s.,)]{3,13}(?:\s*[lI](?=[.\s\n]|$))?)/im,
     // Not anchored to a line start, and the colon is optional: merging two
     // OCR passes puts the label mid-line and often drops its punctuation
     // (`... Gratwein..7 Name Kalander. Rudolf. SA 8 Wohnung`). Capped at two
@@ -92,7 +92,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
   MFOK: {
     // `ur` alongside `nr`: tesseract reads the capital N as U often enough on
     // this film that a sample across rolls caught it twice.
-    membership: /(?:mit[gq]?[l1i](?:ieds)?|m\.?)\s*[.\s-]*(?:nr|no|hr|ur|mr|n(?=\.{2,}))\s*[.:,;!\s-]{0,12}\(?\s*([\d\s.,)]{4,15}(?:\s*[lI](?=[.\s\n]|$))?)/i,
+    membership: /(?:mit[gq]?[l1i](?:ieds)?|m(?=[.\s-]|nr))[.\s-]*(?:nr|no|hr|ur|mr|n(?=\.{2,}))\s*[.:,;!\s-]{0,12}\(?\s*([\d\s.,)]{4,15}(?:\s*[lI](?=[.\s\n]|$))?)/i,
     // The `Vor- und` prefix is frequently dropped or lost to OCR; every MFOK
     // frame sampled printed a bare `Zuname`, so requiring the full phrase
     // matched none of them.
@@ -624,6 +624,8 @@ function digits(value: string | undefined): string | undefined {
     return undefined
 
   // Repair trailing `l`/`I` misread for `1` after 5-7 digits (e.g. `923100 l.` -> `9231001`).
+  if (/[Li]\s*$/.test(value) || (/[lI]\s*$/.test(value) && value.replace(/\D/g, '').length < 5))
+    return undefined
   const repaired = value.replace(/(\d)\s*[lI]\s*$/, '$11')
   const only = repaired.replace(/\D/g, '')
   // Real NSDAP membership numbers ran from 1 up to ~10.2 million (max 8 digits)
@@ -1012,6 +1014,12 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
   for (const prof of [primary, alt]) {
     const re = PROFILES[prof].membership
     for (const m of text.matchAll(toGlobalRegex(re))) {
+      // A broken interior digit can look like a terminal I or l. The
+      // label regex may consume it when spaced, or stop just before it.
+      const end = m.index + m[0].length
+      const rest = text.slice(/[il]$/i.test(m[0]) ? end - 1 : end)
+      if (/^[il][ \t.,]*\d/i.test(rest))
+        continue
       const num = digits(m[1])
       if (!num)
         continue
