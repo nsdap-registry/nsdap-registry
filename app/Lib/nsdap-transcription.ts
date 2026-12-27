@@ -334,6 +334,31 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
   return { ok: true, cropKey: saved.crop_key, status: saved.status }
 }
 
+/** Inference can take minutes. Recheck ownership and the original guess at write time. */
+export function saveMachineReading(
+  sample: { id: number, machine_guess?: string | null },
+  text: string | null,
+  promotion: string | null,
+  options: DatabaseOptions = {},
+): boolean {
+  if (promotion !== null && (!text?.trim() || !/^htr:(?:auto|ensemble):.+$/.test(promotion)))
+    return false
+  const now = (options.now ?? new Date()).toISOString()
+  return useDatabase(options.database, database => database.query(`
+    UPDATE htr_samples
+    SET machine_guess = ?1,
+        transcription = CASE WHEN ?2 IS NULL THEN transcription ELSE ?1 END,
+        status = CASE WHEN ?2 IS NULL THEN status ELSE 'done' END,
+        transcribed_by = COALESCE(?2, transcribed_by),
+        transcribed_at = CASE WHEN ?2 IS NULL THEN transcribed_at ELSE ?3 END,
+        updated_at = ?3
+    WHERE id = ?4 AND status = 'pending' AND transcription IS NULL
+      AND machine_guess IS ?5
+      AND (claim_expires_at IS NULL OR claim_expires_at <= ?3)
+      AND (deferred_until IS NULL OR deferred_until <= ?3)
+  `).run(text, promotion, now, sample.id, sample.machine_guess ?? null).changes === 1)
+}
+
 // A completed machine prediction is still a prediction. Only independently
 // labelled crops can be examples, evaluation targets or training pairs.
 const CONFIRMED_LABEL = `status = 'done'

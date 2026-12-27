@@ -13,7 +13,7 @@ import {
   type RollPageSurnameEntry,
 } from '../Lib/nsdap-htr'
 import { resolveLanguageModelPath } from '../Lib/nsdap-ocr'
-import { confirmedSamples } from '../Lib/nsdap-transcription'
+import { confirmedSamples, saveMachineReading } from '../Lib/nsdap-transcription'
 
 interface ReadOptions {
   limit: number
@@ -193,31 +193,19 @@ export default function (cli: CLI) {
             const item = chunk[idx]!
             const res = batchResults[idx]
 
-            if (res?.reason === 'sliver') {
-              if (options.all && String(item.row.machine_guess ?? '').trim())
-                await item.row.update({ machine_guess: null })
-              slivers++
-              continue
-            }
-
-            if (res?.reason === 'blank_field_bleed') {
-              if (options.all && String(item.row.machine_guess ?? '').trim())
-                await item.row.update({ machine_guess: null })
-              empty++
-              continue
-            }
-
             const text = res?.text?.trim() ?? ''
             const alphaLen = text.replace(/[^A-Za-zÄÖÜäöüß]/g, '').length
-            if (!text || alphaLen < 3) {
-              if (options.all && String(item.row.machine_guess ?? '').trim())
-                await item.row.update({ machine_guess: null })
-              empty++
+            if (!res?.ok || !text || alphaLen < 3) {
+              const blank = res?.ok || res?.reason === 'sliver' || res?.reason === 'blank_field_bleed'
+              if (blank && options.all && String(item.row.machine_guess ?? '').trim())
+                saveMachineReading(item.row, null, null)
+              if (res?.reason === 'sliver') slivers++
+              else empty++
               continue
             }
 
-            await item.row.update({ machine_guess: text })
-            read++
+            if (saveMachineReading(item.row, text, null))
+              read++
           }
 
           if (read > 0)

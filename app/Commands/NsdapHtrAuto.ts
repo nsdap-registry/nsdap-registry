@@ -7,7 +7,7 @@ import { ExitCode } from '@stacksjs/types'
 import { canAutoPromoteZigOcr, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { confirmedSamples } from '../Lib/nsdap-transcription'
+import { confirmedSamples, saveMachineReading } from '../Lib/nsdap-transcription'
 import {
   evaluateTranscriptions,
   parseGroundTruthJsonl,
@@ -417,19 +417,10 @@ export default function (cli: CLI) {
                 knownSurnames,
               })
 
-              if (!options.dryRun) {
-                if (shouldPromote) {
-                  await row.update({
-                    machine_guess: text,
-                    transcription: text,
-                    status: 'done',
-                    transcribed_at: new Date().toISOString(),
-                    transcribed_by: 'htr:auto:zig-ocr',
-                  })
-                }
-                else {
-                  await row.update({ machine_guess: text })
-                }
+              const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
+              if (!options.dryRun && !saveMachineReading(row, text, promotion)) {
+                skipped++
+                continue
               }
 
               if (shouldPromote) promoted++
@@ -480,21 +471,12 @@ export default function (cli: CLI) {
               || (visionRes !== null && !visionRes.illegible && !visionRes.badCrop && visionRes.confidence >= promoteFloor)
             )
 
-            if (!options.dryRun) {
-              if (shouldPromote) {
-                await row.update({
-                  machine_guess: text,
-                  transcription: text,
-                  status: 'done',
-                  transcribed_at: new Date().toISOString(),
-                  transcribed_by: ensembleAgree
-                    ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
-                    : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`,
-                })
-              }
-              else {
-                await row.update({ machine_guess: text })
-              }
+            const source = ensembleAgree
+              ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
+              : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`
+            if (!options.dryRun && !saveMachineReading(row, text, shouldPromote ? source : null)) {
+              skipped++
+              continue
             }
 
             if (shouldPromote) promoted++

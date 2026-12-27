@@ -11,6 +11,7 @@ import {
   createTranscriptionSession,
   readCookieFromHeader,
   readTranscriptionSession,
+  saveMachineReading,
   saveTranscription as saveWithInvite,
   transcriptionInviteToken,
   transcriptionProgress,
@@ -249,6 +250,25 @@ describe('collaborative transcription leases', () => {
     expect(transcriptionProgress({ database, now }).confirmed).toBe(1)
     expect(confirmedSamples('name', database).map(row => row.crop_key)).toEqual(['crops/5.png'])
     expect(confirmedSamples('profession', database)).toEqual([])
+  })
+
+  test('in-flight recognition cannot replace a live claim, a human decision or a newer guess', () => {
+    const token = crypto.randomUUID()
+    const row = { id: 1, machine_guess: null }
+    const write = () => saveMachineReading(row, 'Albert Walter', 'htr:auto:zig-ocr', { database, now })
+    claimTranscription(token, 'Anna', { database, now })
+    expect(write()).toBe(false)
+    expect(saveTranscription({ database, id: 'sample-1', now, status: 'done', text: 'Albert Walther', workerToken: token }).ok).toBe(true)
+    expect(write()).toBe(false)
+    expect(confirmedSamples('name', database)[0]?.transcription).toBe('Albert Walther')
+
+    const other = { id: 2, machine_guess: null }
+    expect(saveMachineReading(other, 'Arendt', null, { database, now })).toBe(true)
+    expect(saveMachineReading(other, 'Arndt', 'htr:auto:zig-ocr', { database, now })).toBe(false)
+    expect(saveMachineReading({ ...other, machine_guess: 'Arendt' }, 'Arendt', 'htr:auto:zig-ocr', { database, now })).toBe(true)
+    expect(database.query('SELECT status, transcription, transcribed_by FROM htr_samples WHERE id = 2').get())
+      .toEqual({ status: 'done', transcription: 'Arendt', transcribed_by: 'htr:auto:zig-ocr' })
+    expect(confirmedSamples('name', database)).toHaveLength(1)
   })
 
   test('a bad crop and its repair note are committed together', () => {
