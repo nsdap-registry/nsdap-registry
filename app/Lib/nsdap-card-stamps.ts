@@ -239,12 +239,20 @@ export function buildStampReader(training: StampExample[]) {
     let start = 0
     let end = cells.length
     // The A in "Aufn." can resemble a 4 even on a clear scan. Compare
-    // the unshifted edge with the same side of training stamps. Require
-    // stronger agreement than the best aligned digit before trimming.
+    // the unshifted edge with the same side of training stamps and
+    // check for label evidence stronger than the best aligned digit.
     function weak(index: number, labels: Float32Array[]) {
       const digit = cells[index]!
-      return strength(digit) < mean - 0.1
-        && (strength(digit) < 0.7 || similarity(normalize(line.cells[index]!), labels) > digit.score)
+      const score = strength(digit)
+      if (score >= mean - 0.1)
+        return false
+      if (score < 0.7 || similarity(normalize(line.cells[index]!), labels) > digit.score)
+        return true
+      // An unfamiliar label or punctuation can be part of the fitted grid.
+      // Require a gap to every other digit before shortening an impossible
+      // number. A weak interior or opposite end makes the cut ambiguous.
+      return Number(fitted) > MAX_MEMBERSHIP_NUMBER
+        && cells.every((other, i) => i === index || strength(other) > score + 0.1)
     }
     const left = weak(0, prefixes)
     const right = weak(cells.length - 1, suffixes)

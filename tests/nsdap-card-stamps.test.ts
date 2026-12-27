@@ -174,6 +174,29 @@ test('neighboring ink cannot extend a stamp beyond the membership number range',
   expect(reader.read([{ ...run('1050000'), after: cell(1) }])).toMatchObject({ digits: '1050000', end: 7 })
 })
 
+test('an out-of-range grid needs one uniquely weak endpoint to shorten it', () => {
+  const model = buildStampReader(samples)
+  const mark = cell(4)
+  mark[91] = 180
+  const right = run('52403224')
+  right.cells[7] = mark
+  const left = run('45240322')
+  left.cells[0] = mark
+  expect(model.read([right], true)).toMatchObject({ fitted: '52403224', digits: '5240322', start: 0, end: 7 })
+  expect(model.read([left], true)).toMatchObject({ fitted: '45240322', digits: '5240322', start: 1, end: 8 })
+
+  const valid = run('10123454')
+  valid.cells[7] = mark
+  expect(model.read([valid])?.digits).toBe('10123454')
+  expect(model.read([run('52403224')])?.digits).toBe('52403224')
+  for (const i of [0, 3]) {
+    const uncertain = run('42443224')
+    uncertain.cells[i] = mark
+    uncertain.cells[7] = mark
+    expect(model.read([uncertain])?.digits).toBe('42443224')
+  }
+})
+
 test('a weak label at one edge can be separated without dropping uncertain interior digits', () => {
   const model = buildStampReader(samples)
   const noisy = run('41378234')
