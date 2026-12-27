@@ -117,6 +117,14 @@ export default defineModel({
       hidden: true,
       validation: { rule: schema.string() },
     },
+
+    /** Single-card exposure with both number and admission struck through, no replacement. */
+    crossed_out_card: {
+      order: 12,
+      fillable: false,
+      hidden: true,
+      validation: { rule: schema.string() },
+    },
   },
 
   dashboard: { highlight: false },
