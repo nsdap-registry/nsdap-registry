@@ -1366,12 +1366,12 @@ export function canAutoPromoteZigOcr(params: {
   const { text, rawText, confidence, field, promoteFloor, rollInitial, knownSurnames } = params
   if (field !== 'name')
     return false
-  if (!text || confidence < promoteFloor)
+  if (!text || !Number.isFinite(confidence) || !Number.isFinite(promoteFloor) || confidence < promoteFloor)
     return false
   // Reject bad crops whose raw OCR contains non-Name form furniture (`Geb.-Ort:`, `Monatsmeldg`, `Aufn.`, `Wohnung:`).
   if (rawText) {
     const rawNoName = rawText.replace(/(?:vor-?\s*und\s*)?(?:zu)?name\s*[.:,;]?/gi, ' ')
-    if (/\b(?:geb\s*[.-]?\s*(?:ort|dat)|monatsmeldg|ortsgr|aufn(?:ahme)?|gestorben|austritt|gelöscht|bemerkungen|beruf)\b/i.test(rawNoName))
+    if (/\b(?:geb[\s.-]*(?:ort|dat(?:um)?)|monatsmeldg|ortsgr(?:uppe)?|aufn(?:ahme)?|gestorben|eintritt|austritt|(?:wieder)?(?:ein|aus)getreten|gelöscht|bemerkungen|beruf|wohnung)\b/i.test(rawNoName))
       return false
   }
   const cleaned = cleanHtrNameReading(text)
@@ -1382,6 +1382,10 @@ export function canAutoPromoteZigOcr(params: {
 
   const sp = splitName(cleaned)
   if (!sp.surname || sp.surname.length < 3 || !looksLikeName(sp.surname))
+    return false
+  // The parser can repair OCR or discard stray tokens. Its repaired output
+  // cannot vouch for the literal string that would be stored as a label.
+  if ([sp.surname, sp.given_name].filter(Boolean).join(' ') !== cleaned.replace(/,\s*/, ' '))
     return false
   if (MAJOR_GERMAN_CITIES.has(sp.surname.toLowerCase()) || NON_SURNAME_OCCUPATIONS.has(sp.surname.toLowerCase()))
     return false
@@ -1405,6 +1409,10 @@ export function canAutoPromoteZigOcr(params: {
   return Boolean(knownSurnames && knownSurnames.has(sp.surname))
 }
 
+function pageContainsSurname(pageText: string, surname: string): boolean {
+  return pageText.toLowerCase().split(/[^\p{L}-]+/u).includes(surname.toLowerCase())
+}
+
 /** A model's confidence describes its own reading, not a subsequent spelling
  * substitution. Require literal page evidence or matching flanking cards.
  * A changed spelling needs both. Anchors must be sorted and from this roll. */
@@ -1418,7 +1426,7 @@ export function hasSurnameSupport(
   const surname = reading.trim().split(/[\s,]+/)[0]
   if (!surname)
     return false
-  const pageMatch = pageText.toLowerCase().split(/[^\p{L}-]+/u).includes(surname.toLowerCase())
+  const pageMatch = pageContainsSurname(pageText, surname)
   const unchanged = surname === original.trim().split(/[\s,]+/)[0]
   if (pageMatch && unchanged)
     return true
@@ -1508,12 +1516,16 @@ export function snapPerRollSurnameTypo(params: {
   rollCounts: ReadonlyMap<string, number>
   rollAnchors: ReadonlyArray<{ page: number, surname: string }>
   samePageSurnames?: ReadonlySet<string>
+  pageText?: string
+  confirmedSurnames?: ReadonlySet<string>
   allKnownSurnames?: ReadonlySet<string>
 }): string {
   const { reading, pageNumber, rollCounts, rollAnchors, samePageSurnames, allKnownSurnames } = params
   const parts = reading.trim().split(/\s+/)
   const rawSurname = (parts[0] ?? '').replace(/,+$/, '')
   if (!rawSurname || rawSurname.length < 4 || (rollCounts.get(rawSurname) ?? 0) >= 1)
+    return reading
+  if (params.confirmedSurnames?.has(rawSurname) || (params.pageText && pageContainsSurname(params.pageText, rawSurname)))
     return reading
 
   const replaceWith = (target: string) => {

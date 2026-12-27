@@ -284,15 +284,16 @@ export default function (cli: CLI) {
       }
 
       // Build verified per-roll surname map from `nara_pages` (never cross-contaminating rolls!).
-      const knownSurnames = new Set<string>()
+      const confirmedSurnames = new Set<string>()
       const rollAnchors = new Map<number, Array<{ page: number, key: string, surname: string }>>()
       const rollSurnameCounts = new Map<number, Map<string, number>>()
       const samePageSurnames = new Map<string, Set<string>>()
       for (const p of groundTruth) {
         const first = p.transcription.trim().split(/[\s,]+/)[0]
         if (first && first.length >= 3)
-          knownSurnames.add(first)
+          confirmedSurnames.add(first)
       }
+      const knownSurnames = new Set(confirmedSurnames)
       const foldKey = (s: string) => s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss')
       const assetIds = [...new Set([...pageMetaById.values()].map(m => m.assetId))]
       for (const aid of assetIds) {
@@ -403,9 +404,12 @@ export default function (cli: CLI) {
 
               const pageId = Number(row.nara_page_id ?? 0)
               const meta = pageId ? pageMetaById.get(pageId) : undefined
+              const rawPage = field === 'name' && meta ? pageText.get(pageId)?.raw_text ?? '' : ''
               const text = (field === 'name' && meta && res!.confidence >= 90)
                 ? snapPerRollSurnameTypo({
                     reading: rawTrimmed,
+                    pageText: rawPage,
+                    confirmedSurnames,
                     pageNumber: meta.pageNumber,
                     rollCounts: rollSurnameCounts.get(meta.assetId) ?? new Map(),
                     rollAnchors: rollAnchors.get(meta.assetId) ?? [],
@@ -423,7 +427,7 @@ export default function (cli: CLI) {
                 promoteFloor,
                 rollInitial: meta?.rollInitial,
                 knownSurnames,
-              }) && hasSurnameSupport(text, rawTrimmed, pageText.get(pageId)?.raw_text ?? '', meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
+              }) && hasSurnameSupport(text, rawTrimmed, rawPage, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
 
               const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
               if (!options.dryRun && !saveMachineReading(row, text, promotion)) {

@@ -547,6 +547,16 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(r2!.membership_number).toBe('9148158')
   })
 
+  it('requires the literal reading to pass without dropping tokens or repairing names', () => {
+    const config = { confidence: 99, field: 'name', promoteFloor: 94 }
+    for (const text of ['Albrecht t Fritz', 'Adler JeHann', 'Asselmeler Heinrich'])
+      expect(canAutoPromoteZigOcr({ ...config, text })).toBe(false)
+    expect(canAutoPromoteZigOcr({ ...config, text: 'Albrecht, Fritz' })).toBe(true)
+    expect(canAutoPromoteZigOcr({ ...config, text: 'Albrecht Fritz', confidence: Number.NaN })).toBe(false)
+    for (const rawText of ['Eintritt: Adler Otto', 'Wohnung Adler Otto', 'Ausgetreten Adler Otto', 'Geb.-Datum: Adler Otto'])
+      expect(canAutoPromoteZigOcr({ ...config, text: 'Adler Otto', rawText })).toBe(false)
+  })
+
   it('enforces all 5 German linguistic & roll-initial gates in canAutoPromoteZigOcr', () => {
     const known = new Set(['Adomeit', 'Ackermann', 'Albrecht'])
     expect(canAutoPromoteZigOcr({ text: 'Adomeit Helmut', confidence: 94, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
@@ -644,6 +654,19 @@ describe('hardened German coherence & membership guards', () => {
 })
 
 describe('snapPerRollSurnameTypo', () => {
+  it('keeps a distinct literal surname even if roll anchors favor another spelling', () => {
+    const input = {
+      reading: 'Allers Georg',
+      pageNumber: 1476,
+      rollCounts: new Map([['Ahlers', 20]]),
+      rollAnchors: [{ page: 1475, surname: 'Ahlers' }, { page: 1477, surname: 'Ahlers' }],
+      samePageSurnames: new Set(['Ahlers']),
+    }
+    expect(snapPerRollSurnameTypo({ ...input, pageText: 'Name: ALLERS, Georg' })).toBe('Allers Georg')
+    expect(snapPerRollSurnameTypo({ ...input, pageText: 'Name: Wallers Georg' })).toBe('Ahlers Georg')
+    expect(snapPerRollSurnameTypo({ ...input, confirmedSurnames: new Set(['Allers']) })).toBe('Allers Georg')
+  })
+
   it('requires supporting evidence for auto-promotion even at high confidence', () => {
     const anchors = [{ page: 92, surname: 'Adamek' }, { page: 106, surname: 'Adamek' }]
     expect(hasSurnameSupport('Adamet Johann', 'Adamet Johann', 'Nmes Adamek gohann', 93, anchors)).toBe(false)
