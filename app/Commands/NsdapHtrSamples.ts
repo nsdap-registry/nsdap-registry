@@ -10,6 +10,7 @@ import { downloadRoll } from '../Lib/nara-storage'
 import { locateNameRegions } from '../Lib/nsdap-card-layout'
 import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
+import { samplePlan } from '../Lib/nsdap-sample-plan'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { transcriptionProgress } from '../Lib/nsdap-transcription'
 import {
@@ -254,33 +255,7 @@ export default function (cli: CLI) {
           .map((sample: any) => String(sample.crop_key ?? '')),
       )
 
-      // Pre-load already-extracted page metadata for this asset so we instantly skip
-      // confirmed blank frames/leaders AND pages already parsed into `nsdap_members`!
-      const skipPages = new Set<number>()
-      const candidatePages = options.onlyCandidates ? new Set<number>() : null
-      const printedNumRe = /(?:(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}|(?:^|\n)[^\n]{0,16}\b[1-9]\d{5,7}\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum)|[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt|[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m)))/i
-      try {
-        const readDb = getReadDatabase()
-        const metaRows = readDb.query<{ page_number: number, card_count: number, raw_text: string | null }, [number]>(`
-          SELECT page_number, COALESCE(card_count, 0) AS card_count, raw_text
-          FROM nara_pages
-          WHERE nara_asset_id = ? AND extracted_at IS NOT NULL
-        `).all(Number(asset.id))
-        for (const row of metaRows) {
-          const text = String(row.raw_text ?? '').trim()
-          const pg = Number(row.page_number)
-          if (Number(row.card_count) > 0 || text.length < 15) {
-            skipPages.add(pg)
-          }
-          else if (candidatePages && printedNumRe.test(text)) {
-            candidatePages.add(pg)
-          }
-        }
-      }
-      catch {
-        // Fallback safely if direct sqlite handle is unavailable.
-      }
-
+      const plan = samplePlan(getReadDatabase(), Number(asset.id), options.field, Boolean(options.onlyCandidates))
       let queued = 0
       let noLabel = 0
       let machineReadable = 0
@@ -314,7 +289,7 @@ export default function (cli: CLI) {
             duplicate++
             continue
           }
-          if (skipPages.has(page) || (candidatePages && !candidatePages.has(page))) {
+          if (!plan.accepts(page)) {
             skippedBlankOrParsed++
             continue
           }
@@ -402,7 +377,7 @@ export default function (cli: CLI) {
 
             for (const { label, bounds, position, fieldOcr } of regions) {
               const cropKey = position ? `crops/${asset.id}-p${page}-c${position}-${options.field}.png` : legacyKey
-              if (existingCropKeys.has(cropKey)) {
+              if (!plan.accepts(page, position ?? null) || existingCropKeys.has(cropKey)) {
                 duplicate++
                 continue
               }

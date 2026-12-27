@@ -6,6 +6,7 @@ import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
 import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
+import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 
 let db: Database
 const first = {
@@ -235,4 +236,23 @@ test('a frame with a single reading remains discoverable even with no positioned
   expect(cardReviewQueue(db, 8, 5, 'single')).toEqual([])
   importCardReadings(db, [second])
   expect(cardReviewQueue(db, 0, 5, 'single')).toEqual([])
+})
+
+test('sampling skips references and completed positions, keeping an unread neighbor eligible', () => {
+  db.run(`UPDATE nara_pages SET extracted_at=CURRENT_TIMESTAMP, raw_text='Name: Example Test Nr. 1234567', card_count=1`)
+  expect(samplePlan(db, 1, 'name', true).accepts(73)).toBe(false)
+  importCardReadings(db, [first])
+  const partial = samplePlan(db, 1, 'name', true)
+  expect(partial.accepts(73)).toBe(true)
+  expect(partial.accepts(73, null)).toBe(false)
+  expect(partial.accepts(73, 1)).toBe(false)
+  expect(partial.accepts(73, 2)).toBe(true)
+  expect(partial.accepts(74)).toBe(false)
+  expect(samplePlan(db, 1, 'profession', false).accepts(73)).toBe(false)
+  importCardReadings(db, [second])
+  expect(samplePlan(db, 1, 'name', false).accepts(73)).toBe(false)
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,74)')
+  importCardReadings(db, [{ ...slip, nara_page_id: 9, page_number: 74 }])
+  expect(samplePlan(db, 1, 'name', false).accepts(74)).toBe(false)
+  expect(samplePlan(db, 1, 'name', false).accepts(75)).toBe(true)
 })
