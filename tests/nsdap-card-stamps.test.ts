@@ -69,6 +69,24 @@ test('a sloping stamp can shift a digit vertically without extending the number'
   }
 })
 
+test('recover an end digit only when its displacement continues the slope of the stamp', () => {
+  function mark(row: number) {
+    const pixels = cell()
+    pixels[row * 10 + 5] = 200
+    return pixels
+  }
+  const model = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[String(number).indexOf('5')] = mark(6)
+    return { number, runs: [line] }
+  }))
+  const stamp = { ...run('55555'), cells: [5, 5, 6, 7, 7].map(mark) }
+  expect(model.read([{ ...stamp, after: mark(8) }])).toMatchObject({ digits: '555555', start: 0, end: 6 })
+  expect(model.read([{ ...stamp, before: mark(4) }])).toMatchObject({ digits: '555555', start: -1, end: 5 })
+  expect(model.read([{ ...stamp, after: mark(4) }])?.digits).toBe('55555')
+  expect(model.read([{ ...stamp, cells: Array(5).fill(mark(6)), after: mark(8) }])?.digits).toBe('55555')
+})
+
 test('uniform background ink does not add a crossbar to a narrow digit', () => {
   const stem = cell()
   for (let row = 2; row < 12; row++)

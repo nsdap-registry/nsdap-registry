@@ -147,19 +147,22 @@ export function buildStampReader(training: StampExample[]) {
 
   type Digit = ReturnType<typeof align>
 
-  // On a sloping stamp the grid can miss a digit by several rows. Try
-  // centering the ink only for recognition. Keep the original scores for
-  // line selection and boundaries so a nearby date cannot extend the stamp.
-  function followInk(cell: number[], full: Digit) {
-    if (full.score >= 0.9 && full.margin >= 0.05)
-      return full
+  function inkOffset(cell: number[]) {
     let mass = 0
     let moment = 0
     for (let i = 0; i < cell.length; i++) {
       mass += cell[i]!
       moment += cell[i]! * (Math.floor(i / 10) - 6.5)
     }
-    const shift = Math.round(moment / (mass || 1))
+    return moment / (mass || 1)
+  }
+
+  // On a sloping stamp the grid can miss a digit by several rows.
+  // Keep the original scores for line selection and trimming.
+  function followInk(cell: number[], full: Digit) {
+    if (full.score >= 0.9 && full.margin >= 0.05)
+      return full
+    const shift = Math.round(inkOffset(cell))
     if (Math.abs(shift) < 2 || Math.abs(shift) > 3)
       return full
     let best = full
@@ -200,8 +203,35 @@ export function buildStampReader(training: StampExample[]) {
     const interior = cells.slice(1, -1)
     const mean = interior.reduce((sum, d) => sum + strength(d), 0) / interior.length
     const strong = (d: Digit) => strength(d) >= 0.8 && d.margin > 0.03
-    const before = align(line.before)
-    const after = align(line.after)
+
+    // Only use a recentered neighbor when the ink beyond it follows the same slope.
+    // Project from the fitted cells alone so the neighbor cannot tilt the line.
+    function edge(cell: number[], index: number) {
+      const base = align(cell)
+      if (strong(base) || cells.length < 3)
+        return base
+      const adjusted = followInk(cell, base)
+      if (!strong(adjusted))
+        return base
+      const offsets = line.cells.map(inkOffset)
+      const mid = (offsets.length - 1) / 2
+      const average = offsets.reduce((sum, value) => sum + value, 0) / offsets.length
+      let covariance = 0
+      let variance = 0
+      for (const [i, value] of offsets.entries()) {
+        covariance += (i - mid) * (value - average)
+        variance += (i - mid) ** 2
+      }
+      const slope = covariance / variance
+      const expected = (i: number) => average + slope * (i - mid)
+      if (Math.abs(slope) < 0.3 || Math.abs(inkOffset(cell) - expected(index)) > 1
+        || offsets.some((value, i) => Math.abs(value - expected(i)) > 1))
+        return base
+      return adjusted
+    }
+
+    const before = edge(line.before, -1)
+    const after = edge(line.after, cells.length)
     const digits = cells.map((d, i) => readDigit(followInk(line.cells[i]!, d)))
     const fitted = digits.join('')
     let start = 0
