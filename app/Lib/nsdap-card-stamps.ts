@@ -110,23 +110,59 @@ export function buildStampReader(training: StampExample[]) {
     return best
   }
 
+  // Form labels can look periodic too. Compare an isolated weak endpoint
+  // with the interior, or check for strong digit evidence one cell beyond
+  // the fitted grid. Never resolve a tie by consulting the reference number.
+  type Digit = ReturnType<typeof align>
+  function boundaries(line: StampRun, cells: Digit[]) {
+    const strength = (d: Digit) => d.score + d.margin / 2
+    const interior = cells.slice(1, -1)
+    const mean = interior.reduce((sum, d) => sum + strength(d), 0) / interior.length
+    const weak = (d: Digit) => strength(d) < 0.7 && strength(d) < mean - 0.1
+    const strong = (d: Digit) => strength(d) >= 0.8 && d.margin > 0.03
+    const before = align(line.before)
+    const after = align(line.after)
+    const digits = cells.map(d => d.digit)
+    const fitted = digits.join('')
+    let start = 0
+    let end = cells.length
+    if (cells.length > 5 && weak(cells[0]!) !== weak(cells.at(-1)!)) {
+      if (weak(cells[0]!)) {
+        start++
+        digits.shift()
+      }
+      else {
+        end--
+        digits.pop()
+      }
+    }
+    else if (cells.length + Number(strong(before)) + Number(strong(after)) <= 8) {
+      if (strong(before)) {
+        start--
+        digits.unshift(before.digit)
+      }
+      if (strong(after)) {
+        end++
+        digits.push(after.digit)
+      }
+    }
+    return { fitted, start, end, digits: digits.join(''), adjacent: before.score >= 0.75 || after.score >= 0.75 || start < 0 || end > cells.length }
+  }
+
   function read(runs: StampRun[]) {
     const readings = runs.map((line) => {
       const digits = line.cells.map(align)
       const minimum = Math.min(...digits.map(d => d.score))
       const average = digits.reduce((sum, d) => sum + d.score, 0) / digits.length
       const margin = Math.min(...digits.map(d => d.margin))
-      return {
-        x: line.x,
-        y: line.y,
-        pitch: line.pitch,
-        digits: digits.map(d => d.digit).join(''),
-        // Used to rank lines on this card. This is not calibrated confidence.
-        score: margin + (minimum + average) / 2,
-        adjacent: [line.before, line.after].some(cell => classify(cell).score >= 0.75),
-      }
+      // Rank the original grid before interpreting its edges.
+      return { line, digits, score: margin + (minimum + average) / 2 }
     })
-    return readings.sort((a, b) => b.score - a.score)[0] ?? null
+    const best = readings.sort((a, b) => b.score - a.score)[0]
+    if (!best)
+      return null
+    const { x, y, pitch } = best.line
+    return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits) }
   }
   return { used, read }
 }

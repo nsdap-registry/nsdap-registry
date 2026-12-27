@@ -126,6 +126,11 @@ frames at 1550 pixels on the long edge. It compares the full number at each
 card position. With `--details` each card gets a JSON line before the totals.
 The score ranks candidates within a card. It is not a probability. An
 `adjacent` flag means another digit may sit just outside the detected line.
+Compare `fitted` (the original grid) with `digits` (after checking the two
+edges). The adjusted span runs from `start` inclusive to `end` exclusive,
+in cells relative to the fitted left edge. A negative start includes the
+preceding cell. The totals track how many adjustments recovered an exact
+match and how many lost one. Inspect both kinds against the source.
 The command never writes readings or changes review status.
 
 [![npm version](https://img.shields.io/npm/v/stacks?style=flat-square)](https://npmjs.com/package/stacks)

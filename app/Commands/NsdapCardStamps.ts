@@ -83,7 +83,10 @@ export default defineCommand({
     for await (const card of examples(train))
       training.push(card)
     const reader = buildStampReader(training)
-    const report = { train, evaluate, training: training.length, used: reader.used, cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0 }
+    const report = {
+      train, evaluate, training: training.length, used: reader.used,
+      cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0, adjusted: 0, recovered: 0, lost: 0,
+    }
     for await (const { runs, ...card } of examples(evaluate)) {
       const prediction = reader.read(runs)
       const result = !prediction ? 'missing' : prediction.digits === String(card.number) ? 'exact' : 'different'
@@ -91,6 +94,13 @@ export default defineCommand({
       report[result]++
       if (prediction?.adjacent)
         report.adjacent++
+      if (prediction && prediction.fitted !== prediction.digits) {
+        report.adjusted++
+        if (result === 'exact')
+          report.recovered++
+        else if (prediction.fitted === String(card.number))
+          report.lost++
+      }
       if (options.details)
         await printAsync(JSON.stringify({ ...card, prediction, result }))
     }

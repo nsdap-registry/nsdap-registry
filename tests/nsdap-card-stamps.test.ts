@@ -32,6 +32,32 @@ test('trimmed stamps flag neighboring digits even for high scoring runs', () => 
     expect(model.read([{ ...run('1234567'), [edge]: cell(0) }])?.adjacent).toBe(true)
 })
 
+test('edge evidence restores clipped digits while preserving the fitted line', () => {
+  const model = buildStampReader(samples)
+  expect(model.read([{ ...run('23456'), before: cell(1), after: cell(7) }])).toMatchObject({
+    x: 200, digits: '1234567', fitted: '23456', start: -1, end: 6, adjacent: true,
+  })
+  const full = { ...run('12345678'), before: cell(9) }
+  expect(model.read([full])).toMatchObject({ digits: '12345678', start: 0, end: 8, adjacent: true })
+  const crowded = { ...run('1234567'), before: cell(8), after: cell(9) }
+  expect(model.read([crowded])).toMatchObject({ digits: '1234567', adjacent: true })
+})
+
+test('a weak label at one edge can be separated without dropping uncertain interior digits', () => {
+  const model = buildStampReader(samples)
+  const noisy = run('41378234')
+  const label = Array(140).fill(60)
+  noisy.cells[0] = label
+  expect(model.read([noisy])).toMatchObject({ start: 1, end: 8, digits: '1378234' })
+  noisy.cells[7] = label
+  expect(model.read([noisy])).toMatchObject({ start: 0, end: 8 })
+  noisy.cells[0] = cell(4)
+  expect(model.read([noisy])).toMatchObject({ start: 0, end: 7, digits: '4137823' })
+  const interior = run('123456')
+  interior.cells[2] = label
+  expect(model.read([interior])).toMatchObject({ start: 0, end: 6 })
+})
+
 test('position comes from image geometry independent of the reference order or count', () => {
   const upper = run('1234567')
   const lower = run('7654321', 589)
