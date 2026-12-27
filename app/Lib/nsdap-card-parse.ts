@@ -1405,6 +1405,37 @@ export function canAutoPromoteZigOcr(params: {
   return Boolean(knownSurnames && knownSurnames.has(sp.surname))
 }
 
+/** A model's confidence describes its own reading, not a subsequent spelling
+ * substitution. Require literal page evidence or matching flanking cards.
+ * A changed spelling needs both. Anchors must be sorted and from this roll. */
+export function hasSurnameSupport(
+  reading: string,
+  original: string,
+  pageText: string,
+  pageNumber: number,
+  anchors: ReadonlyArray<{ page: number, surname: string }>,
+): boolean {
+  const surname = reading.trim().split(/[\s,]+/)[0]
+  if (!surname)
+    return false
+  const pageMatch = pageText.toLowerCase().split(/[^\p{L}-]+/u).includes(surname.toLowerCase())
+  const unchanged = surname === original.trim().split(/[\s,]+/)[0]
+  if (pageMatch && unchanged)
+    return true
+  if (!pageMatch && !unchanged)
+    return false
+  let previous: string | undefined
+  for (const anchor of anchors) {
+    if (Math.abs(anchor.page - pageNumber) > 120)
+      continue
+    if (anchor.page < pageNumber)
+      previous = anchor.surname
+    if (anchor.page > pageNumber)
+      return previous === surname && anchor.surname === surname
+  }
+  return false
+}
+
 /** True iff strings `a` and `b` share the same initial and differ by exactly 1 edit (min len >= 4). */
 export function editDistance1(a: string, b: string): boolean {
   if (a === b)
@@ -1492,10 +1523,13 @@ export function snapPerRollSurnameTypo(params: {
 
   // 1. Same-page OCR anchor (`Arnstddter` -> `Arnstädter`).
   if (samePageSurnames) {
-    for (const cand of samePageSurnames) {
-      if (editDistance1(rawSurname, cand))
-        return replaceWith(cand)
-    }
+    if (samePageSurnames.has(rawSurname))
+      return reading
+    const alternatives = [...samePageSurnames].filter(cand => editDistance1(rawSurname, cand))
+    if (alternatives.length > 1)
+      return reading
+    if (alternatives.length === 1)
+      return replaceWith(alternatives[0]!)
   }
 
   // 2. Strict alphabetical bracket (`prev.surname === next.surname === S` within ±120 pages).
@@ -1526,10 +1560,10 @@ export function snapPerRollSurnameTypo(params: {
   for (const [cand, cnt] of rollCounts) {
     if (cnt < 3)
       continue
-    if (editDistance1(rawSurname, cand) && cnt > bestCount) {
-      bestCount = cnt
-      bestTarget = cand
-    }
+    if (cnt < bestCount || !editDistance1(rawSurname, cand))
+      continue
+    bestTarget = cnt === bestCount ? null : cand
+    bestCount = cnt
   }
   return bestTarget ? replaceWith(bestTarget) : reading
 }

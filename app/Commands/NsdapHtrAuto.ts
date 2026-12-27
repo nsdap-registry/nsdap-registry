@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { canAutoPromoteZigOcr, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, hasSurnameSupport, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { confirmedSamples, saveMachineReading } from '../Lib/nsdap-transcription'
@@ -263,6 +263,7 @@ export default function (cli: CLI) {
       let skipped = 0
 
       const readDb = getReadDatabase()
+      const pageText = readDb.query<{ raw_text: string | null }, [number]>('SELECT raw_text FROM nara_pages WHERE id = ?')
       // Map nara_page_id -> { assetId, pageNumber, rollInitial } for strict roll-letter
       // AND alphabetical roll-window verification on auto-promoted local `zig-ocr` readings!
       const pageMetaById = new Map<number, { assetId: number, pageNumber: number, rollInitial?: string }>()
@@ -413,7 +414,7 @@ export default function (cli: CLI) {
                   })
                 : rawTrimmed
               const firstTok = text.split(/[\s,]+/)[0] ?? ''
-              const alphaOk = meta ? fitsAlphabeticalWindow(meta.assetId, meta.pageNumber, firstTok) : true
+              const alphaOk = meta && fitsAlphabeticalWindow(meta.assetId, meta.pageNumber, firstTok)
               const shouldPromote = promoteFloor !== null && alphaOk && canAutoPromoteZigOcr({
                 text,
                 rawText: res?.rawText,
@@ -422,7 +423,7 @@ export default function (cli: CLI) {
                 promoteFloor,
                 rollInitial: meta?.rollInitial,
                 knownSurnames,
-              })
+              }) && hasSurnameSupport(text, rawTrimmed, pageText.get(pageId)?.raw_text ?? '', meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
 
               const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
               if (!options.dryRun && !saveMachineReading(row, text, promotion)) {

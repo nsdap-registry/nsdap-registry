@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { canAutoPromoteZigOcr, editDistance1, parseCard, parseCardWithHtr, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, editDistance1, hasSurnameSupport, parseCard, parseCardWithHtr, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -644,6 +644,25 @@ describe('hardened German coherence & membership guards', () => {
 })
 
 describe('snapPerRollSurnameTypo', () => {
+  it('requires supporting evidence for auto-promotion even at high confidence', () => {
+    const anchors = [{ page: 92, surname: 'Adamek' }, { page: 106, surname: 'Adamek' }]
+    expect(hasSurnameSupport('Adamet Johann', 'Adamet Johann', 'Nmes Adamek gohann', 93, anchors)).toBe(false)
+    expect(hasSurnameSupport('Adamek Johann', 'Adamek Johann', '', 93, anchors)).toBe(true)
+    expect(hasSurnameSupport('Adamek Johann', 'Adamek Johann', '', 250, anchors)).toBe(false)
+    expect(hasSurnameSupport('Asselmeler Heinrich', 'Asselmeler Heinrich', 'Name; ASSelmeier', 864, [])).toBe(false)
+    expect(hasSurnameSupport('Asselmeier Heinrich', 'Asselmeier Heinrich', 'Name; ASSelmeier', 864, [])).toBe(true)
+    expect(hasSurnameSupport('Ahlber Herbert', 'Ahlber Herbert', 'Name: Ahlberg Herbert', 642, [])).toBe(false)
+    expect(hasSurnameSupport('Adansky Sofie', 'Adamsky Sofie', 'Name: Adansky Ssofie', 1402, [])).toBe(false)
+    expect(hasSurnameSupport('Aame Albert Walter', 'Aame Albert Walter', 'Name: Albert Falter', 317, [])).toBe(false)
+  })
+
+  it('leaves the crop reading intact for conflicting or tied surname candidates', () => {
+    const input = { reading: 'Adamsky Sofie', pageNumber: 1402, rollAnchors: [], rollCounts: new Map([['Adansky', 3], ['Adamski', 3]]) }
+    expect(snapPerRollSurnameTypo(input)).toBe('Adamsky Sofie')
+    expect(snapPerRollSurnameTypo({ ...input, samePageSurnames: new Set(['Adansky', 'Adamsky']) })).toBe('Adamsky Sofie')
+    expect(snapPerRollSurnameTypo({ ...input, samePageSurnames: new Set(['Adansky', 'Adamski']) })).toBe('Adamsky Sofie')
+  })
+
   it('snaps single-edit HTR typos via same-page, alphabetical bracket, or dominant same-roll surname without cross-roll corruption', () => {
     expect(editDistance1('Adoreit', 'Adomeit')).toBe(true)
     expect(editDistance1('Adller', 'Adler')).toBe(true)
