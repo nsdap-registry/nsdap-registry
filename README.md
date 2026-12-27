@@ -59,6 +59,11 @@ or name is ambiguous, keep the card open.
    readings. Put any additional observed values in `fields` using
    `birth_date`, `birth_place`, `admission_date`, `application_date`,
    `profession`, `residence`, `local_group` or `remarks`.
+   If the entire frame is an unnumbered "See under" slip, use
+   `"kind": "cross_reference"` and copy the destination into `see_under`.
+   Keep the source, names and actor. Omit position and membership number.
+   Only birth date and place belong in `fields` for a slip. Inspect these
+   separately with `./buddy nsdap:cards:queue --references`.
 4. For an existing unreviewed record, include its current `id`,
    `membership_number`, `surname` and `given_name` in `replaces`. Amending
    a located machine reading also requires the exact previous

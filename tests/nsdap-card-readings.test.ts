@@ -180,3 +180,47 @@ test('revision cannot overwrite a volunteer, dispute or intervening field change
   db.run('UPDATE nsdap_members SET source_raw = ?', [prior.source_raw])
   expect(revise).toThrow()
 })
+
+const slip = {
+  kind: 'cross_reference', nara_page_id: 8, page_number: 73, asset_sha256: first.asset_sha256,
+  surname: 'Beispiel', given_name: 'Anna', see_under: 'Antrag', transcribed_by: first.transcribed_by,
+  fields: { birth_date: '3.2.09', birth_place: 'Berlin' },
+}
+
+test('a reference slip preserves its own evidence and never supplies a member or OCR candidate', () => {
+  db.run('DELETE FROM nsdap_members')
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,transcription) VALUES('name','crop.png',8,'done','Anna')")
+  db.run("UPDATE nara_pages SET card_candidates = '[]'")
+  expect(importCardReadings(db, [slip], true)).toBe(1)
+  expect(cardReviewQueue(db, 0, 5)).toHaveLength(1)
+  importCardReadings(db, [slip])
+  expect(cardReviewQueue(db, 0, 5)).toEqual([])
+  expect(cardReviewQueue(db, 0, 5, true)[0]).toMatchObject({ reference: slip, names: [{ transcription: 'Anna' }] })
+  const page = { id: 8, card_count: 0, raw_text: null, card_candidates: null }
+  stageCandidates(db, page, [normalizeNsdapRecord(second)], { prune: true, dryRun: false })
+  expect(db.query('SELECT card_count, card_candidates FROM nara_pages').get()).toEqual({ card_count: 0, card_candidates: null })
+  expect(db.query('SELECT * FROM nsdap_members').all()).toEqual([])
+  expect(loadCardReadings(db).numbers.size).toBe(0)
+  expect(() => importCardReadings(db, [second])).toThrow()
+  expect(() => importCardReadings(db, [slip])).toThrow()
+  db.run('UPDATE nara_pages SET page_number = 74')
+  expect(() => cardReviewQueue(db, 0, 5, true)).toThrow('Source mismatch')
+})
+
+test('an unnumbered reference requires a matching source and cannot conceal a member or a second card', () => {
+  expect(() => importCardReadings(db, [slip])).toThrow()
+  db.run('DELETE FROM nsdap_members')
+  for (const invalid of [
+    { page_number: 1 }, { asset_sha256: 'f'.repeat(64) }, { see_under: ' ' }, { membership_number: 123456 },
+    { fields: { birth_date: '31.2.03' } }, { fields: { profession: 'wrong' } }, { transcribed_by: '' },
+  ])
+    expect(() => importCardReadings(db, [{ ...slip, ...invalid }])).toThrow()
+  expect(() => importCardReadings(db, [second, slip])).toThrow()
+  expect(() => importCardReadings(db, [slip, second])).toThrow()
+  expect(db.query('SELECT cross_reference FROM nara_pages').get()).toEqual({ cross_reference: null })
+  expect(db.query('SELECT * FROM nsdap_members').all()).toEqual([])
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position) VALUES('name','lower.png',8,'done',2)")
+  expect(() => importCardReadings(db, [slip])).toThrow()
+  db.run("UPDATE htr_samples SET card_position = 1, claimed_by = 'reviewer'")
+  expect(() => importCardReadings(db, [slip])).toThrow()
+})

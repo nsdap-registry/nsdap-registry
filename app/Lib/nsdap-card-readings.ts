@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import type { NormalizedNsdapMember } from './nsdap-normalize'
-import { isValidCalendarDay, normalizeNsdapRecord } from './nsdap-normalize'
+import { isValidCalendarDay, normalizeGermanDate, normalizeNsdapRecord } from './nsdap-normalize'
 
 interface Identity {
   membership_number: number
@@ -23,6 +23,11 @@ interface Source {
   sha256: string
 }
 
+interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' | 'replaces'> {
+  kind: 'cross_reference'
+  see_under: string
+}
+
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
   'residence', 'local_group', 'remarks',
@@ -32,13 +37,12 @@ function validLine(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length <= max && !!value.trim() && !/[\r\n]/.test(value)
 }
 
-function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapMember {
+function validateSource(row: Reading | ReferenceSlip, source: Source | null) {
   if (!source || !Number.isSafeInteger(row.nara_page_id) || source.page_number !== row.page_number
     || !/^[a-f0-9]{64}$/.test(source.sha256) || source.sha256 !== row.asset_sha256)
     throw new Error(`Source mismatch on page ${row.nara_page_id}`)
 
-  if (!Number.isSafeInteger(row.position) || row.position < 1 || !Number.isSafeInteger(row.membership_number) || row.membership_number < 1
-    || !validLine(row.surname, 120) || !validLine(row.given_name, 120) || !validLine(row.transcribed_by, 80))
+  if (!validLine(row.surname, 120) || !validLine(row.given_name, 120) || !validLine(row.transcribed_by, 80))
     throw new Error(`Invalid card on page ${row.nara_page_id}`)
 
   const fields = row.fields ?? {}
@@ -47,12 +51,25 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
   for (const [key, value] of Object.entries(fields)) {
     if (!allowedFields.has(key) || !validLine(value, 500))
       throw new Error(`Invalid card field: ${key}`)
+    if (key.endsWith('_date')) {
+      const date = normalizeGermanDate(value)
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+        || !isValidCalendarDay(Number(date.slice(8)), Number(date.slice(5, 7)), Number(date.slice(0, 4))))
+        throw new Error(`Invalid card date: ${value}`)
+    }
   }
+}
+
+function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapMember {
+  validateSource(row, source)
+  if ('kind' in row || 'see_under' in row || !Number.isSafeInteger(row.position) || row.position < 1
+    || !Number.isSafeInteger(row.membership_number) || row.membership_number < 1)
+    throw new Error(`Invalid card on page ${row.nara_page_id}`)
 
   // Start from the physical card alone. Even a plausible page-level date or
   // profession may belong to a different person on the same frame.
-  const record = normalizeNsdapRecord({
-    ...fields,
+  return normalizeNsdapRecord({
+    ...row.fields,
     membership_number: row.membership_number,
     surname: row.surname,
     given_name: row.given_name,
@@ -62,12 +79,27 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     asset_sha256: row.asset_sha256,
     transcribed_by: row.transcribed_by,
   })
-  for (const date of [record.birth_date, record.admission_date, record.application_date]) {
-    if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date)
-      || !isValidCalendarDay(Number(date.slice(8)), Number(date.slice(5, 7)), Number(date.slice(0, 4)))))
-      throw new Error(`Invalid card date: ${date}`)
-  }
-  return record
+}
+
+// Some whole frames are finding aids. Their "See under" target and film
+// counters are never membership numbers, even when OCR finds digits.
+function storeReference(db: Database, row: ReferenceSlip, source: Source | null) {
+  validateSource(row, source)
+  if (row.kind !== 'cross_reference' || !validLine(row.see_under, 500)
+    || 'membership_number' in row || 'position' in row || 'replaces' in row
+    || Object.keys(row.fields ?? {}).some(key => key !== 'birth_date' && key !== 'birth_place'))
+    throw new Error(`Invalid reference slip on page ${row.nara_page_id}`)
+
+  const result = db.query(`
+    UPDATE nara_pages SET cross_reference = ?, card_candidates = NULL, card_count = 0, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND cross_reference IS NULL
+      AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
+      AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
+        AND (card_position > 1 OR claimed_by IS NOT NULL))
+  `).run(JSON.stringify(row), row.nara_page_id)
+  if (result.changes !== 1)
+    throw new Error(`Conflicting reference slip on page ${row.nara_page_id}`)
 }
 
 export function loadCardReadings(db: Database, pageId?: number) {
@@ -150,17 +182,21 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
 
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
-    const readings: Reading[] = [...input]
+    const readings: (Reading | ReferenceSlip)[] = [...input]
     // Apply explicit replacements before adding a second person whose real
     // number may have been assigned to the first person by the page parser.
-    readings.sort((a, b) => Number(!!b.replaces) - Number(!!a.replaces))
+    readings.sort((a, b) => Number('replaces' in b && !!b.replaces) - Number('replaces' in a && !!a.replaces))
     const source = db.query<Source, [number]>(`
       SELECT p.page_number, a.sha256 FROM nara_pages p
-      JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ?
+      JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ? AND p.cross_reference IS NULL
     `)
     const pages = new Set<number>()
     const positions = new Set<string>()
     for (const row of readings) {
+      if ('kind' in row) {
+        storeReference(db, row, source.get(row.nara_page_id))
+        continue
+      }
       const record = normalizeReading(row, source.get(row.nara_page_id))
       const key = `${row.nara_page_id}:${row.position}`
       if (positions.has(key))

@@ -6,18 +6,17 @@ interface ReviewPage {
   asset_sha256: string
   storage_key: string
   card_candidates: string | null
+  cross_reference: string | null
 }
 
 /** A page proposal and a crop may refer to different people. Keep the two
  * sources separate even if both have the same surname and given name. */
-export function cardReviewQueue(db: Database, after: number, limit: number) {
+export function cardReviewQueue(db: Database, after: number, limit: number, referencesOnly = false) {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
   return db.transaction(() => {
-    const frames = db.query<ReviewPage, [number, number]>(`
-      SELECT p.id AS nara_page_id, p.page_number, a.sha256 AS asset_sha256, a.storage_key, p.card_candidates
-      FROM nara_pages p JOIN nara_assets a ON a.id = p.nara_asset_id
-      WHERE p.id > ? AND (
+    const filter = referencesOnly ? 'p.cross_reference IS NOT NULL' : `
+      p.cross_reference IS NULL AND (
         p.card_candidates IS NOT NULL
         OR EXISTS (
           SELECT 1 FROM nsdap_members m
@@ -31,7 +30,12 @@ export function cardReviewQueue(db: Database, after: number, limit: number) {
             AND NOT EXISTS (SELECT 1 FROM nara_card_readings c WHERE c.nara_page_id = p.id
               AND (s.card_position IS NULL OR s.card_position = c.position))
         )
-      ) ORDER BY p.id LIMIT ?
+      )`
+    const frames = db.query<ReviewPage, [number, number]>(`
+      SELECT p.id AS nara_page_id, p.page_number, a.sha256 AS asset_sha256, a.storage_key,
+        p.card_candidates, p.cross_reference
+      FROM nara_pages p JOIN nara_assets a ON a.id = p.nara_asset_id
+      WHERE p.id > ? AND ${filter} ORDER BY p.id LIMIT ?
     `).all(after, limit)
     const members = db.query(`
       SELECT m.id, m.membership_number, m.surname, m.given_name, m.review_status,
@@ -45,11 +49,18 @@ export function cardReviewQueue(db: Database, after: number, limit: number) {
       SELECT id, card_position, crop_key, transcription, transcribed_by FROM htr_samples
       WHERE nara_page_id = ? AND status = 'done' AND field = 'name' ORDER BY id
     `)
-    return frames.map(({ card_candidates, ...frame }) => ({
-      ...frame,
-      proposals: card_candidates ? JSON.parse(card_candidates) : [],
-      names: crops.all(frame.nara_page_id),
-      members: members.all(frame.nara_page_id),
-    }))
+    return frames.map(({ card_candidates, cross_reference, ...frame }) => {
+      const reference = cross_reference === null ? undefined : JSON.parse(cross_reference)
+      if (cross_reference !== null && (reference?.nara_page_id !== frame.nara_page_id
+        || reference.page_number !== frame.page_number || reference.asset_sha256 !== frame.asset_sha256))
+        throw new Error(`Source mismatch on page ${frame.nara_page_id}`)
+      return {
+        ...frame,
+        ...(reference ? { reference } : {}),
+        proposals: card_candidates ? JSON.parse(card_candidates) : [],
+        names: crops.all(frame.nara_page_id),
+        members: members.all(frame.nara_page_id),
+      }
+    })
   })()
 }

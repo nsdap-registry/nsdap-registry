@@ -21,7 +21,7 @@ export function stageCandidates(db: Database, page: IndexFrame, candidates: Norm
   if (!options.dryRun && json !== page.card_candidates) {
     db.query(`
       UPDATE nara_pages SET card_candidates = ?
-      WHERE id = ? AND raw_text IS ? AND card_candidates IS ?
+      WHERE id = ? AND raw_text IS ? AND card_candidates IS ? AND cross_reference IS NULL
         AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
     `).run(json, page.id, page.raw_text, page.card_candidates)
   }
@@ -33,7 +33,8 @@ export function stageCandidates(db: Database, page: IndexFrame, candidates: Norm
   const predicate = `
     WHERE nara_page_id = ? AND review_status = 'unreviewed'
       AND extraction_confidence IS NOT NULL
-      AND EXISTS (SELECT 1 FROM nara_pages p WHERE p.id = nsdap_members.nara_page_id AND p.raw_text IS ?)
+      AND EXISTS (SELECT 1 FROM nara_pages p WHERE p.id = nsdap_members.nara_page_id
+        AND p.raw_text IS ? AND p.cross_reference IS NULL)
       AND NOT EXISTS (SELECT 1 FROM nsdap_disputes WHERE nsdap_member_id = nsdap_members.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nsdap_members.nara_page_id)
       AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nsdap_members.nara_page_id
