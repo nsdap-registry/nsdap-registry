@@ -1,5 +1,55 @@
 import type { StampRun } from 'zig-ocr'
+import type { PngDimensions } from './nsdap-htr-preprocess'
+import type { OcrWord } from './nsdap-ocr'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
+
+interface StampSpan {
+  x: number
+  y: number
+  pitch: number
+  start: number
+  end: number
+  digits: string
+}
+
+// Compare the ink at the adjusted stamp span, even when the small printed
+// labels are illegible. Never search the page for the predicted string.
+export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, ocr: {
+  size: PngDimensions
+  possible_reference: boolean
+  words: OcrWord[]
+}) {
+  if (!stamp || ocr.possible_reference)
+    return null
+  const scale = ocr.size.width / size.width
+  const pitch = stamp.pitch * scale
+  const left = (stamp.x + stamp.start * stamp.pitch) * scale
+  const right = (stamp.x + stamp.end * stamp.pitch) * scale
+  const y = stamp.y * ocr.size.height / size.height
+  // Allow a single missed or extra wheel. A neighboring date or a partial
+  // OCR word should not be compared with a complete membership number.
+  const candidates = ocr.words.filter(w => w.top <= y && w.top + w.height >= y
+    && w.height <= pitch * 4 && Math.abs(w.left - left) <= pitch * 1.25
+    && Math.abs(w.left + w.width - right) <= pitch * 1.25)
+  const word = candidates[0]
+  if (candidates.length !== 1 || !word || word.conf < 90
+    || !/^[1-9](?:\d{4,7}|\d?\.\d{3}\.\d{3})\.?$/.test(word.text))
+    return null
+  const digits = word.text.replaceAll('.', '')
+  if (Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits)
+    || ocr.words.some(w => w !== word && w.top === word.top && w.height === word.height
+      && w.left + w.width > word.left - pitch && w.left < word.left + word.width + pitch && /[\d?]/.test(w.text)))
+    return null
+
+  return {
+    digits, confidence: word.conf,
+    bounds: { x: word.left, y: word.top, w: word.width, h: word.height },
+    result: digits === stamp.digits ? 'agree' : 'different',
+    differences: digits.length === stamp.digits.length
+      ? Array.from(digits).flatMap((digit, i) => digit === stamp.digits[i] ? [] : [i + 1])
+      : null,
+  }
+}
 
 /** Assign each run to at most one physical position before looking at labels. */
 export function splitStampRuns(runs: StampRun[], height: number): [StampRun[], StampRun[]] {

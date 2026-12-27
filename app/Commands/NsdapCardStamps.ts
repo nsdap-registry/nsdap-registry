@@ -6,7 +6,7 @@ import { printAsync } from '@stacksjs/cli/output'
 import { segmentStampBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { stampPlan } from '../Lib/nsdap-card-stamp-plan'
-import { buildStampReader, splitStampRuns } from '../Lib/nsdap-card-stamps'
+import { buildStampReader, compareStampOcr, splitStampRuns } from '../Lib/nsdap-card-stamps'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { availableLanguages, checkRollChecksum, ocrLanguages, renderPageBytes } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
@@ -32,7 +32,7 @@ export default defineCommand({
     '--train <ids>': { description: 'Comma-separated training asset IDs' },
     '--evaluate <ids>': { description: 'Comma-separated evaluation asset IDs' },
     '--scan <id>': { description: 'Read original frames from a separate asset without consulting its labels' },
-    '--ocr': { description: 'Include whole-page text, words and located names with each --scan result', default: false },
+    '--ocr': { description: 'Include whole-page OCR and stamp comparisons with each --scan result', default: false },
     '--start <page>': { description: 'First PDF page for --scan (default 1)', type: [Number] },
     '--limit <n>': { description: 'Maximum frames for --scan (default 10)', type: [Number] },
     '--details': { description: 'Rank digits for review and emit individual cards during evaluation', default: false },
@@ -76,8 +76,12 @@ export default defineCommand({
         const source = pathToFileURL(file)
         source.hash = 'page=' + frame.page_number
         const { slots, size } = await readSlots(file, asset, frame.page_number)
-        const stamps = slots.map((runs, index) => ({ position: index + 1, prediction: reader.read(runs, options.details) }))
         const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages)).ocr : undefined
+        const stamps = slots.map((runs, index) => {
+          const prediction = reader.read(runs, options.details)
+          const comparison = ocr ? compareStampOcr(prediction, size, ocr) : undefined
+          return { position: index + 1, prediction, comparison }
+        })
         await printAsync(JSON.stringify({ ...frame, source: source.href, asset, train, stamps, stampSize: ocr ? size : undefined, ocr }))
       }
       return

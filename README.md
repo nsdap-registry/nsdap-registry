@@ -286,7 +286,16 @@ and field locations as `nsdap:cards:frames --ocr`. Both readers work in memory
 on the original PDF. Match `ocr.names` and `ocr.numbers` to `stamps` by
 `position`. A missing upper name can leave the lower name first in the
 list. Stamp coordinates use `stampSize`. Whole-page OCR coordinates use
-`ocr.size` at 200 dpi. Inspect disagreements on the original page.
+`ocr.size` at 200 dpi.
+
+With `--ocr`, each stamp also has a `comparison`. It checks for one intact
+number in the whole-page OCR at the adjusted stamp coordinates, even when
+the printed labels have faded. A null comparison means there was no clear
+second reading there. Inspect `comparison.digits` and its `bounds` on the
+200 dpi page. The result is `agree` or `different`. For equal lengths,
+`differences` lists the differing digit positions from 1 at the left.
+For unequal lengths it is null. Check both ends on the original even
+when the readings agree. Both readers can miss the same faint digit.
 
 For either scan or evaluation, `--details` adds `prediction.checks` in
 order of increasing margin. Inspect the closest calls first. Each

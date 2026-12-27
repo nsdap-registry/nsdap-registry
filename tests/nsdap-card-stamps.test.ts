@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { buildStampReader, splitStampRuns, stampGroups } from '../app/Lib/nsdap-card-stamps'
+import { buildStampReader, compareStampOcr, splitStampRuns, stampGroups } from '../app/Lib/nsdap-card-stamps'
 
 function cell(digit?: number) {
   const pixels = Array(140).fill(0)
@@ -261,4 +261,41 @@ test('evaluation excludes duplicate PDFs and different scans of the same roll', 
   expect(stampGroups('1', '2', assets)).toEqual({ train: [1], evaluate: [2] })
   for (const target of ['1', '3', '4', '5', '6', '2,2', '2,', '0', '2.1', ''])
     expect(() => stampGroups('1', target, assets)).toThrow()
+})
+
+test('compare a stamp against whole-page words at the adjusted coordinates', () => {
+  const size = { width: 1200, height: 1550 }
+  const prediction = { x: 310, y: 300, pitch: 16, start: -1, end: 6, digits: '5391429' }
+  const word = { text: '5891429', left: 598, top: 576, width: 204, height: 56, conf: 99 }
+  const frame = { size: { width: 2400, height: 3100 }, possible_reference: false, words: [word] }
+  const other = { ...word, text: prediction.digits, top: 1770 }
+  expect(compareStampOcr(prediction, size, { ...frame, words: [other, word] })).toEqual({
+    digits: '5891429', confidence: 99, bounds: { x: 598, y: 576, w: 204, h: 56 },
+    result: 'different', differences: [2],
+  })
+  expect(compareStampOcr({ ...prediction, y: 900 }, size, { ...frame, words: [word, other] })).toMatchObject({
+    result: 'agree', differences: [],
+  })
+  expect(compareStampOcr({ ...prediction, start: 0, digits: '391429' }, size, frame)).toMatchObject({
+    result: 'different', differences: null,
+  })
+  expect(compareStampOcr(null, size, frame)).toBeNull()
+  expect(compareStampOcr(prediction, size, { ...frame, possible_reference: true })).toBeNull()
+  expect(compareStampOcr(prediction, size, { ...frame, words: [other] })).toBeNull()
+})
+
+test('stamp comparisons keep uncertain or competing OCR evidence open', () => {
+  const size = { width: 1200, height: 1550 }
+  const stamp = { x: 234, y: 281, pitch: 15, start: 0, end: 7, digits: '9123456' }
+  const word = { text: '9123456', left: 237, top: 262, width: 98, height: 32, conf: 95 }
+  const read = (...words: typeof word[]) => compareStampOcr(stamp, size, { size, words, possible_reference: false })
+  expect(read(word)?.result).toBe('agree')
+  expect(read({ ...word, text: '9.123.456' })?.digits).toBe('9123456')
+  for (const text of ['1.2.1942', '09.10.42', '?123456', '9123', '9I23456', '0000000', '10500001'])
+    expect(read({ ...word, text })).toBeNull()
+  expect(read({ ...word, conf: 41 })).toBeNull()
+  expect(read({ ...word, width: 35 })).toBeNull()
+  expect(read({ ...word, left: 729 })).toBeNull()
+  expect(read(word, { ...word, top: 269, text: '9133456' })).toBeNull()
+  expect(read(word, { ...word, text: '1', left: 222, width: 12 })).toBeNull()
 })
