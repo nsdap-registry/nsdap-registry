@@ -296,12 +296,20 @@ export function buildStampReader(training: StampExample[]) {
       const score = strength(digit)
       if (score >= mean - 0.1)
         return false
-      if (score < 0.7 || similarity(normalize(line.cells[index]!), labels) > digit.score)
+      // Nearby digits often fade together. Only cut a weak endpoint in
+      // isolation, or when the form label is a clearly better match.
+      const outOfRange = Number(fitted) > MAX_MEMBERSHIP_NUMBER
+      const neighbor = cells[index === 0 ? 1 : index - 1]!
+      if (score < 0.7 && (outOfRange || strength(neighbor) > score + 0.1))
+        return true
+      const label = similarity(normalize(line.cells[index]!), labels)
+      // A near tie with the label cannot rule out a plausible number.
+      if (label > digit.score + (outOfRange ? 0 : 0.02))
         return true
       // An unfamiliar label or punctuation can be part of the fitted grid.
       // Require a gap to every other digit before shortening an impossible
       // number. A weak interior or opposite end makes the cut ambiguous.
-      return Number(fitted) > MAX_MEMBERSHIP_NUMBER
+      return outOfRange
         && cells.every((other, i) => i === index || strength(other) > score + 0.1)
     }
     // A faint digit can be weaker than an ordinary stamp cell. Require

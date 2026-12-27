@@ -339,3 +339,30 @@ test('a faded end digit needs distributed ink, clear neighbors and separation fr
   expect(reader.read([{ ...unclear, after: faded }])?.end).toBe(5)
   expect(reader.read([{ ...line, before: faded, after: faded }])?.digits).toBe('23461')
 })
+
+test('keep worn ends when the neighboring digit is just as weak or a label match is marginal', () => {
+  const model = buildStampReader(samples)
+  const line = run('5532617')
+  const weak = cell(5)
+  weak[71] = 40
+  weak[41] = 32
+  weak[38] = 26
+  weak[97] = 26
+  line.cells[0] = weak
+  line.cells[1] = weak
+  expect(model.read([line])).toMatchObject({ start: 0, digits: '5532617' })
+  line.cells[1] = cell(5)
+  expect(model.read([line])?.start).toBe(1)
+
+  const label = cell()
+  label[96] = 200
+  const trained = buildStampReader(samples.map(s => ({ ...s, runs: [{ ...s.runs[0]!, after: label }] })))
+  const end = run('8299860')
+  end.cells[6]![96] = 202
+  expect(trained.read([end])?.digits).toBe('8299860')
+  const long = run('82998600')
+  long.cells[7] = end.cells[6]!
+  expect(trained.read([long])?.digits).toBe('8299860')
+  end.cells[6]![96] = 230
+  expect(trained.read([end])?.digits).toBe('829986')
+})
