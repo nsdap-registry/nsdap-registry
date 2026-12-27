@@ -149,6 +149,12 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {
       rank = /^(?:name|zuname)[.:,]*$/i.test(word.text) ? 5 : 4
+      // On the typed form the membership number is below the name.
+      // A damaged "Aufnahme" just below that number can resemble "Name".
+      if (typed && rank === 4 && words.some(w => /^\d{5,8}$/.test(w.text)
+        && w.left / width >= left && w.left / width < left + 0.16
+        && top - w.top / height > 0.01 && top - w.top / height < 0.04))
+        continue
     }
     else if (typed && /^[gb]eb[.\-,]{0,3}dat/i.test(word.text)) {
       y -= 0.034

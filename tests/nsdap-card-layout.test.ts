@@ -150,3 +150,16 @@ test('a short fragment above a projected heading can start a replacement surname
   const ordinary = locateNameRegions([row[0]!, row[1]!, box('und', 491, 163)], size, pattern)[0]!
   expect(ordinary.bounds!.x).toBeGreaterThan(540)
 })
+
+test('a damaged label below a membership number cannot displace the inferred name', () => {
+  const fragment = box('nane', 227, 926)
+  const number = box('4918568', 272, 890)
+  const status = [box('Mustritt', 216, 986), box('Mufgehoben', 215, 1059)]
+  const [region] = locateNameRegions([fragment, number, ...status, box('Example', 400, 808)], size, pattern)
+  expect(region!.position).toBe(2)
+  expect(region!.bounds!.y).toBeLessThan(808)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(number.top)
+  expect(region!.fieldOcr).toBeUndefined()
+  expect(locateNameRegions([fragment, number], size, pattern)).toEqual([])
+  expect(locateNameRegions([fragment, box('4918568', 272, 192)], size, pattern)).toHaveLength(1)
+})
