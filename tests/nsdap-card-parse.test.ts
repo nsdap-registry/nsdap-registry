@@ -733,6 +733,16 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(parsed!.membership_number).toBe('6703343')
   })
 
+  it('distinguishes Betrieb and Betreuung occupations from damaged Gestrichen labels', () => {
+    const card = (job: string) => 'Name: Becker Anna\nBeruf: ' + job + '\nNr.: 7654321'
+    for (const job of ['Betriebsleiter', 'Betriebsschlosser', 'Betriebswirt', 'Betreuerin']) {
+      expect(parseCard(card(job + ' Gestrichen'), 98, 'MFKL')?.profession).toBe(job)
+      expect(parseCardWithHtr(card(''), 98, { profession: job }, 'MFKL')?.profession).toBe(job)
+    }
+    for (const noise of ['Bestrichen', 'Geftrihen', 'Gestrichen'])
+      expect(parseCard(card(noise), 98, 'MFKL')?.profession).toBeUndefined()
+  })
+
   it('keeps surnames and birth details out of the occupation field', () => {
     const line = (row: string) => 'Name: Becker Anna\n' + row + '\nNr.: 7654321'
     for (const row of [
