@@ -10,6 +10,11 @@ export interface FieldRegion {
 
 type Band = 'upper' | 'center' | 'lower'
 
+// Use these Fraktur variants only as a pair. Geboren on its own can
+// introduce a birth date on a different form.
+const birthHeading = /^\P{L}*(?:[gs][ec]b[oe]rene|geberne)\P{L}*$/iu
+const marriedHeading = /^\P{L}*[vydb]e[rg]eh(?:e)?lichte\P{L}*$/iu
+
 /** On typed cards the two small surname labels are a single row apart.
  * Split their overlapping OCR line boxes instead of applying the generous
  * padding used for free-standing handwriting. */
@@ -17,17 +22,17 @@ export function pairedSurnameBounds(field: string, label: OcrWord, words: OcrWor
   if (field !== 'geborene' && field !== 'verehelichte')
     return
   const first = field === 'geborene'
-  const neighbor = first ? /^[vy]erehlichte\P{L}*$/iu : /^geborene?\P{L}*$/iu
+  const neighbor = first ? marriedHeading : birthHeading
   const adjacent = words.filter((word) => {
-    if (!neighbor.test(word.text))
+    if (!neighbor.test(word.text) && (first || !/^geboren\P{L}*$/iu.test(word.text)))
       return false
     const unit = Math.min(label.width, word.width)
     const step = (word.top - label.top) * (first ? 1 : -1)
     return unit > 0 && Math.abs(word.left - label.left) < unit / 4
       && Math.max(label.width, word.width) < unit * 1.5
-      && step >= unit * 0.18 && step <= unit * 0.55
+      && step >= unit * 0.18 && step <= unit * 0.6
       && Math.min(word.height, label.height) >= unit * 0.12
-      && Math.max(word.height, label.height) <= unit * 0.6
+      && Math.max(word.height, label.height) <= unit * 0.65
   })
   const other = adjacent[0]
   if (!other || adjacent.length !== 1)
@@ -115,17 +120,22 @@ function band(y: number): Band | undefined {
  * on one card says nothing about the presence of either label on its neighbor. */
 export function locateSurnameRegions(field: string, words: OcrWord[], size: PngDimensions, pattern: RegExp, widthFactor: number): FieldRegion[] {
   const { width, height } = size
-  if (width / height < 0.65 || width / height > 0.93)
+  if ((field !== 'geborene' && field !== 'verehelichte') || width / height < 0.65 || width / height > 0.93)
     return []
   const found = new Map<Band, FieldRegion>()
+  const heading = field === 'geborene' ? birthHeading : marriedHeading
+  const allowPair = pattern.test(field === 'geborene' ? 'Geborene:' : 'Verehlichte:')
   for (const label of words) {
-    if (!pattern.test(label.text))
+    const direct = pattern.test(label.text)
+    if (!direct && !(allowPair && heading.test(label.text)))
       continue
     const x = label.left / width
     const slot = band((label.top + label.height / 2) / height)
     if (!slot || x < 0.2 || x > 0.4)
       continue
     const bounds = pairedSurnameBounds(field, label, words, widthFactor)
+    if (!direct && !bounds)
+      continue
     const existing = found.get(slot)
     // Prefer a pair with a known boundary, then the clearer label.
     if (existing?.bounds && !bounds)

@@ -35,6 +35,28 @@ test('only a neighboring printed label on the same card can set the boundary', (
   expect(pairedSurnameBounds('verehelichte', lower, [{ ...upper, text: 'Geboren:' }], 3)?.h).toBe(22)
 })
 
+test('damaged surname headings require a matching neighbor and a shared boundary', () => {
+  const frame = { width: 2340, height: 3030 }
+  const find = (words: ReturnType<typeof box>[]) => [
+    ...locateSurnameRegions('geborene', words, frame, /geborene/i, 3),
+    ...locateSurnameRegions('verehelichte', words, frame, /verehlichte/i, 3),
+  ]
+  for (const [first, second] of [
+    [{ ...box('“Geborene:', 621, 498), width: 100, height: 38 }, { ...box('Vegehlichte:', 630, 534), width: 93, height: 23 }],
+    [{ ...box('Gcberene:', 859, 382), width: 70, height: 32 }, { ...box('Derehlichte:', 858, 405), width: 86, height: 27 }],
+    [{ ...box('Geberne', 660, 376), width: 74, height: 45 }, { ...box('Verehlichte', 653, 419), width: 87, height: 23 }],
+  ] as const) {
+    const regions = find([second, first])
+    expect(regions).toMatchObject([{ label: first, position: 1 }, { label: second, position: 1 }])
+    const upper = regions[0]!.bounds!
+    expect(upper.y + upper.h).toBe(regions[1]!.bounds!.y)
+  }
+  const damaged = { ...box('Gcberene:', 859, 382), width: 70, height: 32 }
+  expect(find([damaged])).toEqual([])
+  expect(find([damaged, { ...box('Derehlichte:', 858, 1760), width: 86 }])).toEqual([])
+  expect(locateSurnameRegions('geborene', [damaged, { ...box('Derehlichte:', 858, 405), width: 86 }], frame, /^Other$/, 3)).toEqual([])
+})
+
 test('two cards keep their own name evidence despite reversed OCR order', () => {
   const bottom = [box('Name', 220, 850), box('Two', 410, 850)]
   const top = [box('Name:', 220, 200), box('One', 470, 198), box('Other', 640, 200)]
