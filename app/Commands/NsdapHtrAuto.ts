@@ -229,7 +229,6 @@ export default function (cli: CLI) {
       let skipped = 0
 
       const readDb = getReadDatabase()
-      const pageText = readDb.query<{ raw_text: string | null }, [number]>('SELECT raw_text FROM nara_pages WHERE id = ?')
       // Map nara_page_id -> { assetId, pageNumber, rollInitial } for strict roll-letter
       // AND alphabetical roll-window verification on auto-promoted local `zig-ocr` readings!
       const pageMetaById = new Map<number, { assetId: number, pageNumber: number, rollInitial?: string }>()
@@ -364,11 +363,13 @@ export default function (cli: CLI) {
 
               const pageId = Number(row.nara_page_id ?? 0)
               const meta = pageId ? pageMetaById.get(pageId) : undefined
-              const rawPage = field === 'name' && meta ? pageText.get(pageId)?.raw_text ?? '' : ''
+              // Page-wide text can corroborate the other person's given name.
+              // Keep guesses for older crops until they have local evidence.
+              const evidence = row.card_position ? row.field_ocr ?? '' : ''
               const text = (field === 'name' && meta && res!.confidence >= 90)
                 ? snapPerRollSurnameTypo({
                     reading: rawTrimmed,
-                    pageText: rawPage,
+                    pageText: evidence,
                     confirmedSurnames,
                     pageNumber: meta.pageNumber,
                     rollCounts: rollSurnameCounts.get(meta.assetId) ?? new Map(),
@@ -387,7 +388,7 @@ export default function (cli: CLI) {
                 promoteFloor,
                 rollInitial: meta?.rollInitial,
                 knownSurnames,
-              }) && hasNameSupport(text, rawTrimmed, rawPage, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
+              }) && hasNameSupport(text, rawTrimmed, evidence, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
 
               const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
               if (!options.dryRun && !saveMachineReading(row, text, promotion)) {

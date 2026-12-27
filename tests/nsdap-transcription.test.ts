@@ -41,6 +41,8 @@ database.run(`
     transcription TEXT,
     derived_from_membership INTEGER,
     machine_guess TEXT,
+    card_position INTEGER,
+    field_ocr TEXT,
     status TEXT,
     transcribed_at TEXT,
     claimed_by TEXT,
@@ -81,6 +83,14 @@ function seedSamples(count = 3): void {
 
 describe('collaborative transcription leases', () => {
   beforeEach(() => seedSamples())
+
+  test('only machine readers receive field evidence for the selected card', () => {
+    database.run("UPDATE htr_samples SET card_position = 2, field_ocr = 'Lower field' WHERE id = 1")
+    const [sample] = pendingMachineSamples({ database, field: 'name', limit: 1, onlyUnguessed: true, now })
+    expect(sample).toMatchObject({ id: 1, card_position: 2, field_ocr: 'Lower field' })
+    const claimed = claimTranscription('worker', 'Test', { database, now })
+    expect(claimed).not.toHaveProperty('field_ocr')
+  })
 
   test('bulk imports preserve decisions, active leases, machine evidence and provenance', () => {
     database.run("UPDATE htr_samples SET status = 'done', transcription = 'Old', transcribed_by = 'Anna' WHERE id = 1")

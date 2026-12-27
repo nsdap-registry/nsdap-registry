@@ -337,6 +337,8 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
 
 export type MachineSample = Pick<TranscriptionSample, 'id' | 'field' | 'crop_key' | 'nara_page_id'> & {
   machine_guess: string | null
+  card_position: number | null
+  field_ocr: string | null
 }
 
 /** Apply eligibility before LIMIT so an already-read prefix cannot starve the queue. */
@@ -348,7 +350,7 @@ export function pendingMachineSamples(options: DatabaseOptions & {
   const database = options.database ?? getReadDatabase()
   const now = (options.now ?? new Date()).toISOString()
   return database.query<MachineSample, [string, string, number, number]>(`
-    SELECT id, field, crop_key, nara_page_id, machine_guess
+    SELECT id, field, crop_key, nara_page_id, machine_guess, card_position, field_ocr
     FROM htr_samples
     WHERE status = 'pending' AND transcription IS NULL
       AND (claim_expires_at IS NULL OR claim_expires_at <= ?1)
