@@ -259,6 +259,33 @@ const slip = {
   fields: { birth_date: '3.2.09', birth_place: 'Berlin' },
 }
 
+test('paired English headings surface unconfirmed slips for whole-frame review', () => {
+  db.run('DELETE FROM nsdap_members')
+  db.exec(`
+    UPDATE nara_pages SET raw_text='Date of birth: 3.2.09 Place of birtht. Berlin';
+    INSERT INTO nara_pages(id,nara_asset_id,page_number,raw_text) VALUES
+      (9,1,74,'First names: Anne ... See under: Antrag'),
+      (10,1,75,'Date of birth. 1.1.02 SEE UNDER: K'),
+      (11,1,76,'Name: Name First name: Test'),
+      (12,1,77,'See under: L'),
+      (13,1,78,'Date of birth: 12.1.05');
+  `)
+  expect(cardReviewQueue(db, 0, 10, 'slips').map(r => r.nara_page_id)).toEqual([8, 9, 10])
+  expect(cardReviewQueue(db, 8, 1, 'slips')).toMatchObject([{ nara_page_id: 9, page_number: 74, asset_sha256: first.asset_sha256 }])
+  expect(cardReviewQueue(db, 0, 10, 'references')).toEqual([])
+  expect(cardReviewQueue(db, 0, 10)).toEqual([])
+  importCardReadings(db, [slip])
+  expect(cardReviewQueue(db, 0, 10, 'slips').map(r => r.nara_page_id)).toEqual([9, 10])
+  expect(cardReviewQueue(db, 0, 10, 'references')[0]?.reference).toEqual(slip)
+})
+
+test('paired headings cannot displace a located reading or an existing member', () => {
+  db.run("UPDATE nara_pages SET raw_text='Date of birth: See under: L'")
+  expect(cardReviewQueue(db, 0, 10, 'slips')).toEqual([])
+  importCardReadings(db, [first])
+  expect(cardReviewQueue(db, 0, 10, 'slips')).toEqual([])
+})
+
 test('a reference slip preserves its own evidence and never supplies a member or OCR candidate', () => {
   db.run('DELETE FROM nsdap_members')
   db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,transcription) VALUES('name','crop.png',8,'done','Anna')")

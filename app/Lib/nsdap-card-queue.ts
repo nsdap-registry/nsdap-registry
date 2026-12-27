@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import { partialEvidence, repeatMatches } from './nsdap-card-readings'
+import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 interface ReviewPage {
   nara_page_id: number
@@ -15,7 +16,7 @@ interface ReviewPage {
 
 /** A page proposal and a crop may refer to different people. Keep the two
  * sources separate even if both have the same surname and given name. */
-export function cardReviewQueue(db: Database, after: number, limit: number, mode: 'open' | 'references' | 'single' | 'repeats' | 'crossed' | 'partial' = 'open') {
+export function cardReviewQueue(db: Database, after: number, limit: number, mode: 'open' | 'references' | 'slips' | 'single' | 'repeats' | 'crossed' | 'partial' = 'open') {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
   return db.transaction(() => {
@@ -38,6 +39,8 @@ export function cardReviewQueue(db: Database, after: number, limit: number, mode
       )`
     if (mode === 'references')
       filter = 'p.cross_reference IS NOT NULL'
+    if (mode === 'slips')
+      filter = referenceSlipCandidate
     if (mode === 'repeats')
       filter = 'p.repeat_of IS NOT NULL'
     if (mode === 'crossed')

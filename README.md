@@ -113,7 +113,9 @@ or name is ambiguous, keep the card open.
    only when the event and full calendar date are legible. Keep the
    original wording of `struck_off_reason` and `arrival_from`.
 
-   If the entire frame is an unnumbered "See under" slip, use
+   Run `./buddy nsdap:cards:queue --slips` to find possible English
+   reference slips, including frames with no name crop. Verify the
+   entire frame and destination on the scan. If it is a "See under" slip, use
    `"kind": "cross_reference"` and copy the destination into `see_under`.
    Keep the source, names and actor. Omit position and membership number.
    Only birth date and place belong in `fields` for a slip. Inspect these
