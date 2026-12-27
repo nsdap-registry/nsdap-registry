@@ -1,4 +1,6 @@
 import type { Database } from 'bun:sqlite'
+import { linkSync, unlinkSync } from 'node:fs'
+import { basename, join } from 'node:path'
 
 const printedNumRe = /(?:(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}|(?:^|\n)[^\n]{0,16}\b[1-9]\d{5,7}\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum)|[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt|[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m)))/i
 
@@ -82,5 +84,43 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
     return !taken.has(position)
   }
 
-  return { accepts, keyFor }
+  function publish(input: {
+    page: number
+    position: 1 | 2 | null
+    staged: string
+    directory: string
+    machineGuess?: string
+    fieldOcr?: string
+  }) {
+    const { page, position } = input
+    const cropKey = keyFor(page, position)
+    const target = join(input.directory, basename(cropKey))
+    let linked = false
+    try {
+      return db.transaction(() => {
+        if (!accepts(page, position))
+          return false
+        db.query(`
+          INSERT INTO nara_pages (nara_asset_id, page_number, card_count, status, uuid)
+          VALUES (?, ?, 0, 'pending', ?) ON CONFLICT(nara_asset_id, page_number) DO NOTHING
+        `).run(assetId, page, crypto.randomUUID())
+        db.query(`
+          INSERT INTO htr_samples (nara_page_id, field, card_position, field_ocr, crop_key, machine_guess, status, uuid)
+          SELECT id, ?, ?, ?, ?, ?, 'pending', ? FROM nara_pages WHERE nara_asset_id = ? AND page_number = ?
+        `).run(field, position, input.fieldOcr ?? null, cropKey, input.machineGuess || null, crypto.randomUUID(), assetId, page)
+        // Publish complete bytes without replacing any existing image. The
+        // pending row only becomes visible to transcribers after this succeeds.
+        linkSync(input.staged, target)
+        linked = true
+        return true
+      }).immediate()
+    }
+    catch (error) {
+      if (linked)
+        unlinkSync(target)
+      throw error
+    }
+  }
+
+  return { accepts, publish }
 }

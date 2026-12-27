@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
 import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
@@ -357,4 +358,54 @@ test('unpositioned samples cannot duplicate positioned readings or crops', () =>
   expect(plan.accepts(73, 2)).toBe(true)
   expect(samplePlan(db, 1, 'birth_place', false).accepts(73)).toBe(true)
   expect(samplePlan(db, 2, 'name', false).accepts(73)).toBe(true)
+})
+
+test('two samplers can only publish one crop and cannot change its bytes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sample-test-'))
+  try {
+    const left = samplePlan(db, 1, 'name', false)
+    const right = samplePlan(db, 1, 'name', false)
+    expect(left.accepts(74, 1)).toBe(true)
+    expect(right.accepts(74, 1)).toBe(true)
+    const staged = join(dir, 'staged.png')
+    const input = { page: 74, position: 1, staged, directory: dir, fieldOcr: 'first', machineGuess: 'guess' } as const
+    writeFileSync(staged, 'first image')
+    expect(left.publish(input)).toBe(true)
+    rmSync(staged)
+    writeFileSync(staged, 'second image')
+    expect(right.publish({ ...input, fieldOcr: 'second' })).toBe(false)
+    expect(readFileSync(join(dir, '1-p74-c1-name.png'), 'utf8')).toBe('first image')
+    expect(db.query(`SELECT p.page_number, h.card_position, h.field_ocr, h.machine_guess, h.status
+      FROM htr_samples h JOIN nara_pages p ON p.id=h.nara_page_id`).all()).toEqual([
+      { page_number: 74, card_position: 1, field_ocr: 'first', machine_guess: 'guess', status: 'pending' },
+    ])
+    expect(right.publish({ ...input, position: 2 })).toBe(true)
+    expect(db.query('SELECT count(*) AS n FROM nara_pages WHERE page_number=74').get()).toEqual({ n: 1 })
+  }
+  finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a stale render or a conflicting file cannot create a dangling sample or stub', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sample-test-'))
+  try {
+    const plan = samplePlan(db, 1, 'name', false)
+    const staged = join(dir, 'staged.png')
+    const input = { page: 73, position: 1, staged, directory: dir } as const
+    writeFileSync(staged, 'new')
+    expect(plan.accepts(73, 1)).toBe(true)
+    importCardReadings(db, [first])
+    expect(plan.publish(input)).toBe(false)
+    expect(existsSync(join(dir, '1-p73-c1-name.png'))).toBe(false)
+    const existing = join(dir, '1-p74-c1-name.png')
+    writeFileSync(existing, 'original')
+    expect(() => plan.publish({ ...input, page: 74 })).toThrow()
+    expect(readFileSync(existing, 'utf8')).toBe('original')
+    expect(db.query('SELECT id FROM htr_samples').all()).toEqual([])
+    expect(db.query('SELECT id FROM nara_pages WHERE page_number=74').get()).toBeNull()
+  }
+  finally {
+    rmSync(dir, { recursive: true })
+  }
 })

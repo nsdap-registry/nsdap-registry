@@ -1,17 +1,18 @@
 import type { FieldRegion } from '../Lib/nsdap-card-layout'
 import type { CLI } from '@stacksjs/types'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
+import { Database } from 'bun:sqlite'
 import { downloadRoll } from '../Lib/nara-storage'
 import { locateNameRegions } from '../Lib/nsdap-card-layout'
 import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
 import { samplePlan } from '../Lib/nsdap-sample-plan'
-import { getReadDatabase } from '../Lib/nsdap-search'
+import { resolveDatabasePath } from '../Lib/nsdap-search'
 import { transcriptionProgress } from '../Lib/nsdap-transcription'
 import {
   availableLanguages,
@@ -249,7 +250,7 @@ export default function (cli: CLI) {
       if (!Number(asset.page_count) && pdfPages > 0)
         await asset.update({ page_count: pdfPages })
 
-      const plan = samplePlan(getReadDatabase(), Number(asset.id), options.field, Boolean(options.onlyCandidates))
+      const db = new Database(resolveDatabasePath(), { readwrite: true, create: false })
       let queued = 0
       let noLabel = 0
       let machineReadable = 0
@@ -259,6 +260,9 @@ export default function (cli: CLI) {
       let skippedFrames = 0
 
       try {
+        db.run('PRAGMA busy_timeout = 5000')
+        db.run('PRAGMA foreign_keys = ON')
+        const plan = samplePlan(db, Number(asset.id), options.field, Boolean(options.onlyCandidates))
         // Sampled from `start` and strided, because the first frames of every
         // roll are leaders and targets with no card on them at all: a run over
         // pages 1-12 found twelve leaders and queued nothing. Striding also
@@ -322,7 +326,7 @@ export default function (cli: CLI) {
             let pngBytes = memPng?.byteLength ?? 0
 
             if (!result) {
-              const detectPng = join(scratch, `detect-${page}.png`)
+              const detectPng = join(scratch, `detect-${crypto.randomUUID()}.png`)
               if (!await renderPage(localPdf, page, detectPng, detectDpi)) {
                 renderFailed++
                 continue
@@ -363,75 +367,62 @@ export default function (cli: CLI) {
             }
 
             for (const { label, bounds, position, fieldOcr } of regions) {
-              const cropKey = plan.keyFor(page, position ?? null)
               if (!plan.accepts(page, position ?? null)) {
                 duplicate++
                 continue
               }
-              const cropPath = `${cropDir()}/${cropKey.split('/').pop()}`
-
-              const strip = await readFieldStrip(localPdf, page, label, {
-                bounds,
-                detectDpi,
-                readDpi: 600,
-                widthFactor,
-                outPath: cropPath,
-                skipOcr: skipStripOcr,
-              })
-
-              if (!strip.ok) {
-                cropFailed++
-
-                if (cropFailed === 1)
-                  log.warn(`  p${page}: ${strip.reason} (x=${strip.geometry.x} y=${strip.geometry.y} w=${strip.geometry.w} h=${strip.geometry.h})`)
-
-                continue
-              }
-
-              if (!(await Bun.file(cropPath).exists())) {
-                cropFailed++
-
-                if (cropFailed === 1)
-                  log.warn(`  p${page}: label found at x=${label.left} y=${label.top}, but no crop reached ${cropPath}`)
-
-                continue
-              }
-
-              const confidence = strip.confidence
-
-              if (confidence >= Number(options.maxConfidence)) {
-                machineReadable++
-                await rm(cropPath, { force: true })
-                continue
-              }
-
-              let pageRow = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
-
-              if (!pageRow) {
-                pageRow = await NaraPage.create({
-                  nara_asset_id: asset.id,
-                  page_number: page,
-                  card_count: 0,
-                  status: 'pending',
+              const staging = await mkdtemp(join(cropDir(), '.sampling-'))
+              try {
+                const cropPath = join(staging, 'strip.png')
+                const strip = await readFieldStrip(localPdf, page, label, {
+                  bounds,
+                  detectDpi,
+                  readDpi: 600,
+                  widthFactor,
+                  outPath: cropPath,
+                  skipOcr: skipStripOcr,
                 })
+
+                if (!strip.ok) {
+                  cropFailed++
+
+                  if (cropFailed === 1)
+                    log.warn(`  p${page}: ${strip.reason} (x=${strip.geometry.x} y=${strip.geometry.y} w=${strip.geometry.w} h=${strip.geometry.h})`)
+
+                  continue
+                }
+
+                if (!(await Bun.file(cropPath).exists())) {
+                  cropFailed++
+
+                  if (cropFailed === 1)
+                    log.warn(`  p${page}: label found at x=${label.left} y=${label.top}, but no crop reached ${cropPath}`)
+
+                  continue
+                }
+
+                const confidence = strip.confidence
+
+                if (confidence >= Number(options.maxConfidence)) {
+                  machineReadable++
+                  continue
+                }
+
+                if (!plan.publish({
+                  page,
+                  position: position ?? null,
+                  fieldOcr,
+                  machineGuess: strip.text,
+                  staged: cropPath,
+                  directory: cropDir(),
+                })) {
+                  duplicate++
+                  continue
+                }
               }
-
-              const existing = await HtrSample.where('crop_key', cropKey).first()
-
-              if (existing) {
-                duplicate++
-                continue
+              finally {
+                await rm(staging, { recursive: true, force: true })
               }
-
-              await HtrSample.create({
-                nara_page_id: pageRow?.id ?? null,
-                field: options.field,
-                card_position: position ?? null,
-                field_ocr: fieldOcr ?? null,
-                crop_key: cropKey,
-                machine_guess: strip.text || null,
-                status: 'pending',
-              })
 
               queued++
 
@@ -442,6 +433,7 @@ export default function (cli: CLI) {
         }
       }
       finally {
+        db.close()
         if (options.cleanup)
           await rm(localPdf, { force: true })
       }
