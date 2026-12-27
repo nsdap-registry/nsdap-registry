@@ -87,7 +87,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     admission: initialEntry(/au(?:fng?|gen|nz)\b/),
     application: initialEntry(/(?:[a-z]?u[fſt][nuov]ahme|[fſ]?nahme|aufnahm?)\s+beantragt\s*am\b/),
     localGroup: /Ort?s?g[erz]{1,2}\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
-    residence: /[WM]ohnun[gec]\s*[.:]{0,2}\s*([^\n;]{2,60})/i,
+    residence: /[WM]ohnun[gec][^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n;]{2,60})/i,
   },
   MFOK: {
     // `ur` alongside `nr`: tesseract reads the capital N as U often enough on
@@ -103,7 +103,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     admission: initialEntry(/(?:eingetr(?:eten)?|aufgen(?:ommen)?)\b(?:\s+am\b)?/),
     application: initialEntry(/(?:antrag|gesuch)\b/),
     localGroup: /(?:ortsgruppe|o[.\s-]*gr)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
-    residence: /(?:wohnort|wohnhaft|anschrift|wohnung)\s*[.:]{0,2}\s*([^\n;]{2,60})/i,
+    residence: /(?:wohnort|wohnhaft|anschrift|wohnung)[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n;]{2,60})/i,
   },
 }
 
@@ -1038,7 +1038,9 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
 
 // Some passes lose the colon after Name. The older layout starts
 // with Mitglieds Nr. and places the name to its right.
-const cardHeading = /\b(?:Name\b|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/g
+// OCR can fuse a stray capital with Name or damage the membership
+// label while leaving a number followed by the old name label intact.
+const cardHeading = /\b(?:[A-Z]?Name\b|^[MA]i[^|\n]{0,14}\b[1-9]\d{4,7}\b(?=[. -]*Vor[ .-]*und\b[^|\n]{0,10}\bZuname\b)|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/gm
 
 // A second Name heading can survive even when the number beneath it
 // disappears. Only combine sections tied to the same printed number.
@@ -1398,7 +1400,7 @@ export function splitCards(rawText: string): string[] {
     extractBestMembershipNumber(chunk, detectProfile(chunk))
 
   for (const boundary of [
-    new RegExp(`(?=${cardHeading.source})`),
+    new RegExp(`(?=${cardHeading.source})`, 'm'),
     /(?=mitgl(?:ieds)?[.\s-]*(?:nr|no))/i,
     /(?=(?:^|\n|\s)[MN][ao]me\s*[.:,;‘’'"„-]{1,4}\s*[A-ZÄÖÜ])/i,
   ]) {

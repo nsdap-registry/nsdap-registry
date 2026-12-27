@@ -349,6 +349,29 @@ describe('parseCard', () => {
     expect(struck?.birth_place).toBe('Salzgitter')
   })
 
+  it('keeps an empty address line from consuming an unrelated OCR line', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
+    for (const label of ['Wohnung:', 'Mohnung', 'Wohnort:', 'Anschrift:']) {
+      const blank = header + label + '  \r\nOrtisgr. Gau'
+      expect(parseCard(blank, 92)?.residence).toBeUndefined()
+      expect(parseCardWithHtr(blank, 92, { name: 'Kalander Rudolf' }, 'MFOK')?.residence).toBeUndefined()
+      expect(parseCard(blank + '\nWohnung:  Hagen, Buscheystr. 67', 92)?.residence).toBe('Hagen, Buscheystr. 67')
+    }
+  })
+
+  it('does not fill a blank address from the next card after a damaged heading', () => {
+    for (const [top, bottom] of [
+      ['Mitglieds Nr 2681419 Zu- und Vorname.', 'HName:'],
+      ['Minglicds Xr. 2681419 Vor-und und Zuname.', 'Name-'],
+    ]) {
+      const text = [top, 'Wohnung', 'Ortisgr. Gau', bottom + ' Kalander Walter', 'Wohnung: Badeteichstr. 27'].join('\n')
+      const parsed = parseCardWithHtr(text, 92, { name: 'Kalander Jakob', membership: '2681419' }, 'MFOK')
+      expect(parsed?.membership_number).toBe('2681419')
+      expect(parsed?.residence).toBeUndefined()
+      expect(parseCard(text, 92)?.residence).toBeUndefined()
+    }
+  })
+
   it('keeps complete streets, towns and house numbers in the residence field', () => {
     const header = 'Name: Kalander Rudolf\nNr.: 6310369\nWohnung: '
     for (const [address, expected] of [
