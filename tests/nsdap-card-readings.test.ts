@@ -168,6 +168,7 @@ test('queue retains a lower-card name after locating the upper card and keeps so
 })
 
 test('a revised machine reading retains the original evidence and rejects stale submissions', () => {
+  db.run("UPDATE nsdap_members SET extraction_confidence = 83, source_raw = 'original OCR'")
   importCardReadings(db, [first])
   const prior = loadCardReadings(db).byPage.get(8)![0]!
   const revision = {
@@ -184,6 +185,12 @@ test('a revised machine reading retains the original evidence and rejects stale 
   expect(loadCardReadings(db).byPage.get(8)![0]).toMatchObject({ membership_number: 1234569, application_date: '1937-04-06' })
   expect(db.query("SELECT json_extract(fields, '$.history[0].source_raw') AS previous FROM nara_card_readings").get())
     .toEqual({ previous: prior.source_raw })
+  const evidence = db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings').get()!
+  expect(JSON.parse(evidence.fields).previous).toMatchObject({
+    id: 20, membership_number: 7654321, given_name: 'Anne', profession: 'Wrong',
+    source_raw: 'original OCR', extraction_confidence: 83,
+  })
+  expect(prior.source_raw).not.toContain('original OCR')
   expect(() => importCardReadings(db, [revision])).toThrow()
 })
 

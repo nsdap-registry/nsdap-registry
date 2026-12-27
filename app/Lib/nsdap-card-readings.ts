@@ -279,7 +279,7 @@ function amendCard(db: Database, row: Reading, record: NormalizedNsdapMember) {
     UPDATE nara_card_readings SET membership_number = ?, surname = ?, given_name = ?, fields = ?,
       transcribed_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
   `).run(record.membership_number, record.surname, record.given_name,
-    JSON.stringify({ page_number: row.page_number, fields: row.fields, history }), row.transcribed_by, card.id)
+    JSON.stringify({ page_number: row.page_number, fields: row.fields, previous: evidence.previous, history }), row.transcribed_by, card.id)
 }
 
 export function importCardReadings(db: Database, input: unknown, dryRun = false): number {
@@ -326,12 +326,17 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
         amendCard(db, row, record)
         continue
       }
+      // Keep the original page-level evidence private, separate from the
+      // normalized fields and the later history of this specific position.
+      const previous = row.replaces
+        ? db.query('SELECT * FROM nsdap_members WHERE id = ? AND nara_page_id = ?').get(row.replaces.id, row.nara_page_id)
+        : undefined
       applyRecord(db, row, record)
       db.query(`
         INSERT INTO nara_card_readings (nara_page_id, position, membership_number, surname, given_name,
           fields, asset_sha256, transcribed_by, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(row.nara_page_id, row.position, record.membership_number, record.surname, record.given_name,
-        JSON.stringify({ page_number: row.page_number, fields: row.fields }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
+        JSON.stringify({ page_number: row.page_number, fields: row.fields, previous }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
     }
 
     const cards = loadCardReadings(db)
