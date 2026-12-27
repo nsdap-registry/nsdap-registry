@@ -72,6 +72,9 @@ export default defineModel({
     given_name: {
       order: 3,
       fillable: true,
+      // A missing given name is stored as an empty string by normalizeNsdapRecord.
+      // It is optional in validation and non-null in the search index.
+      nullable: false,
       validation: { rule: schema.string().max(120) },
     },
 

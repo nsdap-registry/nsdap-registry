@@ -20,6 +20,10 @@ test('fresh migrations include the collaborative transcription lease schema', ()
     expect(columns).toContain('transcribed_by')
     expect(columns).toContain('deferred_until')
     expect(indexes).toContain('htr_samples_claim_index')
+    const cardIndex = database.query("SELECT name FROM pragma_index_list('nara_card_readings') WHERE \"unique\"=1").all()
+    expect(cardIndex).toContainEqual({ name: 'nara_card_readings_page_position_unique' })
+    expect(database.query("SELECT \"notnull\" AS required FROM pragma_table_info('nsdap_members') WHERE name='given_name'").get())
+      .toEqual({ required: 1 })
     expect(database.query<{ integrity_check: string }, []>('PRAGMA integrity_check').get()?.integrity_check).toBe('ok')
   }
   finally {

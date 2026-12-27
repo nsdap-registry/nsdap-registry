@@ -1060,6 +1060,21 @@ declare module '@stacksjs/database' {
       extract_status: string
       nara_roll_id: number
     }
+    nara_card_readings: {
+      // columns
+      id: number
+      uuid: string
+      created_at: string
+      updated_at: string | null
+      position: number
+      membership_number: number
+      surname: string
+      given_name: string
+      fields: string
+      asset_sha256: string
+      transcribed_by: string
+      nara_page_id: number
+    }
     nara_pages: {
       // columns
       id: number
