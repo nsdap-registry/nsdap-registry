@@ -1413,35 +1413,41 @@ function pageContainsSurname(pageText: string, surname: string): boolean {
   return pageText.toLowerCase().split(/[^\p{L}-]+/u).includes(surname.toLowerCase())
 }
 
-/** A model's confidence describes its own reading, not a subsequent spelling
- * substitution. Require literal page evidence or matching flanking cards.
- * A changed spelling needs both. Anchors must be sorted and from this roll. */
-export function hasSurnameSupport(
+/** The page must corroborate the given names in order. An unchanged surname
+ * needs both flanking cards or the full name on the page and one neighbor.
+ * A spelling substitution requires all three. Anchors are sorted by page. */
+export function hasNameSupport(
   reading: string,
   original: string,
   pageText: string,
   pageNumber: number,
   anchors: ReadonlyArray<{ page: number, surname: string }>,
 ): boolean {
-  const surname = reading.trim().split(/[\s,]+/)[0]
-  if (!surname)
+  const [surname, ...given] = reading.trim().split(/[\s,]+/)
+  if (!surname || !given.length)
     return false
-  const pageMatch = pageContainsSurname(pageText, surname)
-  const unchanged = surname === original.trim().split(/[\s,]+/)[0]
-  if (pageMatch && unchanged)
-    return true
-  if (!pageMatch && !unchanged)
+  const words = pageText.toLowerCase().split(/[^\p{L}-]+/u)
+  const names = given.map(token => token.toLowerCase())
+  const givenAt = (i: number) => names.every((name, offset) => words[i + offset] === name)
+  if (!words.some((word, i) => word === names[0] && givenAt(i)))
     return false
+  const fullName = words.some((word, i) => word === surname.toLowerCase() && givenAt(i + 1))
   let previous: string | undefined
+  let next: string | undefined
   for (const anchor of anchors) {
     if (Math.abs(anchor.page - pageNumber) > 120)
       continue
     if (anchor.page < pageNumber)
       previous = anchor.surname
-    if (anchor.page > pageNumber)
-      return previous === surname && anchor.surname === surname
+    if (anchor.page > pageNumber) {
+      next = anchor.surname
+      break
+    }
   }
-  return false
+  const bracketed = previous === surname && next === surname
+  if (surname !== original.trim().split(/[\s,]+/)[0])
+    return bracketed && fullName
+  return bracketed || (fullName && (previous === surname || next === surname))
 }
 
 /** True iff strings `a` and `b` share the same initial and differ by exactly 1 edit (min len >= 4). */

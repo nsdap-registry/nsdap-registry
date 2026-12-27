@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { canAutoPromoteZigOcr, hasSurnameSupport, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, hasNameSupport, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { confirmedSamples, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
@@ -414,7 +414,7 @@ export default function (cli: CLI) {
                 promoteFloor,
                 rollInitial: meta?.rollInitial,
                 knownSurnames,
-              }) && hasSurnameSupport(text, rawTrimmed, rawPage, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
+              }) && hasNameSupport(text, rawTrimmed, rawPage, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
 
               const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
               if (!options.dryRun && !saveMachineReading(row, text, promotion)) {

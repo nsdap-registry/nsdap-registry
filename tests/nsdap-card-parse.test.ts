@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { canAutoPromoteZigOcr, editDistance1, hasSurnameSupport, parseCard, parseCardWithHtr, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, editDistance1, hasNameSupport, parseCard, parseCardWithHtr, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -669,14 +669,24 @@ describe('snapPerRollSurnameTypo', () => {
 
   it('requires supporting evidence for auto-promotion even at high confidence', () => {
     const anchors = [{ page: 92, surname: 'Adamek' }, { page: 106, surname: 'Adamek' }]
-    expect(hasSurnameSupport('Adamet Johann', 'Adamet Johann', 'Nmes Adamek gohann', 93, anchors)).toBe(false)
-    expect(hasSurnameSupport('Adamek Johann', 'Adamek Johann', '', 93, anchors)).toBe(true)
-    expect(hasSurnameSupport('Adamek Johann', 'Adamek Johann', '', 250, anchors)).toBe(false)
-    expect(hasSurnameSupport('Asselmeler Heinrich', 'Asselmeler Heinrich', 'Name; ASSelmeier', 864, [])).toBe(false)
-    expect(hasSurnameSupport('Asselmeier Heinrich', 'Asselmeier Heinrich', 'Name; ASSelmeier', 864, [])).toBe(true)
-    expect(hasSurnameSupport('Ahlber Herbert', 'Ahlber Herbert', 'Name: Ahlberg Herbert', 642, [])).toBe(false)
-    expect(hasSurnameSupport('Adansky Sofie', 'Adamsky Sofie', 'Name: Adansky Ssofie', 1402, [])).toBe(false)
-    expect(hasSurnameSupport('Aame Albert Walter', 'Aame Albert Walter', 'Name: Albert Falter', 317, [])).toBe(false)
+    expect(hasNameSupport('Adamet Johann', 'Adamet Johann', 'Nmes Adamek gohann', 93, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', '', 93, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Name: Adamek Johannes', 93, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Name: Adamex Johann', 93, anchors)).toBe(true)
+    expect(hasNameSupport('Adamek', 'Adamek', 'Name: Adamek Johann', 93, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Adamek, Johann', 92, anchors)).toBe(true)
+    expect(hasNameSupport('Adamek Johann', 'Adamet Johann', 'Adamek Johann', 92, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek Johann', 'Adamet Johann', 'Adamek Johann', 93, anchors)).toBe(true)
+    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Adamek Beruf Johann', 92, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek Hans Karl', 'Adamek Hans Karl', 'Adamek Karl Hans', 93, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', '', 250, anchors)).toBe(false)
+    expect(hasNameSupport('Asselmeler Heinrich', 'Asselmeler Heinrich', 'Name; ASSelmeier', 864, [])).toBe(false)
+    expect(hasNameSupport('Asselmeier Heinrich', 'Asselmeier Heinrich', 'Name; ASSelmeier Heinrich', 864, [])).toBe(false)
+    expect(hasNameSupport('Asselmeier Heinrich', 'Asselmeier Heinrich', 'Name; ASSelmeier Heinrich', 864, [{ page: 865, surname: 'Asselmeier' }])).toBe(true)
+    expect(hasNameSupport('Adomsit Fritz', 'Adomsit Fritz', 'Name: Adomsit Fritz', 572, [{ page: 571, surname: 'Adomeit' }, { page: 573, surname: 'Adomeit' }])).toBe(false)
+    expect(hasNameSupport('Ahlber Herbert', 'Ahlber Herbert', 'Name: Ahlberg Herbert', 642, [])).toBe(false)
+    expect(hasNameSupport('Adansky Sofie', 'Adamsky Sofie', 'Name: Adansky Ssofie', 1402, [])).toBe(false)
+    expect(hasNameSupport('Aame Albert Walter', 'Aame Albert Walter', 'Name: Albert Falter', 317, [])).toBe(false)
   })
 
   it('leaves the crop reading intact for conflicting or tied surname candidates', () => {
