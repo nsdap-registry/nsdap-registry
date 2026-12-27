@@ -151,6 +151,22 @@ test('pruning needs an unchanged source with no pending claims, reviews or dispu
   expect(db.query('SELECT card_count FROM nara_pages').get()).toEqual({ card_count: 0 })
 })
 
+test('a membership number used to label another frame cannot be pruned or reassigned', () => {
+  db.run('UPDATE nsdap_members SET extraction_confidence = 80')
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
+  db.run(`INSERT INTO htr_samples(field,crop_key,nara_page_id,status,derived_from_membership)
+    VALUES('name','derived',9,'done',7654321)`)
+  const page = { id: 8, card_count: 1, raw_text: null, card_candidates: null }
+  for (const dryRun of [true, false]) {
+    expect(stageCandidates(db, page, [], { prune: true, dryRun })).toBe(0)
+    expect(() => importCardReadings(db, [first, second], dryRun)).toThrow()
+  }
+  expect(db.query('SELECT given_name FROM nsdap_members').all()).toEqual([{ given_name: 'Anne' }])
+  expect(db.query('SELECT * FROM nara_card_readings').all()).toEqual([])
+  db.run('DELETE FROM htr_samples')
+  importCardReadings(db, [first, second])
+})
+
 test('queue retains a lower-card name after locating the upper card and keeps sources separate', () => {
   db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position,transcription) VALUES('name','lower.png',8,'done',2,'Other')")
   db.run(`UPDATE nara_pages SET card_candidates = '[{"surname":"Raw"}]'`)

@@ -237,6 +237,11 @@ function applyRecord(db: Database, row: Reading, record: NormalizedNsdapMember) 
   const values = Object.values(record)
   const old = row.replaces
   if (old) {
+    // A label on a different frame can depend on this exact identity.
+    // Reassigning the number to a neighbor would silently relabel it.
+    if ((record.membership_number !== old.membership_number || record.surname !== old.surname || record.given_name !== old.given_name)
+      && db.query('SELECT 1 FROM htr_samples WHERE derived_from_membership = ? LIMIT 1').get(old.membership_number))
+      throw new Error(`Resolve labels derived from number ${old.membership_number} before changing its identity`)
     const result = db.query(`
       UPDATE nsdap_members SET ${columns.map(key => `${key} = ?`).join(', ')},
         extraction_confidence = NULL, updated_at = CURRENT_TIMESTAMP

@@ -36,6 +36,7 @@ export function stageCandidates(db: Database, page: IndexFrame, candidates: Norm
       AND EXISTS (SELECT 1 FROM nara_pages p WHERE p.id = nsdap_members.nara_page_id
         AND p.raw_text IS ? AND p.cross_reference IS NULL AND p.repeat_of IS NULL AND p.crossed_out_card IS NULL)
       AND NOT EXISTS (SELECT 1 FROM nsdap_disputes WHERE nsdap_member_id = nsdap_members.id)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE derived_from_membership = nsdap_members.membership_number)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nsdap_members.nara_page_id)
       AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nsdap_members.nara_page_id
         AND (status = 'done' OR claimed_by IS NOT NULL))`
