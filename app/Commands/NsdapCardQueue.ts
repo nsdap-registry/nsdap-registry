@@ -9,15 +9,16 @@ export default defineCommand({
   options: {
     '--references': { description: 'List unnumbered reference slips separately', default: false },
     '--crossed': { description: 'Review cards with crossed-out numbers and admissions', default: false },
+    '--partial': { description: 'Review incomplete stamps alongside other readings on the same frame', default: false },
     '--repeats': { description: 'Compare repeated film exposures with the original readings', default: false },
     '--single': { description: 'Inspect frames with one located reading for a second card', default: false },
     '--after <id>': { description: 'Continue after this page ID', type: [Number], default: 0 },
     '--limit <n>': { description: 'Maximum number of frames', type: [Number], default: 50 },
   },
   async handle(options) {
-    const modes = (['references', 'single', 'repeats', 'crossed'] as const).filter(key => options[key])
+    const modes = (['references', 'single', 'repeats', 'crossed', 'partial'] as const).filter(key => options[key])
     if (modes.length > 1)
-      throw new Error('Choose one of --references, --single, --repeats or --crossed')
+      throw new Error('Choose one of --references, --single, --repeats, --crossed or --partial')
     const mode = modes[0] ?? 'open'
     for (const row of cardReviewQueue(getReadDatabase(), Number(options.after), Number(options.limit), mode))
       await printAsync(JSON.stringify(row))

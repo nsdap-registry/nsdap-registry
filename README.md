@@ -97,6 +97,22 @@ or name is ambiguous, keep the card open.
    Only birth date and place belong in `fields` for a slip. Inspect these
    separately with `./buddy nsdap:cards:queue --references`.
 
+   When the name and number of digit positions are clear but ink is
+   missing, use `"kind": "partial"` and `"number_pattern": "123?567"`.
+   Use one question mark per unreadable digit. Include the position,
+   names, source, actor and legible fields. Omit `membership_number`.
+   For an incorrect public parser entry, include its exact identity and
+   `source_raw` in `replaces`. The original row moves into the private
+   evidence for this position. Run `./buddy nsdap:search:sync --recreate`
+   after moving public rows. A readable neighbor can be imported in the
+   same batch as a separate card.
+
+   Use `./buddy nsdap:cards:queue --partial` to inspect these stamps.
+   Once you can read the entire number, submit a full reading with
+   `resolves` set to the saved pattern. The position, source, names and
+   all previously visible digits must agree. The full reading keeps the
+   earlier partial transcription and any original parser evidence.
+
    For a single card with both the number and admission date struck
    through, check the entire frame for a replacement number or readmission.
    If neither exists and the cancellation note is legible, use
