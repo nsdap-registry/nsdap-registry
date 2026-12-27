@@ -221,10 +221,7 @@ test('optional surnames have independent positions and a documented absence is n
   expect(() => applyNameReviews(db, root, [{ ...name, observed_position: 1, absent: 'blank' }], false)).toThrow()
 })
 
-test('review CLI reads a single file path and requires explicit apply', () => {
-  writeFileSync(join(root, '1-p73-geborene.png'), 'birth surname')
-  db.run(`INSERT INTO htr_samples(uuid,nara_page_id,crop_key,field,status)
-    VALUES(?,8,'crops/1-p73-geborene.png','geborene','pending')`, [crypto.randomUUID()])
+function reviewCli() {
   const database = join(root, 'review.sqlite')
   db.run('VACUUM INTO ?', [database])
   const file = join(root, 'blind review.json')
@@ -237,15 +234,32 @@ test('review CLI reads a single file path and requires explicit apply', () => {
       throw new Error(child.stderr.toString() + child.stdout.toString())
     return JSON.parse(child.stdout.toString())
   }
+  return { run, file }
+}
+
+test('review CLI reads a single file path and requires explicit apply', () => {
+  const { run, file } = reviewCli()
   const rows = run('--after', '1', '--limit', '1')
   expect(rows).toEqual(nameReviewSources(db, root, 1, 1))
   writeFileSync(file, JSON.stringify([{ ...rows[0], transcription: 'Bär Anna' }]))
   expect(run('--file', file)).toEqual({ applied: false, done: 1, bad_crop: 0 })
   expect(run('--file', file, '--apply')).toEqual({ applied: true, done: 1, bad_crop: 0 })
   expect(run('--after', '1')).toEqual([])
+}, 30000)
+
+test('review CLI distinguishes rechecking a reading from locating it', () => {
+  applyNameReviews(db, root, [{ ...nameReviewSources(db, root, 1, 1)[0], transcription: 'Bär Anna' }], false)
+  const { run } = reviewCli()
   expect(run('--recheck')).toMatchObject([{ id: 2, revision_sha256: expect.any(String) }])
   expect(run('--locate')).toEqual([])
   expect(() => run('--locate', '--recheck')).toThrow()
+}, 30000)
+
+test('review CLI applies a birth surname to its own queue', () => {
+  writeFileSync(join(root, '1-p73-geborene.png'), 'birth surname')
+  db.run(`INSERT INTO htr_samples(uuid,nara_page_id,crop_key,field,status)
+    VALUES(?,8,'crops/1-p73-geborene.png','geborene','pending')`, [crypto.randomUUID()])
+  const { run, file } = reviewCli()
   const [birth] = run('--field', 'geborene')
   expect(birth).toMatchObject({ field: 'geborene', crop_key: 'crops/1-p73-geborene.png' })
   writeFileSync(file, JSON.stringify([{ ...birth, transcription: 'Bär', observed_position: 2 }]))
