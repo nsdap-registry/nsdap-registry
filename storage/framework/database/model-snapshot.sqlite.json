@@ -1084,6 +1084,23 @@
             "isNullable": true,
             "hasDefault": false,
             "maxLength": 32
+          },
+          {
+            "name": "card_position",
+            "type": "integer",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false
+          },
+          {
+            "name": "field_ocr",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 500
           }
         ],
         "indexes": [
@@ -1472,7 +1489,7 @@
       }
     ]
   },
-  "hash": "f25d0b6fb565cdd25d4396501caf68acd21b5d4bf568eeabd5bc75d5ae18f469",
+  "hash": "ab8057d5b4d94e227afd18ace4b5f231e78a579a139e491f10488955dc0fe50a",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-27T03:12:41.828Z"
+  "updatedAt": "2026-12-27T05:03:45.438Z"
 }

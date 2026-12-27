@@ -135,6 +135,21 @@ export default defineModel({
       fillable: true,
       validation: { rule: schema.string().max(32) },
     },
+
+    /** One for the upper or single card, two for the lower card. Unknown on legacy crops. */
+    card_position: {
+      order: 13,
+      fillable: true,
+      validation: { rule: schema.number().min(1).max(2) },
+    },
+
+    /** Detection-pass words in this field's region, separate from the strip prediction. */
+    field_ocr: {
+      order: 14,
+      fillable: true,
+      hidden: true,
+      validation: { rule: schema.string().max(500) },
+    },
   },
 
   dashboard: { highlight: true },
