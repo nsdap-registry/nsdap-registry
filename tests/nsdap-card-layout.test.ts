@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { locateNameRegions } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
-const pattern = /^(?:zu)?name/i
+const pattern = /^(?:zu)?name(?:[.:]|$)/i
 function box(text: string, left: number, top: number) {
   return { text, left, top, width: 45, height: 25, conf: 84 }
 }
@@ -32,4 +32,36 @@ test('label width, repeated addresses and border noise cannot select the wrong n
   expect(original).toHaveLength(1)
   expect(locateNameRegions([{ ...anchor, width: 12 }], size, pattern)[0]?.bounds).toEqual(original[0]?.bounds)
   expect(original[0]!.bounds!.w).toBeGreaterThan(360)
+})
+
+test('printed status headings locate missing names on both cards without supplying OCR evidence for promotion', () => {
+  const headings = [
+    box('Austritt:', 225, 365), box('Gelöscht', 226, 387),
+    box('Ausgetreten', 200, 1030), box('Wiedereingetr.', 200, 1064),
+  ]
+  const words = [...headings, box('One', 360, 200), box('Two', 740, 850)]
+  const regions = locateNameRegions(words, size, pattern)
+  expect(regions.map(r => r.position)).toEqual([1, 2])
+  expect(regions[0]!.bounds!.x).toBeLessThan(360)
+  expect(regions[1]!.bounds!.x).toBeGreaterThan(470)
+  for (const [i, region] of regions.entries()) {
+    expect(region.fieldOcr).toBeUndefined()
+    const y = i ? 850 : 200
+    expect(region.bounds!.y).toBeLessThan(y)
+    expect(region.bounds!.y + region.bounds!.h).toBeGreaterThan(y + 25)
+  }
+  expect(locateNameRegions([headings[0]!], size, pattern)).toEqual([])
+  expect(locateNameRegions([headings[0]!, box('Gelöscht', 226, 420)], size, pattern)).toEqual([])
+  const center = locateNameRegions([box('Austritt:', 212, 675), box('Example', 335, 510)], size, pattern)
+  expect(center.map(r => r.position)).toEqual([1])
+  expect(center[0]!.fieldOcr).toBeUndefined()
+})
+
+test('a fused or damaged printed label still locates a name and direct evidence wins', () => {
+  const damaged = [box('NameBeispiel', 228, 200), box('Nane:', 225, 835)]
+  expect(locateNameRegions(damaged, size, pattern).map(r => r.position)).toEqual([1, 2])
+  const exact = box('Name:', 230, 198)
+  const found = locateNameRegions([...damaged, exact, box('Aufgehoben', 225, 441), box('Austritt', 225, 365)], size, pattern)
+  expect(found[0]!.label).toBe(exact)
+  expect(locateNameRegions([box('Namensänderung', 225, 203)], size, pattern)).toEqual([])
 })
