@@ -8,7 +8,7 @@ import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { Database } from 'bun:sqlite'
 import { downloadRoll } from '../Lib/nara-storage'
-import { locateNameRegions, locateSurnameRegions } from '../Lib/nsdap-card-layout'
+import { locateNameRegions, locateSurnameRegions, nameHeading } from '../Lib/nsdap-card-layout'
 import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
 import { hasSlipHeadings } from '../Lib/nsdap-reference-slips'
@@ -57,7 +57,7 @@ interface SampleOptions {
  * on the label word about half the time.
  */
 const FIELD_LABELS: Record<string, RegExp> = {
-  name: /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?m?[nm][ao]{1,2}m[ec][rsz]?(?:[.:;,/_-]|$)|m?[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uvwa]n?a?m)/i,
+  name: nameHeading,
   birth_place: /geb.{0,3}[.\-]?\s*ort/i,
   profession: /^beruf[.:;,]*$/i,
 }

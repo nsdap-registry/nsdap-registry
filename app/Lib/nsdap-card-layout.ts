@@ -1,5 +1,8 @@
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
+import { hasSlipHeadings } from './nsdap-reference-slips'
+
+export const nameHeading = /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?m?[nm][ao]{1,2}m[ec][rsz]?(?:[.:;,/_-]|$)|m?[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uvwa]n?a?m)/i
 
 export interface FieldRegion {
   label: OcrWord
@@ -9,6 +12,15 @@ export interface FieldRegion {
 }
 
 type Band = 'upper' | 'center' | 'lower'
+
+/** Keep the complete page for inspection, including unplaced words and
+ * reference slips. Only attach a reading to a physically located field. */
+export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
+  const slip = hasSlipHeadings(words.map(w => w.text).join(' '))
+  const names = slip ? [] : locateNameRegions(words, size, nameHeading).flatMap(({ position, bounds, fieldOcr }) =>
+    position && bounds ? [{ position, bounds, text: fieldOcr || null }] : [])
+  return { size, words, possible_reference: slip, names }
+}
 
 // Use these Fraktur variants only as a pair. Geboren on its own can
 // introduce a birth date on a different form.

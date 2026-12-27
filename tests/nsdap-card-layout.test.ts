@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { locateNameRegions, locateSurnameRegions, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, locateNameRegions, locateSurnameRegions, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -91,6 +91,30 @@ test('a short heading cannot cut a word in half or pull in the next column', () 
   expect(edge({ ...value, top: 435 })).toBe(956)
   expect(edge({ ...value, left: 940, width: 390 })).toBeLessThan(address.left)
   expect(edge({ ...value, text: 'Wohnung:' })).toBe(956)
+})
+
+test('whole-frame OCR preserves every word and orders names by physical position', () => {
+  const bottom = [box('Name:Weiß', 220, 850), box('Max', 410, 850)]
+  const top = [box('Name:', 220, 200), box('Hahn', 334, 200), box('Anna', 442, 200)]
+  const words = [...bottom, box('Wohnung:', 631, 199), ...top]
+  const evidence = frameOcrEvidence(words, size)
+  expect(evidence.words).toEqual(words)
+  expect(evidence.size).toEqual(size)
+  expect(evidence.names.map(n => [n.position, n.text])).toEqual([[1, 'Hahn Anna'], [2, 'Weiß Max']])
+  expect(frameOcrEvidence(bottom, size).names[0]?.position).toBe(2)
+  const slip = frameOcrEvidence([...top, box('Hinweis', 200, 400), box('siehe', 250, 400), box('unter', 300, 400)], size)
+  expect(slip.possible_reference).toBe(true)
+  expect(slip.names).toEqual([])
+})
+
+test('whole frames retain uncertain name locations without supplying a reading', () => {
+  const words = [box('Zuname', 538, 888), box('Kern', 485, 851), box('Walter', 665, 871)]
+  const { names } = frameOcrEvidence(words, size)
+  expect(names[0]?.position).toBe(2)
+  expect(names[0]?.bounds).toBeDefined()
+  expect(names[0]?.text).toBeNull()
+  expect(frameOcrEvidence([], size).names).toEqual([])
+  expect(frameOcrEvidence(words, { width: 1600, height: 1200 }).names).toEqual([])
 })
 
 test('two cards keep their own name evidence despite reversed OCR order', () => {

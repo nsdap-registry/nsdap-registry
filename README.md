@@ -115,6 +115,15 @@ extraction registers the page. Use the numeric position on the original
 frame even when only the lower card is legible. Record your reading as in
 step 3, then compare with the existing evidence before importing it.
 
+For a second pass, add `--ocr` to the same command. It reads each full page
+in memory without creating strips or writing to the database. The private
+JSON includes `ocr.text`, all words with pixel coordinates and confidence,
+and `ocr.names` with positions and bounds on the 200 dpi image. With
+`--images`, the saved image is the one OCR read. A null name means the
+reader found a location but could not supply usable text. Reference slip
+candidates keep their page text and omit name suggestions. Check the scan
+even when the list is empty.
+
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
    pages. Page OCR stays in the review queue. The indexer only publishes
    identities with a located card reading.
