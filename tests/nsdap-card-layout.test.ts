@@ -169,6 +169,30 @@ test('corrected surnames above typed and handwritten labels stay visible only to
   expect(locateNameRegions(printed, size, pattern)[0]!.fieldOcr).toBe('Example Grete')
 })
 
+test('uncertain handwriting above Vor- und stays visible even without a recognized replacement', () => {
+  const number = { ...box('1234567', 345, 816), width: 102 }
+  const prefix = [box('Vor-', 475, 816), box('und', 509, 816)]
+  const given = box('Example', 635, 812)
+  const label = box('Zuname', 542, 816)
+  const locate = (row: ReturnType<typeof box>[]) =>
+    locateNameRegions([number, given, ...row], size, /^zun?a?m/i)[0]!
+  const merged = { ...box('Nr-Vor-', 322, 816), width: 177 }
+  const fragments = { ...box('3A', 286, 772), width: 330 }
+  for (const row of [
+    [...prefix, box('Zuamen-', 542, 816)],
+    [merged, prefix[1]!, label, fragments],
+  ]) {
+    const region = locate(row)
+    expect(region.bounds!.x).toBeGreaterThan(number.left + number.width)
+    expect(region.bounds!.x).toBeLessThan(prefix[0]!.left)
+    expect(region.bounds!.y).toBeLessThan(fragments.top)
+    expect(region.fieldOcr).toBeUndefined()
+  }
+  const ordinary = locate([...prefix, label, { ...fragments, width: 135 }])
+  expect(ordinary.bounds!.x).toBeGreaterThan(label.left)
+  expect(ordinary.fieldOcr).toBe('Example')
+})
+
 test('a short fragment above a projected heading can start a replacement surname', () => {
   const row = [box('Wiedereingetr.', 236, 384), box('Surname', 627, 163), box('km)', 491, 147)]
   const region = locateNameRegions(row, size, pattern)[0]!

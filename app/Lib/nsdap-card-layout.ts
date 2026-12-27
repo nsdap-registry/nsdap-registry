@@ -126,7 +126,16 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const margin = projected ? 0.008 : 0
     // Marriage corrections can sit above the original surname or extend
     // left over Zuname. Only a reader can decide which spelling is current.
-    const correction = words.some((w) => {
+    // Vor- can merge with the number. Anchor the left edge on "und"
+    // instead, even when OCR missed the handwriting spoiling the heading.
+    const prefix = wide && words.find(w => /^und$/i.test(w.text)
+      && Math.abs(w.top / height - y) < 0.012 && x - w.left / width > 0.01 && x - w.left / width < 0.045
+      && words.some(v => /vor[-–—]?$/i.test(v.text) && Math.abs(v.top - w.top) < height * 0.008
+        && Math.abs(v.left + v.width - w.left) < width * 0.02))
+    const uncertain = prefix && (rank < 5 || words.some(w => w.left < x * width
+      && w.left + w.width > prefix.left && y - w.top / height > 0.012 && y - w.top / height < 0.043
+      && /\p{L}/u.test(w.text)))
+    const correction = uncertain || words.some((w) => {
       const offset = w.left / width - x
       const above = y - w.top / height
       if (offset < (wide ? -0.065 : 0) || offset >= 0.13 || above > 0.043)
@@ -138,7 +147,9 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       return above > (wide ? 0.012 : 0.021) && /\p{L}{3}/u.test(w.text)
     })
     const extraTop = correction ? 0.025 : projected ? 0.008 : 0
-    const start = wide && correction ? x - 0.075 : x + (wide ? 0.023 : 0.012) - margin
+    const start = wide && correction
+      ? prefix ? prefix.left / width - 0.04 : x - 0.075
+      : x + (wide ? 0.023 : 0.012) - margin
     // Long given names sometimes straddle the divider. Keep their final
     // letters in the image without including the address in the evidence.
     const reachesDivider = !wide && words.some(w => Math.abs(w.top / height - y) <= 0.014
