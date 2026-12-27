@@ -672,6 +672,19 @@ describe('hardened German coherence & membership guards', () => {
 describe('reconcileNameGuess', () => {
   const sample = { field: 'name', card_position: 2, field_ocr: 'Name: Albrecht, walter' }
 
+  it('restores a dropped given name only when both complete lines support it', () => {
+    const guess = (rawText: string, fieldOcr: string | null) => reconcileNameGuess('Albrecht',
+      { ...sample, field_ocr: fieldOcr }, { rawText, confirmedSurnames: new Set() })
+    expect(guess('Albrecht Huns', 'AlbrecHt Hans')).toBe('Albrecht Hans')
+    expect(guess('Albrecht Harry', '. Albrecht Harıy')).toBe('Albrecht Harry')
+    expect(guess('Albrecht Hans', 'Albrecht Hans')).toBe('Albrecht Hans')
+    for (const field of [null, 'Ahlbrecht Hans', 'Hans', 'Albrecht Hans Otto', 'Albrecht Karl', 'Albrecht Hann'])
+      expect(guess('Albrecht Huns', field)).toBe('Albrecht')
+    expect(guess('Albrecht Heinz', 'Albrecht Heini')).toBe('Albrecht')
+    expect(guess('Albrecht Hans Otto', 'Albrecht Hans')).toBe('Albrecht')
+    expect(guess('Ahlbrecht Hans', 'Albrecht Hans')).toBe('Albrecht')
+  })
+
   it('keeps an attested extra letter lost by the decoder when the given name agrees', () => {
     const row = { ...sample, field_ocr: null }
     const context = {

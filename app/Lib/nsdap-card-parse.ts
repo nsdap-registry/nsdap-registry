@@ -1559,15 +1559,27 @@ export function reconcileNameGuess(reading: string, sample: {
   }
   if (!sample.field_ocr)
     return reading
+  const tokens = (sample.field_ocr.match(/[\p{L}-]+/gu) ?? [])
+    .filter(word => /\p{L}/u.test(word))
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+  // Decoding may drop a word present in both the raw strip and the field
+  // OCR. Require the same surname and exactly one plausible given name.
+  if (parts.length === 1 && raw?.length === 2 && tokens.length === 2
+    && raw[0] === reading && tokens[0] === reading && reading.length >= 3) {
+    const literal = raw[1]!
+    const printed = tokens[1]!
+    if (literal === printed || editDistance1(literal, printed)) {
+      const names = new Set([literal, printed].filter(name => ALL_GERMAN_GIVEN_NAMES.has(name)))
+      if (names.size === 1)
+        return reading + ' ' + [...names][0]
+    }
+  }
   const label = parts.length === 3 && /^(?:[ai]?me[s:]?|amne)$/i.test(parts[0]!)
   if (label)
     parts.shift()
   const [surname, given] = parts
   if (parts.length !== 2 || !surname || surname.length < 3 || !given || given.length < 3)
     return reading
-  const tokens = (sample.field_ocr.match(/[\p{L}-]+/gu) ?? [])
-    .filter(word => /\p{L}/u.test(word))
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
   const candidates = new Set<string>()
   for (let i = 1; i < tokens.length; i++) {
     const family = tokens[i - 1]!
