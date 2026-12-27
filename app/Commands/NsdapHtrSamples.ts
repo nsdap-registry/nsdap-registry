@@ -11,6 +11,7 @@ import { downloadRoll } from '../Lib/nara-storage'
 import { locateNameRegions, pairedSurnameBounds } from '../Lib/nsdap-card-layout'
 import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
+import { hasSlipHeadings } from '../Lib/nsdap-reference-slips'
 import { sampleDirectory, samplePlan } from '../Lib/nsdap-sample-plan'
 import { resolveDatabasePath } from '../Lib/nsdap-search'
 import { transcriptionProgress } from '../Lib/nsdap-transcription'
@@ -350,6 +351,12 @@ export default function (cli: CLI) {
               log.error(result.error.split('\n').slice(0, 4).join('\n'))
               await log.flush()
               process.exit(ExitCode.FatalError)
+            }
+
+            // The sampler can reach a frame before its page OCR is stored.
+            if (hasSlipHeadings(result.words.map(w => w.text).join(' '))) {
+              skippedFrames++
+              continue
             }
 
             const regions: FieldRegion[] = []

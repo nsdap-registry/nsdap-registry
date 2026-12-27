@@ -8,6 +8,7 @@ import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
 import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
+import { hasSlipHeadings } from '../app/Lib/nsdap-reference-slips'
 import { sampleDirectory, samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { memberProvenance } from '../app/Lib/nsdap-search'
 
@@ -277,6 +278,36 @@ test('paired English headings surface unconfirmed slips for whole-frame review',
   importCardReadings(db, [slip])
   expect(cardReviewQueue(db, 0, 10, 'slips').map(r => r.nara_page_id)).toEqual([9, 10])
   expect(cardReviewQueue(db, 0, 10, 'references')[0]?.reference).toEqual(slip)
+})
+
+test('a slip discovered after rendering cannot publish a split name or replace a rejected strip', () => {
+  db.run('DELETE FROM nsdap_members')
+  const plan = samplePlan(db, 1, 'name', false)
+  const repair = samplePlan(db, 1, 'name', false, true)
+  expect(plan.accepts(73)).toBe(true)
+  db.run("UPDATE nara_pages SET raw_text='Name:. First namet, Date of birtht. Place of birthi.'")
+  expect(plan.publish({ page: 73, position: 1, staged: 'unused', directory: 'unused' })).toBe(false)
+  expect(samplePlan(db, 1, 'geborene', false).accepts(73)).toBe(false)
+  db.run("INSERT INTO htr_samples(nara_page_id,crop_key,field,status) VALUES(8,'crops/1-p73-name.png','name','bad_crop')")
+  expect(repair.accepts(73)).toBe(false)
+  db.run("UPDATE nara_pages SET raw_text='Name: Anna Date of birth: 12.1.05'")
+  expect(repair.accepts(73)).toBe(true)
+})
+
+test('live OCR and saved text use the same paired reference headings', () => {
+  db.run('DELETE FROM nsdap_members')
+  for (const [text, expected] of [
+    ['Name:. First namet, Date of birtht. Place of birthi.', true],
+    ['First name: Anna See under: L', true],
+    ['SEE UNDER: Date of Birth', true],
+    ['Name: Anna First Name', false],
+    ['Vor- und Zuname Geburtsort', false],
+  ] as const) {
+    db.run('UPDATE nara_pages SET raw_text=?', [text])
+    expect(hasSlipHeadings(text)).toBe(expected)
+    expect(samplePlan(db, 1, 'name', false).accepts(73)).toBe(!expected)
+    expect(cardReviewQueue(db, 0, 1, 'slips').length).toBe(Number(expected))
+  }
 })
 
 test('paired headings cannot displace a located reading or an existing member', () => {

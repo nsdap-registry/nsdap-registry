@@ -114,7 +114,8 @@ or name is ambiguous, keep the card open.
    original wording of `struck_off_reason` and `arrival_from`.
 
    Run `./buddy nsdap:cards:queue --slips` to find possible English
-   reference slips, including frames with no name crop. Verify the
+   reference slips, including frames with no name crop. The sampler skips
+   frames with paired English headings to keep both names together. Verify the
    entire frame and destination on the scan. If it is a "See under" slip, use
    `"kind": "cross_reference"` and copy the destination into `see_under`.
    Keep the source, names and actor. Omit position and membership number.

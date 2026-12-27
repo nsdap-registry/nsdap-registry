@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite'
 import { linkSync, readFileSync, unlinkSync } from 'node:fs'
 import { mkdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 const printedNumRe = /(?:(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}|(?:^|\n)[^\n]{0,16}\b[1-9]\d{5,7}\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum)|[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt|[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m)))/i
 
@@ -34,7 +35,8 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
     throw new Error('Only name strips can be repaired')
   const frames = db.query<SampleFrame, [number, number]>(`
     SELECT p.id, p.page_number, p.extracted_at, p.card_count, p.raw_text,
-      (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL) AS excluded, c.position
+      CASE WHEN p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL
+        OR ${referenceSlipCandidate} THEN 1 ELSE 0 END AS excluded, c.position
     FROM nara_pages p LEFT JOIN nara_card_readings c ON c.nara_page_id = p.id
     WHERE p.nara_asset_id = ? AND p.page_number = ?
   `)
