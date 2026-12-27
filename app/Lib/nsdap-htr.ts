@@ -364,6 +364,16 @@ export function extractRollSurnamesFromPages(
     .map(e => ({ page: e.page, surname: canonicalMap.get(e.surname)! }))
 }
 
+const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GERMAN_GIVEN_NAMES])
+
+/** Keep the spelling on the line when the surname and every given name align. */
+export function literalGivenNames(surname: string, raw: string): string | null {
+  const [family, ...given] = cleanHtrNameReading(raw).split(/\s+/)
+  if (!surname || family !== surname || !given.length || given.length > 2 || !given.every(name => knownGivenNames.has(name)))
+    return null
+  return given.join(' ')
+}
+
 /**
  * Complete a physically crop-clipped German given name (e.g. `Bernha` -> `Bernhard`,
  * `Siegfrie` -> `Siegfried`) ONLY when `rawGiven` (>= 5 letters) is NOT itself a known
@@ -372,7 +382,7 @@ export function extractRollSurnamesFromPages(
 export function completeClippedGermanGivenName(rawGiven: string): string | null {
   if (!rawGiven || rawGiven.length < 5 || !/^[A-ZÄÖÜ][a-zäöüß]+$/.test(rawGiven))
     return null
-  if (COMMON_GERMAN_GIVEN_NAMES.has(rawGiven))
+  if (knownGivenNames.has(rawGiven))
     return null
   const low = rawGiven.toLowerCase()
   const matches: string[] = []
@@ -851,7 +861,7 @@ export async function readBatchWithRollContext(
   })
 }
 
-async function readSingleRollWithContext(
+export async function readSingleRollWithContext(
   items: HtrBatchItem[],
   options: {
     model?: string
@@ -863,13 +873,14 @@ async function readSingleRollWithContext(
     beamWidth?: number
     precomputedFirstPass?: readonly HtrBatchResult[]
   } = {},
+  decode = readBatchWithZigOcr,
 ): Promise<HtrBatchResult[]> {
   if (items.length === 0)
     return []
 
   const firstPass = options.precomputedFirstPass
     ? [...options.precomputedFirstPass]
-    : await readBatchWithZigOcr(items, {
+    : await decode(items, {
         model: options.model,
         models: options.models,
         preprocess: options.preprocess,
@@ -1015,7 +1026,7 @@ async function readSingleRollWithContext(
 
     const secondPass: HtrBatchResult[] = firstPass.map(r => ({ ...r }))
     if (needPass2Items.length > 0) {
-      const refined = await readBatchWithZigOcr(needPass2Items, {
+      const refined = await decode(needPass2Items, {
         model: options.model,
         models: options.models,
         preprocess: options.preprocess,
@@ -1121,9 +1132,19 @@ async function readSingleRollWithContext(
             t2.splice(1, 1)
           }
 
-          // Position-1 (Given Name) clipped-prefix completion (`Bernha` -> `Bernhard`, `Siegfrie` -> `Siegfried`)
-          // takes precedence over fuzzy substitution (`Bernha` -> `Bertha`)!
-          if (t1.length >= 2 && t2.length >= 2) {
+          // A frequency correction must not erase a literal spelling or a second given name.
+          const literal = literalGivenNames(t2[0] ?? '', p2.rawText ?? '')
+          if (literal && literal.split(' ').length === t2.length - 1) {
+            t2.splice(1, t2.length - 1, ...literal.split(' '))
+          }
+          else if (t2.length === 1 && p1Sur === p2Sur && t1.length === 2 && p1.confidence >= 92 && knownGivenNames.has(t1[1]!)) {
+            // The decoder dropped the given name. Require a matching second raw
+            // reading with at most one character of disagreement (Artur / Artar).
+            const raw = cleanHtrNameReading(p2.rawText ?? '').split(' ')
+            if (raw.length === 2 && raw[0] === p1Sur && editDist(raw[1]!, t1[1]!) <= 1 && (!literal || literal === t1[1]))
+              t2.push(t1[1]!)
+          }
+          else if (t1.length >= 2 && t2.length >= 2) {
             const p1Completed = completeClippedGermanGivenName(t1[1]!)
             if (p1Completed)
               t2[1] = p1Completed
@@ -1363,7 +1384,7 @@ async function readSingleRollWithContext(
       // 2. Given-name alphabetical window disambiguation: when Token 0 matches a neighboring
       //    anchor's surname and Token 1 isn't already an exact high-confidence match (or violates
       //    alphabetical roll order), pick the visually closest historical German given name inside [lo, hi]!
-      if (rollSurnameSet.has(toks[0]!)) {
+      if (rollSurnameSet.has(toks[0]!) && !literalGivenNames(toks[0]!, res.rawText ?? '')) {
         const prevToks = prevAnchor?.res.text.trim().split(/\s+/)
         const nextToks = nextAnchor?.res.text.trim().split(/\s+/)
         const prevSame = Boolean(prevToks && prevToks[0] === toks[0] && prevToks[1])
@@ -1376,10 +1397,10 @@ async function readSingleRollWithContext(
           const rawTokens = cleanHtrNameReading(res.rawText ?? '').split(/\s+/).filter(Boolean)
           const p1Given = p1Tokens.length >= 2 ? p1Tokens[1]! : toks[1]!
           const rawGiven = rawTokens.length >= 2 ? rawTokens[1]! : toks[1]!
-          const rawIsExact = COMMON_GERMAN_GIVEN_NAMES.has(p1Given) && COMMON_GERMAN_GIVEN_NAMES.has(rawGiven)
-          const curIsExact = COMMON_GERMAN_GIVEN_NAMES.has(toks[1]!)
+          const rawIsExact = knownGivenNames.has(p1Given) && knownGivenNames.has(rawGiven)
+          const curIsExact = knownGivenNames.has(toks[1]!)
           const outOfOrder = curKey < loKey || curKey > hiKey
-          if ((!rawIsExact && (outOfOrder || !curIsExact || res.confidence < 75)) || (outOfOrder && prevSame && nextSame && !rawIsExact)) {
+          if (!rawIsExact && (outOfOrder || !curIsExact || res.confidence < 75)) {
             let bestCand: string | null = null
             let bestNorm = 1e9
             const probes = p1Given === rawGiven ? [rawGiven] : [rawGiven, p1Given]
@@ -1397,7 +1418,14 @@ async function readSingleRollWithContext(
                 }
               }
             }
-            if (bestCand && bestNorm <= 0.42) {
+            // Filing order is approximate. Protect a dictionary match within one
+            // edit per four letters unless the alternative fits the ink better.
+            const budget = Math.max(1, Math.floor(toks[1]!.length / 4))
+            const supported = curIsExact && probes.some(probe => editDist(probe, toks[1]!) <= budget)
+            const currentNorm = supported
+              ? Math.min(...probes.map(probe => ocrGivenDist(probe, toks[1]!) / Math.max(probe.length, toks[1]!.length)))
+              : Infinity
+            if (bestCand && bestNorm <= 0.42 && bestNorm < currentNorm) {
               toks[1] = bestCand
               res.text = toks.join(' ')
             }

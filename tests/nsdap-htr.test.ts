@@ -10,7 +10,9 @@ import {
   isBlankMarriedFieldBleed,
   krakenModel,
   krakenTrainingPartition,
+  literalGivenNames,
   MIN_TRAINING_PAIRS,
+  readSingleRollWithContext,
   splitHtrTrainingPairs,
 } from '../app/Lib/nsdap-htr'
 import {
@@ -177,11 +179,46 @@ describe('HTR training safeguards', () => {
   })
 
   test('completes physically clipped German given names only when unique', () => {
+    for (const name of ['Andrea', 'Elisa', 'Hanne', 'Hilde', 'Johanne', 'Magda', 'Marga'])
+      expect(completeClippedGermanGivenName(name)).toBeNull()
     expect(completeClippedGermanGivenName('Bernha')).toBe('Bernhard')
     expect(completeClippedGermanGivenName('Siegfrie')).toBe('Siegfried')
     expect(completeClippedGermanGivenName('Friedri')).toBe('Friedrich')
     expect(completeClippedGermanGivenName('Walter')).toBeNull() // already complete
     expect(completeClippedGermanGivenName('Her')).toBeNull() // too short / ambiguous
+  })
+
+  test('preserves the given names read on the same surname line before frequency corrections', () => {
+    expect(literalGivenNames('Adler', 'Adler Frida')).toBe('Frida')
+    expect(literalGivenNames('Adler', 'Adler Gertraud Wohnun')).toBe('Gertraud')
+    expect(literalGivenNames('Adler', 'Adler Joseph')).toBe('Joseph')
+    expect(literalGivenNames('Adermann', 'Adermann Wilhelm')).toBe('Wilhelm')
+    expect(literalGivenNames('Adler,', 'Adler, Carl Friedrich')).toBe('Carl Friedrich')
+    for (const raw of ['Adeler Frida', 'Frida Adler', 'Adler Frida Wust', 'Adler Hang', 'Adler', ''])
+      expect(literalGivenNames('Adler', raw)).toBeNull()
+  })
+
+  test('checks both raw passes before letting filing order change a given name', async () => {
+    // Each row supplies the first pass, raw second pass, dictionary result and expected reading.
+    const cases = [
+      ['Adler Emil', 'Adler Emil', 'Adler Emil', 'Adler Emil'],
+      ['Adler Frida', 'Adler Frida', 'Adler Frieda', 'Adler Frida'],
+      ['Adler Artur', 'Adler Artar', 'Adler', 'Adler Artur'],
+      ['Adler Artur', 'Adler Ernst', 'Adler', 'Adler'],
+      ['Adler Artur', 'Adeler Artar', 'Adler', 'Adler'],
+      ['Adler Frich', 'Adler Frich', 'Adler Erich', 'Adler Erich'],
+      ['Adler Gertraud', 'Adler Gertraud Wohnun', 'Adler Gertrud', 'Adler Gertraud'],
+      ['Adler Joseph', 'Adler Joseph', 'Adler Josef', 'Adler Joseph'],
+      ['Adler Fritz', 'Adler Fritz', 'Adler Fritz', 'Adler Fritz'],
+    ] as const
+    const items = cases.map((_, id) => ({ id, path: `1-p${id + 1}-name.png` }))
+    const results = await readSingleRollWithContext(items, {}, async (batch, options) => batch.map((item) => {
+      const [first, raw, refined] = cases[Number(item.id)]!
+      const text = options?.tta ? refined : first
+      return { ...item, ok: true, model: 'fixture', text, rawText: options?.tta ? raw : first, confidence: 97 }
+    }))
+    expect(results.map(r => r.text)).toEqual(cases.map(row => row[3]))
+    expect(results[1]?.rawText).toBe('Adler Frida')
   })
 
   test('detects blank geborene/verehelichte lower-row bleed (Geb.-Ort / cities / dates / dotted-line loops)', () => {
