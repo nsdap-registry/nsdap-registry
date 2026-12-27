@@ -11,6 +11,7 @@ import { confirmedSamples, type MachineSample, pendingMachineSamples, saveMachin
 import {
   evaluateNameReadings,
   evaluateTranscriptions,
+  formatHtrRate,
   parseGroundTruthJsonl,
   partitionAndSelectExemplars,
   serializeGroundTruthJsonl,
@@ -223,10 +224,10 @@ export default function (cli: CLI) {
         const summary = evaluateTranscriptions(scored)
         log.info('')
         log.info(`  evaluated          ${summary.total}`)
-        log.info(`  exact match        ${(summary.exactMatchRate * 100).toFixed(1)}% (${summary.exactMatches}/${summary.total})`)
-        log.info(`  case-insensitive   ${(summary.caseInsensitiveMatchRate * 100).toFixed(1)}%`)
-        log.info(`  CER                ${(summary.cer * 100).toFixed(2)}%`)
-        log.info(`  WER                ${(summary.wer * 100).toFixed(2)}%`)
+        log.info(`  exact match        ${formatHtrRate(summary.exactMatchRate, 1)} (${summary.exactMatches}/${summary.total})`)
+        log.info(`  case-insensitive   ${formatHtrRate(summary.caseInsensitiveMatchRate, 1)}`)
+        log.info(`  CER                ${formatHtrRate(summary.cer, 2)}`)
+        log.info(`  WER                ${formatHtrRate(summary.wer, 2)}`)
 
         const names = evaluateNameReadings(scored.filter((_, index) => sample[index]?.field === 'name'))
         if (names.total) {

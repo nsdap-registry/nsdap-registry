@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
   evaluateTranscriptions,
   evaluateNameReadings,
+  formatHtrRate,
   levenshtein,
   parseGroundTruthJsonl,
   partitionAndSelectExemplars,
@@ -13,6 +14,22 @@ import {
 import { parseVisionJson, readCropWithVision } from '../app/Lib/nsdap-htr-vision'
 
 describe('HTR evaluation, exemplars, and vision parsing', () => {
+  test('a single typo in a large audit never reports perfect accuracy or zero error', () => {
+    const pairs = Array.from({ length: 20001 }, (_, i) => ({
+      cropKey: String(i),
+      expected: 'Müller',
+      predicted: i === 0 ? 'Muller' : 'Müller',
+    }))
+    const summary = evaluateTranscriptions(pairs)
+    expect(summary.exactMatchRate).toBe(20000 / 20001)
+    expect(formatHtrRate(summary.exactMatchRate, 1)).toBe('>99.9% and <100%')
+    expect(formatHtrRate(summary.caseInsensitiveMatchRate, 1)).toBe('>99.9% and <100%')
+    expect(formatHtrRate(summary.cer, 2)).toBe('<0.01%')
+    expect(formatHtrRate(summary.wer, 2)).toBe('<0.01%')
+    expect(formatHtrRate(1, 1)).toBe('100.0%')
+    expect(formatHtrRate(0, 2)).toBe('0.00%')
+  })
+
   test('computes exact match, CER, and WER accurately', () => {
     expect(levenshtein([...'Müller'], [...'Muller'])).toBe(1)
 

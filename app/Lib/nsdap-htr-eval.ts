@@ -76,6 +76,17 @@ export function evaluateNameReadings(pairs: Array<{ expected: string, predicted:
   return { total: pairs.length, singleTokenReferences, firstTokenMatches }
 }
 
+/** Avoid rounding a missed crop to perfect accuracy or a real error to zero. */
+export function formatHtrRate(rate: number, digits: 1 | 2): string {
+  const percent = (rate * 100).toFixed(digits)
+  const unit = 10 ** -digits
+  if (rate > 0 && Number(percent) === 0)
+    return `<${unit}%`
+  if (rate < 1 && Number(percent) === 100)
+    return `>${100 - unit}% and <100%`
+  return `${percent}%`
+}
+
 /** Compute Character Error Rate (CER), Word Error Rate (WER), and exact accuracy. */
 export function evaluateTranscriptions(
   pairs: Array<{ cropKey: string, expected: string, predicted: string }>,
@@ -139,10 +150,10 @@ export function evaluateTranscriptions(
   return {
     total: pairs.length,
     exactMatches,
-    exactMatchRate: Number((exactMatches / pairs.length).toFixed(4)),
-    caseInsensitiveMatchRate: Number((ciMatches / pairs.length).toFixed(4)),
-    cer: Number((totalCharErrors / totalCharLength).toFixed(4)),
-    wer: Number((totalWordErrors / totalWordLength).toFixed(4)),
+    exactMatchRate: exactMatches / pairs.length,
+    caseInsensitiveMatchRate: ciMatches / pairs.length,
+    cer: totalCharErrors / totalCharLength,
+    wer: totalWordErrors / totalWordLength,
     worstMismatches,
   }
 }
