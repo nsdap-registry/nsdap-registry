@@ -476,6 +476,26 @@ test('a damaged Ausschluß needs a second heading at the right spacing', () => {
   expect(rows[0]?.fieldOcr).toBeUndefined()
 })
 
+test('damaged exit headings rely on the first address or a second aligned heading', () => {
+  for (const label of ['Ausgetieten:', 'Ausgeticten']) {
+    const exit = box(label, 240, 400)
+    const name = box('Example', 640, 218)
+    expect(locateNameRegions([exit, name], size, pattern)).toEqual([])
+    const [region] = locateNameRegions([exit, box('Wohnung:', 636, 288)], size, pattern)
+    expect(region?.position).toBe(1)
+    expect(region!.bounds!.x).toBeGreaterThan(500)
+    expect(region!.fieldOcr).toBeUndefined()
+    expect(locateNameRegions([exit, box('Wohnung:', 636, 390)], size, pattern)).toEqual([])
+  }
+  for (const label of ['Yusfhluß:', 'Musfhlußt.']) {
+    const status = box(label, 230, 1076)
+    expect(locateNameRegions([status, box('Example', 335, 860)], size, pattern)).toEqual([])
+    const rows = locateNameRegions([status, box('Uufgehoben:', 231, 1100)], size, pattern)
+    expect(rows[0]?.position).toBe(2)
+    expect(rows[0]?.fieldOcr).toBeUndefined()
+  }
+})
+
 test('paired damaged headings recover both layouts on a mixed frame', () => {
   const frame = { width: 2336, height: 3008 }
   const upper = [box('MNustritt”', 414, 720), box('Aufgehoben”', 415, 859)]
