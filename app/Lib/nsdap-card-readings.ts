@@ -42,6 +42,10 @@ interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'as
   cards: (Identity & { position: number, birth_date?: string })[]
 }
 
+const readingKeys = new Set<keyof Reading>([
+  'nara_page_id', 'page_number', 'position', 'asset_sha256', 'membership_number',
+  'surname', 'given_name', 'transcribed_by', 'fields', 'replaces',
+])
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
   'residence', 'local_group', 'remarks', 'readmission_requested_at', 'readmission_approved_at',
@@ -124,7 +128,7 @@ function storeCrossedCard(db: Database, row: CrossedCard, source: Source | null)
 
 function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapMember {
   validateSource(row, source)
-  if ('kind' in row || 'see_under' in row || !Number.isSafeInteger(row.position) || row.position < 1
+  if ('kind' in row || 'see_under' in row || (row.position !== 1 && row.position !== 2)
     || !Number.isSafeInteger(row.membership_number) || row.membership_number < 1)
     throw new Error(`Invalid card on page ${row.nara_page_id}`)
 
@@ -306,6 +310,11 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
         else
           storeReference(db, row, source.get(row.nara_page_id))
         continue
+      }
+      // A misspelled fields object would silently clear the entire reading.
+      for (const key of Object.keys(row)) {
+        if (!readingKeys.has(key as keyof Reading))
+          throw new Error('Unexpected reading property: ' + key)
       }
       const record = normalizeReading(row, source.get(row.nara_page_id))
       const key = `${row.nara_page_id}:${row.position}`

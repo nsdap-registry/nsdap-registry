@@ -80,7 +80,8 @@ test('dry runs validate the complete batch and leave the database unchanged', ()
 
 test('wrong frame, altered source, invalid fields and competing readings abort the batch', () => {
   for (const change of [
-    { page_number: 74 }, { asset_sha256: 'b'.repeat(64) }, { position: 1 }, { position: -1 },
+    { page_number: 74 }, { asset_sha256: 'b'.repeat(64) }, { position: 1 }, { position: -1 }, { position: 3 },
+    { birth_date: '4.5.11' }, { field: { profession: 'Teacher' } }, { struck_number: 123456 },
     { membership_number: 1234567 }, { membership_number: '123x' }, { membership_number: -555 },
     { fields: { surname: 'Override' } }, { fields: { birth_date: '31.2.09' } },
   ]) {
