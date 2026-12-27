@@ -9,6 +9,7 @@ export default defineCommand({
   name: 'nsdap:htr:review',
   description: 'List pending name crops without predictions or validate an AI visual review',
   options: {
+    '--field <field>': { description: 'name | geborene | verehelichte', default: 'name' },
     '--after <id>': { description: 'Continue after this sample ID', type: [Number], default: 0 },
     '--limit <n>': { description: 'Maximum crops to list', type: [Number], default: 50 },
     '--file <path>': 'Validate a JSON array of reviewed crops',
@@ -23,7 +24,7 @@ export default defineCommand({
     if (!options.file) {
       if (options.apply)
         throw new Error('Provide --file to apply reviews')
-      const rows = nameReviewSources(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit), mode)
+      const rows = nameReviewSources(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit), mode, options.field)
       await printAsync(JSON.stringify(rows, null, 2))
       return
     }
@@ -31,7 +32,7 @@ export default defineCommand({
     const db = new Database(resolveDatabasePath(), { readwrite: true, create: false })
     try {
       db.run('PRAGMA busy_timeout = 5000')
-      const counts = applyNameReviews(db, cropDir(), input, !options.apply, mode)
+      const counts = applyNameReviews(db, cropDir(), input, !options.apply, mode, options.field)
       await printAsync(JSON.stringify({ applied: Boolean(options.apply), ...counts }))
     }
     finally {

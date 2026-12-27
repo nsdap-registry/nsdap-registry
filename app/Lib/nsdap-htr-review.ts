@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 interface Source {
+  field: string
   id: number
   uuid: string
   nara_page_id: number
@@ -15,26 +16,28 @@ interface Source {
 
 type ReviewMode = 'pending' | 'recheck' | 'locate'
 
-function sources(mode: ReviewMode) {
+function sources(mode: ReviewMode, field: string) {
+  if (!['name', 'geborene', 'verehelichte'].includes(field))
+    throw new Error('Expected name, geborene or verehelichte')
   const completed = `h.status = 'done' AND h.transcribed_at IS NOT NULL AND length(trim(h.transcription)) BETWEEN 1 AND 500`
   const filter = {
     pending: `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`,
     recheck: `${completed} AND h.transcribed_by IN ('htr:auto:zig-ocr', 'htr:auto:visual-audit')`,
     locate: `${completed} AND h.card_position IS NULL
-      AND h.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-name.png'`,
+      AND h.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-' || h.field || '.png'`,
   }[mode]
   return `
-  SELECT h.id, h.uuid, h.nara_page_id, p.page_number, a.sha256 AS asset_sha256, h.card_position, h.crop_key,
+  SELECT h.field, h.id, h.uuid, h.nara_page_id, p.page_number, a.sha256 AS asset_sha256, h.card_position, h.crop_key,
     CASE WHEN h.status = 'done' THEN json_object('transcription', h.transcription, 'transcribed_by', h.transcribed_by,
       'transcribed_at', h.transcribed_at, 'card_position', h.card_position) END AS previous
   FROM htr_samples h JOIN nara_pages p ON p.id = h.nara_page_id
   JOIN nara_assets a ON a.id = p.nara_asset_id
-  WHERE h.field = 'name' AND ${filter} AND h.derived_from_membership IS NULL
+  WHERE h.field = ? AND ${filter} AND h.derived_from_membership IS NULL
     AND h.claimed_by IS NULL AND h.claimed_by_name IS NULL AND h.claim_expires_at IS NULL
     AND h.deferred_until IS NULL`
 }
 
-function evidence(root: string, { previous, ...source }: Source) {
+function evidence(root: string, { previous, field, ...source }: Source) {
   if (!source.uuid || !/^crops\/[\w.-]+\.png$/.test(source.crop_key) || !/^[a-f0-9]{64}$/.test(source.asset_sha256)
     || ![null, 1, 2].includes(source.card_position))
     throw new Error('Invalid name source ' + source.id)
@@ -42,37 +45,40 @@ function evidence(root: string, { previous, ...source }: Source) {
   if (!bytes.length)
     throw new Error('Empty name crop ' + source.id)
   const revision = previous ? { revision_sha256: new Bun.CryptoHasher('sha256').update(previous).digest('hex') } : {}
-  return { ...source, ...revision, crop_sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex') }
+  // Keep existing name review files valid. Optional surname rows must identify the field.
+  const identity = field === 'name' ? source : { ...source, field }
+  return { ...identity, ...revision, crop_sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex') }
 }
 
 // Expose the strip and its identity without priming the reader with OCR.
-export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending') {
+export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending', field = 'name') {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
-  return db.query<Source, [number, number]>(sources(mode) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
-    .all(after, limit).map(row => evidence(root, row))
+  return db.query<Source, [string, number, number]>(sources(mode, field) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
+    .all(field, after, limit).map(row => evidence(root, row))
 }
 
 // AI readings stay separate from volunteer labels, even when they agree.
 // The write lock keeps claims and sample publication out of the validation gap.
-export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, mode: ReviewMode = 'pending') {
+export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, mode: ReviewMode = 'pending', field = 'name') {
   if (!Array.isArray(input) || !input.length)
     throw new Error('Expected a nonempty array of name reviews')
   const counts = { done: 0, bad_crop: 0 }
+  let absent = 0
   let located = 0
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
     const now = new Date().toISOString()
-    const find = db.query<Source, [number]>(sources(mode) + ' AND h.id = ?')
+    const find = db.query<Source, [string, number]>(sources(mode, field) + ' AND h.id = ?')
     // Only the original, unnumbered strip can be located during review.
     // Account for older imports keyed by filename without a page citation.
     const available = db.query(`
       SELECT 1 FROM nara_pages p WHERE p.id = ?1
-        AND ?2 = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-name.png'
+        AND ?2 = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-' || ?5 || '.png'
         AND NOT EXISTS (
           SELECT 1 FROM htr_samples s WHERE s.id != ?3 AND (
-            (s.nara_page_id = p.id AND s.field = 'name' AND (s.card_position IS NULL OR s.card_position = ?4))
-            OR s.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-c' || ?4 || '-name.png'
+            (s.nara_page_id = p.id AND s.field = ?5 AND (s.card_position IS NULL OR s.card_position = ?4))
+            OR s.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-c' || ?4 || '-' || ?5 || '.png'
           )
         )
     `)
@@ -88,17 +94,18 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
     for (const row of input) {
       if (!Number.isSafeInteger(row?.id))
         throw new Error('Expected a numeric sample ID')
-      const sample = find.get(row.id)
+      const sample = find.get(field, row.id)
       if (!sample)
         throw new Error('Unavailable name sample ' + row.id)
       const current = evidence(root, sample)
-      const key = mode === 'locate' ? 'observed_position' : 'bad_crop' in row ? 'bad_crop' : 'transcription'
+      const key = mode === 'locate' ? 'observed_position'
+        : 'absent' in row ? 'absent' : 'bad_crop' in row ? 'bad_crop' : 'transcription'
       if (Object.entries(current).some(([k, v]) => row[k] !== v)
         || Object.keys(row).some(k => k !== key && k !== 'observed_position' && !Object.hasOwn(current, k)))
         throw new Error('Mismatched name evidence ' + row.id)
       if ((mode === 'locate' || 'observed_position' in row) && (key === 'bad_crop' || sample.card_position !== null
         || ![1, 2].includes(row.observed_position)
-        || !available.get(sample.nara_page_id, sample.crop_key, sample.id, row.observed_position)))
+        || !available.get(sample.nara_page_id, sample.crop_key, sample.id, row.observed_position, field)))
         throw new Error('Invalid or occupied card position ' + row.id)
       if (mode === 'locate') {
         // A location is independent of the original contributor's reading.
@@ -110,6 +117,19 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
         continue
       }
       const value = row[key]
+      const position = row.observed_position ?? sample.card_position
+      if (field !== 'name' && key !== 'bad_crop' && !position)
+        throw new Error('Missing optional surname position ' + row.id)
+      if (key === 'absent') {
+        if (mode !== 'pending' || field === 'name' || !['blank', 'birth_place', 'occupation'].includes(value))
+          throw new Error('Invalid optional surname observation ' + row.id)
+        const body = JSON.stringify({ field, absent: value, card_position: position, reviewed_by: 'htr:auto:visual-audit',
+          crop_sha256: current.crop_sha256, asset_sha256: current.asset_sha256 })
+        note.run('confirmation', body, sample.crop_key, 'applied', now, crypto.randomUUID())
+        save.run('absent', null, now, row.id, position)
+        absent++
+        continue
+      }
       if (typeof value !== 'string' || !value.trim() || value !== value.trim() || /[\r\n]/.test(value)
         || (key === 'bad_crop' ? value.length > 2000 : value.length > 500 || /[?\uFFFD]/.test(value) || !/\p{L}/u.test(value)))
         throw new Error('Invalid name review ' + row.id)
@@ -118,7 +138,6 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
         const changed = value !== previous.transcription
         if (key !== 'transcription' || (!changed && !row.observed_position))
           throw new Error('Expected a corrected reading or a new position ' + row.id)
-        const position = row.observed_position ?? sample.card_position
         const body = JSON.stringify({ previous, transcription: value, card_position: position, reviewed_by: 'htr:auto:visual-audit' })
         if (body.length > 2000)
           throw new Error('Name review history too long ' + row.id)
@@ -135,7 +154,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
         counts.bad_crop++
       }
       else {
-        save.run('done', value, now, row.id, row.observed_position ?? sample.card_position)
+        save.run('done', value, now, row.id, position)
         counts.done++
       }
     }
@@ -149,5 +168,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
     if (error !== rollback)
       throw error
   }
-  return mode === 'locate' ? { ...counts, located } : counts
+  if (mode === 'locate')
+    return { ...counts, located }
+  return field === 'name' ? counts : { ...counts, absent }
 }

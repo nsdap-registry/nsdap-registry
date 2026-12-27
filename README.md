@@ -59,6 +59,17 @@ guess and records `htr:auto:visual-audit` as the reader. These labels stay
 outside the human training and evaluation sets. Names alone never create
 a membership record.
 
+For birth and married surnames, use `--field geborene` or
+`--field verehelichte` throughout export, validation and apply. Check
+the whole card, including the birth place and occupation lines. Preserve
+the exported field and supply `observed_position` on unlocated strips.
+When the card clearly has no surname in that field, use `absent` with
+`blank`, `birth_place` or `occupation` to record what you found. This
+stores the reason and image digests in an audit note and leaves the
+transcription empty. Only pending optional surnames accept this decision.
+Leave uncertain fields open. Use `bad_crop` without an observed position
+if the crop misses a surname that is present on the card.
+
 Use `--recheck` on the export, validation and apply commands to revisit
 completed AI readings. Keep `revision_sha256` unchanged. It guards against
 stale edits while hiding the earlier reading. Submit a clear transcription

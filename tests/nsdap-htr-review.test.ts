@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { applyNameReviews, nameReviewSources } from '../app/Lib/nsdap-htr-review'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
-import { confirmedSamples } from '../app/Lib/nsdap-transcription'
+import { confirmedSamples, transcriptionProgress } from '../app/Lib/nsdap-transcription'
 
 let db: Database
 let root: string
@@ -184,7 +184,47 @@ test('position-only review cannot edit confirmed text or claim credit for it', (
   expect(() => applyNameReviews(db, root, [located], false, 'locate')).toThrow()
 })
 
+test('optional surnames have independent positions and a documented absence is never a label', () => {
+  for (const field of ['geborene', 'verehelichte']) {
+    const key = '1-p73-' + field + '.png'
+    writeFileSync(join(root, key), field)
+    db.run(`INSERT INTO htr_samples(uuid,nara_page_id,crop_key,field,machine_guess,status)
+      VALUES(?,8,?,?,'Berlin','pending')`, [crypto.randomUUID(), 'crops/' + key, field])
+    const rows = nameReviewSources(db, root, 0, 10, 'pending', field)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ field, crop_key: 'crops/' + key })
+    expect(rows[0]).not.toHaveProperty('machine_guess')
+    const review = { ...rows[0], observed_position: 2, absent: 'birth_place' }
+    expect(() => applyNameReviews(db, root, [review], false)).toThrow()
+    for (const change of [
+      { absent: 'unknown' }, { field: 'name' }, { transcription: 'Berlin' }, { observed_position: null },
+    ])
+      expect(() => applyNameReviews(db, root, [{ ...review, ...change }], false, 'pending', field)).toThrow()
+    expect(() => applyNameReviews(db, root, [{ ...rows[0], absent: 'blank' }], false, 'pending', field)).toThrow()
+    expect(() => applyNameReviews(db, root, [{ ...rows[0], transcription: 'Huber' }], false, 'pending', field)).toThrow()
+    expect(applyNameReviews(db, root, [review], true, 'pending', field)).toEqual({ done: 0, bad_crop: 0, absent: 1 })
+    expect(nameReviewSources(db, root, 0, 10, 'pending', field)).toEqual(rows)
+    db.run("UPDATE htr_samples SET claimed_by='volunteer' WHERE field=?", [field])
+    expect(() => applyNameReviews(db, root, [review], false, 'pending', field)).toThrow()
+    db.run('UPDATE htr_samples SET claimed_by=NULL WHERE field=?', [field])
+    applyNameReviews(db, root, [review], false, 'pending', field)
+    expect(db.query('SELECT * FROM htr_samples WHERE field=?').get(field))
+      .toMatchObject({ card_position: 2, status: 'absent', transcription: null, machine_guess: 'Berlin', transcribed_by: 'htr:auto:visual-audit' })
+    const note = db.query<{ body: string }, [string]>("SELECT body FROM htr_notes WHERE target=? AND status='applied'").get(review.crop_key)
+    expect(JSON.parse(note!.body)).toMatchObject({ field, absent: 'birth_place', card_position: 2, crop_sha256: review.crop_sha256 })
+    expect(confirmedSamples(field, db)).toEqual([])
+  }
+  expect(transcriptionProgress({ database: db })).toMatchObject({ absent: 2, pending: 2, confirmed: 0 })
+  expect(() => nameReviewSources(db, root, 0, 5, 'pending', 'profession')).toThrow()
+  legacyReview()
+  const [name] = nameReviewSources(db, root, 0, 1)
+  expect(() => applyNameReviews(db, root, [{ ...name, observed_position: 1, absent: 'blank' }], false)).toThrow()
+})
+
 test('review CLI reads a single file path and requires explicit apply', () => {
+  writeFileSync(join(root, '1-p73-geborene.png'), 'birth surname')
+  db.run(`INSERT INTO htr_samples(uuid,nara_page_id,crop_key,field,status)
+    VALUES(?,8,'crops/1-p73-geborene.png','geborene','pending')`, [crypto.randomUUID()])
   const database = join(root, 'review.sqlite')
   db.run('VACUUM INTO ?', [database])
   const file = join(root, 'blind review.json')
@@ -206,4 +246,9 @@ test('review CLI reads a single file path and requires explicit apply', () => {
   expect(run('--recheck')).toMatchObject([{ id: 2, revision_sha256: expect.any(String) }])
   expect(run('--locate')).toEqual([])
   expect(() => run('--locate', '--recheck')).toThrow()
+  const [birth] = run('--field', 'geborene')
+  expect(birth).toMatchObject({ field: 'geborene', crop_key: 'crops/1-p73-geborene.png' })
+  writeFileSync(file, JSON.stringify([{ ...birth, transcription: 'Bär', observed_position: 2 }]))
+  expect(run('--field', 'geborene', '--file', file, '--apply')).toMatchObject({ applied: true, done: 1 })
+  expect(run('--field', 'geborene')).toEqual([])
 }, 30000)
