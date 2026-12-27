@@ -676,3 +676,15 @@ test('two open stamps stay separate from each other and whole-frame exceptions',
   db.run('UPDATE nara_pages SET page_number=74')
   expect(() => cardReviewQueue(db, 0, 5, 'partial')).toThrow('Source mismatch')
 })
+
+test('a matching partial name cannot certify a member or be mistaken for a different neighbor', () => {
+  importCardReadings(db, [fadedStamp(), { ...second, given_name: 'Eva' }])
+  db.run(`INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position,transcription)
+    VALUES ('name','upper',8,'done',1,'Beispiel Anna'), ('name','unknown',8,'done',NULL,'Beispiel'),
+           ('name','lower',8,'done',2,'Beispiel Eva'), ('name','unlocated',8,'done',NULL,'Beispiel Anna')`)
+  const report = compareCardNames(db, true)
+  expect(report.positioned).toMatchObject({ exact: 1, partial: 1 })
+  expect(report.unpositioned).toMatchObject({ ambiguous: 1, partial: 1, different: 0 })
+  expect(report.details?.[0]).toMatchObject({ result: 'partial', positions: [], partialPositions: [1] })
+  expect(report.details?.[1]).toMatchObject({ result: 'ambiguous', positions: [2], partialPositions: [1] })
+})

@@ -1,8 +1,8 @@
 import type { Database } from 'bun:sqlite'
-import { loadCardReadings } from './nsdap-card-readings'
+import { loadCardReadings, partialEvidence } from './nsdap-card-readings'
 
 function counts() {
-  return { exact: 0, formatted: 0, surname: 0, ambiguous: 0, different: 0, missing: 0, cross_reference: 0, repeat: 0, crossed_out: 0 }
+  return { exact: 0, formatted: 0, surname: 0, ambiguous: 0, different: 0, missing: 0, partial: 0, cross_reference: 0, repeat: 0, crossed_out: 0 }
 }
 
 interface Sample {
@@ -25,7 +25,14 @@ export function compareCardNames(db: Database, details = false) {
     const { byPage } = loadCardReadings(db)
     const positioned = counts()
     const unpositioned = counts()
-    const rows: (Sample & { positions: number[], result: keyof ReturnType<typeof counts> })[] = []
+    const rows: (Sample & { positions: number[], partialPositions?: number[], result: keyof ReturnType<typeof counts> })[] = []
+    const partials = new Map<number, ReturnType<typeof partialEvidence>>()
+    for (const frame of db.query<{ id: number, page_number: number, sha256: string, partial_cards: string }, []>(`
+      SELECT p.id, p.page_number, a.sha256, p.partial_cards
+      FROM nara_pages p LEFT JOIN nara_assets a ON a.id = p.nara_asset_id
+      WHERE p.partial_cards IS NOT NULL
+    `).iterate())
+      partials.set(frame.id, partialEvidence(frame.partial_cards, frame.id, frame))
     let total = 0
     const samples = db.query<Sample, []>(`
       SELECT s.id, s.nara_page_id, s.card_position, s.crop_key, s.transcription,
@@ -39,8 +46,13 @@ export function compareCardNames(db: Database, details = false) {
       const { nara_page_id: page, card_position: position, transcription } = sample
       const label = fold(transcription ?? '')
       const cards = page === null ? [] : byPage.get(page) ?? []
-      const eligible = cards.map(card => ({
-        position: Number(JSON.parse(card.source_raw).position),
+      const incomplete = page === null ? [] : partials.get(page) ?? []
+      const eligible = [
+        ...cards.map(card => ({ ...card, position: Number(JSON.parse(card.source_raw).position), partial: false })),
+        ...incomplete.map(item => ({ ...item.reading, partial: true })),
+      ].map(card => ({
+        position: card.position,
+        partial: card.partial,
         surname: card.surname,
         full: `${card.surname} ${card.given_name}`,
         reversed: `${card.given_name} ${card.surname}`,
@@ -56,6 +68,8 @@ export function compareCardNames(db: Database, details = false) {
         result = 'different'
       else if (matches.length > 1)
         result = 'ambiguous'
+      else if (match.partial)
+        result = 'partial'
       else if (fold(match.surname) === label)
         result = 'surname'
       else
@@ -63,8 +77,11 @@ export function compareCardNames(db: Database, details = false) {
       const group = position === null ? unpositioned : positioned
       group[result]++
       total++
-      if (details)
-        rows.push({ ...sample, result, positions: matches.map(card => card.position) })
+      if (details) {
+        const positions = matches.filter(card => !card.partial).map(card => card.position)
+        const partialPositions = matches.filter(card => card.partial).map(card => card.position)
+        rows.push({ ...sample, result, positions, ...(partialPositions.length ? { partialPositions } : {}) })
+      }
     }
     return { total, positioned, unpositioned, details: details ? rows : undefined }
   })()
