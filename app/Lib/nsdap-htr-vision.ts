@@ -13,6 +13,20 @@ export interface VisionReading {
   model: string
 }
 
+/** A fallback is useful for review. Only agreement above both floors can promote an ensemble. */
+export function resolveVisionReading(
+  vision: Pick<VisionReading, 'text' | 'confidence' | 'badCrop' | 'illegible'> | null,
+  local: { text: string, confidence: number } | null,
+  ensemble: boolean,
+  floor: number | null,
+): { text: string, promote: boolean } {
+  const visible = vision && !vision.badCrop && !vision.illegible ? vision.text.trim() : ''
+  const fallback = ensemble ? local?.text.trim() ?? '' : ''
+  const promote = Boolean(visible && vision && floor !== null && vision.confidence >= floor
+    && (!ensemble || (local && fallback === visible && local.confidence >= floor)))
+  return { text: visible || fallback, promote }
+}
+
 export interface VisionReadOptions {
   provider?: VisionProvider
   model?: string

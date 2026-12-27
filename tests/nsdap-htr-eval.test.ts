@@ -11,9 +11,23 @@ import {
   partitionAndSelectExemplars,
   serializeGroundTruthJsonl,
 } from '../app/Lib/nsdap-htr-eval'
-import { parseVisionJson, readCropWithVision } from '../app/Lib/nsdap-htr-vision'
+import { parseVisionJson, readCropWithVision, resolveVisionReading } from '../app/Lib/nsdap-htr-vision'
 
 describe('HTR evaluation, exemplars, and vision parsing', () => {
+  test('requires two confident matching readings to promote an ensemble prediction', () => {
+    const local = { text: 'Albert Walter', confidence: 95 }
+    const vision = { ...local, badCrop: false, illegible: false }
+    expect(resolveVisionReading(vision, local, true, 94).promote).toBe(true)
+    expect(resolveVisionReading(vision, { ...local, confidence: 93 }, true, 94).promote).toBe(false)
+    expect(resolveVisionReading({ ...vision, confidence: 93 }, local, true, 94).promote).toBe(false)
+    expect(resolveVisionReading(vision, { ...local, text: 'Alberti Walter' }, true, 94).promote).toBe(false)
+    expect(resolveVisionReading(vision, null, true, 94).promote).toBe(false)
+    expect(resolveVisionReading(vision, null, false, 94).promote).toBe(true)
+    expect(resolveVisionReading(null, local, true, 94)).toEqual({ text: local.text, promote: false })
+    expect(resolveVisionReading({ ...vision, badCrop: true }, local, true, 94).promote).toBe(false)
+    expect(resolveVisionReading(vision, local, true, null).promote).toBe(false)
+  })
+
   test('a single typo in a large audit never reports perfect accuracy or zero error', () => {
     const pairs = Array.from({ length: 20001 }, (_, i) => ({
       cropKey: String(i),

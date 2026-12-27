@@ -16,7 +16,7 @@ import {
   partitionAndSelectExemplars,
   serializeGroundTruthJsonl,
 } from '../Lib/nsdap-htr-eval'
-import { detectVisionProvider, readCropWithVision } from '../Lib/nsdap-htr-vision'
+import { detectVisionProvider, readCropWithVision, resolveVisionReading } from '../Lib/nsdap-htr-vision'
 
 interface AutoOptions {
   eval: boolean
@@ -159,7 +159,7 @@ export default function (cli: CLI) {
         : undefined
       const detectedVision = isLocalHtr ? null : detectVisionProvider(visionPreference)
 
-      if (!useLocalHtr && !detectedVision) {
+      if (!isLocalHtr && !detectedVision) {
         log.error('No vision API key configured. Set GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY, or pass --provider zig-ocr.')
         await log.flush()
         process.exit(ExitCode.FatalError)
@@ -173,6 +173,14 @@ export default function (cli: CLI) {
 
       log.info(`Family ground truth: ${groundTruth.length} confirmed pair(s); ${exemplars.length} few-shot exemplar(s).`)
 
+      const promoteFloor = options.promoteMinConfidence !== undefined
+        ? Math.min(Math.max(Number(options.promoteMinConfidence), 50), 100)
+        : null
+      // Use the same decoder during evaluation and live recognition. Promotion
+      // uses greedy decoding so cross-roll name priors cannot override the crop.
+      const useLexicon = useLocalHtr && !options.noLexicon && promoteFloor === null
+      const beamWidth = useLexicon ? Math.max(1, Number(options.beamWidth) || 5) : 1
+
       if (options.eval) {
         if (evaluation.length === 0) {
           log.error('Need confirmed family transcriptions with local crop images to run --eval.')
@@ -183,47 +191,38 @@ export default function (cli: CLI) {
         const sample = evaluation.slice(0, Math.max(1, Number(options.limit) || 100))
         const scored: Array<{ cropKey: string, expected: string, predicted: string }> = []
 
-        if (isLocalHtr) {
-          const evalLexicon = !options.noLexicon && training.length > 0
-            ? buildFamilyLexicon(training.map(p => p.transcription), { includeGermanGivenNames: true })
-            : undefined
-          try {
-            const batch = await readBatchWithZigOcr(
-              sample.map((pair, idx) => ({ id: idx, path: pair.cropPath, field: pair.field })),
-              {
-                beamWidth: Math.max(1, Number(options.beamWidth) || 5),
-                lexicon: evalLexicon,
-                quantizeInt8: Boolean(options.int8),
-                tta: true,
-              },
-            )
-            for (let i = 0; i < sample.length; i++) {
-              const pair = sample[i]!
-              const predicted = batch[i]?.ok ? batch[i]!.text : ''
-              scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
-            }
-          }
-          finally {
-            evalLexicon?.close()
-          }
-        }
-        else {
-          for (const pair of sample) {
-            const predicted = detectedVision
-              ? (await readCropWithVision(pair.cropPath, {
+        const evalLexicon = useLexicon
+          ? buildFamilyLexicon(training.map(p => p.transcription), { includeGermanGivenNames: true })
+          : undefined
+        try {
+          const batch = useLocalHtr
+            ? await readBatchWithZigOcr(
+                sample.map((pair, idx) => ({ id: idx, path: pair.cropPath, field: pair.field })),
+                { beamWidth, lexicon: evalLexicon, quantizeInt8: Boolean(options.int8), tta: true },
+              )
+            : []
+          for (const [i, pair] of sample.entries()) {
+            const local = batch[i]?.ok ? batch[i]! : null
+            const vision = detectedVision
+              ? await readCropWithVision(pair.cropPath, {
                   provider: detectedVision.provider,
                   model: options.model,
                   field: pair.field,
                   exemplars,
-                }))?.text ?? ''
-              : ''
+                })
+              : null
+            const predicted = isLocalHtr ? local?.text ?? '' : resolveVisionReading(vision, local, useLocalHtr, null).text
             scored.push({ cropKey: pair.cropKey, expected: pair.transcription, predicted })
           }
+        }
+        finally {
+          evalLexicon?.close()
         }
 
         const summary = evaluateTranscriptions(scored)
         log.info('')
         log.info(`  evaluated          ${summary.total}`)
+        log.info(`  empty readings     ${scored.filter(row => !row.predicted.trim()).length}`)
         log.info(`  exact match        ${formatHtrRate(summary.exactMatchRate, 1)} (${summary.exactMatches}/${summary.total})`)
         log.info(`  case-insensitive   ${formatHtrRate(summary.caseInsensitiveMatchRate, 1)}`)
         log.info(`  CER                ${formatHtrRate(summary.cer, 2)}`)
@@ -251,10 +250,6 @@ export default function (cli: CLI) {
         limit: Math.max(1, Number(options.limit) || 100),
         onlyUnguessed: Boolean(options.onlyUnguessed),
       })
-
-      const promoteFloor = options.promoteMinConfidence !== undefined
-        ? Math.min(Math.max(Number(options.promoteMinConfidence), 50), 100)
-        : null
 
       let guessed = 0
       let promoted = 0
@@ -353,15 +348,9 @@ export default function (cli: CLI) {
         return true
       }
 
-      // CRITICAL: Never apply cross-roll shallow-fusion lexicon when auto-promoting (`promoteFloor !== null`)!
-      // Pure greedy + TTA (`beamWidth = 1`, no cross-roll lexicon) preserves exact surnames (`Ascher` vs `Alscher`,
-      // `Adomat Gustav` vs `Miriam`, `Adorff Peter Josef` vs `Petra`) and never hallucinates names onto bad crops!
-      const useLexicon = useLocalHtr && !options.noLexicon && promoteFloor === null
       const liveLexicon = useLexicon
         ? buildFamilyLexicon(groundTruth.map(p => p.transcription), { includeGermanGivenNames: true })
         : undefined
-      const beamWidth = useLexicon ? Math.max(1, Number(options.beamWidth) || 5) : 1
-
       try {
         // Fast parallel native batch path when running `--provider zig-ocr` (8x faster than 1-by-1).
         if (isLocalHtr) {
@@ -465,23 +454,13 @@ export default function (cli: CLI) {
                 })
               : null
 
-            const text = visionRes?.text || localHtrRes?.text || ''
+            const { text, promote: shouldPromote } = resolveVisionReading(visionRes, localHtrRes, useLocalHtr, promoteFloor)
             if (!text) {
               skipped++
               continue
             }
 
-            const ensembleAgree = Boolean(
-              localHtrRes?.text
-              && visionRes?.text
-              && localHtrRes.text.trim() === visionRes.text.trim(),
-            )
-            const shouldPromote = promoteFloor !== null && (
-              ensembleAgree
-              || (visionRes !== null && !visionRes.illegible && !visionRes.badCrop && visionRes.confidence >= promoteFloor)
-            )
-
-            const source = ensembleAgree
+            const source = useLocalHtr
               ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
               : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`
             if (!options.dryRun && !saveMachineReading(row, text, shouldPromote ? source : null)) {
