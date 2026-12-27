@@ -724,6 +724,15 @@ describe('snapPerRollSurnameTypo', () => {
     expect(hasNameSupport('Albrink Hans Günter', 'Albrink Hans Günter', 'ALBRINK Hans Günter', 5, anchors)).toBe(true)
   })
 
+  it('requires the complete field including initials, titles and rare names', () => {
+    const anchors = [{ page: 4, surname: 'Albrecht' }, { page: 6, surname: 'Albrecht' }]
+    const supported = (field: string) => hasNameSupport('Albrecht Fritz', 'Albrecht Fritz', field, 5, anchors)
+    for (const field of ['Albrecht Dr. Fritz', 'Albrecht Fritz Dr.', 'Albrecht Fritz H.', 'Albrecht Fritz Xaverius',
+      'Albrecht Fritz Albrecht Otto', 'von Albrecht Fritz', 'Beruf Fritz', 'Fritz'])
+      expect(supported(field)).toBe(false)
+    expect(supported('Zuname: ALBRECHT, Fritz.')).toBe(true)
+  })
+
   it('keeps a distinct literal surname even if roll anchors favor another spelling', () => {
     const input = {
       reading: 'Allers Georg',

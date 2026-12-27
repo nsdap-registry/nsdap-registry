@@ -1417,8 +1417,8 @@ function pageContainsSurname(pageText: string, surname: string): boolean {
   return pageText.toLowerCase().split(/[^\p{L}-]+/u).includes(surname.toLowerCase())
 }
 
-/** The page must corroborate the given names in order. An unchanged surname
- * needs both flanking cards or the full name on the page and one neighbor.
+/** The field must corroborate every given name in order. An unchanged surname
+ * needs both flanking cards or the full name in the field and one neighbor.
  * A spelling substitution requires all three. Anchors are sorted by page. */
 export function hasNameSupport(
   reading: string,
@@ -1431,19 +1431,18 @@ export function hasNameSupport(
   const [surname, ...given] = reading.trim().split(/[\s,]+/)
   if (!surname || !given.length)
     return false
-  const words = pageText.toLowerCase().split(/[^\p{L}-]+/u)
-  const names = given.map(token => token.toLowerCase())
-  const givenAt = (i: number) => names.every((name, offset) => words[i + offset] === name)
-  const start = words.findIndex((word, i) => word === names[0] && givenAt(i))
-  if (start < 0)
+  // A substring match can drop titles, initials and uncommon names
+  // outside the lexicon. Account for every word after the printed heading.
+  const words = pageText.toLowerCase().match(/\p{L}+(?:-\p{L}+)*/gu) ?? []
+  if (words[0] === 'name' || words[0] === 'zuname')
+    words.shift()
+  const family = words.shift()
+  if (!family || words.length !== given.length || given.some((name, i) => words[i] !== name.toLowerCase()))
     return false
-  // Nearby cards can share a surname while the strip has a distinct
-  // spelling or an extra given name. Preserve the disagreement for review.
-  const title = (word = '') => word.charAt(0).toUpperCase() + word.slice(1)
-  const preceding = title(words[start - 1])
-  const fullName = words[start - 1] === surname.toLowerCase()
-  if ((!fullName && (knownSurnames?.has(preceding) || ALL_GERMAN_GIVEN_NAMES.has(preceding)))
-    || ALL_GERMAN_GIVEN_NAMES.has(title(words[start + names.length])))
+  const printed = family.charAt(0).toUpperCase() + family.slice(1)
+  const fullName = family === surname.toLowerCase()
+  if (!fullName && (knownSurnames?.has(printed) || ALL_GERMAN_GIVEN_NAMES.has(printed)
+    || !editDistance1(family, surname.toLowerCase())))
     return false
   let previous: string | undefined
   let next: string | undefined
