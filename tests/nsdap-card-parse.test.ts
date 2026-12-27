@@ -377,6 +377,14 @@ describe('parseCard', () => {
     for (const [address, expected] of [
       ['Buchbergsthal 8 Kaufm. Geborene:', 'Buchbergsthal 8'],
       ['Buchbergsthal 8 Kaufmann', 'Buchbergsthal 8'],
+      ['Sommerweg 13¼', 'Sommerweg 13¼'],
+      ['Herrnaustr. 8g', 'Herrnaustr. 8g'],
+      ['Wilskistr.17/1', 'Wilskistr. 17/1'],
+      ['Gartenstr. 32-38', 'Gartenstr. 32-38'],
+      ['Versaillerstr. 11/C', 'Versaillerstr. 11/C'],
+      ['Gartenweg 3 A Ortsgr. Berlin', 'Gartenweg 3 A'],
+      ['Gartenweg 3 Kfm.', 'Gartenweg 3'],
+      ['Gartenweg 3 J. Müller', 'Gartenweg 3'],
       ['Hauptstraße 12 a', 'Hauptstraße 12 a'],
       ['Hauptstrasse 14', 'Hauptstrasse 14'],
       ['„Hagen, Buscheystr.. 67. =', 'Hagen, Buscheystr. 67'],
@@ -387,6 +395,8 @@ describe('parseCard', () => {
       expect(parseCard(header + address, 92)?.residence).toBe(expected)
       expect(parseCardWithHtr(header + address, 92, { name: 'Kalander Rudolf' }, 'MFOK')?.residence).toBe(expected)
     }
+    for (const number of ['1234567', '42aXYZ', '17/1/5', '12-34356'])
+      expect(parseCard(header + 'Hauptstraße ' + number, 92)?.residence).toBeUndefined()
     expect(parseCard(header + '14/895 Linzerstrel4 Bedienst.“', 92)?.residence).toBeUndefined()
   })
 

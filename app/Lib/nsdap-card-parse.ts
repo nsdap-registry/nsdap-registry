@@ -327,7 +327,10 @@ export function recoverProfessionFromResidence(rawResidence: string | undefined)
 
 // A street suffix must end the word. Otherwise Hauptstraße and Buchbergsthal
 // are truncated to Hauptstr. and Buchberg. Require a number for the ambiguous st.
-const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,}){0,2}\s*(?:[Ss]tra(?:ß|ss)e|[Ss]tr\.?|st\.(?=\s*\d)|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof|Park|park))(?![a-zäöüß])\s*\.?\s*(\d{1,4}(?:\s*[a-d](?=\b))?|la\b)?/
+const STREET_ADDR_RE = /\b([A-ZÄÖÜ][a-zäöüß]{2,}(?:[\s-][A-ZÄÖÜ]?[a-zäöüß]{2,}){0,2}\s*(?:[Ss]tra(?:ß|ss)e|[Ss]tr\.?|st\.(?=\s*\d)|weg|platz|pl\.|gasse|allee|ring|damm|ufer|chaussee|graben|wall|markt|berg|brücke|hof|Park|park))(?![a-zäöüß])\s*\.?\s*/
+// A house number may include a range, fraction, or staircase. Do not
+// interpret the initial of the next column ("3 J. Müller") as a suffix.
+const HOUSE_NUMBER_RE = /^(?:\d{1,4}(?:[¼½¾]|[-/]\d{1,4}|\/[A-Za-z]|[A-Za-z]|\s+[A-Za-z](?!\.))?|la)(?![\p{L}\d¼½¾/-])/u
 
 /**
  * Clean a `Wohnung:` (residence) OCR field:
@@ -403,7 +406,10 @@ export function cleanResidence(value: string | undefined): string | undefined {
     )
       return undefined
     // Ensure a space after `Str.`/`str.`/`st.` when glued to house number, and repair `la` -> `1a`.
-    let house = (streetMatch[2] ?? '').trim()
+    const remainder = text.slice((streetMatch.index ?? 0) + streetMatch[0].length)
+    let house = remainder.match(HOUSE_NUMBER_RE)?.[0] ?? ''
+    if (!house && /^\d/.test(remainder))
+      return undefined
     if (house === 'la')
       house = '1a'
     if (/[a-zäöüß]str$/i.test(street))
