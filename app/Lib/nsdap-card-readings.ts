@@ -15,12 +15,23 @@ interface Reading extends Identity {
   position: number
   transcribed_by: string
   fields?: Record<string, string>
+  resolves?: string
   replaces?: Identity & { id: number, source_raw?: string }
 }
 
 interface Source {
   page_number: number
   sha256: string
+}
+
+interface PartialCard extends Omit<Reading, 'membership_number' | 'resolves'> {
+  kind: 'partial'
+  number_pattern: string
+}
+
+interface PartialEvidence {
+  reading: PartialCard
+  previous: unknown
 }
 
 interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' | 'replaces'> {
@@ -44,7 +55,7 @@ interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'as
 
 const readingKeys = new Set<keyof Reading>([
   'nara_page_id', 'page_number', 'position', 'asset_sha256', 'membership_number',
-  'surname', 'given_name', 'transcribed_by', 'fields', 'replaces',
+  'surname', 'given_name', 'transcribed_by', 'fields', 'replaces', 'resolves',
 ])
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
@@ -64,7 +75,7 @@ function validateDate(value: string) {
     throw new Error(`Invalid card date: ${value}`)
 }
 
-function validateSource(row: Reading | ReferenceSlip | CrossedCard, source: Source | null) {
+function validateSource(row: Reading | ReferenceSlip | CrossedCard | PartialCard, source: Source | null) {
   if (!source || !Number.isSafeInteger(row.nara_page_id) || source.page_number !== row.page_number
     || !/^[a-f0-9]{64}$/.test(source.sha256) || source.sha256 !== row.asset_sha256)
     throw new Error(`Source mismatch on page ${row.nara_page_id}`)
@@ -83,6 +94,94 @@ function validateSource(row: Reading | ReferenceSlip | CrossedCard, source: Sour
   }
 }
 
+function archiveParserRow(db: Database, row: CrossedCard | PartialCard) {
+  let previous = null
+  const old = row.replaces
+  if (old) {
+    if (!Number.isSafeInteger(old.id) || typeof old.source_raw !== 'string' || !old.source_raw.trim())
+      throw new Error('Missing original OCR evidence')
+    previous = db.query(`
+      DELETE FROM nsdap_members
+      WHERE id = ? AND nara_page_id = ? AND membership_number = ? AND surname = ? AND given_name = ?
+        AND source_raw = ? AND review_status = 'unreviewed' AND extraction_confidence IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE membership_number = nsdap_members.membership_number)
+        AND NOT EXISTS (SELECT 1 FROM nsdap_disputes WHERE nsdap_member_id = nsdap_members.id)
+        AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE derived_from_membership = nsdap_members.membership_number)
+      RETURNING *
+    `).get(old.id, row.nara_page_id, old.membership_number, old.surname, old.given_name, old.source_raw)
+    if (!previous)
+      throw new Error('Stale or protected parser record ' + old.id)
+  }
+  return previous
+}
+
+export function partialEvidence(json: string | null, pageId: number, source: Source): PartialEvidence[] {
+  const entries: PartialEvidence[] = json === null ? [] : JSON.parse(json)
+  if (!Array.isArray(entries) || entries.length > 2)
+    throw new Error('Invalid partial cards on page ' + pageId)
+  const positions = new Set<number>()
+  for (const { reading } of entries) {
+    if (reading.nara_page_id !== pageId)
+      throw new Error('Source mismatch on page ' + pageId)
+    validatePartial(reading, source)
+    if (positions.has(reading.position))
+      throw new Error('Duplicate partial on page ' + pageId)
+    positions.add(reading.position)
+  }
+  return entries
+}
+
+function validatePartial(row: PartialCard, source: Source | null) {
+  validateSource(row, source)
+  const pattern = row.number_pattern
+  if (row.kind !== 'partial' || (row.position !== 1 && row.position !== 2)
+    || typeof pattern !== 'string' || !/^[1-9?][0-9?]{1,7}$/.test(pattern) || !pattern.includes('?') || !/\d/.test(pattern)
+    || 'membership_number' in row || 'resolves' in row
+    || Object.keys(row).some(key => key !== 'kind' && key !== 'number_pattern' && !readingKeys.has(key as keyof Reading)))
+    throw new Error('Invalid partial card on page ' + row.nara_page_id)
+}
+
+function pagePartials(db: Database, row: PartialCard | Reading) {
+  const page = db.query<{ partial_cards: string | null }, [number]>('SELECT partial_cards FROM nara_pages WHERE id = ?').get(row.nara_page_id)!
+  return partialEvidence(page.partial_cards, row.nara_page_id, { page_number: row.page_number, sha256: row.asset_sha256 })
+}
+
+function storePartial(db: Database, row: PartialCard, source: Source | null) {
+  validatePartial(row, source)
+  const entries = pagePartials(db, row)
+  if (entries.some(item => item.reading.position === row.position))
+    throw new Error('Already recorded partial on page ' + row.nara_page_id)
+  entries.push({ reading: row, previous: archiveParserRow(db, row) })
+  const result = db.query(`
+    UPDATE nara_pages SET partial_cards = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id AND position = ?)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
+        AND (claimed_by IS NOT NULL OR claimed_by_name IS NOT NULL OR claim_expires_at IS NOT NULL))
+  `).run(JSON.stringify(entries), row.nara_page_id, row.position)
+  if (!result.changes)
+    throw new Error('Conflicting evidence on page ' + row.nara_page_id)
+}
+
+// Resolution is explicit. A neighbor or a new OCR proposal cannot silently
+// replace a partially legible stamp, even if both people share a name.
+function resolvePartial(db: Database, row: Reading) {
+  const entries = pagePartials(db, row)
+  const prior = entries.find(item => item.reading.position === row.position)
+  if (!prior && row.resolves === undefined)
+    return
+  const digits = String(row.membership_number)
+  if (!prior || row.replaces || row.resolves !== prior.reading.number_pattern
+    || row.surname !== prior.reading.surname || row.given_name !== prior.reading.given_name
+    || digits.length !== row.resolves.length
+    || [...row.resolves].some((cell, i) => cell !== '?' && cell !== digits[i]))
+    throw new Error('Conflicting stamp resolution on page ' + row.nara_page_id)
+  const remaining = entries.filter(item => item !== prior)
+  db.query('UPDATE nara_pages SET partial_cards = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .run(remaining.length ? JSON.stringify(remaining) : null, row.nara_page_id)
+  return prior
+}
+
 // A single cancelled application can have a legible number and date.
 // Preserve the struck values as evidence only. A replacement number or
 // another card on the frame must be resolved separately.
@@ -95,27 +194,12 @@ function storeCrossedCard(db: Database, row: CrossedCard, source: Source | null)
     throw new Error('Expected a single crossed-out card without a replacement number or admission')
   validateDate(row.struck_date)
 
-  let previous = null
-  const old = row.replaces
-  if (old) {
-    if (!Number.isSafeInteger(old.id) || typeof old.source_raw !== 'string' || !old.source_raw.trim())
-      throw new Error('Missing original OCR evidence')
-    previous = db.query(`
-      DELETE FROM nsdap_members
-      WHERE id = ? AND nara_page_id = ? AND membership_number = ? AND surname = ? AND given_name = ?
-        AND source_raw = ? AND review_status = 'unreviewed' AND extraction_confidence IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM nsdap_disputes WHERE nsdap_member_id = nsdap_members.id)
-        AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE derived_from_membership = nsdap_members.membership_number)
-      RETURNING *
-    `).get(old.id, row.nara_page_id, old.membership_number, old.surname, old.given_name, old.source_raw)
-    if (!previous)
-      throw new Error('Stale or protected parser record ' + old.id)
-  }
+  const previous = archiveParserRow(db, row)
   // The archive and the removal of the matching parser row share the
   // import transaction. A failed guard rolls back both operations.
   const result = db.query(`
     UPDATE nara_pages SET crossed_out_card = ?, card_count = 0, card_candidates = NULL, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND crossed_out_card IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
+    WHERE id = ? AND partial_cards IS NULL AND crossed_out_card IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
       AND coalesce(card_count, 0) <= 1
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
@@ -158,7 +242,7 @@ function storeReference(db: Database, row: ReferenceSlip, source: Source | null)
 
   const result = db.query(`
     UPDATE nara_pages SET cross_reference = ?, card_candidates = NULL, card_count = 0, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND cross_reference IS NULL AND repeat_of IS NULL
+    WHERE id = ? AND partial_cards IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
@@ -199,7 +283,7 @@ export function repeatMatches(db: Database, row: RepeatFrame) {
     return false
   const original = db.query<{ page_number: number }, [number, number]>(`
     SELECT p.page_number FROM nara_pages p JOIN nara_pages r ON r.nara_asset_id = p.nara_asset_id
-    WHERE p.id = ? AND r.id = ? AND p.repeat_of IS NULL AND p.cross_reference IS NULL
+    WHERE p.id = ? AND r.id = ? AND p.partial_cards IS NULL AND p.repeat_of IS NULL AND p.cross_reference IS NULL
   `).get(row.original_page_id, row.nara_page_id)
   if (original?.page_number !== row.original_page_number)
     return false
@@ -221,7 +305,7 @@ function storeRepeat(db: Database, row: RepeatFrame, source: Source | null) {
     throw new Error(`Invalid repeat on page ${row.nara_page_id}`)
   const result = db.query(`
     UPDATE nara_pages SET repeat_of = ?, card_candidates = NULL, card_count = ?, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND cross_reference IS NULL AND repeat_of IS NULL
+    WHERE id = ? AND partial_cards IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
@@ -284,7 +368,7 @@ function amendCard(db: Database, row: Reading, record: NormalizedNsdapMember) {
     UPDATE nara_card_readings SET membership_number = ?, surname = ?, given_name = ?, fields = ?,
       transcribed_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
   `).run(record.membership_number, record.surname, record.given_name,
-    JSON.stringify({ page_number: row.page_number, fields: row.fields, previous: evidence.previous, history }), row.transcribed_by, card.id)
+    JSON.stringify({ page_number: row.page_number, fields: row.fields, previous: evidence.previous, partial: evidence.partial, history }), row.transcribed_by, card.id)
 }
 
 export function importCardReadings(db: Database, input: unknown, dryRun = false): number {
@@ -293,7 +377,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
 
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
-    const readings: (Reading | ReferenceSlip | RepeatFrame | CrossedCard)[] = [...input]
+    const readings: (Reading | ReferenceSlip | RepeatFrame | CrossedCard | PartialCard)[] = [...input]
     // Apply explicit replacements before adding a second person whose real
     // number may have been assigned to the first person by the page parser.
     const priority = (row: typeof readings[number]) =>
@@ -307,7 +391,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
     const pages = new Set<number>()
     const positions = new Set<string>()
     for (const row of readings) {
-      if ('kind' in row) {
+      if ('kind' in row && row.kind !== 'partial') {
         if (row.kind === 'repeat')
           storeRepeat(db, row, source.get(row.nara_page_id))
         else if (row.kind === 'crossed_out')
@@ -316,17 +400,22 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
           storeReference(db, row, source.get(row.nara_page_id))
         continue
       }
+      const key = row.nara_page_id + ':' + row.position
+      if (positions.has(key))
+        throw new Error('Duplicate position ' + key)
+      positions.add(key)
+      pages.add(row.nara_page_id)
+      if ('kind' in row) {
+        storePartial(db, row, source.get(row.nara_page_id))
+        continue
+      }
       // A misspelled fields object would silently clear the entire reading.
       for (const key of Object.keys(row)) {
         if (!readingKeys.has(key as keyof Reading))
           throw new Error('Unexpected reading property: ' + key)
       }
       const record = normalizeReading(row, source.get(row.nara_page_id))
-      const key = `${row.nara_page_id}:${row.position}`
-      if (positions.has(key))
-        throw new Error(`Duplicate position ${key}`)
-      positions.add(key)
-      pages.add(row.nara_page_id)
+      const partial = resolvePartial(db, row)
       if (row.replaces?.source_raw !== undefined) {
         amendCard(db, row, record)
         continue
@@ -335,13 +424,13 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       // normalized fields and the later history of this specific position.
       const previous = row.replaces
         ? db.query('SELECT * FROM nsdap_members WHERE id = ? AND nara_page_id = ?').get(row.replaces.id, row.nara_page_id)
-        : undefined
+        : partial?.previous
       applyRecord(db, row, record)
       db.query(`
         INSERT INTO nara_card_readings (nara_page_id, position, membership_number, surname, given_name,
           fields, asset_sha256, transcribed_by, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(row.nara_page_id, row.position, record.membership_number, record.surname, record.given_name,
-        JSON.stringify({ page_number: row.page_number, fields: row.fields, previous }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
+        JSON.stringify({ page_number: row.page_number, fields: row.fields, previous, partial: partial?.reading }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
     }
 
     const cards = loadCardReadings(db)
@@ -353,7 +442,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       `).get(id)
       if (unmatched)
         throw new Error(`Unaccounted member on page ${id}`)
-      db.query('UPDATE nara_pages SET card_count = ?, card_candidates = NULL WHERE id = ?').run(cards.byPage.get(id)!.length, id)
+      db.query('UPDATE nara_pages SET card_count = ?, card_candidates = NULL WHERE id = ?').run(cards.byPage.get(id)?.length ?? 0, id)
     }
     if (dryRun)
       throw rollback

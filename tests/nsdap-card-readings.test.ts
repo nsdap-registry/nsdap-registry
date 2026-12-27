@@ -602,3 +602,77 @@ test('a retry adds new evidence only to the rejected position and keeps its hist
     rmSync(dir, { recursive: true })
   }
 })
+
+function fadedStamp() {
+  db.run("UPDATE nsdap_members SET extraction_confidence=74, source_raw='original'")
+  const { membership_number, ...reading } = first
+  return {
+    ...reading, kind: 'partial', number_pattern: String(membership_number).slice(0, -1) + '?',
+    replaces: { ...reading.replaces, source_raw: 'original' },
+  }
+}
+
+test('incomplete stamps preserve parser evidence and do not block a legible neighbor', () => {
+  const row = fadedStamp()
+  const previous = db.query('SELECT * FROM nsdap_members').get()
+  expect(importCardReadings(db, [second, row], true)).toBe(2)
+  expect(db.query('SELECT * FROM nsdap_members').all()).toEqual([previous])
+  expect(cardReviewQueue(db, 0, 5, 'partial')).toEqual([])
+  importCardReadings(db, [second, row])
+  expect(db.query('SELECT membership_number FROM nsdap_members').all()).toEqual([{ membership_number: second.membership_number }])
+  const queue = cardReviewQueue(db, 0, 5)
+  expect(queue).toMatchObject([{ partials: [{ reading: row, previous }], members: [{ position: 2 }] }])
+  expect(cardReviewQueue(db, 0, 5, 'partial')).toEqual(queue)
+  expect(loadCardReadings(db).numbers).toEqual(new Set([second.membership_number]))
+  const complete = { ...first, replaces: undefined, resolves: row.number_pattern }
+  for (const edit of [{ resolves: undefined }, { resolves: '1??????' }, { given_name: 'Other' }, { membership_number: 8234567 }, { position: 2 }])
+    expect(() => importCardReadings(db, [{ ...complete, ...edit }])).toThrow()
+  expect(cardReviewQueue(db, 0, 5)).toEqual(queue)
+  importCardReadings(db, [complete])
+  expect(cardReviewQueue(db, 0, 5)).toEqual([])
+  const evidence = db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings WHERE position=1').get()
+  expect(JSON.parse(evidence!.fields)).toMatchObject({ partial: row, previous })
+  expect(loadCardReadings(db).numbers.size).toBe(2)
+  const member = db.query('SELECT id, membership_number, surname, given_name, source_raw FROM nsdap_members WHERE membership_number = ?').get(first.membership_number)
+  importCardReadings(db, [{ ...first, replaces: member, fields: { birth_place: 'Berlin' } }])
+  expect(JSON.parse(db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings WHERE position=1').get()!.fields))
+    .toMatchObject({ partial: row, previous, history: [{ source_raw: expect.any(String), replaced_at: expect.any(String) }] })
+})
+
+test('partial cards cannot archive stale, claimed, disputed, derived or located identities', () => {
+  const row = fadedStamp()
+  for (const edit of [
+    { number_pattern: '1234567' }, { number_pattern: '????' }, { number_pattern: '12?AB' },
+    { membership_number: 123 }, { position: 0 }, { page_number: 74 }, { asset_sha256: 'b'.repeat(64) },
+    { replaces: { ...row.replaces, source_raw: 'stale' } }, { replaces: undefined }, { field: {} },
+  ])
+    expect(() => importCardReadings(db, [{ ...row, ...edit }])).toThrow()
+  for (const sql of [
+    "UPDATE nsdap_members SET review_status='confirmed'",
+    'UPDATE nsdap_members SET extraction_confidence=NULL',
+    "INSERT INTO htr_samples(field,crop_key,nara_page_id,claimed_by) VALUES('name','claim',8,'reader')",
+    "INSERT INTO htr_samples(field,crop_key,derived_from_membership) VALUES('name','derived',7654321)",
+    "INSERT INTO nsdap_disputes(nsdap_member_id,field,message) VALUES(20,'surname','check')",
+  ]) {
+    db.run('SAVEPOINT guard')
+    db.run(sql)
+    expect(() => importCardReadings(db, [row])).toThrow()
+    db.run('ROLLBACK TO guard')
+    db.run('RELEASE guard')
+  }
+  importCardReadings(db, [first])
+  expect(() => importCardReadings(db, [{ ...row, replaces: undefined }])).toThrow()
+})
+
+test('two open stamps stay separate from each other and whole-frame exceptions', () => {
+  const row = fadedStamp()
+  const lower = { ...row, position: 2, replaces: undefined, number_pattern: '?56789' }
+  importCardReadings(db, [row, lower])
+  expect(cardReviewQueue(db, 0, 5)[0]?.partials).toHaveLength(2)
+  expect(() => importCardReadings(db, [lower])).toThrow()
+  expect(() => importCardReadings(db, [slip])).toThrow()
+  importCardReadings(db, [{ ...first, replaces: undefined, resolves: row.number_pattern }])
+  expect(cardReviewQueue(db, 0, 5)[0]?.partials).toMatchObject([{ reading: { position: 2 } }])
+  db.run('UPDATE nara_pages SET page_number=74')
+  expect(() => cardReviewQueue(db, 0, 5, 'partial')).toThrow('Source mismatch')
+})
