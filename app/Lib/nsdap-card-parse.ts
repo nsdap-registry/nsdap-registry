@@ -1050,7 +1050,7 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
 // with Mitglieds Nr. and places the name to its right.
 // OCR can fuse a stray capital with Name or damage the membership
 // label while leaving a number followed by the old name label intact.
-const cardHeading = /\b(?:[A-Z]?Name\b|^[MA]i[^|\n]{0,14}\b[1-9]\d{4,7}\b(?=[. -]*Vor[ .-]*und\b[^|\n]{0,10}\bZuname\b)|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/gm
+const cardHeading = /\b(?:[A-Z]?Name\b|^[^|\n]{0,16}\b[1-9]\d{3,6}[\dlI]\b(?=[. -]*Vor[ .-]*und\b[^|\n]{0,10}\bZuname\b)|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/gm
 const startsWithHeading = new RegExp(`^${cardHeading.source}`)
 
 // A lost Name label can leave the next card's birth and number below the

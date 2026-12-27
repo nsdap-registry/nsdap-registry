@@ -590,6 +590,18 @@ describe('splitCards', () => {
     expect(splitCards(first + '\n' + second.replace('9184761', '9184762'))).toHaveLength(1)
   })
 
+  it('keeps a damaged old stamp heading separate from the later typed form', () => {
+    const lower = 'Name: Albrecht Paul\nGeb.-Datum: 16.11.98\nWohnung: Lange Str. 35'
+    for (const heading of ['titgliede Nr 280367I', 'Mitgl Nr 2803672']) {
+      const upper = heading + ' Vor und Zuname\nGeboren 3.1.95\nWohnung: Gartenstr. 4'
+      const frame = upper + '\n' + lower
+      expect(parseCard(frame, 90, 'MFKL', 'A')).toBeNull()
+      const located = parseCardWithHtr(frame, 90, { name: 'Albrecht Paul' }, 'MFOK')
+      expect(located?.birth_date).toBe('3.1.95')
+      expect(located?.residence).not.toBe('Lange Str. 35')
+    }
+  })
+
   it('keeps each name above its own number when the headings have dotted leaders', () => {
     const first = 'Name: .... Kalander Rudolf | Beruf: Lehrer | Geb.-Datum: 7.4.89 | Mitgl.-Nr.: 6310369 Aufn.: 1.5.38'
     const second = 'Name: .. Hoffmann Karl | Beruf: Maurer | Geb.-Datum: 8.5.02 | Mitgl.-Nr.: 4736581 Aufn.: 1.1.37'
