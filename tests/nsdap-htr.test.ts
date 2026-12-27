@@ -169,6 +169,13 @@ describe('HTR training safeguards', () => {
     expect(names.has('Mekrrger')).toBe(false)
   })
 
+  test('retains abbreviated names and suffixes while removing actual column fragments', () => {
+    for (const suffix of ['R.', 'O.', 'v.', 'j.', 'I', 'I.', 'Dr.', 'jun.'])
+      expect(cleanHtrNameReading(`Albert Ernst ${suffix} Wohnung:`)).toBe(`Albert Ernst ${suffix}`)
+    expect(cleanHtrNameReading('Albert Ernst E')).toBe('Albert Ernst')
+    expect(cleanHtrNameReading('Albert Ernst i')).toBe('Albert Ernst')
+  })
+
   test('completes physically clipped German given names only when unique', () => {
     expect(completeClippedGermanGivenName('Bernha')).toBe('Bernhard')
     expect(completeClippedGermanGivenName('Siegfrie')).toBe('Siegfried')

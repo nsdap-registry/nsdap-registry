@@ -150,7 +150,8 @@ export function cleanHtrNameReading(raw: string): string {
   while (tokens.length >= 3) {
     const tail = tokens[tokens.length - 1]!
     const lower = tail.toLowerCase()
-    if (PARTICLES.has(lower))
+    // zig-ocr retains printed periods on initials and abbreviated particles.
+    if (PARTICLES.has(lower) || tail === 'I' || /^\p{L}\.$/u.test(tail))
       break
     const lettersOnly = tail.replace(/[^a-zäöüß]/gi, '')
     const isColumnBleed = /^w+o[hlmnrug]*$|^[whm]+o[hlmnrug]{3,}$|^oh[n]?$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
@@ -705,9 +706,7 @@ export async function readBatchWithZigOcr(
         continue
       }
 
-      const rawCleanText = (!options.rawText && (!item.field || item.field === 'name'))
-        ? cleanHtrNameReading(reading.text)
-        : reading.text
+      const rawCleanText = cleanFlag ? cleanHtrNameReading(reading.text) : reading.text
       const marriedBleed = (item.field === 'geborene' || item.field === 'verehelichte')
         && isBlankMarriedFieldBleed(reading.rawText, rawCleanText)
       const cleanText = marriedBleed ? '' : rawCleanText
