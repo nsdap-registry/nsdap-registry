@@ -31,6 +31,35 @@ interface NumberRegion {
   bounds: { x: number, y: number, w: number, h: number }
 }
 
+// Early forms carry the number in the name heading. The heading can sit
+// above the usual lower stamp band. Require the full row on both sides
+// of the number before assigning it to the name's physical position.
+function headingNumbers(words: OcrWord[], { width, height }: PngDimensions): NumberRegion[] {
+  const found: NumberRegion[] = []
+  for (const label of words) {
+    const slot = band(label.top / height)
+    if (!slot || label.left < width * 0.1 || label.left > width * 0.26 || !/^m[iü]tglieds[.-]?$/i.test(label.text))
+      continue
+    const [nr, number, first, and, last] = words.filter(w => w.top === label.top && w.height === label.height
+      && w.left > label.left).sort((a, b) => a.left - b.left)
+    if (!nr || !number || !first || !and || !last || !/^nr[.:]*$/i.test(nr.text)
+      || !/^vor[.-]?$/i.test(first.text) || !/^und$/i.test(and.text) || !/^zuname[-.:]*$/i.test(last.text)
+      || last.left < width * 0.34 || last.left > width * 0.51)
+      continue
+    // Faint end digits in these headers can vanish into the rule.
+    // Require a high-confidence reading spanning the number box.
+    if (number.conf < 97 || number.width < (first.left - nr.left - nr.width) * 0.6 || number.left < nr.left + nr.width
+      || number.left + number.width > first.left || !/^[1-9]\d{4,7}$/.test(number.text)
+      || Number(number.text) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(number.text))
+      continue
+    found.push({
+      position: slot === 'lower' ? 2 : 1, digits: number.text, confidence: number.conf,
+      bounds: { x: number.left, y: number.top, w: number.width, h: number.height },
+    })
+  }
+  return found
+}
+
 // Typewriters often leave a space between thousands. Read the complete
 // field to the left of Aufn. on one OCR line, keeping it independent of
 // the fixed-pitch stamp classifier and any previously recorded number.
@@ -38,7 +67,7 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
   if (width / height < 0.65 || width / height > 0.93)
     return []
   const numberLabel = /^(?:mitgl[. -]*)?[.-]*nr\W*/i
-  const found: NumberRegion[] = []
+  const found = headingNumbers(words, { width, height })
   for (const label of words) {
     if (!/^(?:aufn|aufsahme|mufn\W|afn\W)/i.test(label.text) || label.left < width * 0.26 || label.left > width * 0.45)
       continue

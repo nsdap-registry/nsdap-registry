@@ -124,7 +124,9 @@ saved image is the one OCR read.
 - `ocr.names` gives the position and bounds of each name. A null name
   means the reader located the field but could not read the text.
 - `ocr.numbers` gives the digits, position and bounds of membership
-  numbers on the same line as the admission heading. For example,
+  numbers. Typed cards usually place the number beside the admission
+  heading. On older forms, look for it between `Mitglieds Nr.` and
+  `Vor- und Zuname` on the name line. For example,
   `9 590 857` appears as `9590857`. The confidence is the lowest OCR
   score among the words carrying the digits. A high score can still
   include a wrong digit. Check the original before recording a number.

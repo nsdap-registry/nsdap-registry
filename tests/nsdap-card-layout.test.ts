@@ -605,3 +605,28 @@ test('a weak admission label cannot locate a number without a clear number headi
     expect(frameOcrEvidence([name, fragment, value, other], size).numbers[0]?.digits).toBe(value.text)
   }
 })
+
+test('older cards put the serial before the name on the same heading line', () => {
+  const header = (digits: string, top: number) => [
+    box('Mitglieds', 194, top), box('Nr.', 260, top),
+    { ...box(digits, 320, top), width: 100, conf: 97 },
+    box('Vor-', 438, top), box('und', 490, top), box('Zuname:', 541, top),
+  ]
+  const top = header('2313930', 175)
+  const lower = header('3125305', 801)
+  const read = (words: ReturnType<typeof box>[]) => frameOcrEvidence(words, size).numbers
+  expect(read([...lower, ...top.toReversed()])).toEqual([
+    { position: 1, digits: '2313930', confidence: 97, bounds: { x: 320, y: 175, w: 100, h: 25 } },
+    { position: 2, digits: '3125305', confidence: 97, bounds: { x: 320, y: 801, w: 100, h: 25 } },
+  ])
+  expect(read(header('310456', 490))[0]?.position).toBe(1)
+  expect(read(top.map(w => ({ ...w, conf: 92 })))).toEqual([])
+  expect(read(top.map(w => ({ ...w, width: 45 })))).toEqual([])
+  expect(read(lower.slice(1))).toEqual([])
+  expect(read(top.slice(0, -1))).toEqual([])
+  expect(read([...top.slice(0, 4), ...lower.slice(4)])).toEqual([])
+  expect(read(header('1.2.1940', 161))).toEqual([])
+  expect(read(header('?313930', 161))).toEqual([])
+  expect(read([...top, ...header('310456', 490)])).toEqual([])
+  expect(read([...top, box('Hinweis', 200, 410), box('siehe', 252, 410), box('unter', 310, 410)])).toEqual([])
+})
