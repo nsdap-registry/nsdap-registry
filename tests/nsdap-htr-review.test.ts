@@ -75,3 +75,24 @@ test('a changed crop, source or lease rolls back the whole batch', () => {
   expect(() => applyNameReviews(db, root, rows, false)).toThrow()
   expect(db.query("SELECT id FROM htr_samples WHERE status='pending'").all()).toHaveLength(2)
 })
+
+test('review CLI reads a single file path and requires explicit apply', () => {
+  const database = join(root, 'review.sqlite')
+  db.run('VACUUM INTO ?', [database])
+  const file = join(root, 'blind review.json')
+  const run = (...args: string[]) => {
+    const child = Bun.spawnSync(['./buddy', 'nsdap:htr:review', ...args], {
+      cwd: join(import.meta.dir, '..'),
+      env: { ...Bun.env, DB_DATABASE_PATH: database, NSDAP_CROP_DIR: root },
+    })
+    if (child.exitCode !== 0)
+      throw new Error(child.stderr.toString() + child.stdout.toString())
+    return JSON.parse(child.stdout.toString())
+  }
+  const rows = run('--after', '1', '--limit', '1')
+  expect(rows).toEqual(pendingNameReviews(db, root, 1, 1))
+  writeFileSync(file, JSON.stringify([{ ...rows[0], transcription: 'Bär Anna' }]))
+  expect(run('--file', file)).toEqual({ applied: false, done: 1, bad_crop: 0 })
+  expect(run('--file', file, '--apply')).toEqual({ applied: true, done: 1, bad_crop: 0 })
+  expect(run('--after', '1')).toEqual([])
+}, 30000)

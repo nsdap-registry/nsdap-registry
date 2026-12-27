@@ -11,7 +11,7 @@ export default defineCommand({
   options: {
     '--after <id>': { description: 'Continue after this sample ID', type: [Number], default: 0 },
     '--limit <n>': { description: 'Maximum crops to list', type: [Number], default: 50 },
-    '--file <path>': { description: 'Validate a JSON array of reviewed crops', type: [String] },
+    '--file <path>': 'Validate a JSON array of reviewed crops',
     '--apply': { description: 'Commit the validated file in one transaction', default: false },
   },
   async handle(options) {
