@@ -1521,10 +1521,30 @@ export function reconcileNameGuess(reading: string, sample: {
   field: string
   card_position: number | null
   field_ocr: string | null
+}, context?: {
+  rawText?: string
+  rollCounts?: ReadonlyMap<string, number>
+  knownSurnames: ReadonlySet<string>
 }): string {
-  if (sample.field !== 'name' || !sample.card_position || !sample.field_ocr)
+  if (sample.field !== 'name' || !sample.card_position)
     return reading
   const parts = reading.split(/\s+/)
+  // The lexicon can expand a clipped printed "Name" into a given name
+  // (Ame -> Anne). Require the entire remaining line in the raw strip.
+  if (parts.length === 3 && context?.rawText) {
+    const [prefix, family, first] = parts as [string, string, string]
+    const raw = context.rawText.trim().split(/\s+/)
+    const heading = raw[0]!.replace(/[:.]$/, '')
+    if (raw.length === 3 && /^(?:[nj]ame|[ai]?me|mne)$/i.test(heading)
+      && (ALL_GERMAN_GIVEN_NAMES.has(prefix) || prefix === heading + ':')
+      && raw[1] === family && raw[2] === first && ALL_GERMAN_GIVEN_NAMES.has(first)
+      && (context.rollCounts?.get(family) ?? 0) >= 3
+      && !context.knownSurnames.has(heading) && !context.knownSurnames.has(prefix)
+      && !pageContainsSurname(sample.field_ocr ?? '', prefix))
+      return family + ' ' + first
+  }
+  if (!sample.field_ocr)
+    return reading
   const label = parts.length === 3 && /^(?:[ai]?me[s:]?|amne)$/i.test(parts[0]!)
   if (label)
     parts.shift()

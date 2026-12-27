@@ -391,7 +391,11 @@ export default function (cli: CLI) {
               }) && hasNameSupport(text, rawTrimmed, evidence, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [], knownSurnames)
 
               const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
-              const guess = shouldPromote ? text : reconcileNameGuess(text, row)
+              const guess = shouldPromote ? text : reconcileNameGuess(text, row, {
+                rawText: res?.rawText,
+                rollCounts: meta && rollSurnameCounts.get(meta.assetId),
+                knownSurnames,
+              })
               if (!options.dryRun && !saveMachineReading(row, guess, promotion)) {
                 skipped++
                 continue
