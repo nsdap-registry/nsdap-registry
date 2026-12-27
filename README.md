@@ -277,6 +277,14 @@ on the original PDF. Match `ocr.names` to `stamps` by `position`. A missing
 upper name can leave the lower name first in the list. Stamp coordinates
 use `stampSize`, while names and words use `ocr.size` at 200 dpi.
 
+For either scan or evaluation, `--details` adds `prediction.checks` in
+order of increasing margin. Inspect the closest calls first. Each
+`position` inside this list counts digits from 1 at the left of the
+final number. `first` and `second` are the two closest matches for
+the whole digit cell. `margin` is the gap between their scores.
+`digit` is the result after the reader also checks the center and
+stroke shapes. A large margin can still accompany a wrong digit.
+
 [![npm version](https://img.shields.io/npm/v/stacks?style=flat-square)](https://npmjs.com/package/stacks)
 [![GitHub Actions](https://img.shields.io/github/actions/workflow/status/stacksjs/stacks/ci.yml?style=flat-square&branch=main)](https://github.com/stacksjs/stacks/actions?query=workflow%3Aci)
 [![Commitizen friendly](https://img.shields.io/badge/commitizen-friendly-brightgreen.svg)](http://commitizen.github.io/cz-cli/)

@@ -198,7 +198,7 @@ export function buildStampReader(training: StampExample[]) {
   // Form labels can look periodic too. Compare an isolated weak endpoint
   // with the interior, or check for strong digit evidence one cell beyond
   // the fitted grid. Never resolve a tie by consulting the reference number.
-  function boundaries(line: StampRun, cells: Digit[]) {
+  function boundaries(line: StampRun, cells: Digit[], details: boolean) {
     const strength = (d: Digit) => d.score + d.margin / 2
     const interior = cells.slice(1, -1)
     const mean = interior.reduce((sum, d) => sum + strength(d), 0) / interior.length
@@ -232,7 +232,8 @@ export function buildStampReader(training: StampExample[]) {
 
     const before = edge(line.before, -1)
     const after = edge(line.after, cells.length)
-    const digits = cells.map((d, i) => readDigit(followInk(line.cells[i]!, d)))
+    const aligned = cells.map((d, i) => followInk(line.cells[i]!, d))
+    const digits = aligned.map(readDigit)
     const fitted = digits.join('')
     let start = 0
     let end = cells.length
@@ -266,10 +267,18 @@ export function buildStampReader(training: StampExample[]) {
         digits.push(readDigit(after))
       }
     }
-    return { fitted, start, end, digits: digits.join(''), adjacent: before.score >= 0.75 || after.score >= 0.75 || start < 0 || end > cells.length }
+    const result = { fitted, start, end, digits: digits.join(''), adjacent: before.score >= 0.75 || after.score >= 0.75 || start < 0 || end > cells.length }
+    // The margin compares full-cell scores before the stroke and center
+    // checks. Index the final span, including any restored neighbors.
+    const checks = details
+      ? [before, ...aligned, after].slice(start + 1, end + 1)
+          .map(({ digit, second, margin }, i) => ({ position: i + 1, digit: digits[i]!, first: digit, second, margin }))
+          .sort((a, b) => a.margin - b.margin)
+      : undefined
+    return { ...result, ...(checks && { checks }) }
   }
 
-  function read(runs: StampRun[]) {
+  function read(runs: StampRun[], details = false) {
     const readings = runs.map((line) => {
       const digits = line.cells.map(align)
       const minimum = Math.min(...digits.map(d => d.score))
@@ -285,7 +294,7 @@ export function buildStampReader(training: StampExample[]) {
     if (!best)
       return null
     const { x, y, pitch } = best.line
-    return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits) }
+    return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits, details) }
   }
   return { used, read }
 }

@@ -35,7 +35,7 @@ export default defineCommand({
     '--ocr': { description: 'Include whole-page text, words and located names with each --scan result', default: false },
     '--start <page>': { description: 'First PDF page for --scan (default 1)', type: [Number] },
     '--limit <n>': { description: 'Maximum frames for --scan (default 10)', type: [Number] },
-    '--details': { description: 'Emit a JSON line for each evaluated card', default: false },
+    '--details': { description: 'Rank digits for review and emit individual cards during evaluation', default: false },
   },
   async handle(options) {
     if (!options.pdfDir || !options.train)
@@ -76,7 +76,7 @@ export default defineCommand({
         const source = pathToFileURL(file)
         source.hash = 'page=' + frame.page_number
         const { slots, size } = await readSlots(file, asset, frame.page_number)
-        const stamps = slots.map((runs, index) => ({ position: index + 1, prediction: reader.read(runs) }))
+        const stamps = slots.map((runs, index) => ({ position: index + 1, prediction: reader.read(runs, options.details) }))
         const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages)).ocr : undefined
         await printAsync(JSON.stringify({ ...frame, source: source.href, asset, train, stamps, stampSize: ocr ? size : undefined, ocr }))
       }
@@ -87,7 +87,7 @@ export default defineCommand({
       cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0, adjusted: 0, recovered: 0, lost: 0,
     }
     for await (const { runs, ...card } of examples(evaluate)) {
-      const prediction = reader.read(runs)
+      const prediction = reader.read(runs, options.details)
       const result = !prediction ? 'missing' : prediction.digits === String(card.number) ? 'exact' : 'different'
       report.cards++
       report[result]++

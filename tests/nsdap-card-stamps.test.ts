@@ -26,6 +26,25 @@ test('fixed-pitch exemplars read unseen combinations and reject partial training
   expect(() => buildStampReader(samples.slice(0, 2))).toThrow()
 })
 
+test('digit details rank close calls in the final number without changing the prediction', () => {
+  const reader = buildStampReader(samples)
+  const stamp = { ...run('23456'), before: cell(1), after: cell(7) }
+  stamp.cells[3]![31] = 203
+  const { checks, ...result } = reader.read([stamp], true)!
+  expect(result).toEqual(reader.read([stamp]))
+  expect(result.digits).toBe('1234567')
+  expect(checks).toHaveLength(7)
+  expect(checks![0]).toMatchObject({ position: 5, digit: 5, first: 1, second: 5 })
+  expect(checks![0]!.margin).toBeLessThan(checks![1]!.margin)
+  const noisy = run('41378234')
+  noisy.cells[0] = Array(140).fill(60)
+  const trimmed = reader.read([noisy], true)!
+  expect(trimmed.checks!.map(c => c.digit).join('')).toBe('1378234')
+  expect(trimmed.checks![0]?.position).toBe(1)
+  expect(trimmed.checks![0]).not.toHaveProperty('vector')
+  expect(reader.read([noisy])).not.toHaveProperty('checks')
+})
+
 test('trimmed stamps flag neighboring digits even for high scoring runs', () => {
   const model = buildStampReader(samples)
   for (const edge of ['before', 'after'])
