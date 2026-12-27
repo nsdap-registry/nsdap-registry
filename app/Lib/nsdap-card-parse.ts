@@ -1426,6 +1426,7 @@ export function hasNameSupport(
   pageText: string,
   pageNumber: number,
   anchors: ReadonlyArray<{ page: number, surname: string }>,
+  knownSurnames?: ReadonlySet<string>,
 ): boolean {
   const [surname, ...given] = reading.trim().split(/[\s,]+/)
   if (!surname || !given.length)
@@ -1433,9 +1434,17 @@ export function hasNameSupport(
   const words = pageText.toLowerCase().split(/[^\p{L}-]+/u)
   const names = given.map(token => token.toLowerCase())
   const givenAt = (i: number) => names.every((name, offset) => words[i + offset] === name)
-  if (!words.some((word, i) => word === names[0] && givenAt(i)))
+  const start = words.findIndex((word, i) => word === names[0] && givenAt(i))
+  if (start < 0)
     return false
-  const fullName = words.some((word, i) => word === surname.toLowerCase() && givenAt(i + 1))
+  // Nearby cards can share a surname while the strip has a distinct
+  // spelling or an extra given name. Preserve the disagreement for review.
+  const title = (word = '') => word.charAt(0).toUpperCase() + word.slice(1)
+  const preceding = title(words[start - 1])
+  const fullName = words[start - 1] === surname.toLowerCase()
+  if ((!fullName && (knownSurnames?.has(preceding) || ALL_GERMAN_GIVEN_NAMES.has(preceding)))
+    || ALL_GERMAN_GIVEN_NAMES.has(title(words[start + names.length])))
+    return false
   let previous: string | undefined
   let next: string | undefined
   for (const anchor of anchors) {
@@ -1535,7 +1544,8 @@ export function snapPerRollSurnameTypo(params: {
   const rawSurname = (parts[0] ?? '').replace(/,+$/, '')
   if (!rawSurname || rawSurname.length < 4 || (rollCounts.get(rawSurname) ?? 0) >= 1)
     return reading
-  if (params.confirmedSurnames?.has(rawSurname) || (params.pageText && pageContainsSurname(params.pageText, rawSurname)))
+  if (allKnownSurnames?.has(rawSurname) || params.confirmedSurnames?.has(rawSurname)
+    || (params.pageText && pageContainsSurname(params.pageText, rawSurname)))
     return reading
 
   const replaceWith = (target: string) => {
@@ -1575,8 +1585,6 @@ export function snapPerRollSurnameTypo(params: {
   }
 
   // 3. Dominant same-roll surname (`>= 3` occurrences on THIS roll), never overwriting a known distinct surname.
-  if (allKnownSurnames?.has(rawSurname))
-    return reading
   let bestTarget: string | null = null
   let bestCount = 0
   for (const [cand, cnt] of rollCounts) {

@@ -670,6 +670,25 @@ describe('hardened German coherence & membership guards', () => {
 })
 
 describe('snapPerRollSurnameTypo', () => {
+  it('keeps a known minority spelling inside a run of similar surnames', () => {
+    const anchors = [{ page: 4, surname: 'Albrecht' }, { page: 6, surname: 'Albrecht' }]
+    const known = new Set(['Albrecht', 'Ahlbrecht'])
+    expect(snapPerRollSurnameTypo({
+      reading: 'Ahlbrecht Willi', pageNumber: 5, rollAnchors: anchors,
+      rollCounts: new Map([['Albrecht', 14]]), allKnownSurnames: known,
+      samePageSurnames: new Set(['Albrecht']),
+    })).toBe('Ahlbrecht Willi')
+    expect(hasNameSupport('Albrecht Willi', 'Albrecht Willi', 'AHLBRECHT Willi', 5, anchors, known)).toBe(false)
+    expect(hasNameSupport('Albrecht Willi', 'Albrecht Willi', 'ALBRECHT Willi', 5, anchors, known)).toBe(true)
+  })
+
+  it('does not promote one part of a compound given name', () => {
+    const anchors = [{ page: 4, surname: 'Albrink' }, { page: 6, surname: 'Albrink' }]
+    for (const given of ['Hans', 'Günter'])
+      expect(hasNameSupport('Albrink ' + given, 'Albrink ' + given, 'Albrink Hans Günter', 5, anchors)).toBe(false)
+    expect(hasNameSupport('Albrink Hans Günter', 'Albrink Hans Günter', 'ALBRINK Hans Günter', 5, anchors)).toBe(true)
+  })
+
   it('keeps a distinct literal surname even if roll anchors favor another spelling', () => {
     const input = {
       reading: 'Allers Georg',

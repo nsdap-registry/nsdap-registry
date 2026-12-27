@@ -388,7 +388,7 @@ export default function (cli: CLI) {
                 promoteFloor,
                 rollInitial: meta?.rollInitial,
                 knownSurnames,
-              }) && hasNameSupport(text, rawTrimmed, evidence, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [])
+              }) && hasNameSupport(text, rawTrimmed, evidence, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [], knownSurnames)
 
               const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
               if (!options.dryRun && !saveMachineReading(row, text, promotion)) {
