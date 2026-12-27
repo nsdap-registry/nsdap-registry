@@ -7,7 +7,7 @@ interface SampleFrame {
   extracted_at: string | null
   card_count: number
   raw_text: string | null
-  reference_slip: number
+  excluded: number
   position: number | null
 }
 
@@ -17,14 +17,14 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
   const pages = new Map<number, { eligible: boolean, located: Set<number> }>()
   const frames = db.query<SampleFrame, [number]>(`
     SELECT p.page_number, p.extracted_at, p.card_count, p.raw_text,
-      p.cross_reference IS NOT NULL AS reference_slip, c.position
+      (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL) AS excluded, c.position
     FROM nara_pages p LEFT JOIN nara_card_readings c ON c.nara_page_id = p.id
     WHERE p.nara_asset_id = ?
   `).all(assetId)
   for (const row of frames) {
     const text = row.raw_text?.trim() ?? ''
     const partial = row.position !== null && field === 'name'
-    const eligible = !row.reference_slip && (partial || (
+    const eligible = !row.excluded && (partial || (
       !row.card_count && (!row.extracted_at || text.length >= 15)
       && (!onlyCandidates || (!!row.extracted_at && printedNumRe.test(text)))
     ))

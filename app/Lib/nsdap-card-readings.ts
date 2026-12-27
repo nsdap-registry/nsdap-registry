@@ -28,6 +28,13 @@ interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' |
   see_under: string
 }
 
+interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'asset_sha256' | 'transcribed_by'> {
+  kind: 'repeat'
+  original_page_id: number
+  original_page_number: number
+  cards: (Identity & { position: number, birth_date?: string })[]
+}
+
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
   'residence', 'local_group', 'remarks',
@@ -92,7 +99,7 @@ function storeReference(db: Database, row: ReferenceSlip, source: Source | null)
 
   const result = db.query(`
     UPDATE nara_pages SET cross_reference = ?, card_candidates = NULL, card_count = 0, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND cross_reference IS NULL
+    WHERE id = ? AND cross_reference IS NULL AND repeat_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
@@ -123,6 +130,46 @@ export function loadCardReadings(db: Database, pageId?: number) {
     byPage.set(row.nara_page_id, page)
   }
   return { byPage, numbers }
+}
+
+// An explicit visual comparison is required. The same people can have
+// multiple cards, and adjacent frames can contain different pairs.
+export function repeatMatches(db: Database, row: RepeatFrame) {
+  if (!Array.isArray(row.cards) || !row.cards.length || !Number.isSafeInteger(row.original_page_id)
+    || row.original_page_id === row.nara_page_id || !Number.isSafeInteger(row.original_page_number))
+    return false
+  const original = db.query<{ page_number: number }, [number, number]>(`
+    SELECT p.page_number FROM nara_pages p JOIN nara_pages r ON r.nara_asset_id = p.nara_asset_id
+    WHERE p.id = ? AND r.id = ? AND p.repeat_of IS NULL AND p.cross_reference IS NULL
+  `).get(row.original_page_id, row.nara_page_id)
+  if (original?.page_number !== row.original_page_number)
+    return false
+  const records = loadCardReadings(db, row.original_page_id).byPage.get(row.original_page_id)
+  return records?.length === row.cards.length && records.every((record, index) => {
+    const card = row.cards[index]
+    return card?.position === index + 1 && JSON.parse(record.source_raw).position === card.position
+      && card.membership_number === record.membership_number && card.surname === record.surname
+      && card.given_name === record.given_name
+      && (card.birth_date === undefined ? record.birth_date === null
+        : validLine(card.birth_date, 32) && !!record.birth_date && normalizeGermanDate(card.birth_date) === record.birth_date)
+  })
+}
+
+function storeRepeat(db: Database, row: RepeatFrame, source: Source | null) {
+  if (!source || !Number.isSafeInteger(row.nara_page_id) || source.page_number !== row.page_number
+    || source.sha256 !== row.asset_sha256 || !validLine(row.transcribed_by, 80)
+    || 'replaces' in row || 'membership_number' in row || 'position' in row || !repeatMatches(db, row))
+    throw new Error(`Invalid repeat on page ${row.nara_page_id}`)
+  const result = db.query(`
+    UPDATE nara_pages SET repeat_of = ?, card_candidates = NULL, card_count = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND cross_reference IS NULL AND repeat_of IS NULL
+      AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
+      AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
+        AND (claimed_by IS NOT NULL OR card_position > ?))
+  `).run(JSON.stringify(row), row.cards.length, row.nara_page_id, row.cards.length)
+  if (result.changes !== 1)
+    throw new Error(`Conflicting repeat on page ${row.nara_page_id}`)
 }
 
 // Only normalized keys, never input keys, become column names.
@@ -182,19 +229,24 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
 
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
-    const readings: (Reading | ReferenceSlip)[] = [...input]
+    const readings: (Reading | ReferenceSlip | RepeatFrame)[] = [...input]
     // Apply explicit replacements before adding a second person whose real
     // number may have been assigned to the first person by the page parser.
-    readings.sort((a, b) => Number('replaces' in b && !!b.replaces) - Number('replaces' in a && !!a.replaces))
+    const priority = (row: Reading | ReferenceSlip | RepeatFrame) =>
+      'kind' in row && row.kind === 'repeat' ? 2 : 'replaces' in row && row.replaces ? 0 : 1
+    readings.sort((a, b) => priority(a) - priority(b))
     const source = db.query<Source, [number]>(`
       SELECT p.page_number, a.sha256 FROM nara_pages p
-      JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ? AND p.cross_reference IS NULL
+      JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ? AND p.cross_reference IS NULL AND p.repeat_of IS NULL
     `)
     const pages = new Set<number>()
     const positions = new Set<string>()
     for (const row of readings) {
       if ('kind' in row) {
-        storeReference(db, row, source.get(row.nara_page_id))
+        if (row.kind === 'repeat')
+          storeRepeat(db, row, source.get(row.nara_page_id))
+        else
+          storeReference(db, row, source.get(row.nara_page_id))
         continue
       }
       const record = normalizeReading(row, source.get(row.nara_page_id))

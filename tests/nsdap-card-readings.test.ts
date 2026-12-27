@@ -256,3 +256,52 @@ test('sampling skips references and completed positions, keeping an unread neigh
   expect(samplePlan(db, 1, 'name', false).accepts(74)).toBe(false)
   expect(samplePlan(db, 1, 'name', false).accepts(75)).toBe(true)
 })
+
+const repeat = {
+  kind: 'repeat', nara_page_id: 9, page_number: 75, asset_sha256: first.asset_sha256,
+  original_page_id: 8, original_page_number: 73, transcribed_by: first.transcribed_by,
+  cards: [first, second].map(({ position, membership_number, surname, given_name, fields }) =>
+    ({ position, membership_number, surname, given_name, birth_date: fields.birth_date })),
+}
+
+test('a second exposure preserves both frames without duplicating people or reopening proposals', () => {
+  db.run("INSERT INTO nara_pages(id,nara_asset_id,page_number,card_candidates) VALUES(9,1,75,'[]')")
+  db.run("INSERT INTO htr_samples(nara_page_id,field,status,crop_key) VALUES(9,'name','done','other.png')")
+  importCardReadings(db, [first])
+  expect(() => importCardReadings(db, [repeat])).toThrow()
+  importCardReadings(db, [repeat, second], true)
+  expect(cardReviewQueue(db, 0, 10)).toHaveLength(1)
+  importCardReadings(db, [repeat, second])
+  expect(db.query('SELECT * FROM nsdap_members').all()).toHaveLength(2)
+  expect(loadCardReadings(db).byPage.size).toBe(1)
+  expect(cardReviewQueue(db, 0, 10)).toHaveLength(0)
+  expect(cardReviewQueue(db, 0, 10, 'repeats')).toMatchObject([{ repeat, matches: true }])
+  expect(samplePlan(db, 1, 'name', false).accepts(75)).toBe(false)
+  const page = { id: 9, card_count: 2, raw_text: null, card_candidates: null }
+  stageCandidates(db, page, [normalizeNsdapRecord(first)], { prune: true, dryRun: false })
+  expect(db.query('SELECT card_count, card_candidates FROM nara_pages WHERE id=9').get()).toEqual({ card_count: 2, card_candidates: null })
+  expect(() => importCardReadings(db, [repeat])).toThrow()
+  expect(() => importCardReadings(db, [{ ...slip, nara_page_id: 9, page_number: 75 }])).toThrow()
+  expect(() => importCardReadings(db, [{ ...second, nara_page_id: 9, page_number: 75, membership_number: 555 }])).toThrow()
+  db.run("UPDATE nara_card_readings SET surname='Amended' WHERE position=2")
+  expect(cardReviewQueue(db, 0, 10, 'repeats')).toMatchObject([{ matches: false }])
+})
+
+test('a repeated exposure needs matching positions, identities, dates and source with no live review', () => {
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
+  importCardReadings(db, [first, second])
+  for (const change of [
+    { page_number: 71 }, { asset_sha256: 'b'.repeat(64) }, { original_page_number: 74 },
+    { cards: [] }, { cards: [repeat.cards[0]] }, { cards: [repeat.cards[0], repeat.cards[0]] },
+    { transcribed_by: '' }, { replaces: first.replaces }, { original_page_id: 9 },
+  ])
+    expect(() => importCardReadings(db, [{ ...repeat, ...change }])).toThrow()
+  for (const change of [{ position: 2 }, { membership_number: 7654321 }, { given_name: 'B' }, { surname: 'C' }, { birth_date: '4.2.09' }])
+    expect(() => importCardReadings(db, [{ ...repeat, cards: [{ ...repeat.cards[0], ...change }, repeat.cards[1]] }])).toThrow()
+  db.run("INSERT INTO htr_samples(nara_page_id,field,crop_key,claimed_by) VALUES(9,'name','other.png','person')")
+  expect(() => importCardReadings(db, [repeat])).toThrow()
+  db.run('DELETE FROM htr_samples')
+  db.run("INSERT INTO nsdap_members(nara_page_id,membership_number,surname,given_name) VALUES(9,888,'Test','B')")
+  expect(() => importCardReadings(db, [repeat])).toThrow()
+  expect(db.query('SELECT repeat_of FROM nara_pages WHERE id=9').get()).toEqual({ repeat_of: null })
+})

@@ -66,6 +66,7 @@ export default function (cli: CLI) {
       const prune = options.reindex && options.prune && !options.asset && !options.limit
       const whereParts = [
         'cross_reference IS NULL',
+        'repeat_of IS NULL',
         `((status IN ('ok', 'needs_review') AND raw_text IS NOT NULL AND TRIM(raw_text) != '') OR id IN (SELECT nara_page_id FROM nara_card_readings))`,
       ]
       const baseBindings: Array<number> = []
