@@ -145,6 +145,12 @@ test('a clearer date below a stronger stamp grid does not win a close call', () 
   for (const candidates of [[date, number], [number, date]])
     expect(model.read(candidates)).toEqual(model.read([number]))
 
+  // Resampling can swap the two detector scores while both grids remain clear.
+  const resampled = { ...number, score: 25 }
+  const clearDate = { ...date, score: 27 }
+  expect(model.read([clearDate, resampled])).toEqual(model.read([resampled]))
+  expect(model.read([{ ...clearDate, score: 36 }, resampled])).toEqual(model.read([clearDate]))
+
   // A weak grid, a nearby alternative fit and a much smaller line
   // above the stamp do not offer the same evidence.
   for (const alternative of [{ score: 18 }, { y: 355 }, { pitch: 11 }])

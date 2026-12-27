@@ -417,9 +417,10 @@ export function buildStampReader(training: StampExample[]) {
       return null
     // Earlier forms put the admission date several lines below the number,
     // sometimes at the same pitch. Only break close calls when the upper
-    // grid is stronger and clear enough to qualify as a training example.
+    // grid is comparable and clear enough to qualify as a training example.
+    // A small change in render scale can invert the detector scores.
     const best = readings.find(r => r.rank >= strongest.rank * 0.9
-      && r.line.score >= minimumGridScore && r.line.score > strongest.line.score
+      && r.line.score >= minimumGridScore && r.line.score >= strongest.line.score * 0.9
       && r.line.y < strongest.line.y - 2 * strongest.line.pitch) ?? strongest
     const { x, y, pitch } = best.line
     return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits, details) }
