@@ -8,7 +8,7 @@ export default defineCommand({
   description: 'List outstanding frames and their separate OCR and crop evidence as JSON lines',
   options: {
     '--references': { description: 'List unnumbered reference slips separately', default: false },
-    '--slips': { description: 'Inspect possible English reference slips before confirming them', default: false },
+    '--slips': { description: 'Inspect possible English and German reference slips before confirming them', default: false },
     '--crossed': { description: 'Review cards with crossed-out numbers and admissions', default: false },
     '--partial': { description: 'Review incomplete stamps alongside other readings on the same frame', default: false },
     '--repeats': { description: 'Compare repeated film exposures with the original readings', default: false },

@@ -1,10 +1,12 @@
-// English finding aids put the name in two different columns. Require
+// Reference slips put the name in two different columns. Require
 // independent headings before routing a frame to visual review. These OCR
 // hints never establish the target or override an existing card reading.
 const headingPairs = [
   ['see under', 'birth'],
   ['see under', 'first name'],
   ['date of birth', 'place of birth'],
+  ['hinweis', 'siehe unter'],
+  ['hinweis', 'siche unter'],
 ] as const
 
 export function hasSlipHeadings(text: string) {

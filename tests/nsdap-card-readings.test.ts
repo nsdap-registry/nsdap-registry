@@ -341,6 +341,10 @@ test('live OCR and saved text use the same paired reference headings', () => {
     ['Name:. First namet, Date of birtht. Place of birthi.', true],
     ['First name: Anna See under: L', true],
     ['SEE UNDER: Date of Birth', true],
+    ['Hinweis. Vorname: Anna Geb.Ort Berlin Siehe unter: L', true],
+    ['HINWEIS. Name: Meier Siche unter: K', true],
+    ['Hinweis. Name: Meier Geb.Datum', false],
+    ['Siehe unter: L', false],
     ['Name: Anna First Name', false],
     ['Vor- und Zuname Geburtsort', false],
   ] as const) {
