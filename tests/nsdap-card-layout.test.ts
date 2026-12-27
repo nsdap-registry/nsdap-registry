@@ -319,6 +319,24 @@ test('a damaged entry heading beside re-entry still identifies the compact lower
   expect(locateNameRegions([entry, { ...reentry, top: 1890 }], frame, pattern)).toEqual([])
 })
 
+test('a compact form with illegible re-entry requires a number and aligned exclusion row', () => {
+  const entry = box('Bingeteionam', 228, 288)
+  const stamp = box('maw325499', 264, 212)
+  const exclusion = box('Ausgeschlossen', 229, 371)
+  const [region] = locateNameRegions([exclusion, stamp, entry], size, pattern)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(region!.bounds!.x).toBeGreaterThan(500)
+  expect(region!.bounds!.y).toBeLessThan(stamp.top)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(entry.top)
+  expect(locateNameRegions([entry, stamp], size, pattern)).toEqual([])
+  expect(locateNameRegions([entry, exclusion], size, pattern)).toEqual([])
+  expect(locateNameRegions([entry, { ...exclusion, left: 275 }, stamp], size, pattern)).toEqual([])
+  expect(locateNameRegions([entry, exclusion, { ...stamp, top: 860 }], size, pattern)).toEqual([])
+  const bottom = [box('Kingetzoten', 228, 940), box('169997', 361, 852), box('Ausgeschlossenam', 228, 1020)]
+  expect(locateNameRegions(bottom, size, pattern)[0]?.position).toBe(2)
+})
+
 test('a misread admission heading beside the number cannot replace the typed name', () => {
   const row = [box('4580978', 280, 538), box('zum}t', 410, 538),
     box('Mustritt:', 208, 629), box('Aufgehoben:', 208, 702)]

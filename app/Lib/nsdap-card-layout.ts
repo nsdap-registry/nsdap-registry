@@ -335,6 +335,17 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left + 0.255, top - 0.05, true, 3, true)
       continue
     }
+    // When both entry headings are damaged, check the compact form's
+    // other two rows. The stamp shares a line with the name and the
+    // exclusion heading sits directly below the entry column.
+    if (typed && /^\p{L}{1,2}nget/iu.test(word.text)
+      && words.some(w => /^ausgeschlossen/i.test(w.text) && Math.abs(w.left / width - left) < 0.01
+        && Math.abs(w.top / height - top - 0.05) < 0.008)
+      && words.some(w => /^\p{L}{0,4}\d{5,8}$/u.test(w.text) && w.left / width > left && w.left / width < left + 0.15
+        && Math.abs(w.top / height - top + 0.05) < 0.008)) {
+      register(word, left + 0.255, top - 0.05, true, 3, true)
+      continue
+    }
     if (handwritten && /^z(?:mm|uan|usam)e\P{L}*$/iu.test(word.text)
       && words.some(w => w.left / width >= 0.1 && w.left / width < 0.26
         && Math.abs(w.top / height - top) < 0.012 && /^(?:m\p{L}{3}|\p{L}*lied)/iu.test(w.text))) {
