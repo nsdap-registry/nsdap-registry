@@ -177,3 +177,17 @@ test('tall handwriting at the end of a name can dip below Zuname', () => {
   const base = locateNameRegions([label], size, /^zuame$/i)
   expect(locateNameRegions([label, outside, nextLine], size, /^zuame$/i)).toEqual(base)
 })
+
+test('paired status headings with damaged initials locate the corrected name on a lower card', () => {
+  const status = [box('Qustritt', 220, 989), box('Uufgehoben:', 218, 1062)]
+  const corrected = box('Example', 270, 794)
+  const row = [...status, corrected, box('Original', 487, 824), box('6083540', 289, 909)]
+  const [region] = locateNameRegions(row, size, pattern)
+  expect(region?.position).toBe(2)
+  expect(region!.fieldOcr).toBeUndefined()
+  expect(region!.bounds!.y).toBeLessThan(corrected.top)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(849)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(909)
+  expect(locateNameRegions([status[0]!, box('Original', 487, 824)], size, pattern)).toEqual([])
+  expect(locateNameRegions([status[0]!, box('Uufgehoben:', 218, 1100)], size, pattern)).toEqual([])
+})
