@@ -195,7 +195,7 @@ test('a reference slip preserves its own evidence and never supplies a member or
   expect(cardReviewQueue(db, 0, 5)).toHaveLength(1)
   importCardReadings(db, [slip])
   expect(cardReviewQueue(db, 0, 5)).toEqual([])
-  expect(cardReviewQueue(db, 0, 5, true)[0]).toMatchObject({ reference: slip, names: [{ transcription: 'Anna' }] })
+  expect(cardReviewQueue(db, 0, 5, 'references')[0]).toMatchObject({ reference: slip, names: [{ transcription: 'Anna' }] })
   const page = { id: 8, card_count: 0, raw_text: null, card_candidates: null }
   stageCandidates(db, page, [normalizeNsdapRecord(second)], { prune: true, dryRun: false })
   expect(db.query('SELECT card_count, card_candidates FROM nara_pages').get()).toEqual({ card_count: 0, card_candidates: null })
@@ -204,7 +204,7 @@ test('a reference slip preserves its own evidence and never supplies a member or
   expect(() => importCardReadings(db, [second])).toThrow()
   expect(() => importCardReadings(db, [slip])).toThrow()
   db.run('UPDATE nara_pages SET page_number = 74')
-  expect(() => cardReviewQueue(db, 0, 5, true)).toThrow('Source mismatch')
+  expect(() => cardReviewQueue(db, 0, 5, 'references')).toThrow('Source mismatch')
 })
 
 test('an unnumbered reference requires a matching source and cannot conceal a member or a second card', () => {
@@ -223,4 +223,16 @@ test('an unnumbered reference requires a matching source and cannot conceal a me
   expect(() => importCardReadings(db, [slip])).toThrow()
   db.run("UPDATE htr_samples SET card_position = 1, claimed_by = 'reviewer'")
   expect(() => importCardReadings(db, [slip])).toThrow()
+})
+
+test('a frame with a single reading remains discoverable even with no positioned crops', () => {
+  expect(cardReviewQueue(db, 0, 5, 'single')).toEqual([])
+  importCardReadings(db, [first])
+  db.run('UPDATE nara_pages SET card_count=0')
+  expect(cardReviewQueue(db, 0, 5, 'single')).toMatchObject([
+    { nara_page_id: 8, members: [{ id: 20, position: 1 }] },
+  ])
+  expect(cardReviewQueue(db, 8, 5, 'single')).toEqual([])
+  importCardReadings(db, [second])
+  expect(cardReviewQueue(db, 0, 5, 'single')).toEqual([])
 })

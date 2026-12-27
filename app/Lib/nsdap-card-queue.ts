@@ -11,11 +11,11 @@ interface ReviewPage {
 
 /** A page proposal and a crop may refer to different people. Keep the two
  * sources separate even if both have the same surname and given name. */
-export function cardReviewQueue(db: Database, after: number, limit: number, referencesOnly = false) {
+export function cardReviewQueue(db: Database, after: number, limit: number, mode: 'open' | 'references' | 'single' = 'open') {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
   return db.transaction(() => {
-    const filter = referencesOnly ? 'p.cross_reference IS NOT NULL' : `
+    let filter = `
       p.cross_reference IS NULL AND (
         p.card_candidates IS NOT NULL
         OR EXISTS (
@@ -31,6 +31,15 @@ export function cardReviewQueue(db: Database, after: number, limit: number, refe
               AND (s.card_position IS NULL OR s.card_position = c.position))
         )
       )`
+    if (mode === 'references')
+      filter = 'p.cross_reference IS NOT NULL'
+    if (mode === 'single') {
+      // A first reading only resolves one physical position. A legacy
+      // crop may instead have come from the other person on the frame.
+      filter = `p.cross_reference IS NULL AND p.id IN (
+        SELECT nara_page_id FROM nara_card_readings GROUP BY nara_page_id HAVING COUNT(*) = 1
+      )`
+    }
     const frames = db.query<ReviewPage, [number, number]>(`
       SELECT p.id AS nara_page_id, p.page_number, a.sha256 AS asset_sha256, a.storage_key,
         p.card_candidates, p.cross_reference

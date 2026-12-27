@@ -51,6 +51,9 @@ or name is ambiguous, keep the card open.
    with PDF keys, checksums, page numbers, proposals and separate name
    crops. Continue with `--after <last-nara-page-id>`. Keep these files
    outside the web root and version control.
+   Use `--single` to revisit frames with exactly one located card.
+   Inspect the other half for a second person. Some frames only contain
+   one centered card or show the back of a card.
 3. Verify the PDF checksum and open the indicated page. Build a JSON array
    with one object per legible card. Copy `nara_page_id`, `page_number`
    and `asset_sha256` from the frame. Set numeric `position` (1 for upper
