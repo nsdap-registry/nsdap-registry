@@ -69,9 +69,9 @@ const entryHeading = { text: /^eingetr/i, damaged: /^fingetreten\P{L}*$/iu }
 // in frame widths and heights. The earlier form has names on the right.
 const headings = [
   { text: /^(?:[am]u|mhu)[fs]t[er]i/i, damaged: /^\p{L}{1,2}ustritt\P{L}*$/iu, dy: 0.103, wide: false },
-  { text: /^gel[öo]sch/i, dy: 0.117, wide: false },
-  { text: /^aus[fs][ci]hl/i, dy: 0.135, wide: false },
-  { text: /^[am]ufgehob/i, damaged: /^\p{L}ufgehoben\P{L}*$/iu, dy: 0.15, wide: false },
+  { text: /^gel[öo]sch/i, damaged: /^[gb]el[öo][fs]c?ht\P{L}*$/iu, dy: 0.117, wide: false },
+  { text: /^aus[fs][ci]hl/i, damaged: /^[am]us[fs]c?hlu(?:ß|ss)\P{L}*$/iu, dy: 0.135, wide: false },
+  { text: /^[am]ufgehob/i, damaged: /^\p{L}{1,2}ufgehoben\P{L}*$/iu, dy: 0.15, wide: false },
   { ...entryHeading, dy: 0.089, wide: true },
   { text: /^ausgetr/i, dy: 0.114, wide: true },
   { text: /^wiedereing/i, damaged: /^wicdereingetr\p{L}*\P{L}*$/iu, dy: 0.135, wide: true },
@@ -82,17 +82,20 @@ function inferNameLines(words: OcrWord[], { width, height }: PngDimensions) {
     const left = word.left / width
     if (left < 0.11 || left > 0.26)
       return []
-    const heading = headings.find(h => h.text.test(word.text) || h.damaged?.test(word.text))
+    // A printed rule can merge with the heading. Normalize only for
+    // matching the form, leaving the original word and names intact.
+    const label = word.text.replace(/^[-–—]+/, '').replaceAll('ſ', 's')
+    const heading = headings.find(h => h.text.test(label) || h.damaged?.test(label))
     if (!heading)
       return []
     const y = word.top / height - heading.dy
     if (!band(y))
       return []
     const x = left + (heading.wide ? 0.255 : 0.002)
-    return [{ word, heading, x, y }]
+    return [{ word, heading, label, x, y }]
   })
 
-  return anchors.flatMap(({ word, heading, x, y }) => {
+  return anchors.flatMap(({ word, heading, label, x, y }) => {
     // Require another printed heading with matching geometry or visible
     // text in the predicted name line. The heading alone can be page noise.
     let pairedY = anchors.find(a => a.heading !== heading && heading.wide === a.heading.wide
@@ -107,7 +110,7 @@ function inferNameLines(words: OcrWord[], { width, height }: PngDimensions) {
     }
     // A damaged Fraktur heading (MNustritt, Wicdereingetr) is useful only
     // when a second heading independently predicts the same name line.
-    if (pairedY === undefined && !heading.text.test(word.text))
+    if (pairedY === undefined && !heading.text.test(label))
       return []
     const name = words.find(w => Math.abs(w.top / height - y) < 0.009
       && w.left / width >= x + 0.035 && w.left / width < x + (heading.wide ? 0.35 : 0.25)

@@ -433,6 +433,31 @@ test('paired status headings with damaged initials locate the corrected name on 
   expect(locateNameRegions([status[0]!, box('Uufgehoben:', 218, 1100)], size, pattern)).toEqual([])
 })
 
+test('Fraktur status labels locate typed cards even when the rule touches the first letter', () => {
+  const upper = [box('-Austritt:.', 220, 351), box('-Gelöſcht:.', 220, 374)]
+  const lower = [box('Belöfht*?', 222, 1040), box('-Ausſchluß*“', 220, 1069)]
+  const rows = locateNameRegions([...lower, ...upper], size, pattern)
+  expect(rows.map(r => r.position)).toEqual([1, 2])
+  for (const [i, y] of [186, 853].entries()) {
+    const { bounds, fieldOcr } = rows[i]!
+    expect(bounds!.y).toBeLessThan(y!)
+    expect(bounds!.y + bounds!.h).toBeGreaterThan(y! + 24)
+    expect(fieldOcr).toBeUndefined()
+  }
+  expect(locateNameRegions([lower[0]!, box('Example', 352, 853)], size, pattern)).toEqual([])
+})
+
+test('a damaged Ausschluß needs a second heading at the right spacing', () => {
+  const status = box('Musfhluß', 209, 380)
+  const next = box('AMufgehoben*', 210, 404)
+  const line = box('Example', 330, 164)
+  expect(locateNameRegions([status, line], size, pattern)).toEqual([])
+  expect(locateNameRegions([status, { ...next, top: 442 }], size, pattern)).toEqual([])
+  const rows = locateNameRegions([status, next, line], size, pattern)
+  expect(rows[0]?.position).toBe(1)
+  expect(rows[0]?.fieldOcr).toBeUndefined()
+})
+
 test('paired damaged headings recover both layouts on a mixed frame', () => {
   const frame = { width: 2336, height: 3008 }
   const upper = [box('MNustritt”', 414, 720), box('Aufgehoben”', 415, 859)]
