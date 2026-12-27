@@ -9,6 +9,7 @@ import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, re
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { confirmedSamples, saveMachineReading } from '../Lib/nsdap-transcription'
 import {
+  evaluateNameReadings,
   evaluateTranscriptions,
   parseGroundTruthJsonl,
   partitionAndSelectExemplars,
@@ -147,7 +148,7 @@ export default function (cli: CLI) {
       const groundTruth = await loadConfirmedGroundTruth(options.field)
       const { training, exemplars, evaluation } = partitionAndSelectExemplars(groundTruth, {
         validationPercent: Number(options.validation) || 15,
-        fewShotCount: Number(options.fewShot) || 8,
+        fewShotCount: Number(options.fewShot),
       })
 
       const isLocalHtr = options.provider === 'zig-ocr' || options.provider === 'kraken'
@@ -226,6 +227,12 @@ export default function (cli: CLI) {
         log.info(`  case-insensitive   ${(summary.caseInsensitiveMatchRate * 100).toFixed(1)}%`)
         log.info(`  CER                ${(summary.cer * 100).toFixed(2)}%`)
         log.info(`  WER                ${(summary.wer * 100).toFixed(2)}%`)
+
+        const names = evaluateNameReadings(scored.filter((_, index) => sample[index]?.field === 'name'))
+        if (names.total) {
+          log.info(`  single-token name references   ${names.singleTokenReferences}/${names.total}`)
+          log.info(`  first name-token matches       ${names.firstTokenMatches}/${names.total}`)
+        }
 
         if (summary.worstMismatches.length > 0) {
           log.info('')

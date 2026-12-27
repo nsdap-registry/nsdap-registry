@@ -60,6 +60,22 @@ function normalizeSpacing(text: string): string {
   return text.trim().replace(/\s+/g, ' ')
 }
 
+/** Many older name labels contain a surname alone. Keep partial agreement
+ * separate from exact lines, including when a crop also contains given names. */
+export function evaluateNameReadings(pairs: Array<{ expected: string, predicted: string }>) {
+  const tokens = (text: string) => text.trim().split(/[,\s]+/).filter(Boolean)
+  let singleTokenReferences = 0
+  let firstTokenMatches = 0
+  for (const pair of pairs) {
+    const expected = tokens(pair.expected)
+    if (expected.length === 1)
+      singleTokenReferences++
+    if (expected.length && expected[0] === tokens(pair.predicted)[0])
+      firstTokenMatches++
+  }
+  return { total: pairs.length, singleTokenReferences, firstTokenMatches }
+}
+
 /** Compute Character Error Rate (CER), Word Error Rate (WER), and exact accuracy. */
 export function evaluateTranscriptions(
   pairs: Array<{ cropKey: string, expected: string, predicted: string }>,

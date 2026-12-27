@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   evaluateTranscriptions,
+  evaluateNameReadings,
   levenshtein,
   parseGroundTruthJsonl,
   partitionAndSelectExemplars,
@@ -27,6 +28,17 @@ describe('HTR evaluation, exemplars, and vision parsing', () => {
     expect(summary.cer).toBeGreaterThan(0)
     expect(summary.cer).toBeLessThan(0.15)
     expect(summary.worstMismatches.length).toBe(2)
+  })
+
+  test('reports surname agreement separately without counting extra words as exact lines', () => {
+    const rows = [
+      { cropKey: '1', expected: 'Abbing', predicted: 'Abbing Elisabeth' },
+      { cropKey: '2', expected: 'Müller Karl', predicted: 'Müller, Fritz' },
+      { cropKey: '3', expected: 'Abé', predicted: 'Abe' },
+      { cropKey: '4', expected: 'Abel', predicted: '' },
+    ]
+    expect(evaluateNameReadings(rows)).toEqual({ total: 4, singleTokenReferences: 3, firstTokenMatches: 2 })
+    expect(evaluateTranscriptions(rows).exactMatches).toBe(0)
   })
 
   test('selects few-shot exemplars strictly from the training side without leaking evaluation pairs', () => {
