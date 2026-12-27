@@ -6,6 +6,7 @@ import {
   evaluateTranscriptions,
   evaluateNameReadings,
   formatHtrRate,
+  isPartialNameReference,
   levenshtein,
   parseGroundTruthJsonl,
   partitionAndSelectExemplars,
@@ -91,6 +92,24 @@ describe('HTR evaluation, exemplars, and vision parsing', () => {
     const evalKeys = new Set(evaluation.map(p => p.cropKey))
     for (const ex of exemplars)
       expect(evalKeys.has(ex.cropKey)).toBe(false)
+  })
+
+  test('keeps surname-only references for vocabulary without demonstrating incomplete lines', () => {
+    expect(isPartialNameReference('name', ' Müller, ')).toBe(true)
+    expect(isPartialNameReference('name', 'Müller-Anker')).toBe(true)
+    expect(isPartialNameReference('name', 'Müller,Anna')).toBe(false)
+    expect(isPartialNameReference('profession', 'Tischler')).toBe(false)
+    const pairs = Array.from({ length: 100 }, (_, i) => ({
+      cropKey: `crops/1-p${100 + i}-name.png`,
+      cropPath: 'strip.png',
+      field: 'name',
+      transcription: i % 2 ? 'Müller' : 'Müller Anna',
+    }))
+    const { training, evaluation, exemplars } = partitionAndSelectExemplars(pairs)
+    expect(training.some(pair => pair.transcription === 'Müller')).toBe(true)
+    expect(evaluation.some(pair => pair.transcription === 'Müller')).toBe(true)
+    expect(exemplars).toHaveLength(8)
+    expect(exemplars.every(pair => pair.transcription === 'Müller Anna')).toBe(true)
   })
 
   test('round-trips family ground truth JSONL cleanly', () => {

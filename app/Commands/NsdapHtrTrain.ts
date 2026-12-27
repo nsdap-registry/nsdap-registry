@@ -12,6 +12,7 @@ import {
   splitHtrTrainingPairs,
   trainingDir,
 } from '../Lib/nsdap-htr'
+import { isPartialNameReference } from '../Lib/nsdap-htr-eval'
 import {
   isNoisyGroundTruthLabel,
   isSliverDimensions,
@@ -83,6 +84,7 @@ export default function (cli: CLI) {
       let exported = 0
       let missingCrop = 0
       let noisyLabel = 0
+      let partialNames = 0
       let sliverCrop = 0
       const pendingJobs: Array<{ src: string, dst: string, gtPath: string, text: string }> = []
 
@@ -91,6 +93,11 @@ export default function (cli: CLI) {
 
         if (isNoisyGroundTruthLabel(text)) {
           noisyLabel++
+          continue
+        }
+
+        if (isPartialNameReference(row.field, text)) {
+          partialNames++
           continue
         }
 
@@ -163,6 +170,7 @@ export default function (cli: CLI) {
       log.info(`  exported pairs      ${exported}`)
       log.info(`  sliver crops        ${sliverCrop}`)
       log.info(`  noisy/empty labels  ${noisyLabel}`)
+      log.info(`  partial names       ${partialNames}`)
       log.info(`  crop missing        ${missingCrop}`)
 
       const requestedFloor = Math.max(50, Number(options.minPairs) || MIN_TRAINING_PAIRS)

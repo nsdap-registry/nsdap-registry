@@ -12,6 +12,7 @@ import {
   evaluateNameReadings,
   evaluateTranscriptions,
   formatHtrRate,
+  isPartialNameReference,
   parseGroundTruthJsonl,
   partitionAndSelectExemplars,
   serializeGroundTruthJsonl,
@@ -219,14 +220,18 @@ export default function (cli: CLI) {
           evalLexicon?.close()
         }
 
-        const summary = evaluateTranscriptions(scored)
+        const lines = scored.filter((row, index) => !isPartialNameReference(sample[index]!.field, row.expected))
+        const summary = evaluateTranscriptions(lines)
         log.info('')
-        log.info(`  evaluated          ${summary.total}`)
+        log.info(`  evaluated          ${scored.length}`)
         log.info(`  empty readings     ${scored.filter(row => !row.predicted.trim()).length}`)
-        log.info(`  exact match        ${formatHtrRate(summary.exactMatchRate, 1)} (${summary.exactMatches}/${summary.total})`)
-        log.info(`  case-insensitive   ${formatHtrRate(summary.caseInsensitiveMatchRate, 1)}`)
-        log.info(`  CER                ${formatHtrRate(summary.cer, 2)}`)
-        log.info(`  WER                ${formatHtrRate(summary.wer, 2)}`)
+        log.info(`  line references    ${summary.total} (excluding single-token name labels)`)
+        if (summary.total) {
+          log.info(`  exact match        ${formatHtrRate(summary.exactMatchRate, 1)} (${summary.exactMatches}/${summary.total})`)
+          log.info(`  case-insensitive   ${formatHtrRate(summary.caseInsensitiveMatchRate, 1)}`)
+          log.info(`  CER                ${formatHtrRate(summary.cer, 2)}`)
+          log.info(`  WER                ${formatHtrRate(summary.wer, 2)}`)
+        }
 
         const names = evaluateNameReadings(scored.filter((_, index) => sample[index]?.field === 'name'))
         if (names.total) {

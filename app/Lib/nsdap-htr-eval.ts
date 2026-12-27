@@ -57,20 +57,28 @@ export function levenshtein(left: readonly string[], right: readonly string[]): 
 }
 
 function normalizeSpacing(text: string): string {
-  return text.trim().replace(/\s+/g, ' ')
+  return text.normalize('NFC').trim().replace(/\s+/g, ' ')
+}
+
+function nameTokens(text: string): string[] {
+  return normalizeSpacing(text).split(/[,\s]+/).filter(Boolean)
+}
+
+/** The legacy name queue accepted surnames even when the strip continued. */
+export function isPartialNameReference(field: string, text: string): boolean {
+  return field === 'name' && nameTokens(text).length < 2
 }
 
 /** Many older name labels contain a surname alone. Keep partial agreement
  * separate from exact lines, including when a crop also contains given names. */
 export function evaluateNameReadings(pairs: Array<{ expected: string, predicted: string }>) {
-  const tokens = (text: string) => text.trim().split(/[,\s]+/).filter(Boolean)
   let singleTokenReferences = 0
   let firstTokenMatches = 0
   for (const pair of pairs) {
-    const expected = tokens(pair.expected)
+    const expected = nameTokens(pair.expected)
     if (expected.length === 1)
       singleTokenReferences++
-    if (expected.length && expected[0] === tokens(pair.predicted)[0])
+    if (expected.length && expected[0] === nameTokens(pair.predicted)[0])
       firstTokenMatches++
   }
   return { total: pairs.length, singleTokenReferences, firstTokenMatches }
@@ -180,7 +188,9 @@ export function partitionAndSelectExemplars(
 
   // Pick evenly spaced exemplars sorted by text length so the VLM sees short,
   // medium, umlaut/ß, and multi-token readings from the family's own labels.
-  const sorted = [...training].sort((a, b) => a.transcription.length - b.transcription.length)
+  const sorted = training
+    .filter(pair => !isPartialNameReference(pair.field, pair.transcription))
+    .sort((a, b) => a.transcription.length - b.transcription.length)
   const exemplars: GroundTruthPair[] = []
   if (fewShotCount > 0 && sorted.length > 0) {
     const step = sorted.length / Math.min(fewShotCount, sorted.length)
