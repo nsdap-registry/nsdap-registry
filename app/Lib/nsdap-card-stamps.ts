@@ -146,6 +146,35 @@ export function buildStampReader(training: StampExample[]) {
   }
 
   type Digit = ReturnType<typeof align>
+
+  // On a sloping stamp the grid can miss a digit by several rows. Try
+  // centering the ink only for recognition. Keep the original scores for
+  // line selection and boundaries so a nearby date cannot extend the stamp.
+  function followInk(cell: number[], full: Digit) {
+    if (full.score >= 0.9 && full.margin >= 0.05)
+      return full
+    let mass = 0
+    let moment = 0
+    for (let i = 0; i < cell.length; i++) {
+      mass += cell[i]!
+      moment += cell[i]! * (Math.floor(i / 10) - 6.5)
+    }
+    const shift = Math.round(moment / (mass || 1))
+    if (Math.abs(shift) < 2 || Math.abs(shift) > 3)
+      return full
+    let best = full
+    for (const dx of [0, -1, 1]) {
+      const adjusted = cell.map((_, i) => {
+        const x = i % 10 + dx
+        return x < 0 || x > 9 ? 0 : cell[i + shift * 10 + dx] ?? 0
+      })
+      const next = classify(normalize(adjusted), examples)
+      if (next.score > best.score + 0.02 && next.margin > best.margin)
+        best = next
+    }
+    return best
+  }
+
   function readDigit(full: Digit) {
     // Only reconsider close calls after alignment. Keep line selection
     // and boundary scores on the same full-cell scale.
@@ -173,7 +202,7 @@ export function buildStampReader(training: StampExample[]) {
     const strong = (d: Digit) => strength(d) >= 0.8 && d.margin > 0.03
     const before = align(line.before)
     const after = align(line.after)
-    const digits = cells.map(readDigit)
+    const digits = cells.map((d, i) => readDigit(followInk(line.cells[i]!, d)))
     const fitted = digits.join('')
     let start = 0
     let end = cells.length

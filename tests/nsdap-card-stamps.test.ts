@@ -44,6 +44,31 @@ test('resolves closely matched digits by reducing interference near the cell edg
   expect(model.read([stamp])?.digits).toBe('8218743')
 })
 
+test('a sloping stamp can shift a digit vertically without extending the number', () => {
+  const five = cell()
+  for (const row of [4, 6, 9])
+    five.fill(200, row * 10 + 3, row * 10 + 7)
+  for (const index of [53, 76, 86])
+    five[index] = 200
+  const model = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[String(number).indexOf('5')] = five
+    const zero = five.map((_, i) => five[i - 20] ?? 0)
+    zero.fill(200, 42, 48)
+    zero.fill(200, 72, 78)
+    zero.fill(200, 92, 98)
+    line.cells[String(number).indexOf('0')] = zero
+    return { number, runs: [line] }
+  }))
+  for (const shift of [20, -20]) {
+    const stamp = run('154326')
+    const shifted = five.map((_, i) => five[i - shift] ?? 0)
+    stamp.cells[1] = shifted
+    stamp.before = five.map((_, i) => five[i + 20] ?? 0)
+    expect(model.read([stamp])).toMatchObject({ digits: '154326', start: 0, end: 6 })
+  }
+})
+
 test('uniform background ink does not add a crossbar to a narrow digit', () => {
   const stem = cell()
   for (let row = 2; row < 12; row++)
