@@ -251,6 +251,9 @@ describe('collaborative transcription leases', () => {
     expect(transcriptionProgress({ database, now }).confirmed).toBe(1)
     expect(confirmedSamples('name', database).map(row => row.crop_key)).toEqual(['crops/5.png'])
     expect(confirmedSamples('profession', database)).toEqual([])
+    database.run("UPDATE htr_samples SET transcribed_by = ' visual-audit ' WHERE id = 5")
+    expect(transcriptionProgress({ database, now }).confirmed).toBe(0)
+    expect(confirmedSamples('name', database)).toEqual([])
   })
 
   test('selects eligible readings before limiting a batch and revisits expired leases', () => {

@@ -388,8 +388,9 @@ export function saveMachineReading(
 const CONFIRMED_LABEL = `status = 'done'
   AND TRIM(COALESCE(transcription, '')) <> ''
   AND derived_from_membership IS NULL
-  AND COALESCE(transcribed_by, '') NOT LIKE 'htr:auto:%'
-  AND COALESCE(transcribed_by, '') NOT LIKE 'htr:ensemble:%'`
+  AND LOWER(TRIM(COALESCE(transcribed_by, ''))) <> 'visual-audit'
+  AND TRIM(COALESCE(transcribed_by, '')) NOT LIKE 'htr:auto:%'
+  AND TRIM(COALESCE(transcribed_by, '')) NOT LIKE 'htr:ensemble:%'`
 
 interface ConfirmedSample {
   crop_key: string
