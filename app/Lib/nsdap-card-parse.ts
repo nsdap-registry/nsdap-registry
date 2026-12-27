@@ -1559,6 +1559,33 @@ export function reconcileNameGuess(reading: string, sample: {
   }
   if (!sample.field_ocr)
     return reading
+  // Keep punctuation visible in the card-local field. The token pass below
+  // discards periods, so it cannot distinguish a particle from a numeral.
+  const fieldLine = sample.field_ocr.trim().replace(/\s+/g, ' ')
+  if (parts.length === 2 && raw && /^[vV]\.?$/.test(raw.at(-1)!)
+    && raw.at(-3) === parts[0] && raw.at(-2) === parts[1] && ALL_GERMAN_GIVEN_NAMES.has(parts[1]!)) {
+    const [family, given, suffix, extra] = fieldLine.split(' ')
+    if (family && (family === parts[0] || editDistance1(family, parts[0]!))
+      && given === parts[1] && suffix === 'v.' && !extra)
+      return reading + ' v.'
+  }
+  if (parts.length === 3 && (parts[1] === 'Dre' || parts[2] === 'Dre')) {
+    const titleIndex = parts[1] === 'Dre' ? 1 : 2
+    const titled = parts.map((word, i) => i === titleIndex ? 'Dr.' : word).join(' ')
+    if (fieldLine === titled)
+      return titled
+  }
+  if (parts.length === 3 && raw?.[0] === parts[0] && parts.slice(1).every(word => ALL_GERMAN_GIVEN_NAMES.has(word))) {
+    const compound = parts[1] + '-' + parts[2]
+    const words = fieldLine.split(' ')
+    // A damaged margin can cost the surname its initial letter.
+    const family = parts[0]!
+    const last = words.pop()
+    const hasFamily = words.some(word => word === family
+      || (family.length >= 6 && word.toLowerCase() === family.slice(1).toLowerCase()))
+    if (last === compound && hasFamily && !words.slice(1).some(word => ALL_GERMAN_GIVEN_NAMES.has(word)))
+      return family + ' ' + compound
+  }
   const tokens = (sample.field_ocr.match(/[\p{L}-]+/gu) ?? [])
     .filter(word => /\p{L}/u.test(word))
     .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())

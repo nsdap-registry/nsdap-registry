@@ -672,6 +672,34 @@ describe('hardened German coherence & membership guards', () => {
 describe('reconcileNameGuess', () => {
   const sample = { field: 'name', card_position: 2, field_ocr: 'Name: Albrecht, walter' }
 
+  it('restores a final abbreviated particle only with matching strip and field evidence', () => {
+    const guess = (rawText: string, field: string, card = 1) => reconcileNameGuess('Alkier Arthur',
+      { ...sample, card_position: card, field_ocr: field }, { rawText, confirmedSurnames: new Set() })
+    expect(guess('Ame Alkier Arthur V', 'Alkter Arthur v.')).toBe('Alkier Arthur v.')
+    for (const raw of ['Alkier Arthur', 'Alkier Arthur W', 'Alkier Anton v.', 'Alkien Arthur V', 'Alkier Arthur v. Hans'])
+      expect(guess(raw, 'Alkier Arthur v.')).toBe('Alkier Arthur')
+    for (const field of ['Alkier Arthur', 'Alkier Arthur V', 'Alkier Arthur V.', 'Alkier Arthur v. E.', 'Alkier Artur v.', 'Albers Arthur v.'])
+      expect(guess('Alkier Arthur V', field)).toBe('Alkier Arthur')
+    expect(guess('Alkier Arthur V', 'Alkier Arthur v.', 0)).toBe('Alkier Arthur')
+  })
+
+  it('accepts a printed title only in the same position with the same names', () => {
+    const read = (field: string) => reconcileNameGuess('Allendörfer Artur Dre', { ...sample, field_ocr: field })
+    expect(read('Allendörfer Artur Dr.')).toBe('Allendörfer Artur Dr.')
+    expect(reconcileNameGuess('Arendt Dre Karl', { ...sample, field_ocr: 'Arendt Dr. Karl' })).toBe('Arendt Dr. Karl')
+    expect(reconcileNameGuess('Dre Dre Karl', { ...sample, field_ocr: 'Dre Dr. Karl' })).toBe('Dre Dr. Karl')
+    for (const field of ['Allendörfer Dr. Artur', 'Allendörfer Artur Dre', 'Allendörfer Artur Dr. med.', 'Allendörfer Arthur Dr.', 'Walter Artur Dr.'])
+      expect(read(field)).toBe('Allendörfer Artur Dre')
+  })
+
+  it('uses a visible hyphen only when both given names agree in order', () => {
+    const read = (field: string) => reconcileNameGuess('Aletter Karl Ernst', { ...sample, field_ocr: field },
+      { rawText: 'Aletter HarlFrnst', confirmedSurnames: new Set() })
+    expect(read('Name* 24.10.24 letter Sannnemm Karl-Ernst')).toBe('Aletter Karl-Ernst')
+    for (const field of ['Aletter Karl Ernst', 'Aletter Ernst-Karl', 'Aletter Karl-Ernst Ludwig', 'Aletter Carl-Ernst', 'Arendt Karl-Ernst', 'Aletter Hans Karl-Ernst'])
+      expect(read(field)).toBe('Aletter Karl Ernst')
+  })
+
   it('restores a dropped given name only when both complete lines support it', () => {
     const guess = (rawText: string, fieldOcr: string | null) => reconcileNameGuess('Albrecht',
       { ...sample, field_ocr: fieldOcr }, { rawText, confirmedSurnames: new Set() })
