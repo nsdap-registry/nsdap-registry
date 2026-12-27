@@ -219,18 +219,24 @@ export function serializeGroundTruthJsonl(rows: GroundTruthJsonlRow[]): string {
 
 export function parseGroundTruthJsonl(content: string): GroundTruthJsonlRow[] {
   const out: GroundTruthJsonlRow[] = []
-  for (const rawLine of content.split(/\r?\n/)) {
+  for (const [index, rawLine] of content.split(/\r?\n/).entries()) {
     const line = rawLine.trim()
     if (!line)
       continue
     const parsed = JSON.parse(line) as Partial<GroundTruthJsonlRow>
-    if (!parsed.crop_key || !parsed.field || !parsed.transcription)
-      continue
+    if (typeof parsed?.crop_key !== 'string' || !/^(?:crops\/)?[\w.-]+\.png$/i.test(parsed.crop_key)
+      || typeof parsed.field !== 'string' || !/^[\w-]+$/.test(parsed.field)
+      || typeof parsed.transcription !== 'string' || !parsed.transcription.trim()
+      || parsed.transcription.length > 500 || /[\r\n]/.test(parsed.transcription)
+      || (parsed.status !== undefined && parsed.status !== 'done')
+      || (parsed.transcribed_by != null && typeof parsed.transcribed_by !== 'string')
+      || (parsed.transcribed_at != null && (typeof parsed.transcribed_at !== 'string' || !Number.isFinite(Date.parse(parsed.transcribed_at)))))
+      throw new Error(`Invalid ground truth on line ${index + 1}`)
     out.push({
-      crop_key: String(parsed.crop_key).trim(),
-      field: String(parsed.field).trim(),
-      transcription: String(parsed.transcription).trim(),
-      status: String(parsed.status || 'done').trim(),
+      crop_key: parsed.crop_key,
+      field: parsed.field,
+      transcription: parsed.transcription.trim().normalize('NFC'),
+      status: 'done',
       transcribed_by: parsed.transcribed_by ?? null,
       transcribed_at: parsed.transcribed_at ?? null,
     })

@@ -1,3 +1,4 @@
+import type { GroundTruthJsonlRow } from './nsdap-htr-eval'
 import type { Database as SqliteDatabase } from 'bun:sqlite'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { isAbsolute } from 'node:path'
@@ -381,6 +382,53 @@ export function saveMachineReading(
       AND (claim_expires_at IS NULL OR claim_expires_at <= ?3)
       AND (deferred_until IS NULL OR deferred_until <= ?3)
   `).run(text, promotion, now, sample.id, sample.machine_guess ?? null).changes === 1)
+}
+
+/** An exported label file may predate an active lease or a newer decision. */
+export function importGroundTruth(rows: GroundTruthJsonlRow[], options: DatabaseOptions & { dryRun?: boolean } = {}) {
+  const now = (options.now ?? new Date()).toISOString()
+  const counts = { created: 0, updated: 0, skipped: 0 }
+  const rollback = new Error('Dry run')
+  return useDatabase(options.database, (db) => {
+    const apply = db.transaction(() => {
+      const seen = new Map<string, GroundTruthJsonlRow>()
+      const insert = db.query(`
+        INSERT INTO htr_samples (crop_key, field, transcription, status, transcribed_by, transcribed_at, uuid)
+        VALUES (?, ?, ?, 'done', ?, ?, ?) ON CONFLICT(crop_key) DO NOTHING
+      `)
+      const update = db.query(`
+        UPDATE htr_samples SET transcription = ?, status = 'done', transcribed_by = ?, transcribed_at = ?,
+          claimed_by = NULL, claimed_by_name = NULL, claim_expires_at = NULL, deferred_until = NULL, updated_at = ?
+        WHERE crop_key = ? AND field = ? AND status = 'pending' AND transcription IS NULL
+          AND derived_from_membership IS NULL AND (claim_expires_at IS NULL OR claim_expires_at <= ?)
+          AND (deferred_until IS NULL OR deferred_until <= ?)
+      `)
+      for (const row of rows) {
+        const prior = seen.get(row.crop_key)
+        if (prior && (prior.field !== row.field || prior.transcription !== row.transcription))
+          throw new Error(`Conflicting labels for ${row.crop_key}`)
+        seen.set(row.crop_key, row)
+        const actor = row.transcribed_by?.trim() || 'import'
+        const at = row.transcribed_at || now
+        if (insert.run(row.crop_key, row.field, row.transcription, actor, at, crypto.randomUUID()).changes)
+          counts.created++
+        else if (update.run(row.transcription, actor, at, now, row.crop_key, row.field, now, now).changes)
+          counts.updated++
+        else
+          counts.skipped++
+      }
+      if (options.dryRun)
+        throw rollback
+    })
+    try {
+      apply.immediate()
+    }
+    catch (error) {
+      if (error !== rollback)
+        throw error
+    }
+    return counts
+  })
 }
 
 // A completed machine prediction is still a prediction. Only independently

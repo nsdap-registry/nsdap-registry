@@ -7,7 +7,7 @@ import { ExitCode } from '@stacksjs/types'
 import { canAutoPromoteZigOcr, hasNameSupport, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { confirmedSamples, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, importGroundTruth, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
 import {
   evaluateNameReadings,
   evaluateTranscriptions,
@@ -109,40 +109,8 @@ export default function (cli: CLI) {
         }
 
         const imported = parseGroundTruthJsonl(await file.text())
-        let created = 0
-        let updated = 0
-
-        for (const row of imported) {
-          const existing = await HtrSample.where('crop_key', row.crop_key).first()
-          if (options.dryRun) {
-            if (existing) updated++
-            else created++
-            continue
-          }
-
-          if (existing) {
-            await existing.update({
-              transcription: row.transcription,
-              status: row.status,
-              transcribed_by: row.transcribed_by ?? existing.transcribed_by,
-              transcribed_at: row.transcribed_at ?? new Date().toISOString(),
-            })
-            updated++
-          }
-          else {
-            await HtrSample.create({
-              field: row.field,
-              crop_key: row.crop_key,
-              transcription: row.transcription,
-              status: row.status,
-              transcribed_by: row.transcribed_by ?? 'import',
-              transcribed_at: row.transcribed_at ?? new Date().toISOString(),
-            })
-            created++
-          }
-        }
-
-        log.success(`${options.dryRun ? 'Dry run' : 'Imported'}: ${created} created, ${updated} updated.`)
+        const { created, updated, skipped } = importGroundTruth(imported, { dryRun: options.dryRun })
+        log.success(`${options.dryRun ? 'Dry run' : 'Imported'}: ${created} created, ${updated} updated, ${skipped} protected or unchanged.`)
         await log.flush()
         process.exit(ExitCode.Success)
       }

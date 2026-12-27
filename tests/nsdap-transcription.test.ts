@@ -9,6 +9,7 @@ import {
   claimTranscription as claimWithInvite,
   confirmedSamples,
   createTranscriptionSession,
+  importGroundTruth,
   pendingMachineSamples,
   readCookieFromHeader,
   readTranscriptionSession,
@@ -80,6 +81,29 @@ function seedSamples(count = 3): void {
 
 describe('collaborative transcription leases', () => {
   beforeEach(() => seedSamples())
+
+  test('bulk imports preserve decisions, active leases, machine evidence and provenance', () => {
+    database.run("UPDATE htr_samples SET status = 'done', transcription = 'Old', transcribed_by = 'Anna' WHERE id = 1")
+    database.run("UPDATE htr_samples SET claimed_by = 'busy', claim_expires_at = '2026-09-07' WHERE id = 2")
+    database.run("UPDATE htr_samples SET machine_guess = 'Guess' WHERE id = 3")
+    const rows = [1, 2, 3, 4].map(id => ({
+      field: 'name', crop_key: `crops/${id}.png`, transcription: 'New', transcribed_by: 'Lisa', status: 'done',
+    }))
+    const counts = { created: 1, updated: 1, skipped: 2 }
+    expect(importGroundTruth(rows, { database, now, dryRun: true })).toEqual(counts)
+    expect(confirmedSamples('name', database)).toHaveLength(1)
+    expect(importGroundTruth(rows, { database, now })).toEqual(counts)
+    expect(importGroundTruth(rows, { database, now }).skipped).toBe(4)
+    expect(database.query('SELECT transcription, transcribed_by FROM htr_samples WHERE id=1').get()).toEqual({ transcription: 'Old', transcribed_by: 'Anna' })
+    expect(database.query('SELECT claimed_by, transcription FROM htr_samples WHERE id=2').get()).toEqual({ claimed_by: 'busy', transcription: null })
+    expect(database.query('SELECT machine_guess, transcription FROM htr_samples WHERE id=3').get()).toEqual({ machine_guess: 'Guess', transcription: 'New' })
+  })
+
+  test('conflicting labels for the same crop roll back the import', () => {
+    const row = { field: 'name', crop_key: 'crops/1.png', transcription: 'First', status: 'done' }
+    expect(() => importGroundTruth([row, { ...row, transcription: 'Second' }], { database, now })).toThrow()
+    expect(confirmedSamples('name', database)).toEqual([])
+  })
   afterAll(() => database.close())
 
   test('an invite becomes a signed browser session that rejects tampering', () => {

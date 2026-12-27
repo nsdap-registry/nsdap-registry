@@ -112,6 +112,12 @@ describe('HTR evaluation, exemplars, and vision parsing', () => {
     expect(exemplars.every(pair => pair.transcription === 'Müller Anna')).toBe(true)
   })
 
+  test('rejects malformed labels instead of silently dropping or coercing rows', () => {
+    const row = { crop_key: 'crops/1.png', field: 'name', transcription: 'Zimmer Karl' }
+    for (const change of [{ field: ' ' }, { transcription: [] }, { transcription: 'Two\nlines' }, { status: 'pending' }, { crop_key: '../bad.png' }])
+      expect(() => parseGroundTruthJsonl(JSON.stringify({ ...row, ...change }))).toThrow()
+  })
+
   test('round-trips family ground truth JSONL cleanly', () => {
     const jsonl = serializeGroundTruthJsonl([
       { crop_key: 'crops/1-p1041-name.png', field: 'name', transcription: 'Zimmer Heinz', status: 'done', transcribed_by: 'Oma' },
