@@ -70,15 +70,16 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
   return record
 }
 
-export function loadCardReadings(db: Database) {
+export function loadCardReadings(db: Database, pageId?: number) {
   const numbers = new Set<number>()
   const byPage = new Map<number, NormalizedNsdapMember[]>()
-  const rows = db.query<Omit<Reading, 'fields'> & Source & { fields: string }, []>(`
+  const rows = db.query<Omit<Reading, 'fields'> & Source & { fields: string }, number[]>(`
     SELECT c.*, p.page_number, a.sha256 FROM nara_card_readings c
     LEFT JOIN nara_pages p ON p.id = c.nara_page_id
     LEFT JOIN nara_assets a ON a.id = p.nara_asset_id
+    ${pageId === undefined ? '' : 'WHERE c.nara_page_id = ?'}
     ORDER BY c.nara_page_id, c.position
-  `).all()
+  `).all(...(pageId === undefined ? [] : [pageId]))
   for (const row of rows) {
     const evidence = JSON.parse(row.fields)
     const record = normalizeReading({ ...row, page_number: evidence.page_number, fields: evidence.fields }, row)
@@ -152,7 +153,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       `).get(id)
       if (unmatched)
         throw new Error(`Unaccounted member on page ${id}`)
-      db.query('UPDATE nara_pages SET card_count = ? WHERE id = ?').run(cards.byPage.get(id)!.length, id)
+      db.query('UPDATE nara_pages SET card_count = ?, card_candidates = NULL WHERE id = ?').run(cards.byPage.get(id)!.length, id)
     }
     if (dryRun)
       throw rollback

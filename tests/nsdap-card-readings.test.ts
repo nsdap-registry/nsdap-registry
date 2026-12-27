@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
+import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
 
 let db: Database
 const first = {
@@ -72,4 +74,54 @@ test('refuses to overwrite a changed, reviewed or disputed record or silently or
   db.run("UPDATE nsdap_members SET review_status='unreviewed'")
   db.run("INSERT INTO nsdap_disputes(nsdap_member_id,field,message) VALUES(20,'surname','review')")
   expect(() => importCardReadings(db, [first])).toThrow()
+})
+
+test('page-level guesses wait for review and a card import atomically clears them', () => {
+  const page = { id: 8, card_count: 1, raw_text: null, card_candidates: null }
+  const proposed = normalizeNsdapRecord({ ...first, given_name: 'X' })
+  stageCandidates(db, page, [proposed], { dryRun: true, prune: true })
+  const query = db.query('SELECT card_candidates FROM nara_pages')
+  expect(query.get()).toEqual({ card_candidates: null })
+  stageCandidates(db, page, [proposed], { dryRun: false, prune: true })
+  expect(query.get()).toEqual({ card_candidates: '[' + proposed.source_raw + ']' })
+  expect(db.query('SELECT given_name FROM nsdap_members').all()).toEqual([{ given_name: 'Anne' }])
+  importCardReadings(db, [first])
+  expect(query.get()).toEqual({ card_candidates: null })
+  stageCandidates(db, page, [proposed], { dryRun: false, prune: true })
+  expect(query.get()).toEqual({ card_candidates: null })
+})
+
+test('reindexing restores missing rows and protects disputed or superseded readings', () => {
+  importCardReadings(db, [first])
+  const record = loadCardReadings(db).byPage.get(8)![0]!
+  expect(indexLocatedCard(db, 8, record, false)).toBe('unchanged')
+  db.run('DELETE FROM nsdap_members')
+  expect(indexLocatedCard(db, 8, record, false)).toBe('created')
+  db.run('UPDATE nsdap_members SET birth_date = NULL')
+  expect(indexLocatedCard(db, 8, record, false)).toBe('updated')
+  db.run("INSERT INTO nsdap_disputes(nsdap_member_id,field,message) SELECT id,'surname','review' FROM nsdap_members")
+  db.run("UPDATE nsdap_members SET given_name = 'X'")
+  expect(indexLocatedCard(db, 8, record, false)).toBe('protected')
+  db.run('DELETE FROM nsdap_disputes')
+  db.run("UPDATE nara_card_readings SET given_name = 'Y'")
+  expect(indexLocatedCard(db, 8, record, false)).toBe('protected')
+  expect(db.query('SELECT given_name FROM nsdap_members').get()).toEqual({ given_name: 'X' })
+})
+
+test('pruning needs an unchanged source with no pending claims, reviews or disputes', () => {
+  const page = { id: 8, card_count: 1, raw_text: null, card_candidates: null }
+  const opts = { prune: true, dryRun: false }
+  db.run('UPDATE nsdap_members SET extraction_confidence = 80')
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,claimed_by) VALUES('name','test',8,'pending','busy')")
+  expect(stageCandidates(db, page, [], opts)).toBe(0)
+  db.run("UPDATE htr_samples SET status='done', claimed_by=NULL")
+  expect(stageCandidates(db, page, [], opts)).toBe(0)
+  db.run('DELETE FROM htr_samples')
+  db.run("INSERT INTO nsdap_disputes(nsdap_member_id,field,message) VALUES(20,'surname','review')")
+  expect(stageCandidates(db, page, [], opts)).toBe(0)
+  db.run('DELETE FROM nsdap_disputes')
+  expect(stageCandidates(db, { ...page, raw_text: 'changed' }, [], opts)).toBe(0)
+  expect(stageCandidates(db, page, [], { ...opts, dryRun: true })).toBe(1)
+  expect(stageCandidates(db, page, [], opts)).toBe(1)
+  expect(db.query('SELECT card_count FROM nara_pages').get()).toEqual({ card_count: 0 })
 })

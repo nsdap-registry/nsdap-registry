@@ -1,13 +1,15 @@
 import type { NormalizedNsdapMember } from '../Lib/nsdap-normalize'
 import type { CLI } from '@stacksjs/types'
+import { Database } from 'bun:sqlite'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
+import { indexLocatedCard, stageCandidates } from '../Lib/nsdap-card-index'
 import { parseCard, splitCards } from '../Lib/nsdap-card-parse'
 import { loadCardReadings } from '../Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../Lib/nsdap-normalize'
 import { REVIEW_THRESHOLD } from '../Lib/nsdap-ocr'
-import { getReadDatabase } from '../Lib/nsdap-search'
+import { resolveDatabasePath } from '../Lib/nsdap-search'
 
 interface IndexOptions {
   asset?: string
@@ -23,7 +25,8 @@ interface PageRow {
   nara_asset_id: number
   ocr_confidence: number | null
   card_count: number | null
-  raw_text: string
+  card_candidates: string | null
+  raw_text: string | null
 }
 
 const PAGE_BATCH_SIZE = 500
@@ -39,10 +42,10 @@ const PAGE_BATCH_SIZE = 500
  */
 export default function (cli: CLI) {
   cli
-    .command('nsdap:index', 'Parse read pages into searchable member records')
+    .command('nsdap:index', 'Queue OCR candidates and index located card readings')
     .option('--asset <id>', 'Only index pages from one asset')
     .option('--limit <n>', 'Stop after this many pages')
-    .option('--min-confidence <n>', 'Skip cards parsed below this confidence', { default: REVIEW_THRESHOLD })
+    .option('--min-confidence <n>', 'Minimum confidence for review candidates', { default: REVIEW_THRESHOLD })
     .option('--reindex', 'Re-parse pages that already produced records', { default: false })
     .option('--prune', 'Remove unreviewed records that no longer pass the parser on --reindex', { default: false })
     .option('--dry-run', 'Report what would be written without writing', { default: false })
@@ -54,7 +57,13 @@ export default function (cli: CLI) {
       const assetIdFilter = options.asset ? Number(options.asset) : null
       const pageLimit = options.limit ? Number(options.limit) : null
 
-      const readDb = getReadDatabase()
+      if (!Number.isFinite(minConfidence) || minConfidence < 0 || minConfidence > 100
+        || [assetIdFilter, pageLimit].some(n => n !== null && (!Number.isSafeInteger(n) || n <= 0)))
+        throw new Error('Invalid confidence, asset or limit')
+      const readDb = new Database(resolveDatabasePath(), { readonly: options.dryRun, create: false })
+      readDb.run('PRAGMA busy_timeout = 5000')
+      readDb.run('PRAGMA foreign_keys = ON')
+      const prune = options.reindex && options.prune && !options.asset && !options.limit
       const whereParts = [
         `((status IN ('ok', 'needs_review') AND raw_text IS NOT NULL AND TRIM(raw_text) != '') OR id IN (SELECT nara_page_id FROM nara_card_readings))`,
       ]
@@ -87,6 +96,8 @@ export default function (cli: CLI) {
       let belowThreshold = 0
       let processedPages = 0
       let held = 0
+      let queued = 0
+      let protectedRows = 0
       let withBirthDate = 0
       let withBirthPlace = 0
       let withAdmission = 0
@@ -112,28 +123,14 @@ export default function (cli: CLI) {
         rollInitialByAsset.set(assetId, /^[A-ZÄÖÜ]/i.test(label) ? label[0]!.toUpperCase() : undefined)
       }
 
-      // A page can contain two cards even when the text parser found just
-      // one number. A crop without a card position cannot identify its owner.
-      // Preserve existing rows pending inspection, without publishing new
-      // page-level combinations or letting another frame take their number.
       const readings = loadCardReadings(readDb)
-      const pendingPages = new Set<number>()
-      const reservedNumbers = new Set(readings.numbers)
-      const unlocated = readDb.query<{ nara_page_id: number, membership_number: number | null }, []>(`
-        SELECT DISTINCT h.nara_page_id, m.membership_number
-        FROM htr_samples h LEFT JOIN nsdap_members m ON m.nara_page_id = h.nara_page_id
-        WHERE h.status = 'done' AND h.nara_page_id IS NOT NULL
-      `).all()
-      for (const row of unlocated) {
-        if (!readings.byPage.has(row.nara_page_id)) {
-          pendingPages.add(row.nara_page_id)
-          if (row.membership_number !== null)
-            reservedNumbers.add(row.membership_number)
-        }
-      }
+      const pendingPages = new Set(readDb.query<{ nara_page_id: number }, []>(`
+        SELECT DISTINCT nara_page_id FROM htr_samples
+        WHERE status = 'done' AND nara_page_id IS NOT NULL
+      `).all().map(row => row.nara_page_id))
 
       const batchQuery = readDb.query<PageRow, number[]>(`
-        SELECT id, nara_asset_id, ocr_confidence, card_count, raw_text
+        SELECT id, nara_asset_id, ocr_confidence, card_count, card_candidates, raw_text
         FROM nara_pages
         WHERE ${whereParts.join(' AND ')} AND id > ?
         ORDER BY id ASC
@@ -152,18 +149,9 @@ export default function (cli: CLI) {
           lastId = Number(page.id)
           processedPages++
 
-          if (pendingPages.has(page.id)) {
-            held++
-            continue
-          }
-
-          const records: Array<{ normalized: NormalizedNsdapMember, confidence: number | null }> = []
           const located = readings.byPage.get(page.id)
-          if (located) {
-            for (const normalized of located)
-              records.push({ normalized, confidence: null })
-          }
-          else {
+          if (!located) {
+            const candidates: NormalizedNsdapMember[] = []
             const profile = profileByAsset.get(Number(page.nara_asset_id))
             const rollInitial = rollInitialByAsset.get(Number(page.nara_asset_id))
             for (const card of splitCards(page.raw_text || '')) {
@@ -177,19 +165,20 @@ export default function (cli: CLI) {
                 continue
               }
               try {
-                const normalized = normalizeNsdapRecord(parsed)
-                if (!reservedNumbers.has(normalized.membership_number))
-                  records.push({ normalized, confidence: parsed.parse_confidence })
+                candidates.push(normalizeNsdapRecord(parsed))
               }
               catch {
                 unparsed++
               }
             }
+            pruned += stageCandidates(readDb, page, candidates, { prune, dryRun: options.dryRun })
+            queued += candidates.length
+            if (candidates.length || pendingPages.has(page.id))
+              held++
+            continue
           }
 
-          let parsedOnPage = 0
-          for (const { normalized, confidence } of records) {
-            parsedOnPage++
+          for (const normalized of located) {
             if (normalized.birth_date) withBirthDate++
             if (normalized.birth_place) withBirthPlace++
             if (normalized.admission_date) withAdmission++
@@ -197,58 +186,18 @@ export default function (cli: CLI) {
             if (normalized.profession) withProfession++
             seenMembershipNumbers.add(normalized.membership_number)
 
-            const attrs = {
-              ...normalized,
-              nara_page_id: page.id,
-              extraction_confidence: confidence,
-              review_status: 'unreviewed',
-            }
-
-            // Membership numbers are unique in the Zentralkartei, so the number
-            // is the identity. A second reading of the same number is the same
-            // person on a re-filmed card, not a new member.
-            const existing = await NsdapMember.where('membership_number', normalized.membership_number).first()
-
-            if (existing) {
-              // Preserve human-reviewed/disputed statuses; refresh unreviewed rows
-              // on --reindex or whenever a higher-confidence reading arrives.
-              const shouldUpdate = existing.review_status === 'unreviewed'
-                && Number(existing.nara_page_id) === page.id
-                && (options.reindex || (existing.extraction_confidence ?? 0) < (confidence ?? 0))
-              if (shouldUpdate) {
-                if (!options.dryRun)
-                  await existing.update(attrs)
-                updated++
-              }
-            }
-            else {
-              if (!options.dryRun)
-                await NsdapMember.create(attrs)
-              created++
-            }
-          }
-
-          // Skip no-op UPDATEs when card_count is already accurate (saves thousands of writes on --reindex).
-          if (!options.dryRun && Number(page.card_count ?? 0) !== parsedOnPage)
-            await NaraPage.where('id', page.id).update({ card_count: parsedOnPage })
-        }
-      }
-
-      // On a full `--reindex --prune`, remove stale unreviewed records that no
-      // longer pass the tightened parser (never touching confirmed, corrected,
-      // or disputed rows).
-      if (options.reindex && options.prune && !options.asset && !options.limit) {
-        const allMembers = await NsdapMember.where('review_status', 'unreviewed').get()
-        for (const row of Array.isArray(allMembers) ? allMembers : [allMembers].filter(Boolean)) {
-          if (!reservedNumbers.has(Number(row.membership_number)) && !seenMembershipNumbers.has(Number(row.membership_number))) {
-            if (!options.dryRun)
-              await NsdapMember.delete(row.id)
-            pruned++
+            const action = indexLocatedCard(readDb, page.id, normalized, options.dryRun)
+            if (action === 'created') created++
+            if (action === 'updated') updated++
+            if (action === 'protected') protectedRows++
           }
         }
       }
+      readDb.close()
 
       log.info('')
+      log.info(`  OCR proposals for review     ${queued}`)
+      log.info(`  protected records            ${protectedRows}`)
       log.info(`  awaiting card identification  ${held} page(s)`)
       log.info(`  created           ${created}`)
       log.info(`  updated           ${updated}`)
