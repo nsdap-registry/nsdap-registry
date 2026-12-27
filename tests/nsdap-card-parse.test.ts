@@ -33,6 +33,19 @@ describe('parseCard', () => {
     expect(parsed!.application_date).toBe('29.7.38')
   })
 
+  it('reads birth fields below the entry stamp on early local cards', () => {
+    const header = 'Mitglieds Nr. 102567 Vor- und Zuname Kalander Rudolf\nEingetreten am 1. Nov. 1928\n'
+    const text = header + 'Geburtszeit 10.3.03 Gau Hessen\nGeburtsort Gonsenheim Wohnort Mainz'
+    for (const parsed of [parseCard(text, 92), parseCardWithHtr(text, 92, { name: 'Kalander Rudolf' }, 'MFKL')]) {
+      expect(parsed?.birth_date).toBe('10.3.03')
+      expect(parsed?.birth_place).toBe('Gonsenheim')
+    }
+    const blank = header + 'Geburtszeit Gau Hessen\nGeburtsort Wohnort Mainz'
+    expect(parseCard(blank, 92)?.birth_place).toBeUndefined()
+    expect(parseCard(blank, 92)?.birth_date).toBeUndefined()
+    expect(parseCard(text + '\nGeboren 11.3.03', 92)?.birth_date).toBeUndefined()
+  })
+
   it('reads stamped months and the longer entry label on older forms', () => {
     const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
     for (const [line, date] of [
