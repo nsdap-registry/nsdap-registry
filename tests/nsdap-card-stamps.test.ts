@@ -32,6 +32,18 @@ test('trimmed stamps flag neighboring digits even for high scoring runs', () => 
     expect(model.read([{ ...run('1234567'), [edge]: cell(0) }])?.adjacent).toBe(true)
 })
 
+test('resolves closely matched digits by reducing interference near the cell edges', () => {
+  const model = buildStampReader(samples)
+  const stamp = run('8258743')
+  // A peripheral mark slightly darker than the central stroke.
+  stamp.cells[2]![31] = 203
+  const prediction = model.read([stamp])
+  expect(prediction?.digits).toBe('8258743')
+  stamp.cells[2]![31] = 255
+  stamp.cells[2]![71] = 30
+  expect(model.read([stamp])?.digits).toBe('8218743')
+})
+
 test('smaller admission dates do not outrank a slightly worn membership stamp', () => {
   const model = buildStampReader(samples)
   const date = { ...run('11131', 1009), pitch: 14 }

@@ -39,6 +39,18 @@ function normalize(cell: number[]) {
   return Float32Array.from(cell, x => x / length)
 }
 
+// A form rule or the next stamp wheel can intrude into a 10 by 14 cell.
+// Taper the outer rows and columns without discarding faint strokes.
+const centerWeights = Array.from({ length: 140 }, (_, i) => {
+  const x = (i % 10 - 4.5) / 4.5
+  const y = (Math.floor(i / 10) - 6.5) / 6.5
+  return (1 - 0.6 * x * x) * (1 - 0.7 * y * y)
+})
+
+function centralInk(vector: Float32Array) {
+  return normalize(Array.from(vector, (value, i) => value * centerWeights[i]!))
+}
+
 // Average the three closest exemplars per digit. A single mislabeled
 // or badly worn stamp should not decide the classification on its own.
 function similarity(pixel: Float32Array, examples: Float32Array[]) {
@@ -90,16 +102,17 @@ export function buildStampReader(training: StampExample[]) {
   if (examples.some(group => group.length < 3))
     throw new Error('Insufficient training stamps for all ten digits')
 
-  function classify(cell: number[]) {
-    const vector = normalize(cell)
-    const ranked = examples.map((group, digit) => ({ digit, score: similarity(vector, group) }))
+  const centered = examples.map(group => group.map(centralInk))
+
+  function classify(vector: Float32Array, trainingSet: Float32Array[][]) {
+    const ranked = trainingSet.map((group, digit) => ({ digit, score: similarity(vector, group) }))
       .sort((a, b) => b.score - a.score)
     const winner = ranked[0]!
-    return { ...winner, margin: winner.score - ranked[1]!.score }
+    return { ...winner, vector, margin: winner.score - ranked[1]!.score }
   }
 
   function align(cell: number[]) {
-    let best = classify(cell)
+    let best = classify(normalize(cell), examples)
     if (best.score > 0.9 && best.margin > 0.06)
       return best
     // Worn boundaries can shift the fitted grid by a sample. Translate
@@ -110,7 +123,7 @@ export function buildStampReader(training: StampExample[]) {
           return 0
         return cell[i + offset] ?? 0
       })
-      const next = classify(adjusted)
+      const next = classify(normalize(adjusted), examples)
       if (next.score + next.margin / 2 > best.score + best.margin / 2 + 0.008)
         best = next
     }
@@ -121,6 +134,15 @@ export function buildStampReader(training: StampExample[]) {
   // with the interior, or check for strong digit evidence one cell beyond
   // the fitted grid. Never resolve a tie by consulting the reference number.
   type Digit = ReturnType<typeof align>
+  function readDigit(full: Digit) {
+    // Only reconsider close calls after alignment. Keep line selection
+    // and boundary scores on the same full-cell scale.
+    if (full.margin >= 0.05)
+      return full.digit
+    const inner = classify(centralInk(full.vector), centered)
+    return inner.score > full.score && inner.margin > full.margin + 0.01 ? inner.digit : full.digit
+  }
+
   function boundaries(line: StampRun, cells: Digit[]) {
     const strength = (d: Digit) => d.score + d.margin / 2
     const interior = cells.slice(1, -1)
@@ -128,7 +150,7 @@ export function buildStampReader(training: StampExample[]) {
     const strong = (d: Digit) => strength(d) >= 0.8 && d.margin > 0.03
     const before = align(line.before)
     const after = align(line.after)
-    const digits = cells.map(d => d.digit)
+    const digits = cells.map(readDigit)
     const fitted = digits.join('')
     let start = 0
     let end = cells.length
@@ -155,11 +177,11 @@ export function buildStampReader(training: StampExample[]) {
     else if (cells.length + Number(strong(before)) + Number(strong(after)) <= 8) {
       if (strong(before)) {
         start--
-        digits.unshift(before.digit)
+        digits.unshift(readDigit(before))
       }
       if (strong(after)) {
         end++
-        digits.push(after.digit)
+        digits.push(readDigit(after))
       }
     }
     return { fitted, start, end, digits: digits.join(''), adjacent: before.score >= 0.75 || after.score >= 0.75 || start < 0 || end > cells.length }
