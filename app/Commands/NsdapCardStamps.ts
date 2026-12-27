@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
-import { segmentStampBytes } from 'zig-ocr'
+import { segmentBytes, segmentStampBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { stampPlan } from '../Lib/nsdap-card-stamp-plan'
 import { buildStampReader, compareStampOcr, splitStampRuns } from '../Lib/nsdap-card-stamps'
@@ -20,7 +20,7 @@ async function readSlots(file: string, asset: number, page: number) {
   const slots = splitStampRuns(segmentStampBytes(bytes, {
     x: Math.round(width * 0.112), y: Math.round(height * 0.073),
     width: Math.round(width * 0.34), height: Math.round(height * 0.635), pitch: 16,
-  }), height)
+  }), height, () => segmentBytes(bytes))
   return { slots, size }
 }
 

@@ -1,4 +1,4 @@
-import type { StampRun } from 'zig-ocr'
+import type { SegmentationResult, StampRun } from 'zig-ocr'
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
@@ -51,15 +51,34 @@ export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, oc
   }
 }
 
+// A single form may sit low on an otherwise empty frame. Look for
+// successive lines on its left side and a clear upper card area.
+// Ignore the film counter, edge strips and short specks.
+function centeredForm({ width, height, lines }: SegmentationResult) {
+  let middle = 0
+  for (const { bbox: [x, y, w, h] } of lines) {
+    if (x <= width * 0.045 || x >= width * 0.36 || w <= width * 0.08
+      || h <= height * 0.005 || h >= height * 0.06)
+      continue
+    const top = y / height
+    if (top > 0.06 && top < 0.26)
+      return false
+    if (top >= 0.27 && top < 0.47)
+      middle++
+  }
+  return middle >= 2
+}
+
 /** Assign each run to at most one physical position before looking at labels. */
-export function splitStampRuns(runs: StampRun[], height: number): [StampRun[], StampRun[]] {
+export function splitStampRuns(runs: StampRun[], height: number, layout?: () => SegmentationResult): [StampRun[], StampRun[]] {
   const slots: [StampRun[], StampRun[]] = [[], []]
+  const single = layout && runs.some(run => run.y / height >= 0.51 && run.y / height <= 0.69)
+    && !runs.some(run => run.y / height >= 0.08 && run.y / height < 0.26)
+    && centeredForm(layout())
   for (const run of runs) {
     const y = run.y / height
-    if (y >= 0.08 && y < 0.51)
-      slots[0].push(run)
-    else if (y >= 0.51 && y <= 0.69)
-      slots[1].push(run)
+    if (y >= 0.08 && y <= 0.69)
+      slots[single || y < 0.51 ? 0 : 1].push(run)
   }
   return slots
 }

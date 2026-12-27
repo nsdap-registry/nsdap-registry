@@ -366,3 +366,31 @@ test('keep worn ends when the neighboring digit is just as weak or a label match
   end.cells[6]![96] = 230
   expect(trained.read([end])?.digits).toBe('829986')
 })
+
+test('a single centered form can carry its number below the frame midpoint', () => {
+  function layout(...tops: number[]) {
+    return () => ({
+      width: 800,
+      height: 1000,
+      lines: tops.map((top, id) => ({ id, bbox: [140, top, 200, 18] as [number, number, number, number] })),
+    })
+  }
+  const low = run('1234567', 512)
+  const narrow = run('54321', 620)
+  expect(splitStampRuns([low], 1000, layout(440, 460, 490))).toEqual([[low], []])
+  expect(splitStampRuns([narrow], 1000, layout(370, 405, 430))).toEqual([[narrow], []])
+  // A faint upper card, isolated noise, or a lower card alone is insufficient.
+  expect(splitStampRuns([low], 1000, layout(120, 340, 380))).toEqual([[], [low]])
+  expect(splitStampRuns([low], 1000, layout(420, 510))).toEqual([[], [low]])
+  expect(splitStampRuns([low], 1000, layout(510, 540))).toEqual([[], [low]])
+})
+
+test('only ambiguous stamp positions need full-frame line segmentation', () => {
+  const upper = run('1234567', 180)
+  const lower = run('54321', 555)
+  function unexpected() {
+    throw new Error('unexpected layout scan')
+  }
+  expect(splitStampRuns([upper, lower], 1000, unexpected)).toEqual([[upper], [lower]])
+  expect(splitStampRuns([run('1234567', 440)], 1000, unexpected)[1]).toEqual([])
+})
