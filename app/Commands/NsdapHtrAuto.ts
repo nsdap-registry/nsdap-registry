@@ -394,7 +394,7 @@ export default function (cli: CLI) {
               const guess = shouldPromote ? text : reconcileNameGuess(text, row, {
                 rawText: res?.rawText,
                 rollCounts: meta && rollSurnameCounts.get(meta.assetId),
-                knownSurnames,
+                confirmedSurnames,
               })
               if (!options.dryRun && !saveMachineReading(row, guess, promotion)) {
                 skipped++

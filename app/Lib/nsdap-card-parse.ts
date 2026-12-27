@@ -1523,7 +1523,7 @@ export function reconcileNameGuess(reading: string, sample: {
 }, context?: {
   rawText?: string
   rollCounts?: ReadonlyMap<string, number>
-  knownSurnames: ReadonlySet<string>
+  confirmedSurnames: ReadonlySet<string>
 }): string {
   if (sample.field !== 'name' || !sample.card_position)
     return reading
@@ -1534,11 +1534,14 @@ export function reconcileNameGuess(reading: string, sample: {
     const [prefix, family, first] = parts as [string, string, string]
     const raw = context.rawText.trim().split(/\s+/)
     const heading = raw[0]!.replace(/[:.]$/, '')
+    // Other rolls may have OCR errors like "Anne" in the surname column.
+    // Protect volunteer spellings everywhere and OCR spellings on this roll.
+    const protectedName = (name: string) => context.confirmedSurnames.has(name) || context.rollCounts?.has(name)
     if (raw.length === 3 && /^(?:[nj]ame|[ai]?me|mne)$/i.test(heading)
       && (ALL_GERMAN_GIVEN_NAMES.has(prefix) || prefix === heading + ':')
       && raw[1] === family && raw[2] === first && ALL_GERMAN_GIVEN_NAMES.has(first)
       && (context.rollCounts?.get(family) ?? 0) >= 3
-      && !context.knownSurnames.has(heading) && !context.knownSurnames.has(prefix)
+      && !protectedName(heading) && !protectedName(prefix)
       && !pageContainsSurname(sample.field_ocr ?? '', prefix))
       return family + ' ' + first
   }

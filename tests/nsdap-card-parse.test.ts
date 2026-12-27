@@ -674,14 +674,17 @@ describe('reconcileNameGuess', () => {
 
   it('checks the raw strip before treating a lexicon expansion as a name', () => {
     const row = { ...sample, field_ocr: null }
-    const context = { rawText: 'Ame Albrecht Erich', rollCounts: new Map([['Albrecht', 15]]), knownSurnames: new Set(['Albrecht']) }
+    const context = { rawText: 'Ame Albrecht Erich', rollCounts: new Map([['Albrecht', 15]]), confirmedSurnames: new Set(['Albrecht']) }
     const reading = 'Anne Albrecht Erich'
     expect(reconcileNameGuess(reading, row, context)).toBe('Albrecht Erich')
     expect(reconcileNameGuess('Janna Albrecht Erich', row, { ...context, rawText: 'Jame: Albrecht Erich' })).toBe('Albrecht Erich')
     for (const rawText of [reading, 'Dr. Albrecht Erich', 'Ame Ahlbrecht Erich', 'Ame Albrecht Erich Otto', 'Ame Albrecht Ernst'])
       expect(reconcileNameGuess(reading, row, { ...context, rawText })).toBe(reading)
-    for (const prefix of ['Anne', 'Ame'])
-      expect(reconcileNameGuess(reading, row, { ...context, knownSurnames: new Set([prefix]) })).toBe(reading)
+    for (const prefix of ['Anne', 'Ame']) {
+      expect(reconcileNameGuess(reading, row, { ...context, confirmedSurnames: new Set([prefix]) })).toBe(reading)
+      const local = new Map(context.rollCounts).set(prefix, 1)
+      expect(reconcileNameGuess(reading, row, { ...context, rollCounts: local })).toBe(reading)
+    }
     expect(reconcileNameGuess(reading, row, { ...context, rollCounts: new Map() })).toBe(reading)
     expect(reconcileNameGuess(reading, { ...row, card_position: null }, context)).toBe(reading)
     expect(reconcileNameGuess(reading, { ...row, field: 'geborene' }, context)).toBe(reading)
