@@ -7,6 +7,7 @@ import { Database } from 'bun:sqlite'
 import { isSafeFieldPattern } from '../app/Actions/Transcribe/ManageLabelAction'
 import {
   claimTranscription as claimWithInvite,
+  confirmedSamples,
   createTranscriptionSession,
   readCookieFromHeader,
   readTranscriptionSession,
@@ -35,6 +36,8 @@ database.run(`
     field TEXT NOT NULL,
     crop_key TEXT NOT NULL UNIQUE,
     transcription TEXT,
+    derived_from_membership INTEGER,
+    machine_guess TEXT,
     status TEXT,
     transcribed_at TEXT,
     claimed_by TEXT,
@@ -232,6 +235,20 @@ describe('collaborative transcription leases', () => {
       pending: 1,
       total: 3,
     })
+  })
+
+  test('training progress excludes auto-promotions and membership-derived labels', () => {
+    seedSamples(5)
+    database.run("UPDATE htr_samples SET status = 'done', transcription = 'Ackermann', transcribed_by = 'Anna'")
+    database.run("UPDATE htr_samples SET transcribed_by = 'htr:auto:zig-ocr' WHERE id = 1")
+    database.run("UPDATE htr_samples SET transcribed_by = 'htr:ensemble:vision' WHERE id = 2")
+    database.run("UPDATE htr_samples SET derived_from_membership = 123456 WHERE id = 3")
+    database.run("UPDATE htr_samples SET transcription = '   ' WHERE id = 4")
+    database.run("UPDATE htr_samples SET machine_guess = transcription WHERE id = 5")
+
+    expect(transcriptionProgress({ database, now }).confirmed).toBe(1)
+    expect(confirmedSamples('name', database).map(row => row.crop_key)).toEqual(['crops/5.png'])
+    expect(confirmedSamples('profession', database)).toEqual([])
   })
 
   test('a bad crop and its repair note are committed together', () => {

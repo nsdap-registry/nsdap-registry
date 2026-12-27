@@ -8,6 +8,7 @@ import { ExitCode } from '@stacksjs/types'
 import { downloadRoll } from '../Lib/nara-storage'
 import { cropDir } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
+import { transcriptionProgress } from '../Lib/nsdap-transcription'
 import {
   availableLanguages,
   ocrLanguages,
@@ -133,11 +134,7 @@ export default function (cli: CLI) {
           }
         }
 
-        const total = await HtrSample.count()
-        const pending = await HtrSample.where('status', 'pending').count()
-        const confirmed = await HtrSample.where('status', 'done').count()
-        const illegible = await HtrSample.where('status', 'illegible').count()
-        const badCrops = await HtrSample.where('status', 'bad_crop').count()
+        const { total, pending, confirmed, illegible, badCrops } = transcriptionProgress()
 
         log.info('')
         log.info(`  corpus batches  ${attempted - failed}/${attempted}`)

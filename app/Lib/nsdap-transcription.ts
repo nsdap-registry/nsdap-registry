@@ -334,6 +334,31 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
   return { ok: true, cropKey: saved.crop_key, status: saved.status }
 }
 
+// A completed machine prediction is still a prediction. Only independently
+// labelled crops can be examples, evaluation targets or training pairs.
+const CONFIRMED_LABEL = `status = 'done'
+  AND TRIM(COALESCE(transcription, '')) <> ''
+  AND derived_from_membership IS NULL
+  AND COALESCE(transcribed_by, '') NOT LIKE 'htr:auto:%'
+  AND COALESCE(transcribed_by, '') NOT LIKE 'htr:ensemble:%'`
+
+interface ConfirmedSample {
+  crop_key: string
+  field: string
+  transcription: string
+  transcribed_by: string | null
+  transcribed_at: string | null
+}
+
+export function confirmedSamples(field = '', database = getReadDatabase()): ConfirmedSample[] {
+  return database.query<ConfirmedSample, [string]>(`
+    SELECT crop_key, field, transcription, transcribed_by, transcribed_at
+    FROM htr_samples
+    WHERE ${CONFIRMED_LABEL} AND (?1 = '' OR field = ?1)
+    ORDER BY id
+  `).all(field)
+}
+
 export function transcriptionProgress(options: DatabaseOptions = {}): TranscriptionProgress {
   const nowIso = (options.now ?? new Date()).toISOString()
   const database = options.database ?? getReadDatabase()
@@ -347,7 +372,7 @@ export function transcriptionProgress(options: DatabaseOptions = {}): Transcript
         AND (deferred_until IS NULL OR deferred_until <= ?1)
         THEN 1 ELSE 0 END) AS available,
       SUM(CASE WHEN status = 'pending' AND claim_expires_at > ?1 THEN 1 ELSE 0 END) AS in_progress,
-      SUM(CASE WHEN status = 'done' AND TRIM(COALESCE(transcription, '')) <> '' THEN 1 ELSE 0 END) AS confirmed,
+      SUM(CASE WHEN ${CONFIRMED_LABEL} THEN 1 ELSE 0 END) AS confirmed,
       SUM(CASE WHEN status = 'illegible' THEN 1 ELSE 0 END) AS illegible,
       SUM(CASE WHEN status = 'bad_crop' THEN 1 ELSE 0 END) AS bad_crops
     FROM htr_samples

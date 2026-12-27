@@ -7,6 +7,7 @@ import { ExitCode } from '@stacksjs/types'
 import { canAutoPromoteZigOcr, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
+import { confirmedSamples } from '../Lib/nsdap-transcription'
 import {
   evaluateTranscriptions,
   parseGroundTruthJsonl,
@@ -34,15 +35,9 @@ interface AutoOptions {
 }
 
 async function loadConfirmedGroundTruth(field: string): Promise<GroundTruthPair[]> {
-  let query = HtrSample.where('status', 'done')
-  if (field)
-    query = query.where('field', field)
-
-  const rows = await query.orderBy('id', 'asc').get()
-  const list = Array.isArray(rows) ? rows : [rows].filter(Boolean)
   const out: GroundTruthPair[] = []
 
-  for (const row of list) {
+  for (const row of confirmedSamples(field)) {
     const text = String(row.transcription ?? '').trim()
     const file = String(row.crop_key ?? '').split('/').pop() ?? ''
     if (!text || !file)
@@ -90,17 +85,11 @@ export default function (cli: CLI) {
     .example('buddy nsdap:htr:auto --export family-labels.jsonl')
     .action(async (options: AutoOptions) => {
       if (options.export) {
-        const rows = await HtrSample.where('status', 'done').orderBy('id', 'asc').get()
-        const list = (Array.isArray(rows) ? rows : [rows].filter(Boolean))
-          .filter((r: any) => String(r.transcription ?? '').trim().length > 0)
-          .map((r: any) => ({
-            crop_key: String(r.crop_key),
-            field: String(r.field ?? 'name'),
-            transcription: String(r.transcription).trim(),
-            status: 'done',
-            transcribed_by: r.transcribed_by ? String(r.transcribed_by) : null,
-            transcribed_at: r.transcribed_at ? String(r.transcribed_at) : null,
-          }))
+        const list = confirmedSamples(options.field).map(row => ({
+          ...row,
+          transcription: row.transcription.trim(),
+          status: 'done',
+        }))
 
         await Bun.write(options.export, serializeGroundTruthJsonl(list))
         log.success(`Exported ${list.length} confirmed transcription(s) to ${options.export}.`)

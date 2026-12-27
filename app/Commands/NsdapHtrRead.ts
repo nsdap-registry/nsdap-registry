@@ -13,6 +13,7 @@ import {
   type RollPageSurnameEntry,
 } from '../Lib/nsdap-htr'
 import { resolveLanguageModelPath } from '../Lib/nsdap-ocr'
+import { confirmedSamples } from '../Lib/nsdap-transcription'
 
 interface ReadOptions {
   limit: number
@@ -111,13 +112,8 @@ export default function (cli: CLI) {
         log.info(`lexicon: ${options.lexicon} (weight=${lexiconWeight})`)
       }
       else if (options.useConfirmedLexicon || options.rollContext) {
-        let confirmedQuery = HtrSample.where('status', 'done')
-        if (options.field)
-          confirmedQuery = confirmedQuery.where('field', options.field)
-        const confirmed = await confirmedQuery.get()
-        const confirmedList = Array.isArray(confirmed) ? confirmed : [confirmed].filter(Boolean)
         const transcriptions: string[] = []
-        for (const row of confirmedList as any[]) {
+        for (const row of confirmedSamples(options.field)) {
           const text = String(row.transcription ?? '').trim()
           if (text.length <= 2)
             continue

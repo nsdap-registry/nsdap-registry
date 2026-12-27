@@ -18,6 +18,7 @@ import {
   preprocessCropBatch,
   readPngDimensions,
 } from '../Lib/nsdap-htr-preprocess'
+import { confirmedSamples } from '../Lib/nsdap-transcription'
 
 interface TrainOptions {
   field: string
@@ -73,13 +74,7 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      let query = HtrSample.where('status', 'done')
-
-      if (options.field)
-        query = query.where('field', options.field)
-
-      const samples = await query.get()
-      const rows = Array.isArray(samples) ? samples : [samples].filter(Boolean)
+      const rows = confirmedSamples(options.field)
 
       const dir = trainingDir()
       await rm(dir, { recursive: true, force: true })
