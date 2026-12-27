@@ -672,6 +672,23 @@ describe('hardened German coherence & membership guards', () => {
 describe('reconcileNameGuess', () => {
   const sample = { field: 'name', card_position: 2, field_ocr: 'Name: Albrecht, walter' }
 
+  it('keeps an attested extra letter lost by the decoder when the given name agrees', () => {
+    const row = { ...sample, field_ocr: null }
+    const context = {
+      rawText: 'Ahlbrecht Gerhard',
+      rollCounts: new Map([['Albrecht', 361], ['Ahlbrecht', 2]]),
+      confirmedSurnames: new Set<string>(),
+    }
+    const reading = 'Albrecht Gerhard'
+    expect(reconcileNameGuess(reading, row, context)).toBe('Ahlbrecht Gerhard')
+    for (const rawText of ['Ahlbrecht Gertrud', 'AAlbrecht Gerhard', 'Dr. Ahlbrecht Gerhard', 'Ahlbrecht Gerhard Emil'])
+      expect(reconcileNameGuess(reading, row, { ...context, rawText })).toBe(reading)
+    const single = new Map(context.rollCounts).set('Ahlbrecht', 1)
+    expect(reconcileNameGuess(reading, row, { ...context, rollCounts: single })).toBe(reading)
+    expect(reconcileNameGuess(reading, { ...row, field_ocr: 'Albrecht Gerhard' }, context)).toBe(reading)
+    expect(reconcileNameGuess(reading, { ...row, card_position: null }, context)).toBe(reading)
+  })
+
   it('checks the raw strip before treating a lexicon expansion as a name', () => {
     const row = { ...sample, field_ocr: null }
     const context = { rawText: 'Ame Albrecht Erich', rollCounts: new Map([['Albrecht', 15]]), confirmedSurnames: new Set(['Albrecht']) }

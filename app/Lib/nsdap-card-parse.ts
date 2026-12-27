@@ -1528,16 +1528,28 @@ export function reconcileNameGuess(reading: string, sample: {
   if (sample.field !== 'name' || !sample.card_position)
     return reading
   const parts = reading.split(/\s+/)
+  const raw = context?.rawText?.trim().split(/\s+/)
+  // A common spelling can displace a less frequent one during decoding.
+  // Retain a letter visible in the original when both spellings recur on
+  // this roll and the rest of the name is unchanged.
+  if (parts.length === 2 && raw?.length === 2 && context?.rollCounts) {
+    const family = parts[0]!
+    const literal = raw[0]!
+    if (literal.length === family.length + 1 && literal[0] === family[0] && editDistance1(literal, family)
+      && raw[1] === parts[1] && ALL_GERMAN_GIVEN_NAMES.has(parts[1]!)
+      && (context.rollCounts.get(literal) ?? 0) >= 2 && (context.rollCounts.get(family) ?? 0) >= 2
+      && !pageContainsSurname(sample.field_ocr ?? '', family))
+      return raw.join(' ')
+  }
   // The lexicon can expand a clipped printed "Name" into a given name
   // (Ame -> Anne). Require the entire remaining line in the raw strip.
-  if (parts.length === 3 && context?.rawText) {
+  if (parts.length === 3 && raw?.length === 3 && context) {
     const [prefix, family, first] = parts as [string, string, string]
-    const raw = context.rawText.trim().split(/\s+/)
     const heading = raw[0]!.replace(/[:.]$/, '')
     // Other rolls may have OCR errors like "Anne" in the surname column.
     // Protect volunteer spellings everywhere and OCR spellings on this roll.
     const protectedName = (name: string) => context.confirmedSurnames.has(name) || context.rollCounts?.has(name)
-    if (raw.length === 3 && /^(?:[nj]ame|[ai]?me|mne)$/i.test(heading)
+    if (/^(?:[nj]ame|[ai]?me|mne)$/i.test(heading)
       && (ALL_GERMAN_GIVEN_NAMES.has(prefix) || prefix === heading + ':')
       && raw[1] === family && raw[2] === first && ALL_GERMAN_GIVEN_NAMES.has(first)
       && (context.rollCounts?.get(family) ?? 0) >= 3
