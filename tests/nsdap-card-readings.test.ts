@@ -552,3 +552,53 @@ test('archival requires a single unreviewed parser row, exact prior evidence and
   }
   expect(db.query('SELECT id FROM nsdap_members').all()).toEqual([{ id: 20 }])
 })
+
+test('a retry adds new evidence only to the rejected position and keeps its history', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repair-test-'))
+  try {
+    const staged = join(dir, 'stage.png')
+    const plan = samplePlan(db, 1, 'name', false)
+    const repair = samplePlan(db, 1, 'name', false, true)
+    const input = { page: 73, position: 1, staged, directory: dir } as const
+    expect(repair.accepts(73)).toBe(false)
+    writeFileSync(staged, 'clipped')
+    expect(plan.publish(input)).toBe(true)
+    rmSync(staged)
+    expect(repair.accepts(73)).toBe(false)
+    db.run("UPDATE htr_samples SET status='bad_crop',transcribed_by='volunteer'")
+    expect(plan.accepts(73, 1)).toBe(false)
+    expect(repair.accepts(73)).toBe(true)
+    expect(repair.accepts(73, null)).toBe(false)
+    expect(repair.accepts(73, 2)).toBe(false)
+    writeFileSync(staged, 'clipped')
+    expect(repair.publish(input)).toBe(false)
+    writeFileSync(staged, 'recovered')
+    for (const value of ["claimed_by='active'", "claimed_by_name='reader'", "claim_expires_at='2099-01-01'", "deferred_until='2099-01-01'", "transcription='saved'", "status='done'", 'derived_from_membership=3']) {
+      db.run('SAVEPOINT change')
+      db.run('UPDATE htr_samples SET ' + value)
+      expect(repair.publish(input)).toBe(false)
+      db.run('ROLLBACK TO change')
+      db.run('RELEASE change')
+    }
+    expect(repair.publish(input)).toBe(true)
+    rmSync(staged)
+    const records = db.query('SELECT crop_key, status, transcribed_by, card_position FROM htr_samples ORDER BY id').all()
+    expect(records).toEqual([
+      { crop_key: 'crops/1-p73-c1-name.png', status: 'bad_crop', transcribed_by: 'volunteer', card_position: 1 },
+      { crop_key: expect.stringMatching(/^crops\/1-p73-c1-name-r[a-f0-9]{64}\.png$/), status: 'pending', transcribed_by: null, card_position: 1 },
+    ])
+    expect(readFileSync(join(dir, '1-p73-c1-name.png'), 'utf8')).toBe('clipped')
+    expect(repair.accepts(73)).toBe(false)
+    writeFileSync(staged, 'third')
+    expect(repair.publish(input)).toBe(false)
+    db.run("UPDATE htr_samples SET status='bad_crop'")
+    writeFileSync(staged, 'recovered')
+    expect(repair.publish(input)).toBe(false)
+    writeFileSync(staged, 'third')
+    importCardReadings(db, [first])
+    expect(repair.publish(input)).toBe(false)
+  }
+  finally {
+    rmSync(dir, { recursive: true })
+  }
+})

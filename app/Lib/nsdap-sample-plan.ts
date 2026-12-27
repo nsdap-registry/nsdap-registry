@@ -1,10 +1,11 @@
 import type { Database } from 'bun:sqlite'
-import { linkSync, unlinkSync } from 'node:fs'
+import { linkSync, readFileSync, unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 const printedNumRe = /(?:(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}|(?:^|\n)[^\n]{0,16}\b[1-9]\d{5,7}\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum)|[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt|[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m)))/i
 
 interface SampleFrame {
+  id: number
   page_number: number
   extracted_at: string | null
   card_count: number
@@ -14,22 +15,26 @@ interface SampleFrame {
 }
 
 interface ExistingCrop {
+  nara_page_id: number | null
   crop_key: string
   card_position: number | null
   replaceable: number
 }
 
 /** Recheck a single frame using indexed lookups, including uncited imports. */
-export function samplePlan(db: Database, assetId: number, field: string, onlyCandidates: boolean) {
+export function samplePlan(db: Database, assetId: number, field: string, onlyCandidates: boolean, repairRejected = false) {
+  if (repairRejected && field !== 'name')
+    throw new Error('Only positioned name strips can be repaired')
   const frames = db.query<SampleFrame, [number, number]>(`
-    SELECT p.page_number, p.extracted_at, p.card_count, p.raw_text,
+    SELECT p.id, p.page_number, p.extracted_at, p.card_count, p.raw_text,
       (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL) AS excluded, c.position
     FROM nara_pages p LEFT JOIN nara_card_readings c ON c.nara_page_id = p.id
     WHERE p.nara_asset_id = ? AND p.page_number = ?
   `)
   const samples = db.query<ExistingCrop, [string, string, string, number, number, string]>(`
-    SELECT crop_key, card_position, (status = 'bad_crop' AND field = 'name'
-      AND claimed_by IS NULL AND claim_expires_at IS NULL AND deferred_until IS NULL
+    SELECT nara_page_id, crop_key, card_position, (status = 'bad_crop' AND field = 'name'
+      AND claimed_by IS NULL AND claimed_by_name IS NULL AND claim_expires_at IS NULL AND deferred_until IS NULL
+      AND derived_from_membership IS NULL
       AND transcription IS NULL) AS replaceable
     FROM htr_samples WHERE crop_key IN (?, ?, ?) OR (
       nara_page_id = (SELECT id FROM nara_pages WHERE nara_asset_id = ? AND page_number = ?)
@@ -40,11 +45,16 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
     return `crops/${assetId}-p${page}${position === null ? '' : `-c${position}`}-${field}.png`
   }
 
+  function cropsFor(page: number) {
+    return samples.all(keyFor(page, null), keyFor(page, 1), keyFor(page, 2), assetId, page, field)
+  }
+
   // Undefined asks whether to render the frame. Null is an unlocated crop.
   function accepts(page: number, position?: number | null) {
     const rows = frames.all(assetId, page)
     const frame = rows[0]
     const taken = new Set<number>()
+    const rejected = new Set<number>()
     if (!frame && onlyCandidates)
       return false
     if (frame) {
@@ -64,7 +74,7 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
     const legacy = keyFor(page, null)
     const first = keyFor(page, 1)
     const second = keyFor(page, 2)
-    const crops = samples.all(legacy, first, second, assetId, page, field)
+    const crops = cropsFor(page)
     for (const crop of crops) {
       const slot = crop.crop_key === first ? 1 : crop.crop_key === second ? 2 : crop.card_position
       if (slot === null) {
@@ -73,10 +83,15 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
         if (field !== 'name' || crop.crop_key !== legacy || !crop.replaceable)
           return false
       }
+      else if (repairRejected && crop.replaceable && crop.card_position === slot && crop.nara_page_id === frame?.id) {
+        rejected.add(slot)
+      }
       else {
         taken.add(slot)
       }
     }
+    if (repairRejected)
+      return [...rejected].some(slot => (position === undefined || slot === position) && !taken.has(slot))
     if (position === null || field !== 'name')
       return !taken.size && !crops.length
     if (position === undefined)
@@ -93,13 +108,26 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
     fieldOcr?: string
   }) {
     const { page, position } = input
-    const cropKey = keyFor(page, position)
-    const target = join(input.directory, basename(cropKey))
-    let linked = false
+    let cropKey = keyFor(page, position)
+    let linked: string | undefined
     try {
       return db.transaction(() => {
         if (!accepts(page, position))
           return false
+        // Each rejected strip and its notes remain at their original key.
+        // Compare against every revision, including the unversioned first try.
+        if (repairRejected) {
+          const bytes = readFileSync(input.staged)
+          if (!bytes.length)
+            throw new Error('Empty replacement crop')
+          for (const crop of cropsFor(page)) {
+            if (crop.card_position === position && bytes.equals(readFileSync(join(input.directory, basename(crop.crop_key)))))
+              return false
+          }
+          const hash = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+          cropKey = cropKey.replace(/\.png$/, '-r' + hash + '.png')
+        }
+        const target = join(input.directory, basename(cropKey))
         db.query(`
           INSERT INTO nara_pages (nara_asset_id, page_number, card_count, status, uuid)
           VALUES (?, ?, 0, 'pending', ?) ON CONFLICT(nara_asset_id, page_number) DO NOTHING
@@ -111,13 +139,13 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
         // Publish complete bytes without replacing any existing image. The
         // pending row only becomes visible to transcribers after this succeeds.
         linkSync(input.staged, target)
-        linked = true
+        linked = target
         return true
       }).immediate()
     }
     catch (error) {
       if (linked)
-        unlinkSync(target)
+        unlinkSync(linked)
       throw error
     }
   }

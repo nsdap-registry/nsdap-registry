@@ -52,6 +52,14 @@ describe('HTR training safeguards', () => {
       expect(larger?.training).toContain(path)
   })
 
+  test('recropping a card never moves it between training and evaluation', () => {
+    const files = Array.from({ length: 100 }, (_, i) => `1-p${i + 1}-c1-name.png`)
+    const revisions = files.map(key => key.replace('.png', '-r' + 'a'.repeat(64) + '.png'))
+    const original = splitHtrTrainingPairs(files, 20)!
+    const updated = splitHtrTrainingPairs(revisions, 20)!
+    expect(updated.evaluation.map(key => key.split('-r')[0] + '.png')).toEqual(original.evaluation)
+  })
+
   test('picks the newest .mlmodel file by mtime and sanitizes crop URLs', () => {
     const root = mkdtempSync(join(tmpdir(), 'nsdap-htr-model-'))
     const models = join(root, 'models')

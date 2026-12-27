@@ -122,7 +122,9 @@ export function splitHtrTrainingPairs(paths: string[], validationPercent: number
   const evaluation: string[] = []
 
   for (const path of [...paths].sort()) {
-    const digest = createHash('sha256').update(path.split('/').pop() ?? path).digest('hex')
+    // All revisions of one position must stay together to avoid data leakage.
+    const key = (path.split('/').pop() ?? path).replace(/-r[a-f0-9]{64}\.png$/, '.png')
+    const digest = createHash('sha256').update(key).digest('hex')
     const score = Number.parseInt(digest.slice(0, 12), 16) / 0xFFFFFFFFFFFF
     ;(score < evaluationShare ? evaluation : training).push(path)
   }
