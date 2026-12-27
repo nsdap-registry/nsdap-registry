@@ -169,6 +169,28 @@ test('a fused or damaged printed label still locates a name and direct evidence 
   expect(locateNameRegions([box('Namensänderung', 225, 203)], size, pattern)).toEqual([])
 })
 
+test('typed name headings can end in a quote or a damaged colon', () => {
+  for (const label of ['Name“', 'Name*', 'Name‘', 'ame-:']) {
+    const row = [box(label, 220, 200), box('Becker', 331, 200), box('Anna', 456, 200), box('Geb.-Datum:', 220, 254)]
+    const [field] = locateNameRegions(row, size, pattern)
+    expect(field?.label.text).toBe(label)
+    expect(field?.fieldOcr).toBe('Becker Anna')
+  }
+})
+
+test('a surname joined to the label survives with its original spelling', () => {
+  for (const label of ['Name:Groß', 'Mame:.Groß', 'Name-Groß', 'NameGroß']) {
+    const row = [box('Erna', 510, 191), { ...box(label, 215, 191), width: 160 }]
+    expect(locateNameRegions(row, size, pattern)[0]?.fieldOcr).toBe('Groß Erna')
+  }
+  for (const label of ['Name:1234', 'Name:TTTT', 'Name*', 'Name:']) {
+    const row = [box(label, 215, 191), box('Kurt', 505, 191)]
+    expect(locateNameRegions(row, size, pattern)[0]?.fieldOcr).toBe('Kurt')
+  }
+  const corrected = [box('Name:Groß', 215, 191), box('Klein', 250, 145), box('Erna', 510, 191)]
+  expect(locateNameRegions(corrected, size, pattern)[0]?.fieldOcr).toBeUndefined()
+})
+
 test('a narrow heading cannot trim a long given name at the address divider', () => {
   const row = [box('Name:', 220, 200), box('Allard', 320, 200), box('Philipp', 570, 200), box('Wohnung:', 629, 200)]
   const region = locateNameRegions(row, size, pattern)[0]!

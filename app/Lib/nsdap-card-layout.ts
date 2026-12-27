@@ -197,6 +197,10 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
   })
 }
 
+// The typewriter can start directly against the printed colon. Only split
+// a complete mixed-case word. Dots on the rule often read as digits or TTTT.
+const joinedSurname = /^[NM]ame[.:,‘’“”-]*(\p{Lu}\p{Ll}+(?:[-'’]\p{Lu}\p{Ll}+)*)$/u
+
 /**
  * Portrait microfilm frames hold one centered card or two stacked cards.
  * Name on the typed form ends at the column divider. On the handwritten
@@ -270,11 +274,15 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         bounds.h = Math.max(bounds.h, Math.round(bottom) - bounds.y)
       }
     }
-    const fieldOcr = projected || correction ? undefined : words.filter((w) => {
+    const joined = !wide && rank >= 4 && word.text.match(joinedSurname)?.[1]
+    const line = words.filter((w) => {
       const mid = (w.left + w.width / 2) / width
       return w !== word && mid >= start && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
         && !/^m?[wmb]ohnun/i.test(w.text)
-    }).sort((a, b) => a.left - b.left).map(w => w.text).join(' ').slice(0, 500)
+    }).sort((a, b) => a.left - b.left).map(w => w.text)
+    if (joined)
+      line.unshift(joined)
+    const fieldOcr = projected || correction ? undefined : line.join(' ').slice(0, 500)
     found.set(slot, {
       rank,
       region: { position: slot === 'lower' ? 2 : 1, label: word, bounds, fieldOcr },
@@ -303,8 +311,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       continue
     }
     if ((typed || handwritten) && ((pattern.test(word.text) && !/^zum/i.test(word.text))
-      || (typed && (/^(?:nme|wne|[gks]ame|nam|nm:|ame|nane|namo)[.:,?‘’“”]*$/i.test(word.text)
-        || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
+      || (typed && (/^(?:nme|wne|[gksnm]ame|nam|nm:|ame|nane|namo)[.:,?‘’“”*-]*$/i.test(word.text)
+        || joinedSurname.test(word.text) || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {
       rank = /^(?:name|zuname)[.:,]*$/i.test(word.text) ? 5 : 4
       // A date fragment can resemble a damaged Zuname. Even a clipped
