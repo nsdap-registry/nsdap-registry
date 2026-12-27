@@ -67,6 +67,17 @@ or name is ambiguous, keep the card open.
    Keep the source, names and actor. Omit position and membership number.
    Only birth date and place belong in `fields` for a slip. Inspect these
    separately with `./buddy nsdap:cards:queue --references`.
+
+   Compare apparent repeat exposures side by side. If the entire pair or
+   single card is identical, locate every card on one frame first. On the
+   extra exposure use `"kind": "repeat"`, the frame identifiers, digest and
+   actor, plus `original_page_id` and `original_page_number` from the
+   frame with the readings. Include a `cards` array in position order.
+   For each card supply `position`, `membership_number`, `surname`,
+   `given_name` and the recorded `birth_date` when present. Both frames
+   must belong to the same PDF. Run `./buddy nsdap:cards:queue --repeats`
+   to recheck each comparison after corrections. A false `matches` value
+   flags a discrepancy with the current readings.
 4. For an existing unreviewed record, include its current `id`,
    `membership_number`, `surname` and `given_name` in `replaces`. Amending
    a located machine reading also requires the exact previous
