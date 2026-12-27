@@ -201,6 +201,17 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
 // a complete mixed-case word. Dots on the rule often read as digits or TTTT.
 const joinedSurname = /^[NM]ame[.:,‘’“”-]*(\p{Lu}\p{Ll}+(?:[-'’]\p{Lu}\p{Ll}+)*)$/u
 
+// Zig OCR assigns the same vertical box to words on a detected line.
+// A typewritten name can sit above the printed heading, leaving room for
+// the next row inside the search area. Require two aligned words before
+// narrowing the evidence. Keep the full image available for review.
+function typedNameLine(words: OcrWord[], top: number, height: number): OcrWord[] {
+  const aligned = words.filter(w => w.top <= top + height * 0.003 && /\p{L}{2}/u.test(w.text))
+  const line = aligned.sort((a, b) => a.top - b.top).find(w => aligned.some(v =>
+    v.left >= w.left + w.width && v.top === w.top && v.height === w.height))
+  return line ? words.filter(w => w.top <= line.top + height * 0.009) : words
+}
+
 /**
  * Portrait microfilm frames hold one centered card or two stacked cards.
  * Name on the typed form ends at the column divider. On the handwritten
@@ -274,15 +285,20 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         bounds.h = Math.max(bounds.h, Math.round(bottom) - bounds.y)
       }
     }
-    const joined = !wide && rank >= 4 && word.text.match(joinedSurname)?.[1]
-    const line = words.filter((w) => {
-      const mid = (w.left + w.width / 2) / width
-      return w !== word && mid >= start && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
-        && !/^m?[wmb]ohnun/i.test(w.text)
-    }).sort((a, b) => a.left - b.left).map(w => w.text)
-    if (joined)
-      line.unshift(joined)
-    const fieldOcr = projected || correction ? undefined : line.join(' ').slice(0, 500)
+    let fieldOcr: string | undefined
+    if (!projected && !correction) {
+      const candidates = words.filter((w) => {
+        const mid = (w.left + w.width / 2) / width
+        return w !== word && mid >= start && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
+          && !/^m?[wmb]ohnun/i.test(w.text)
+      })
+      const line = wide ? candidates : typedNameLine(candidates, y * height, height)
+      const text = line.sort((a, b) => a.left - b.left).map(w => w.text)
+      const joined = !wide && rank >= 4 && word.text.match(joinedSurname)?.[1]
+      if (joined)
+        text.unshift(joined)
+      fieldOcr = text.join(' ').slice(0, 500)
+    }
     found.set(slot, {
       rank,
       region: { position: slot === 'lower' ? 2 : 1, label: word, bounds, fieldOcr },

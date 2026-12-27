@@ -191,6 +191,24 @@ test('a surname joined to the label survives with its original spelling', () => 
   expect(locateNameRegions(corrected, size, pattern)[0]?.fieldOcr).toBeUndefined()
 })
 
+test('typed names above the label stay separate from the occupation and maiden name', () => {
+  const field = [box('Name:', 220, 200), box('Schmidt', 320, 178), box('Clara', 450, 178), box('v.', 520, 182)]
+  const below = [box('Kauffrau', 258, 211), box('Geborene:', 392, 211), box('Meier', 510, 211)]
+  for (const words of [[...field, ...below], [...below, ...field].reverse()]) {
+    const [region] = locateNameRegions(words, size, pattern)
+    expect(region?.fieldOcr).toBe('Schmidt Clara v.')
+    expect(region?.bounds).toEqual(locateNameRegions(field, size, pattern)[0]?.bounds)
+  }
+})
+
+test('one high word cannot displace a lower given name or a sloping handwritten line', () => {
+  const typed = [box('Name:', 220, 200), box('Hahn', 325, 181), box('Elise', 476, 201)]
+  const script = [box('Zuname', 500, 200), box('Dr.', 570, 181), box('Kurt', 680, 181), box('Klein', 790, 204)]
+  expect(locateNameRegions(typed, size, pattern)[0]?.fieldOcr).toBe('Hahn Elise')
+  expect(locateNameRegions([...typed, box('Hahn', 327, 181)], size, pattern)[0]?.fieldOcr).toContain('Elise')
+  expect(locateNameRegions(script, size, pattern)[0]?.fieldOcr).toBe('Dr. Kurt Klein')
+})
+
 test('a narrow heading cannot trim a long given name at the address divider', () => {
   const row = [box('Name:', 220, 200), box('Allard', 320, 200), box('Philipp', 570, 200), box('Wohnung:', 629, 200)]
   const region = locateNameRegions(row, size, pattern)[0]!
