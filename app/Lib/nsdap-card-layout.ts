@@ -53,7 +53,7 @@ const headings = [
   { text: /^gel[öo]sch/i, dy: 0.117, wide: false },
   { text: /^aus[fs][ci]hl/i, dy: 0.135, wide: false },
   { text: /^[am]ufgehob/i, damaged: /^\p{L}ufgehoben\P{L}*$/iu, dy: 0.15, wide: false },
-  { text: /^eingetr/i, dy: 0.089, wide: true },
+  { text: /^eingetr/i, damaged: /^fingetreten\P{L}*$/iu, dy: 0.089, wide: true },
   { text: /^ausgetr/i, dy: 0.114, wide: true },
   { text: /^wiedereing/i, damaged: /^wicdereingetr\p{L}*\P{L}*$/iu, dy: 0.135, wide: true },
 ]
@@ -76,18 +76,26 @@ function inferNameLines(words: OcrWord[], { width, height }: PngDimensions) {
   return anchors.flatMap(({ word, heading, x, y }) => {
     // Require another printed heading with matching geometry or visible
     // text in the predicted name line. The heading alone can be page noise.
-    const pair = anchors.find(a => a.heading !== heading && heading.wide === a.heading.wide
-      && Math.abs(a.x - x) < 0.01 && Math.abs(a.y - y) < 0.008)
+    let pairedY = anchors.find(a => a.heading !== heading && heading.wide === a.heading.wide
+      && Math.abs(a.x - x) < 0.01 && Math.abs(a.y - y) < 0.008)?.y
+    // The first address sits one row below the handwritten name. Only
+    // accept it at the predicted column and height, since Wohnung repeats.
+    if (pairedY === undefined && heading.wide) {
+      const address = words.find(w => /^wohnung[.:]?$/i.test(w.text)
+        && Math.abs(w.left / width - x - 0.075) < 0.012 && Math.abs(w.top / height - y - 0.044) < 0.009)
+      if (address)
+        pairedY = address.top / height - 0.044
+    }
     // A damaged Fraktur heading (MNustritt, Wicdereingetr) is useful only
     // when a second heading independently predicts the same name line.
-    if (!pair && !heading.text.test(word.text))
+    if (pairedY === undefined && !heading.text.test(word.text))
       return []
     const name = words.find(w => Math.abs(w.top / height - y) < 0.009
       && w.left / width >= x + 0.035 && w.left / width < x + (heading.wide ? 0.35 : 0.25)
       && /\p{L}{3}/u.test(w.text))
-    if (!pair && !name)
+    if (pairedY === undefined && !name)
       return []
-    const top = name ? name.top / height : (y + pair!.y) / 2
+    const top = name ? name.top / height : (y + pairedY!) / 2
     return [{ word, x, y: top, wide: heading.wide }]
   })
 }

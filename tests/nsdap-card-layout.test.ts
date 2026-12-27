@@ -122,6 +122,24 @@ test('handwritten forms keep the name row above Wohnung when Zuname is damaged',
   expect(locateNameRegions(paired, size, pattern)[0]!.bounds!.x).toBeGreaterThan(480)
 })
 
+test('a matching address column corroborates a lone status heading on handwritten cards', () => {
+  const entry = box('Fingetreten', 245, 346)
+  const reentry = box('Wiedereingett', 212, 1070)
+  const top = box('Wohnung', 643, 280)
+  const bottom = box('Wohnung', 607, 914)
+  const regions = locateNameRegions([bottom, entry, reentry, top], size, pattern)
+  expect(regions.map(r => r.position)).toEqual([1, 2])
+  for (const [i, y] of [200, 852].entries()) {
+    const { bounds, fieldOcr } = regions[i]!
+    expect(fieldOcr).toBeUndefined()
+    expect(bounds!.y).toBeLessThan(y - 22)
+    expect(bounds!.y + bounds!.h).toBeGreaterThan(y + 26)
+    expect(bounds!.y + bounds!.h).toBeLessThan(i === 0 ? top.top : bottom.top)
+  }
+  expect(locateNameRegions([entry, reentry, { ...top, left: 565 }, { ...bottom, top: 1008 }], size, pattern)).toEqual([])
+  expect(locateNameRegions([entry, box('Example', 632, 206)], size, pattern)).toEqual([])
+})
+
 test('misread status headings locate the name instead of a lower address row', () => {
   const damaged = [box('MHustritt:', 275, 383), box('Mufgehoben“', 275, 456), box('Example', 350, 207)]
   const result = locateNameRegions([...damaged, box('ZUMEbvom', 585, 616)], size, /^z[uvwa]n?a?m/i)
