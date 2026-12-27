@@ -33,6 +33,7 @@ interface ExistingCrop {
 export function samplePlan(db: Database, assetId: number, field: string, onlyCandidates: boolean, repairRejected = false) {
   if (repairRejected && field !== 'name')
     throw new Error('Only name strips can be repaired')
+  const optionalSurname = field === 'geborene' || field === 'verehelichte'
   const frames = db.query<SampleFrame, [number, number]>(`
     SELECT p.id, p.page_number, p.extracted_at, p.card_count, p.raw_text,
       CASE WHEN p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL
@@ -60,6 +61,8 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
 
   // Undefined asks whether to render the frame. Null is an unlocated crop.
   function accepts(page: number, position?: number | null) {
+    if (optionalSurname && position === null)
+      return false
     const rows = frames.all(assetId, page)
     const frame = rows[0]
     const taken = new Set<number>()
@@ -109,7 +112,7 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
     }
     if (repairRejected)
       return [...rejected].some(slot => (position === undefined || slot === position) && !taken.has(slot))
-    if (position === null || field !== 'name')
+    if (position === null || (field !== 'name' && !optionalSurname))
       return !taken.size && !crops.length
     if (position === undefined)
       return !taken.has(1) || !taken.has(2)

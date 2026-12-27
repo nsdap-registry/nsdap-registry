@@ -111,6 +111,34 @@ function band(y: number): Band | undefined {
     return 'lower'
 }
 
+/** These two labels sit in the left column of the typed form. A match
+ * on one card says nothing about the presence of either label on its neighbor. */
+export function locateSurnameRegions(field: string, words: OcrWord[], size: PngDimensions, pattern: RegExp, widthFactor: number): FieldRegion[] {
+  const { width, height } = size
+  if (width / height < 0.65 || width / height > 0.93)
+    return []
+  const found = new Map<Band, FieldRegion>()
+  for (const label of words) {
+    if (!pattern.test(label.text))
+      continue
+    const x = label.left / width
+    const slot = band((label.top + label.height / 2) / height)
+    if (!slot || x < 0.2 || x > 0.4)
+      continue
+    const bounds = pairedSurnameBounds(field, label, words, widthFactor)
+    const existing = found.get(slot)
+    // Prefer a pair with a known boundary, then the clearer label.
+    if (existing?.bounds && !bounds)
+      continue
+    if (existing && Boolean(existing.bounds) === Boolean(bounds) && existing.label.conf >= label.conf)
+      continue
+    found.set(slot, { label, bounds, position: slot === 'lower' ? 2 : 1 })
+  }
+  if (found.has('center') && found.size > 1)
+    return []
+  return [...found.values()].sort((a, b) => a.label.top - b.label.top)
+}
+
 /**
  * Portrait microfilm frames hold one centered card or two stacked cards.
  * Name on the typed form ends at the column divider. On the handwritten

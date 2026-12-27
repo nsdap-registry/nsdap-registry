@@ -513,6 +513,22 @@ test('unpositioned samples cannot duplicate positioned readings or crops', () =>
   expect(samplePlan(db, 2, 'name', false).accepts(73)).toBe(true)
 })
 
+test('optional surname sampling preserves located fields while protecting unlocated work', () => {
+  const birth = samplePlan(db, 1, 'geborene', false)
+  const married = samplePlan(db, 1, 'verehelichte', false)
+  expect(birth.accepts(73, null)).toBe(false)
+  db.run("INSERT INTO htr_samples(nara_page_id,crop_key,field,status) VALUES(8,'crops/1-p73-geborene.png','geborene','pending')")
+  expect(birth.accepts(73, 2)).toBe(false)
+  db.run("UPDATE htr_samples SET card_position=1, status='absent'")
+  expect(birth.accepts(73)).toBe(true)
+  expect(birth.accepts(73, 1)).toBe(false)
+  expect(birth.accepts(73, 2)).toBe(true)
+  expect(married.accepts(73, 1)).toBe(true)
+  db.run("INSERT INTO htr_samples(crop_key,field,status) VALUES('crops/1-p73-c2-geborene.png','geborene','pending')")
+  expect(birth.accepts(73)).toBe(false)
+  expect(married.accepts(73, 2)).toBe(true)
+})
+
 test('sampling keeps publishing to shared storage after its release is pruned', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sample-deploy-'))
   try {

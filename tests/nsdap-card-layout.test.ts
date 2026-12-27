@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { locateNameRegions, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
+import { locateNameRegions, locateSurnameRegions, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -41,6 +41,23 @@ test('two cards keep their own name evidence despite reversed OCR order', () => 
   const regions = locateNameRegions([...bottom, ...top, top[0]!], size, pattern)
   expect(regions.map(r => [r.position, r.fieldOcr])).toEqual([[1, 'One'], [2, 'Two']])
   expect(locateNameRegions(bottom, size, pattern)[0]?.position).toBe(2)
+})
+
+test('birth and married surname labels can occur on opposite cards in either OCR order', () => {
+  const upper = box('Geborene:', 345, 246)
+  const lower = box('Verehlichte:', 348, 854)
+  const birth = { ...upper, top: 838 }
+  const find = (words: typeof upper[]) => locateSurnameRegions('geborene', words, size, /geborene/i, 3)
+  expect(find([lower, upper])).toMatchObject([{ position: 1, label: upper }])
+  expect(locateSurnameRegions('verehelichte', [upper, lower], size, /verehlichte/i, 3))
+    .toMatchObject([{ position: 2, label: lower }])
+  const both = find([birth, lower, upper, { ...upper }])
+  expect(both.map(r => r.position)).toEqual([1, 2])
+  expect(both[1]?.bounds).toEqual(pairedSurnameBounds('geborene', birth, [lower], 3))
+  expect(find([{ ...upper, top: 548 }])).toMatchObject([{ position: 1 }])
+  expect(find([{ ...upper, left: 1020 }, { ...upper, top: 1350 }])).toEqual([])
+  expect(find([upper, { ...upper, top: 548 }])).toEqual([])
+  expect(locateSurnameRegions('geborene', [upper], { width: 1600, height: 1200 }, /geborene/i, 3)).toEqual([])
 })
 
 test('centered and handwritten forms use the correct column at different raster sizes', () => {

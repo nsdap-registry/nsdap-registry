@@ -8,7 +8,7 @@ import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { Database } from 'bun:sqlite'
 import { downloadRoll } from '../Lib/nara-storage'
-import { locateNameRegions, pairedSurnameBounds } from '../Lib/nsdap-card-layout'
+import { locateNameRegions, locateSurnameRegions } from '../Lib/nsdap-card-layout'
 import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
 import { hasSlipHeadings } from '../Lib/nsdap-reference-slips'
@@ -363,10 +363,14 @@ export default function (cli: CLI) {
             const regions: FieldRegion[] = []
             if (size && options.field === 'name')
               regions.push(...locateNameRegions(result.words, size, labelPattern))
+            else if (options.field === 'geborene' || options.field === 'verehelichte') {
+              if (size)
+                regions.push(...locateSurnameRegions(options.field, result.words, size, labelPattern, widthFactor))
+            }
             else {
               const label = result.words.find(word => labelPattern.test(word.text))
               if (label)
-                regions.push({ label, bounds: pairedSurnameBounds(options.field, label, result.words, widthFactor) })
+                regions.push({ label })
             }
 
             if (regions.length === 0) {
