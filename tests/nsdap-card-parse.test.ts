@@ -49,6 +49,27 @@ describe('parseCard', () => {
       expect(parseCard(header + line, 92)!.admission_date).toBeUndefined()
   })
 
+  it('withholds conflicting dates across OCR passes on both card layouts', () => {
+    const second = '\nGeboren: 7.4.09\nEingetreten 1. Mai 1933\nAntrag: 2.9.38'
+    for (const text of [card + second, second + '\n' + card]) {
+      const htr = parseCardWithHtr(text, 92, { name: 'Kalander Rudolf' }, 'MFOK')
+      for (const parsed of [parseCard(text, 92, 'MFKL'), htr]) {
+        expect(parsed!.birth_date).toBeUndefined()
+        expect(parsed!.admission_date).toBeUndefined()
+        expect(parsed!.application_date).toBeUndefined()
+      }
+    }
+    const repeat = '\nGeboren: 07.04.1889\nEingetreten 1. Mai 38\nAntrag: 29.7.1938'
+    const parsed = parseCard(card + repeat, 92, 'MFKL')!
+    expect(parsed.birth_date).toBe('7.4.89')
+    expect(parsed.admission_date).toBe('1.5.1938')
+    expect(parsed.application_date).toBe('29.7.38')
+    const mixed = 'Name: Kalander Rudolf\nNr.: 6310369\nahme beantragt am 10.2.40\nAufnahme: 10.2.40'
+    expect(parseCard(mixed, 92)!.admission_date).toBeUndefined()
+    for (const label of ['Geb.-Datum:', 'Geboren'])
+      expect(parseCard(mixed + '\n' + label + ' 7.4.18891', 92)!.birth_date).toBeUndefined()
+  })
+
   it('keeps readmission rows separate from the initial admission and application', () => {
     const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
     for (const label of ['Wiedereingetr.', 'Wiedereingetreten', 'Wieder eingetr.', 'Wiederaufgenommen', 'Wiederaufn.:']) {

@@ -1,7 +1,7 @@
 import type { RawNsdapRecord } from './nsdap-normalize'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { cleanHtrNameReading } from './nsdap-htr'
-import { expandCardYear, isValidCalendarDay, parseGermanMonth } from './nsdap-normalize'
+import { expandCardYear, isValidCalendarDay, normalizeGermanDate, parseGermanMonth } from './nsdap-normalize'
 
 /**
  * Pull card fields out of a page's OCR text.
@@ -80,7 +80,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // given name; allows a comma separator (`Name: Kalander, Rudolf`) and dotted form leaders (`Name: ......Ascher`).
     name: /[MN][ao]m[eco]s?\s*[.:,;‘’'"„\s-]{0,14}([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.,-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
     profession: /Beruf\s*[.:]{0,2}\s*([^\n]{2,40})/i,
-    birth: /[OGB]eb[e.\-,]{0,3}\s*(?:Da[ntw]?[uv]?m|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,+]\s*(?:[0-9]{1,2}\s*[.,+]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})/i,
+    birth: /[OGB]eb[e.\-,]{0,3}\s*(?:Da[ntw]?[uv]?m|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,+]\s*(?:[0-9]{1,2}\s*[.,+]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})(?!\d)/i,
     birthPlace: /[OGB]eb[e.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
     // application, and matching `aufnahme` first would swap the two.
@@ -98,7 +98,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // matched none of them.
     name: /(?:(?:Vor|Bor)[\s-]*und[\s-]*)?Zuname\s*[.:]{0,2}\s*([^\n]{3,60})/i,
     profession: /(?:beruf|stand)\s*[.:]{0,2}\s*([^\n]{2,40})/i,
-    birth: /geb(?:oren)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})/i,
+    birth: /geb(?:oren)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})(?!\d)/i,
     birthPlace: /\bOrt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     admission: initialEntry(/(?:eingetr(?:eten)?|aufgen(?:ommen)?)\b(?:\s+am\b)?/),
     application: initialEntry(/(?:antrag|gesuch)\b/),
@@ -935,6 +935,24 @@ function toGlobalRegex(re: RegExp): RegExp {
   return new RegExp(re.source, flags)
 }
 
+// OCR may repeat a field across passes or read the adjacent card.
+// Keep the preferred spelling only if every valid reading agrees.
+function matchCardDate(text: string, primary: CardProfile, field: 'birth' | 'admission' | 'application'): string | undefined {
+  const alt = primary === 'MFOK' ? 'MFKL' : 'MFOK'
+  let first: string | undefined
+  for (const profile of [primary, alt] as const) {
+    for (const match of text.matchAll(toGlobalRegex(PROFILES[profile][field]))) {
+      const date = cleanDate(match[1], field === 'birth' ? 'birth' : 'party')
+      if (!date)
+        continue
+      if (first && normalizeGermanDate(first) !== normalizeGermanDate(date))
+        return undefined
+      first ??= date
+    }
+  }
+  return first
+}
+
 /**
  * Scan every occurrence across both OCR passes in `primary` profile first and
  * then `alt` profile, returning the first capture that actually passes `validate`.
@@ -1124,10 +1142,10 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     profession: matchFirstValidated(text, primary, set => set.profession, cleanProfession)
       || recoverProfessionFromGeborene(text)
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
-    birth_date: matchFirstValidated(text, primary, set => set.birth, v => cleanDate(v, 'birth')),
+    birth_date: matchCardDate(text, primary, 'birth'),
     birth_place: matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
-    admission_date: matchFirstValidated(text, primary, set => set.admission, v => cleanDate(v, 'party')),
-    application_date: matchFirstValidated(text, primary, set => set.application, v => cleanDate(v, 'party')),
+    admission_date: matchCardDate(text, primary, 'admission'),
+    application_date: matchCardDate(text, primary, 'application'),
     local_group: matchFirstValidated(text, primary, set => set.localGroup, cleanPlace),
     residence: rawResidence
       && rawResidence.toLowerCase() !== surname.toLowerCase()
@@ -1240,10 +1258,10 @@ export function parseCardWithHtr(
       || matchFirstValidated(text, primary, set => set.profession, cleanProfession)
       || recoverProfessionFromGeborene(text)
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
-    birth_date: matchFirstValidated(text, primary, set => set.birth, v => cleanDate(v, 'birth')),
+    birth_date: matchCardDate(text, primary, 'birth'),
     birth_place: cleanPlace(htr.birth_place) || matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
-    admission_date: matchFirstValidated(text, primary, set => set.admission, v => cleanDate(v, 'party')),
-    application_date: matchFirstValidated(text, primary, set => set.application, v => cleanDate(v, 'party')),
+    admission_date: matchCardDate(text, primary, 'admission'),
+    application_date: matchCardDate(text, primary, 'application'),
     local_group: matchFirstValidated(text, primary, set => set.localGroup, cleanPlace),
     residence: rawResidence
       && rawResidence.toLowerCase() !== surname.toLowerCase()
