@@ -1,8 +1,15 @@
 import type { Database } from 'bun:sqlite'
 import { linkSync, readFileSync, unlinkSync } from 'node:fs'
+import { mkdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 const printedNumRe = /(?:(?:mit[gq]?[l1it][a-zä]*|nr\.?:?|no\.?:?)\s*[.:,;!\szf-]{0,12}\(?\s*[1-9][0-9\s.,]{3,11}|(?:^|\n)[^\n]{0,16}\b[1-9]\d{5,7}\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum)|[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt|[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m)))/i
+
+/** Resolve the release symlink once so pruning cannot redirect an active roll's writes. */
+export async function sampleDirectory(directory: string) {
+  await mkdir(directory, { recursive: true })
+  return realpath(directory)
+}
 
 interface SampleFrame {
   id: number

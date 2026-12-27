@@ -1,6 +1,6 @@
 import type { FieldRegion } from '../Lib/nsdap-card-layout'
 import type { CLI } from '@stacksjs/types'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -11,7 +11,7 @@ import { downloadRoll } from '../Lib/nara-storage'
 import { locateNameRegions, pairedSurnameBounds } from '../Lib/nsdap-card-layout'
 import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
-import { samplePlan } from '../Lib/nsdap-sample-plan'
+import { sampleDirectory, samplePlan } from '../Lib/nsdap-sample-plan'
 import { resolveDatabasePath } from '../Lib/nsdap-search'
 import { transcriptionProgress } from '../Lib/nsdap-transcription'
 import {
@@ -226,7 +226,7 @@ export default function (cli: CLI) {
       const skipStripOcr = Number(options.maxConfidence) >= 100
       const scratch = join(tmpdir(), 'nsdap-htr')
       const localPdf = join(scratch, `${asset.id}.pdf`)
-      await mkdir(cropDir(), { recursive: true })
+      const directory = await sampleDirectory(cropDir())
 
       log.info(`asset ${asset.id}: ${asset.storage_key}`)
 
@@ -379,7 +379,7 @@ export default function (cli: CLI) {
                 duplicate++
                 continue
               }
-              const staging = await mkdtemp(join(cropDir(), '.sampling-'))
+              const staging = await mkdtemp(join(directory, '.sampling-'))
               try {
                 const cropPath = join(staging, 'strip.png')
                 const strip = await readFieldStrip(localPdf, page, label, {
@@ -422,7 +422,7 @@ export default function (cli: CLI) {
                   fieldOcr,
                   machineGuess: strip.text,
                   staged: cropPath,
-                  directory: cropDir(),
+                  directory,
                 })) {
                   duplicate++
                   continue

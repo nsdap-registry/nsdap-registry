@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareCardNames } from '../app/Lib/nsdap-card-names'
@@ -8,7 +8,7 @@ import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
 import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
-import { samplePlan } from '../app/Lib/nsdap-sample-plan'
+import { sampleDirectory, samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { memberProvenance } from '../app/Lib/nsdap-search'
 
 let db: Database
@@ -408,6 +408,27 @@ test('unpositioned samples cannot duplicate positioned readings or crops', () =>
   expect(plan.accepts(73, 2)).toBe(true)
   expect(samplePlan(db, 1, 'birth_place', false).accepts(73)).toBe(true)
   expect(samplePlan(db, 2, 'name', false).accepts(73)).toBe(true)
+})
+
+test('sampling keeps publishing to shared storage after its release is pruned', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sample-deploy-'))
+  try {
+    const shared = join(root, 'shared')
+    await sampleDirectory(shared)
+    const release = join(root, 'release')
+    symlinkSync(shared, release, 'dir')
+    const directory = await sampleDirectory(release)
+    rmSync(release)
+    const staged = join(mkdtempSync(join(directory, '.sampling-')), 'strip.png')
+    writeFileSync(staged, 'crop bytes')
+    const plan = samplePlan(db, 1, 'name', false)
+    expect(plan.publish({ page: 74, position: 1, staged, directory, fieldOcr: '', machineGuess: '' })).toBe(true)
+    expect(readFileSync(join(shared, '1-p74-c1-name.png'), 'utf8')).toBe('crop bytes')
+    expect(existsSync(release)).toBe(false)
+  }
+  finally {
+    rmSync(root, { recursive: true })
+  }
 })
 
 test('two samplers can only publish one crop and cannot change its bytes', () => {
