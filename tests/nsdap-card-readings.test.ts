@@ -439,3 +439,66 @@ test('invalid event dates abort the whole import, including ISO dates', () => {
     expect(db.query('SELECT * FROM nara_card_readings').all()).toEqual([])
   }
 })
+
+const crossed = {
+  ...first,
+  kind: 'crossed_out',
+  struck_number: first.membership_number,
+  struck_date: '1.5.33',
+  annotation: 'Aufn. abgel.',
+  replaces: { ...first.replaces, source_raw: 'original' },
+  position: undefined,
+  membership_number: undefined,
+}
+
+function cancelledFrame() {
+  db.run("UPDATE nsdap_members SET extraction_confidence=74, source_raw='original'")
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,transcription) VALUES('name','crop.png',8,'done','Anna')")
+  return JSON.parse(JSON.stringify(crossed))
+}
+
+test('crossed-out numbers and admission dates move parser evidence out of the member index', () => {
+  const row = cancelledFrame()
+  const previous = db.query('SELECT * FROM nsdap_members').get()
+  expect(importCardReadings(db, [row], true)).toBe(1)
+  expect(db.query('SELECT * FROM nsdap_members').get()).toEqual(previous)
+  importCardReadings(db, [row])
+  expect(db.query('SELECT * FROM nsdap_members').all()).toEqual([])
+  expect(cardReviewQueue(db, 0, 5, 'crossed')).toMatchObject([{
+    crossed: { reading: row, previous }, names: [{ transcription: 'Anna' }],
+  }])
+  const page = { id: 8, card_count: 0, raw_text: null, card_candidates: null }
+  stageCandidates(db, page, [normalizeNsdapRecord(second)], { prune: true, dryRun: false })
+  expect(cardReviewQueue(db, 0, 5)).toEqual([])
+  expect(samplePlan(db, 1, 'name', false).accepts(73)).toBe(false)
+  expect(() => importCardReadings(db, [second])).toThrow()
+  expect(() => importCardReadings(db, [slip])).toThrow()
+  db.run('UPDATE nara_pages SET page_number=74')
+  expect(() => cardReviewQueue(db, 0, 5, 'crossed')).toThrow('Source mismatch')
+})
+
+test('archival requires a single unreviewed parser row, exact prior evidence and no conflicting claims', () => {
+  const row = cancelledFrame()
+  for (const edit of [
+    { struck_date: '31.2.33' }, { struck_number: 0 }, { annotation: '' },
+    { page_number: 72 }, { membership_number: 123 }, { fields: { admission_date: '1.5.37' } },
+    { replaces: { ...row.replaces, source_raw: 'stale' } }, { replaces: undefined },
+  ])
+    expect(() => importCardReadings(db, [{ ...row, ...edit }])).toThrow()
+  for (const sql of [
+    "UPDATE nsdap_members SET review_status='confirmed'",
+    'UPDATE nsdap_members SET extraction_confidence=NULL',
+    'UPDATE htr_samples SET card_position=2',
+    "UPDATE htr_samples SET claimed_by='reviewer'",
+    'UPDATE htr_samples SET derived_from_membership=7654321',
+    "INSERT INTO nsdap_disputes(nsdap_member_id,field,message) VALUES(20,'surname','check')",
+    "INSERT INTO nsdap_members(nara_page_id,membership_number,surname,given_name) VALUES(8,112233,'Test','Other')",
+  ]) {
+    db.run('SAVEPOINT protect')
+    db.run(sql)
+    expect(() => importCardReadings(db, [row])).toThrow()
+    db.run('ROLLBACK TO protect')
+    db.run('RELEASE protect')
+  }
+  expect(db.query('SELECT id FROM nsdap_members').all()).toEqual([{ id: 20 }])
+})

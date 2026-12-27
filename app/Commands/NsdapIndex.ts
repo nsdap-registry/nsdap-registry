@@ -67,6 +67,7 @@ export default function (cli: CLI) {
       const whereParts = [
         'cross_reference IS NULL',
         'repeat_of IS NULL',
+        'crossed_out_card IS NULL',
         `((status IN ('ok', 'needs_review') AND raw_text IS NOT NULL AND TRIM(raw_text) != '') OR id IN (SELECT nara_page_id FROM nara_card_readings))`,
       ]
       const baseBindings: Array<number> = []

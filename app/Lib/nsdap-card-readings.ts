@@ -28,6 +28,13 @@ interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' |
   see_under: string
 }
 
+interface CrossedCard extends Omit<Reading, 'membership_number' | 'position'> {
+  kind: 'crossed_out'
+  struck_number: number
+  struck_date: string
+  annotation: string
+}
+
 interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'asset_sha256' | 'transcribed_by'> {
   kind: 'repeat'
   original_page_id: number
@@ -46,7 +53,14 @@ function validLine(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length <= max && !!value.trim() && !/[\r\n]/.test(value)
 }
 
-function validateSource(row: Reading | ReferenceSlip, source: Source | null) {
+function validateDate(value: string) {
+  const date = normalizeGermanDate(value)
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    || !isValidCalendarDay(Number(date.slice(8)), Number(date.slice(5, 7)), Number(date.slice(0, 4))))
+    throw new Error(`Invalid card date: ${value}`)
+}
+
+function validateSource(row: Reading | ReferenceSlip | CrossedCard, source: Source | null) {
   if (!source || !Number.isSafeInteger(row.nara_page_id) || source.page_number !== row.page_number
     || !/^[a-f0-9]{64}$/.test(source.sha256) || source.sha256 !== row.asset_sha256)
     throw new Error(`Source mismatch on page ${row.nara_page_id}`)
@@ -60,13 +74,52 @@ function validateSource(row: Reading | ReferenceSlip, source: Source | null) {
   for (const [key, value] of Object.entries(fields)) {
     if (!allowedFields.has(key) || !validLine(value, 500))
       throw new Error(`Invalid card field: ${key}`)
-    if (key.endsWith('_date') || key.endsWith('_at')) {
-      const date = normalizeGermanDate(value)
-      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)
-        || !isValidCalendarDay(Number(date.slice(8)), Number(date.slice(5, 7)), Number(date.slice(0, 4))))
-        throw new Error(`Invalid card date: ${value}`)
-    }
+    if (key.endsWith('_date') || key.endsWith('_at'))
+      validateDate(value)
   }
+}
+
+// A single cancelled application can have a legible number and date.
+// Preserve the struck values as evidence only. A replacement number or
+// another card on the frame must be resolved separately.
+function storeCrossedCard(db: Database, row: CrossedCard, source: Source | null) {
+  validateSource(row, source)
+  if ('membership_number' in row || 'position' in row || 'see_under' in row
+    || !Number.isSafeInteger(row.struck_number) || row.struck_number < 1
+    || !validLine(row.annotation, 500) || !validLine(row.struck_date, 32)
+    || Object.keys(row.fields ?? {}).some(key => !['birth_date', 'birth_place', 'profession', 'residence', 'local_group'].includes(key)))
+    throw new Error('Expected a single crossed-out card without a replacement number or admission')
+  validateDate(row.struck_date)
+
+  let previous = null
+  const old = row.replaces
+  if (old) {
+    if (!Number.isSafeInteger(old.id) || typeof old.source_raw !== 'string' || !old.source_raw.trim())
+      throw new Error('Missing original OCR evidence')
+    previous = db.query(`
+      DELETE FROM nsdap_members
+      WHERE id = ? AND nara_page_id = ? AND membership_number = ? AND surname = ? AND given_name = ?
+        AND source_raw = ? AND review_status = 'unreviewed' AND extraction_confidence IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM nsdap_disputes WHERE nsdap_member_id = nsdap_members.id)
+        AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE derived_from_membership = nsdap_members.membership_number)
+      RETURNING *
+    `).get(old.id, row.nara_page_id, old.membership_number, old.surname, old.given_name, old.source_raw)
+    if (!previous)
+      throw new Error('Stale or protected parser record ' + old.id)
+  }
+  // The archive and the removal of the matching parser row share the
+  // import transaction. A failed guard rolls back both operations.
+  const result = db.query(`
+    UPDATE nara_pages SET crossed_out_card = ?, card_count = 0, card_candidates = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ? AND crossed_out_card IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
+      AND coalesce(card_count, 0) <= 1
+      AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
+      AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
+        AND (card_position > 1 OR claimed_by IS NOT NULL))
+  `).run(JSON.stringify({ reading: row, previous }), row.nara_page_id)
+  if (!result.changes)
+    throw new Error('Conflicting evidence on page ' + row.nara_page_id)
 }
 
 function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapMember {
@@ -231,15 +284,16 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
 
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
-    const readings: (Reading | ReferenceSlip | RepeatFrame)[] = [...input]
+    const readings: (Reading | ReferenceSlip | RepeatFrame | CrossedCard)[] = [...input]
     // Apply explicit replacements before adding a second person whose real
     // number may have been assigned to the first person by the page parser.
-    const priority = (row: Reading | ReferenceSlip | RepeatFrame) =>
+    const priority = (row: typeof readings[number]) =>
       'kind' in row && row.kind === 'repeat' ? 2 : 'replaces' in row && row.replaces ? 0 : 1
     readings.sort((a, b) => priority(a) - priority(b))
     const source = db.query<Source, [number]>(`
       SELECT p.page_number, a.sha256 FROM nara_pages p
-      JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ? AND p.cross_reference IS NULL AND p.repeat_of IS NULL
+      JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ? AND p.cross_reference IS NULL
+        AND p.repeat_of IS NULL AND p.crossed_out_card IS NULL
     `)
     const pages = new Set<number>()
     const positions = new Set<string>()
@@ -247,6 +301,8 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       if ('kind' in row) {
         if (row.kind === 'repeat')
           storeRepeat(db, row, source.get(row.nara_page_id))
+        else if (row.kind === 'crossed_out')
+          storeCrossedCard(db, row, source.get(row.nara_page_id))
         else
           storeReference(db, row, source.get(row.nara_page_id))
         continue

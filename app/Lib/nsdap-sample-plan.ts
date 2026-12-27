@@ -23,7 +23,7 @@ interface ExistingCrop {
 export function samplePlan(db: Database, assetId: number, field: string, onlyCandidates: boolean) {
   const frames = db.query<SampleFrame, [number, number]>(`
     SELECT p.page_number, p.extracted_at, p.card_count, p.raw_text,
-      (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL) AS excluded, c.position
+      (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL) AS excluded, c.position
     FROM nara_pages p LEFT JOIN nara_card_readings c ON c.nara_page_id = p.id
     WHERE p.nara_asset_id = ? AND p.page_number = ?
   `)

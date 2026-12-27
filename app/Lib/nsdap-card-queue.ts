@@ -9,16 +9,17 @@ interface ReviewPage {
   card_candidates: string | null
   cross_reference: string | null
   repeat_of: string | null
+  crossed_out_card: string | null
 }
 
 /** A page proposal and a crop may refer to different people. Keep the two
  * sources separate even if both have the same surname and given name. */
-export function cardReviewQueue(db: Database, after: number, limit: number, mode: 'open' | 'references' | 'single' | 'repeats' = 'open') {
+export function cardReviewQueue(db: Database, after: number, limit: number, mode: 'open' | 'references' | 'single' | 'repeats' | 'crossed' = 'open') {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
   return db.transaction(() => {
     let filter = `
-      p.cross_reference IS NULL AND p.repeat_of IS NULL AND (
+      p.cross_reference IS NULL AND p.repeat_of IS NULL AND p.crossed_out_card IS NULL AND (
         p.card_candidates IS NOT NULL
         OR EXISTS (
           SELECT 1 FROM nsdap_members m
@@ -37,6 +38,8 @@ export function cardReviewQueue(db: Database, after: number, limit: number, mode
       filter = 'p.cross_reference IS NOT NULL'
     if (mode === 'repeats')
       filter = 'p.repeat_of IS NOT NULL'
+    if (mode === 'crossed')
+      filter = 'p.crossed_out_card IS NOT NULL'
     if (mode === 'single') {
       // A first reading only resolves one physical position. A legacy
       // crop may instead have come from the other person on the frame.
@@ -46,7 +49,7 @@ export function cardReviewQueue(db: Database, after: number, limit: number, mode
     }
     const frames = db.query<ReviewPage, [number, number]>(`
       SELECT p.id AS nara_page_id, p.page_number, a.sha256 AS asset_sha256, a.storage_key,
-        p.card_candidates, p.cross_reference, p.repeat_of
+        p.card_candidates, p.cross_reference, p.repeat_of, p.crossed_out_card
       FROM nara_pages p JOIN nara_assets a ON a.id = p.nara_asset_id
       WHERE p.id > ? AND ${filter} ORDER BY p.id LIMIT ?
     `).all(after, limit)
@@ -62,16 +65,18 @@ export function cardReviewQueue(db: Database, after: number, limit: number, mode
       SELECT id, card_position, crop_key, transcription, transcribed_by FROM htr_samples
       WHERE nara_page_id = ? AND status = 'done' AND field = 'name' ORDER BY id
     `)
-    return frames.map(({ card_candidates, cross_reference, repeat_of, ...frame }) => {
+    return frames.map(({ card_candidates, cross_reference, repeat_of, crossed_out_card, ...frame }) => {
       const reference = cross_reference === null ? undefined : JSON.parse(cross_reference)
       const repeat = repeat_of === null ? undefined : JSON.parse(repeat_of)
-      const evidence = reference ?? repeat
-      if ((cross_reference !== null || repeat_of !== null) && (evidence?.nara_page_id !== frame.nara_page_id
+      const crossed = crossed_out_card === null ? undefined : JSON.parse(crossed_out_card)
+      const evidence = reference ?? repeat ?? crossed?.reading
+      if ((cross_reference !== null || repeat_of !== null || crossed_out_card !== null) && (evidence?.nara_page_id !== frame.nara_page_id
         || evidence.page_number !== frame.page_number || evidence.asset_sha256 !== frame.asset_sha256))
         throw new Error(`Source mismatch on page ${frame.nara_page_id}`)
       return {
         ...frame,
         ...(reference ? { reference } : {}),
+        ...(crossed ? { crossed } : {}),
         ...(repeat ? { repeat, matches: repeatMatches(db, repeat) } : {}),
         proposals: card_candidates ? JSON.parse(card_candidates) : [],
         names: crops.all(frame.nara_page_id),
