@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
+import { cardReviewQueue } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
 
@@ -124,4 +125,20 @@ test('pruning needs an unchanged source with no pending claims, reviews or dispu
   expect(stageCandidates(db, page, [], { ...opts, dryRun: true })).toBe(1)
   expect(stageCandidates(db, page, [], opts)).toBe(1)
   expect(db.query('SELECT card_count FROM nara_pages').get()).toEqual({ card_count: 0 })
+})
+
+test('queue retains a lower-card name after locating the upper card and keeps sources separate', () => {
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position,transcription) VALUES('name','lower.png',8,'done',2,'Other')")
+  db.run(`UPDATE nara_pages SET card_candidates = '[{"surname":"Raw"}]'`)
+  expect(cardReviewQueue(db, 0, 1)[0]).toMatchObject({
+    nara_page_id: 8,
+    proposals: [{ surname: 'Raw' }],
+    names: [{ card_position: 2, transcription: 'Other' }],
+    members: [{ id: 20, surname: 'Beispiel', position: null }],
+  })
+  expect(cardReviewQueue(db, 8, 1)).toEqual([])
+  importCardReadings(db, [first])
+  expect(cardReviewQueue(db, 0, 1)[0]?.proposals).toEqual([])
+  importCardReadings(db, [second])
+  expect(cardReviewQueue(db, 0, 1)).toEqual([])
 })

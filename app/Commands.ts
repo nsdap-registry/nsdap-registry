@@ -33,6 +33,7 @@ export default {
   'nsdap:index': 'NsdapIndex',
   'nsdap:cards:import': 'NsdapCardReadings',
   'nsdap:cards:eval': 'NsdapCardEval',
+  'nsdap:cards:queue': 'NsdapCardQueue',
   'nsdap:search:sync': 'NsdapSearchSync',
   'nsdap:seed': 'NsdapSeed',
   'nsdap:storage:setup': 'NsdapStorage',

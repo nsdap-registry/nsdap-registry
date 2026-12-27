@@ -1,0 +1,55 @@
+import type { Database } from 'bun:sqlite'
+
+interface ReviewPage {
+  nara_page_id: number
+  page_number: number
+  asset_sha256: string
+  storage_key: string
+  card_candidates: string | null
+}
+
+/** A page proposal and a crop may refer to different people. Keep the two
+ * sources separate even if both have the same surname and given name. */
+export function cardReviewQueue(db: Database, after: number, limit: number) {
+  if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
+    throw new Error('Expected a nonnegative cursor and a positive limit')
+  return db.transaction(() => {
+    const frames = db.query<ReviewPage, [number, number]>(`
+      SELECT p.id AS nara_page_id, p.page_number, a.sha256 AS asset_sha256, a.storage_key, p.card_candidates
+      FROM nara_pages p JOIN nara_assets a ON a.id = p.nara_asset_id
+      WHERE p.id > ? AND (
+        p.card_candidates IS NOT NULL
+        OR EXISTS (
+          SELECT 1 FROM nsdap_members m
+          WHERE m.nara_page_id = p.id AND m.review_status = 'unreviewed'
+            AND NOT EXISTS (SELECT 1 FROM nara_card_readings c WHERE c.nara_page_id = p.id
+              AND c.membership_number = m.membership_number)
+        )
+        OR EXISTS (
+          SELECT 1 FROM htr_samples s
+          WHERE s.nara_page_id = p.id AND s.field = 'name' AND s.status = 'done'
+            AND NOT EXISTS (SELECT 1 FROM nara_card_readings c WHERE c.nara_page_id = p.id
+              AND (s.card_position IS NULL OR s.card_position = c.position))
+        )
+      ) ORDER BY p.id LIMIT ?
+    `).all(after, limit)
+    const members = db.query(`
+      SELECT m.id, m.membership_number, m.surname, m.given_name, m.review_status,
+        EXISTS (SELECT 1 FROM nsdap_disputes d WHERE d.nsdap_member_id = m.id) AS disputed,
+        c.position
+      FROM nsdap_members m LEFT JOIN nara_card_readings c ON c.nara_page_id = m.nara_page_id
+        AND c.membership_number = m.membership_number
+      WHERE m.nara_page_id = ? ORDER BY m.id
+    `)
+    const crops = db.query(`
+      SELECT id, card_position, crop_key, transcription, transcribed_by FROM htr_samples
+      WHERE nara_page_id = ? AND status = 'done' AND field = 'name' ORDER BY id
+    `)
+    return frames.map(({ card_candidates, ...frame }) => ({
+      ...frame,
+      proposals: card_candidates ? JSON.parse(card_candidates) : [],
+      names: crops.all(frame.nara_page_id),
+      members: members.all(frame.nara_page_id),
+    }))
+  })()
+}
