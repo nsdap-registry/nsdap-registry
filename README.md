@@ -264,8 +264,16 @@ The score ranks candidates within a card. It is not a probability. An
 Compare `fitted` (the original grid) with `digits` (after checking the two
 edges). The adjusted span runs from `start` inclusive to `end` exclusive,
 in cells relative to the fitted left edge. A negative start includes the
-preceding cell. The totals track how many adjustments recovered an exact
-match and how many lost one. Inspect both kinds against the source.
+preceding cell.
+
+For short readings that could fit another digit, the reader checks the
+same line at six other sampling pitches. A longer reading must preserve
+the original digits in place and agree across at least two grids. If
+two longer readings have support, the reader keeps the original.
+A changed prediction includes `resampled.original` and `resampled.support`.
+Its coordinates and `fitted` describe the selected grid. The totals count
+these changes in `resampled`. For `recovered` and `lost`, the comparison
+uses `resampled.original` when present and `fitted` otherwise. Inspect both kinds against the source.
 The command never writes readings or changes review status.
 
 Add `--ocr` to evaluate each page with both readers. The top-level totals

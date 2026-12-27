@@ -442,3 +442,37 @@ test('keep disagreements visible without choosing whichever reader matches a lab
   const word = { text: '1234561', conf: 93, left: 220, top: 570, width: 98, height: 24 }
   expect(stampEvidence(2, stamp, size, { ...page, words: [word] })).toMatchObject({ source: 'conflict', digits: null, comparison: { result: 'different' } })
 })
+
+test('a short reading needs two separate grids with matching digits and physical edges', () => {
+  const model = buildStampReader(samples)
+  const middle = run('23456')
+  const extra = { ...run('1234567'), x: middle.x - middle.pitch }
+  const original = model.read([middle])
+  const reread = (lines: ReturnType<typeof run>[]) => model.read([middle], true, () => lines.map(line => [line]))
+  const restored = reread([extra, extra])
+  expect(restored).toMatchObject({ digits: '1234567', adjacent: true, resampled: { original: '23456', support: 2 } })
+  expect(restored?.checks).toHaveLength(7)
+  expect(reread([extra])?.digits).toBe(original?.digits)
+  const conflict = { ...extra, cells: run('1234568').cells }
+  expect(reread([extra, extra, conflict, conflict])?.digits).toBe('23456')
+  for (const bad of [{ ...extra, x: middle.x }, { ...extra, y: 250 }, { ...extra, cells: run('1239567').cells }])
+    expect(reread([bad, bad])?.digits).toBe('23456')
+})
+
+test('resampling respects the registry range and never extends a complete large number', () => {
+  const model = buildStampReader(samples)
+  function unexpected(): never {
+    throw new Error('unnecessary resampling')
+  }
+  expect(model.read([], false, unexpected)).toBeNull()
+  expect(model.read([run('1234567')], false, unexpected)?.digits).toBe('1234567')
+  const line = run('1016765')
+  for (const digits of ['10167651', '10167659']) {
+    const extra = run(digits)
+    expect(model.read([line], false, () => [[extra], [extra]])?.digits).toBe(digits)
+  }
+  const invalid = run('10500001')
+  expect(model.read([run('1050000')], false, () => [[invalid], [invalid]])?.digits).toBe('1050000')
+  const repeated = { ...run('1123456'), x: 184 }
+  expect(model.read([run('123456')], false, () => [[repeated], [repeated]])?.digits).toBe('1123456')
+})

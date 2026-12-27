@@ -17,11 +17,21 @@ async function readSlots(file: string, asset: number, page: number) {
   if (!bytes || !size)
     throw new Error('Cannot render asset ' + asset + ' page ' + page)
   const { width, height } = size
-  const slots = splitStampRuns(segmentStampBytes(bytes, {
+  const region = {
     x: Math.round(width * 0.112), y: Math.round(height * 0.073),
-    width: Math.round(width * 0.34), height: Math.round(height * 0.635), pitch: 16,
-  }), height, () => segmentBytes(bytes))
-  return { slots, size }
+    width: Math.round(width * 0.34), height: Math.round(height * 0.635),
+  }
+  let layout: ReturnType<typeof segmentBytes> | undefined
+  const read = (pitch: number) => splitStampRuns(segmentStampBytes(bytes, { ...region, pitch }), height,
+    () => layout ??= segmentBytes(bytes))
+  // Only decode the other grids if a short reading needs them. Both
+  // positions on this page share the same segmentation work.
+  let alternatives: ReturnType<typeof read>[] | undefined
+  function resample(index: number) {
+    alternatives ??= [13, 14, 15, 17, 18, 19].map(read)
+    return alternatives.map(pair => pair[index] ?? [])
+  }
+  return { slots: read(16), size, resample }
 }
 
 export default defineCommand({
@@ -55,11 +65,11 @@ export default defineCommand({
         const file = join(directory, String(asset) + '.pdf')
         await checkRollChecksum(file, sources.get(asset)!.sha256)
         for (const { id, page } of frames.filter(f => f.asset === asset)) {
-          const { slots, size } = await readSlots(file, asset, page)
+          const { slots, size, resample } = await readSlots(file, asset, page)
           const ocr = readText && languages ? (await readOriginalFrame(file, page, languages)).ocr : undefined
           for (const card of byPage.get(id)!) {
             const position = Number(JSON.parse(card.source_raw).position)
-            yield { asset, page, position, size, ocr, number: card.membership_number, runs: slots[position - 1] ?? [] }
+            yield { asset, page, position, size, ocr, resample, number: card.membership_number, runs: slots[position - 1] ?? [] }
           }
         }
       }
@@ -76,10 +86,10 @@ export default defineCommand({
       for (const frame of targets) {
         const source = pathToFileURL(file)
         source.hash = 'page=' + frame.page_number
-        const { slots, size } = await readSlots(file, asset, frame.page_number)
+        const { slots, size, resample } = await readSlots(file, asset, frame.page_number)
         const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages)).ocr : undefined
         const stamps = slots.map((runs, index) => {
-          const prediction = reader.read(runs, options.details)
+          const prediction = reader.read(runs, options.details, () => resample(index))
           const evidence = ocr ? stampEvidence(index + 1, prediction, size, ocr) : undefined
           return { position: index + 1, prediction, comparison: evidence?.comparison, evidence }
         })
@@ -91,10 +101,10 @@ export default defineCommand({
     const report = {
       combined: combined?.totals,
       train, evaluate, training: training.length, used: reader.used,
-      cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0, adjusted: 0, recovered: 0, lost: 0,
+      cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0, resampled: 0, adjusted: 0, recovered: 0, lost: 0,
     }
-    for await (const { runs, size, ocr, ...card } of examples(evaluate, true)) {
-      const prediction = reader.read(runs, options.details)
+    for await (const { runs, size, ocr, resample, ...card } of examples(evaluate, true)) {
+      const prediction = reader.read(runs, options.details, () => resample(card.position - 1))
       const result = !prediction ? 'missing' : prediction.digits === String(card.number) ? 'exact' : 'different'
       const evidence = ocr ? stampEvidence(card.position, prediction, size, ocr) : undefined
       if (evidence)
@@ -103,11 +113,15 @@ export default defineCommand({
       report[result]++
       if (prediction?.adjacent)
         report.adjacent++
-      if (prediction && prediction.fitted !== prediction.digits) {
+      const retry = prediction?.resampled
+      if (retry)
+        report.resampled++
+      const original = retry?.original ?? prediction?.fitted
+      if (prediction && original !== prediction.digits) {
         report.adjusted++
         if (result === 'exact')
           report.recovered++
-        else if (prediction.fitted === String(card.number))
+        else if (original === String(card.number))
           report.lost++
       }
       if (options.details)

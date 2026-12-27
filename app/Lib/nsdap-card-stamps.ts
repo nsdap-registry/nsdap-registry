@@ -203,6 +203,43 @@ export interface StampExample {
   runs: StampRun[]
 }
 
+// A clipped grid can look convincing because the missing digit never
+// reached the classifier. Compare the span in page coordinates across
+// different sampling pitches. Every existing digit must stay in place.
+export function longerStamp<T extends StampSpan & { score: number, fitted: string }>(base: T, candidates: T[]) {
+  const groups = new Map<string, T[]>()
+  const left = (s: StampSpan) => s.x + s.pitch * s.start
+  const right = (s: StampSpan) => s.x + s.pitch * s.end
+  for (const other of candidates) {
+    const extra = other.digits.length - base.digits.length
+    if (extra < 1 || other.score < 0.8 || other.digits.startsWith('0')
+      || Number(other.digits) > MAX_MEMBERSHIP_NUMBER || Math.abs(other.y - base.y) >= base.pitch * 0.75)
+      continue
+    const dx = (left(base) - left(other)) / base.pitch
+    const before = Math.round(dx)
+    const after = (right(other) - right(base)) / base.pitch
+    if (before < 0 || before > extra || Math.abs(dx - before) >= 0.5 || Math.abs(after - (extra - before)) >= 0.5)
+      continue
+    // Count competing full spans too, even if one interior digit differs.
+    const key = before + ':' + other.digits
+    const group = groups.get(key) ?? []
+    group.push(other)
+    groups.set(key, group)
+  }
+  const supported = [...groups.values()].filter(group => group.length >= 2)
+  if (supported.length !== 1)
+    return null
+  const group = supported[0]!
+  const best = group.sort((a, b) => b.score - a.score)[0]!
+  // Inferred neighbors alone need two strong reads. A complete fitted
+  // grid can support a fainter reading at another spacing.
+  if (best.score < 0.85 || (!group.some(s => s.fitted === s.digits) && group[1]!.score < 0.9))
+    return null
+  if (group.some(s => !s.digits.startsWith(base.digits, Math.round((left(base) - left(s)) / base.pitch))))
+    return null
+  return { ...best, adjacent: true, resampled: { original: base.digits, support: group.length } }
+}
+
 export function buildStampReader(training: StampExample[]) {
   const minimumGridScore = 20
   const examples = Array.from({ length: 10 }, (): Float32Array[] => [])
@@ -437,7 +474,7 @@ export function buildStampReader(training: StampExample[]) {
     return { ...result, ...(checks && { checks }) }
   }
 
-  function read(runs: StampRun[], details = false) {
+  function readGrid(runs: StampRun[], details = false) {
     const readings = runs.map((line) => {
       const digits = line.cells.map(align)
       const minimum = Math.min(...digits.map(d => d.score))
@@ -461,6 +498,19 @@ export function buildStampReader(training: StampExample[]) {
       && r.line.y < strongest.line.y - 2 * strongest.line.pitch) ?? strongest
     const { x, y, pitch } = best.line
     return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits, details) }
+  }
+  type Reading = NonNullable<ReturnType<typeof readGrid>> & { resampled?: { original: string, support: number } }
+
+  function read(runs: StampRun[], details = false, resample?: () => StampRun[][]): Reading | null {
+    const base = readGrid(runs, details)
+    if (!base || !resample || Number(base.digits) * 10 > MAX_MEMBERSHIP_NUMBER || base.digits.length >= 8)
+      return base
+    const candidates = resample().flatMap((lines) => {
+      const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)
+      const other = readGrid(sameRow, details)
+      return other ? [other] : []
+    })
+    return longerStamp(base, candidates) ?? base
   }
   return { used, read }
 }
