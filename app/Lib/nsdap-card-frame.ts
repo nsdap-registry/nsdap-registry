@@ -11,7 +11,7 @@ interface NameSuggestion {
   spacingCheck?: {
     initialContextText: string
     text: string
-    ink?: { x: number, pitch: number, contrast: number }
+    ink?: { x: number, pitch: number, contrast: number, cutoff?: number }
   }
   contextText?: string | null
   surnameCheck?: {
@@ -1043,15 +1043,15 @@ function compareInkSpacing(bytes: Uint8Array, size: { width: number, height: num
   // Ignore the tops of adjacent rows. Both readers use the same
   // coordinates even when the handwriting close-up starts lower down.
   const pad = Math.round(h * 0.18)
-  let columns: Uint32Array | undefined
-  const project = () => columns ??= projectInkBytes(bytes, { x, y: y + pad, width: w, height: h - 2 * pad }, 225)
+  const columns: Partial<Record<155 | 225, Uint32Array>> = {}
+  const project = (cutoff: 155 | 225) => columns[cutoff] ??= projectInkBytes(bytes, { x, y: y + pad, width: w, height: h - 2 * pad }, cutoff)
   for (const reading of [name, name.handwriting]) {
     if (!reading?.contextText || !reading.line || reading.spacingCheck)
       continue
     const result = measureNameSpacing(reading.contextText, reading.line, name.text, page, entries, size.width, project)
     if (result) {
-      const { center, pitch, contrast, text } = result
-      reading.spacingCheck = { initialContextText: reading.contextText, text, ink: { x: x + center, pitch, contrast } }
+      const { center, pitch, contrast, cutoff, text } = result
+      reading.spacingCheck = { initialContextText: reading.contextText, text, ink: { x: x + center, pitch, contrast, cutoff } }
       reading.contextText = text
     }
   }

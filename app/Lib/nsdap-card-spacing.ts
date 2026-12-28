@@ -71,7 +71,7 @@ function measureRun(ink: Uint32Array, width: number, count: number, first: boole
 
 /** Add spaces to an existing suggestion. Measure the original page only
  * when the same surname is visible at two scales or recurs on the roll. */
-export function measureNameSpacing(text: string, line: Reading, whole: string | null, page: number, entries: readonly RollPageSurnameEntry[], width: number, project: () => Uint32Array) {
+export function measureNameSpacing(text: string, line: Reading, whole: string | null, page: number, entries: readonly RollPageSurnameEntry[], width: number, project: (cutoff: 225 | 155) => Uint32Array) {
   if (!line.text || line.confidence < 80 || /[,;:!?-]$/.test(line.rawText.trim()) || /[,;]/.test(line.text) || (whole && /[,;]/.test(whole)))
     return
   const parts = text.split(' ')
@@ -88,15 +88,33 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
     if (literal.length === 2 && literal[first ? 1 : 0] === given && word && word.length > family.length && /^\p{Lu}\p{Ll}+$/u.test(word))
       continue
     const printed = whole?.split(' ').includes(family) && line.text.replaceAll(' ', '').includes(family)
-    if (!printed) {
+    // Isolated typed letters can look like digits in the full frame.
+    // Require a literal close-up, the entire pair in order and strong
+    // evidence of spacing before accepting one such discrepancy.
+    const compact = whole?.replace(/[._\s]/g, '')
+    const expected = text.replaceAll(' ', '')
+    const digit = family.length >= 6 && line.text === text && line.confidence >= 95
+      && compact?.length === expected.length && /^\p{L}+\d\p{L}+$/u.test(compact)
+      && [...compact].every((c, i) => c === expected[i] || (/\d/.test(c)
+        && (first ? i < family.length : i >= given.length)))
+    if (!printed && !digit) {
       const pages = new Set(entries.filter(e => e.surname === family && e.page !== page && Math.abs(e.page - page) <= 180).map(e => e.page))
       if (pages.size < 2)
         continue
     }
-    const run = measureRun(project(), width, family.length, first, given.length)
-    if (run) {
+    let cutoff: 155 | 225 = 225
+    const ink = project(cutoff)
+    let run = measureRun(ink, width, family.length, first, given.length)
+    // On gray film the paper can dominate the profile. Isolate the
+    // darker strokes only on long runs with visible surname evidence.
+    if (!run && family.length >= 6 && line.text.includes(family)
+      && ink.reduce((sum, value) => sum + Number(value >= 140), 0) >= ink.length * 0.8) {
+      cutoff = 155
+      run = measureRun(project(cutoff), width, family.length, first, given.length)
+    }
+    if (run && (!(digit || cutoff === 155) || run.contrast >= 0.55)) {
       const spaced = [...family].join(' ')
-      matches.push({ ...run, text: first ? spaced + ' ' + given : given + ' ' + spaced })
+      matches.push({ ...run, cutoff, text: first ? spaced + ' ' + given : given + ' ' + spaced })
     }
   }
   return matches.length === 1 ? matches[0] : undefined

@@ -52,3 +52,26 @@ test('require different supporting pages or literal agreement with the page', ()
   expect(read('Bauer Anna', ink, 'Bauer Anna', 'Bauer Anna', [])?.text).toBe('B a u e r Anna')
   expect(read('Bauer Anna', ink, 'Bauer Anna', 'Bauea Anna', [])).toBeUndefined()
 })
+
+test('dark paper needs distinct ink peaks before assigning spaces', () => {
+  const ink = profile(110, 7)
+  ink.fill(1200, 430, 510)
+  const gray = ink.map(x => x + 4000)
+  const line = { text: 'Schmidt Anna', rawText: 'Schmidt Anna', confidence: 97 }
+  const check = (strong: Uint32Array) => measureNameSpacing(line.text, line, line.text, 10, [], 2000,
+    cutoff => cutoff === 155 ? strong : gray)
+  expect(check(ink)?.text).toBe('S c h m i d t Anna')
+  expect(check(ink)?.cutoff).toBe(155)
+  expect(check(ink.map(x => x + 1500))).toBeUndefined()
+  expect(check(ink.fill(100, 220, 240))).toBeUndefined()
+})
+
+test('a single confused digit still needs a literal close-up and the entire pair', () => {
+  const ink = profile(110, 7)
+  ink.fill(1200, 430, 510)
+  const text = 'Schmidt Anna'
+  expect(read(text, ink, 'S c h m 1 dt._Anna', text, [])?.text).toBe('S c h m i d t Anna')
+  for (const whole of ['Schm1dt Else', 'Schm1d7 Anna', 'Schm1dt, Anna', 'Schm1dt', 'Schm1d Anna', 'Schmied Anna'])
+    expect(read(text, ink, whole, text, [])).toBeUndefined()
+  expect(read(text, ink, 'Schm1dt Anna', 'Schmitt Anna', [])).toBeUndefined()
+})
