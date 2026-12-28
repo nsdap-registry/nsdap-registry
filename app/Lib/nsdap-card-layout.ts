@@ -1933,6 +1933,44 @@ function withdrawalName(words: OcrWord[], { width, height }: PngDimensions): Fie
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// A small typed card has one column and no re-entry line. Follow
+// the pitch from Name to Wohnort and confirm the separate membership
+// line below it. The intervening underlined number is not the member ID.
+function residenceCardName(words: OcrWord[], { width, height }: PngDimensions, pattern: RegExp): FieldRegion | undefined {
+  for (const label of words) {
+    if (label.left < width * 0.21 || label.left > width * 0.36
+      || label.top < height * 0.34 || label.top > height * 0.45 || !pattern.test(label.text))
+      continue
+    const column = words.filter(w => Math.abs(w.left - label.left) < width * 0.018 && w.top > label.top)
+    const address = column.find(w => /^wohnort[.:]$/i.test(w.text))
+    if (!address)
+      continue
+    const pitch = (address.top - label.top) / 3
+    if (pitch < height * 0.019 || pitch > height * 0.033)
+      continue
+    const birth = column.find(w => /^g[eö]b[.:]$/i.test(w.text) && Math.abs(w.top - label.top - pitch) < pitch * 0.25)
+    if (!birth || birth.top <= label.top + label.height
+      || !column.some(w => /^beruf[.:]$/i.test(w.text) && Math.abs(w.top - address.top + pitch) < pitch * 0.25))
+      continue
+    const entry = column.find(w => /^mitgl\.?seit$/i.test(w.text) && w.top > address.top + 2 * pitch && w.top < address.top + 8 * pitch)
+    if (!entry || !words.some(w => /^nr[.:]$/i.test(w.text) && w.top === entry.top && w.height === entry.height
+      && w.left > entry.left + entry.width && w.left < entry.left + width * 0.3))
+      continue
+    const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width)
+      .sort((a, b) => a.left - b.left)
+    const last = row.at(-1)
+    if (!last || row.filter(w => /\p{L}{2}/u.test(w.text)).length < 2 || last.left + last.width > label.left + width * 0.42)
+      continue
+    const x = label.left + label.width
+    const y = label.top - Math.round(label.height * 0.6)
+    const right = last.left + last.width + Math.round(width * 0.02)
+    return {
+      label, position: 1, fieldOcr: row.map(w => w.text).join(' '),
+      bounds: { x, y, w: right - x, h: birth.top - y - 1 },
+    }
+  }
+}
+
 // On the small single-column form, the exit and re-entry lines sit
 // below the occupation, with all addresses farther down the same edge.
 // Use this only when the ordinary name and number headings failed.
@@ -2562,7 +2600,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(line.label, line.x, line.y, false, 3, line.fused, line.divider, 'center')
   }
   if (!found.size) {
-    const region = singleColumnName(words, size) ?? applicationName(words, size) ?? enlargedColumn(words, size)
+    const region = residenceCardName(words, size, pattern) ?? singleColumnName(words, size) ?? applicationName(words, size) ?? enlargedColumn(words, size)
     if (region)
       return [region]
   }

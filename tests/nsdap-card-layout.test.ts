@@ -2940,3 +2940,29 @@ test('tall cursive above a damaged heading keeps both names clear of the birth r
     expect(read(...[...pair, ...lower].filter(w => w !== missed))).toEqual(read())
   expect(read(...pair, box('Namex', 137, 647), lower[1]!)).toEqual(read())
 })
+
+test('locates the name above aligned birth, occupation and residence lines on a centered card', () => {
+  const heading = box('‘Name:', 334, 680)
+  const words = [
+    heading, box('Appe', 416, 680), box('1,', 510, 680), box('Maria', 565, 680),
+    box('göb.', 342, 720), box('Ort:', 514, 720),
+    box('Beruf:', 341, 760), box('Wohnort:', 340, 800),
+    box('55331', 550, 920), box('Mitgl.seit', 340, 1000), box('Nr.', 568, 1000),
+  ]
+  const read = (row: typeof words) => frameOcrEvidence(row, size)
+  const { names, numbers } = read(words.toReversed())
+  expect(names).toHaveLength(1)
+  expect(names[0]).toMatchObject({ text: 'Appe 1, Maria', position: 1 })
+  const { x, y, w, h } = names[0]!.bounds
+  expect(x).toBeLessThan(416)
+  expect(x + w).toBeGreaterThan(610)
+  expect(y).toBeLessThan(680)
+  expect(y + h).toBeGreaterThan(705)
+  expect(y + h).toBeLessThanOrEqual(720)
+  expect(numbers).toEqual([])
+  for (const missing of ['‘Name:', 'göb.', 'Beruf:', 'Wohnort:', 'Mitgl.seit', 'Nr.'])
+    expect(read(words.filter(w => w.text !== missing)).names).toEqual([])
+  expect(read(words.map(w => w.text === 'Beruf:' ? { ...w, left: 600 } : w)).names).toEqual([])
+  expect(read(words.map(w => w.text === 'Wohnort:' ? { ...w, top: 856 } : w)).names).toEqual([])
+  expect(read(words.map(w => w.text === 'Nr.' ? { ...w, top: 920 } : w)).names).toEqual([])
+})
