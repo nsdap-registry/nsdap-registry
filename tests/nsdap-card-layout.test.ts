@@ -129,6 +129,30 @@ test('a broad configured surname strip still ends before the address heading', (
   expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(address.left)
 })
 
+test('recover a short birth heading only between matching rows with a separate value', () => {
+  const frame = { width: 2283, height: 2982 }
+  const label = { ...box('Gebene:', 592, 1689), width: 91, height: 50 }
+  const name = { ...box('Namer', 381, 1628), width: 87, height: 80 }
+  const given = { ...box('Walter', 957, 1628), width: 99, height: 80 }
+  const value = { ...box('Dreher', 911, 1689), width: 108, height: 50 }
+  const date = { ...box('Geb-Drum:', 381, 1727), width: 125, height: 82 }
+  const address = { ...box('Ortsgr:', 1120, 1672), width: 92, height: 62 }
+  const evidence = [name, value, date, address]
+  const find = (words: typeof label[], pattern = /geborene/i) =>
+    locateSurnameRegions('geborene', [label, given, ...words], frame, pattern, 3)
+  const [region] = find(evidence)
+  expect(region?.position).toBe(2)
+  expect(region?.bounds).toMatchObject({ x: 677, y: 1689, h: 38 })
+  expect(region!.bounds!.x + region!.bounds!.w).toBeGreaterThan(value.left + value.width)
+  expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(address.left)
+  for (const word of evidence)
+    expect(find(evidence.filter(w => w !== word))).toEqual([])
+  expect(find(evidence, /^Other$/)).toEqual([])
+  expect(find([{ ...name, top: 435 }, value, date, address])).toEqual([])
+  expect(find([name, { ...value, top: date.top }, date, address])).toEqual([])
+  expect(find([name, { ...value, text: '12.04' }, date, address])).toEqual([])
+})
+
 test('whole-frame OCR preserves every word and orders names by physical position', () => {
   const bottom = [box('Name:Weiß', 220, 850), box('Max', 410, 850)]
   const top = [box('Name:', 220, 200), box('Hahn', 334, 200), box('Anna', 442, 200)]

@@ -329,6 +329,32 @@ function singleSurnameBounds(label: OcrWord, words: OcrWord[], widthFactor: numb
   return { x, y, w: end - x, h: bottom - y }
 }
 
+// A damaged birth heading can lose its middle letters and its partner.
+// Require the surrounding printed grid and a value on the very same OCR
+// line. The name line's full OCR box can overlap the top of this row.
+function shortBirthBounds(label: OcrWord, words: OcrWord[], size: PngDimensions, widthFactor: number): FieldRegion['bounds'] {
+  const { left, top, width, height } = label
+  if (width < size.width * 0.025 || width > size.width * 0.05 || height < width * 0.18 || height > width * 0.65)
+    return
+  const above = words.find(w => nameHeading.test(w.text) && left - w.left > width * 1.5 && left - w.left < width * 3
+    && top - w.top > height * 0.8 && top - w.top < height * 2.5)
+  if (!above)
+    return
+  const date = words.find(w => /^geb[. -]*d/i.test(w.text) && Math.abs(w.left - above.left) < width / 4
+    && w.top - top > height / 2 && w.top - top < height * 2)
+  const address = words.find(w => /^ortsgr/i.test(w.text) && w.left > size.width * 0.42
+    && w.left < size.width * 0.6 && Math.abs(w.top - top) < height)
+  if (!date || !address)
+    return
+  const x = Math.round(left + width * 0.93)
+  const end = Math.round(left + width * (1 + widthFactor))
+  const value = words.some(w => w.top === top && w.height === height && w.left > left + width && w.left < end
+    && w.left + w.width < address.left - size.width * 0.01 && /\p{L}{2}/u.test(w.text))
+  if (!value)
+    return
+  return { x, y: top, w: end - x, h: Math.min(height, date.top - top) }
+}
+
 /** These two labels sit in the left column of the typed form. A match
  * on one card says nothing about the presence of either label on its neighbor. */
 export function locateSurnameRegions(field: string, words: OcrWord[], size: PngDimensions, pattern: RegExp, widthFactor: number): FieldRegion[] {
@@ -340,14 +366,17 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
   const allowPair = pattern.test(field === 'geborene' ? 'Geborene:' : 'Verehlichte:')
   for (const label of words) {
     const direct = pattern.test(label.text)
-    if (!direct && !(allowPair && heading.test(label.text)))
+    const shortBirth = allowPair && field === 'geborene' && /^gebene:$/i.test(label.text)
+    if (!direct && !shortBirth && !(allowPair && heading.test(label.text)))
       continue
     const x = label.left / width
     const slot = band((label.top + label.height / 2) / height)
     if (!slot || x < 0.2 || x > 0.4)
       continue
-    const bounds = pairedSurnameBounds(field, label, words, widthFactor)
-    if ((!direct || joinedHeadingValue.test(label.text)) && !bounds)
+    const bounds = shortBirth
+      ? shortBirthBounds(label, words, size, widthFactor)
+      : pairedSurnameBounds(field, label, words, widthFactor)
+    if ((!direct || shortBirth || joinedHeadingValue.test(label.text)) && !bounds)
       continue
     const existing = found.get(slot)
     // Prefer a pair with a known boundary, then the clearer label.
