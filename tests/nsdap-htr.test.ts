@@ -164,6 +164,36 @@ describe('HTR training safeguards', () => {
     expect(extractRollSurnamesFromPages(pages.slice(0, 2))).toEqual([])
   })
 
+  test('keeps a short family run where the surrounding names have different prefixes', () => {
+    const pages = [
+      { pageNumber: 62, rawText: 'Name: Asthe . uil' },
+      { pageNumber: 66, rawText: 'Name: Agthe Erika' },
+      { pageNumber: 76, rawText: 'Agthe\nDate of birth' },
+      { pageNumber: 78, rawText: 'Asthe Hermann' },
+      { pageNumber: 89, rawText: 'Agthe Paul | Wohnung' },
+      ...['Aha', 'Aha', 'Ahaus', 'Ahaus', 'Ahaus'].map((s, i) => ({
+        pageNumber: 125 + i, rawText: `Name: ${s} Hans`,
+      })),
+    ]
+    const family = (input: typeof pages) => extractRollSurnamesFromPages(input).filter(r => r.surname === 'Agthe').map(r => r.page)
+    expect(family(pages)).toEqual([66, 76, 89])
+    expect(family(pages.map(p => p.pageNumber === 89 ? { ...p, pageNumber: 800 } : p))).toEqual([])
+    expect(family(pages.map(p => p.pageNumber === 89 ? { ...p, pageNumber: 76 } : p))).toEqual([])
+    expect(family(pages.map(p => p.pageNumber === 89 ? { ...p, rawText: 'Wohnung: Agthe Straße' } : p))).toEqual([])
+  })
+
+  test('ignores damaged headings inside a better attested family run', () => {
+    const pages = [2804, 2812, 2838, 2844, 2854, 2856, 2857, 2867].map(pageNumber => ({
+      pageNumber, rawText: 'Name: Acker Wilhelm',
+    }))
+    pages.push(
+      { pageNumber: 2837, rawText: 'Aoker riedrich' },
+      { pageNumber: 2848, rawText: 'Name: Aoker U77 Wohnung:' },
+      { pageNumber: 2869, rawText: 'Aoker Heinrich' },
+    )
+    expect(extractRollSurnamesFromPages(pages).map(r => r.surname)).toEqual(Array(8).fill('Acker'))
+  })
+
   test('mines monotonic zero-label roll surnames from nara_pages while filtering form headers & 1-hit typos', () => {
     const pages = [
       { pageNumber: 571, rawText: 'Name: Ackermann Hans | Abgang: 1939' },

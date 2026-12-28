@@ -296,6 +296,36 @@ export function extractRollSurnamesFromPages(
     }
   }
 
+  // A short family run at a change of prefix can lose all but one
+  // printed Name label. Look for the same word starting lines on two
+  // other nearby pages, with another labeled surname of the same initial.
+  const missing = raw.filter(r => r.surname.length >= 5 && !counts.has(r.surname))
+  const lineStarts = new Map(missing.map(r => [r.surname, new Set<number>()]))
+  if (lineStarts.size) {
+    for (const { pageNumber, rawText } of pages) {
+      for (const m of String(rawText ?? '').matchAll(/^[ \t]*([A-ZÄÖÜ][a-zäöüßé-]{4,22})(?=[\s.,;|]|$)/gm))
+        lineStarts.get(m[1]!)?.add(pageNumber)
+    }
+    for (const { surname, page } of missing) {
+      const hits = lineStarts.get(surname)!
+      if (hits.size < 2 || counts.has(surname))
+        continue
+      const nearby = [...hits].filter(p => p !== page && Math.abs(p - page) <= 45)
+      if (nearby.length < 2 || !raw.some(r => r.page !== page && r.surname[0] === surname[0] && Math.abs(r.page - page) <= 45))
+        continue
+      // Repeated OCR errors within a better attested run are weak
+      // evidence for a new surname (for example, Aoker within Acker).
+      const lo = Math.min(page, ...nearby)
+      const hi = Math.max(page, ...nearby)
+      if ([...pageByWord.values()].some(set => set.size > nearby.length + 1
+        && [...set].filter(n => n >= lo && n <= hi).length > nearby.length + 1))
+        continue
+      counts.set(surname, nearby.length + 1)
+      for (const n of [page, ...nearby])
+        filtered.push({ page: n, surname })
+    }
+  }
+
   // Boost single-`Name:` surnames (>= 5 chars) that also appear cleanly as standalone words
   // on nearby pages where `Name:` was damaged by full-page OCR (e.g. `Adami`, `Abbing`, `Akkermann`,
   // `Ahlvers`, `Adamietz`), skipping short <= 4-char tokens (`Ade`, `Abl`, `Ado`) that match OCR noise!
@@ -318,8 +348,8 @@ export function extractRollSurnamesFromPages(
         }
       }
     }
-    filtered.sort((a, b) => a.page - b.page)
   }
+  filtered.sort((a, b) => a.page - b.page)
 
   // Absorb subordinate 1-char full-page OCR typos into dominant (>= 4x more frequent)
   // printed surnames on the same roll (e.g. `Achermann`/`Ackerma` -> `Ackermann`,
