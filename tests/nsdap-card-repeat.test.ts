@@ -174,3 +174,23 @@ test('a single card can move across the middle of a mostly blank page', () => {
   expect(check(3, singleCard(41))).toEqual({ page_number: 1, similarity: 1 })
   expect(check(4, singleCard(41, 9))).toBeUndefined()
 })
+
+test('a printed table on the right cannot establish a repeat on a sparse reverse', () => {
+  const form = (filled: boolean) => frameInk(size, (area, bands) => {
+    const ink = new Uint32Array(bands * area.height)
+    for (let row = 40; row < 104; row++) {
+      for (let col = 6; col < 90; col++) {
+        const rule = col >= 54 && (col % 9 === 0 || row % 20 === 0)
+        const text = col < 48 && row % 5 === 0 && (filled || col % 4 === 0)
+        if (rule || text)
+          ink[2 * row * bands + col] = rule ? 100 : 72
+      }
+    }
+    return ink
+  })
+  const check = repeatWindow()
+  check(1, form(false))
+  expect(check(3, form(false))).toBeUndefined()
+  check(5, form(true))
+  expect(check(7, form(true))).toEqual({ page_number: 5, similarity: 1 })
+})

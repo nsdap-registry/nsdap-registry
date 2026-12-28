@@ -132,7 +132,12 @@ no OCR, produce no images or output rows and do not count toward `--limit`.
 a later one. Each gives the page number and an ink similarity score.
 The two cards can move independently between exposures. Both
 halves must match in layout and detail. The score reflects the weaker
-layout match. Similar forms can still match, and faint or heavily
+layout match.
+The check ignores scans with less than a quarter of the ink energy on
+the left, where the name usually appears. This reduces false matches
+between card backs with the same printed table.
+Similar forms can still
+match, and faint or heavily
 shifted cards can be missed. Inspect both originals before recording
 a repeat in step 3. This check never skips pages or saves decisions.
 

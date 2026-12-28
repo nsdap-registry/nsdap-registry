@@ -35,6 +35,7 @@ export function frameInk(size: { width: number, height: number }, project: (area
 
 function measure(cells: Float32Array) {
   const energy = [0, 0]
+  let leftEnergy = 0
   const occupied = [0, 0]
   const activeRows = [new Set<number>(), new Set<number>()]
   const activeColumns = [new Set<number>(), new Set<number>()]
@@ -44,6 +45,8 @@ function measure(cells: Float32Array) {
       const density = cells[index]!
       const half = Number(index >= middle)
       energy[half]! += density * density
+      if (col < columns / 2)
+        leftEnergy += density * density
       if (density >= 2) {
         occupied[half]!++
         activeRows[half]!.add(row)
@@ -51,6 +54,11 @@ function measure(cells: Float32Array) {
       }
     }
   }
+  // On sparse backs, a printed table on the right can match almost
+  // perfectly across unrelated cards. Require at least a quarter of
+  // the ink energy on the side that normally carries the name.
+  if (4 * leftEnergy < energy[0]! + energy[1]!)
+    return
   // Reject blank frames, solid backgrounds and isolated rules.
   if (energy.some((value, half) => value < 6000 || occupied[half]! > middle * 0.75
     || activeRows[half]!.size < 8 || activeColumns[half]!.size < 12))
