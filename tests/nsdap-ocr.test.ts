@@ -770,6 +770,20 @@ test('requires two literal readings to resolve a disputed final m or n', () => {
   expect(read('Böhn Pxter', 'Böhm Pxter')).toBe(false)
 })
 
+test('three literal given names can corroborate a roll repair on both close-ups', () => {
+  const line = (text: string, confidence = 85) => ({ text, rawText: text, confidence, dpi: 600 })
+  const read = (wide = 'Schneiter Anneliese', tight = 'Schneiler Anneliese', page = 'Schneiider Anneliese', prior = 'Schneider Auneliese', confidence = 80) =>
+    preferTypedRow(prior, page, line(tight, confidence), 'Schneider Anneliese', line(wide))
+  expect(read()).toBe(true)
+  expect(read('Schneiter Annelies')).toBe(false)
+  expect(read('Schneiter Anneliese II')).toBe(false)
+  expect(read('Hartmann Anneliese')).toBe(false)
+  expect(read(undefined, 'Schneiler Annaliese')).toBe(false)
+  expect(read(undefined, 'Schneiler Anneliese', 'Schneiider Annaliese')).toBe(false)
+  expect(read(undefined, undefined, undefined, 'Schneider Anneliese II')).toBe(false)
+  expect(read(undefined, undefined, undefined, undefined, 79)).toBe(false)
+})
+
 test('an opening quote can stand for a lost surname initial on the page', () => {
   const read = (prior: string, printed: string, text = 'Beck Rita', confidence = 92, rawText = text) =>
     preferTypedRow(prior, printed, { text, rawText, confidence, dpi: 600 }, 'Beck Rita')

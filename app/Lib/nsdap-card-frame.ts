@@ -612,7 +612,7 @@ function needsTypedRow(text: string | null | undefined): boolean {
 
 /** Compare a tighter PDF reading with the aligned words and the first
  * suggestion. Never let confidence alone settle a conflict. */
-export function preferTypedRow(initial: string | null | undefined, printed: string, line: NameReading | null | undefined, candidate: string | null | undefined): boolean {
+export function preferTypedRow(initial: string | null | undefined, printed: string, line: NameReading | null | undefined, candidate: string | null | undefined, wide?: NameReading | null): boolean {
   if (!initial || !line?.text || !candidate || candidate === initial)
     return false
   const [family, given, extra] = candidate.split(' ')
@@ -632,6 +632,19 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
   // When the wide and tight readings agree on a long surname, the
   // page can independently confirm the tight reading's given name.
   const [original, previous, tail] = initial.split(' ')
+  // A poorly inked surname can lower the score of the entire line.
+  // Require the complete given name in all three readings and both
+  // decoder passes to agree on the same long surname.
+  if (wide?.text && wide.confidence >= 80 && line.confidence >= 80 && family.length >= 8 && given.length >= 6
+    && family === original && previous && !tail && substitutions(previous, given) === 1
+    && first === given && reading === given && cleanHtrNameReading(line.rawText) === line.text
+    && cleanHtrNameReading(wide.rawText) === wide.text) {
+    const [stem, name, suffix] = wide.text.split(' ')
+    if (stem && name === given && !suffix && /^[\p{L}]+$/u.test(ink)
+      && stem[0] === family[0] && ink[0] === family[0] && substitutions(stem, family) <= 3
+      && levenshtein(ink, family) <= 2 && substitutions(focused, family) <= 1)
+      return true
+  }
   if (line.confidence >= 85 && family.length >= 8 && given.length >= 5
     && original === family && previous && !tail && substitutions(previous, given) === 1
     && ink.startsWith(family.slice(0, 3)) && substitutions(ink, family) <= 2 && first === given
@@ -697,7 +710,7 @@ async function compareTypedRows(pdf: string, page: number, dpi: number, names: C
     const [alternate] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: name.text, bounds: row.bounds }], entries)
     if (!alternate?.line)
       continue
-    const selected = preferTypedRow(name.contextText, row.text, alternate.line, alternate.contextText)
+    const selected = preferTypedRow(name.contextText, row.text, alternate.line, alternate.contextText, name.line)
     name.typedRow = { ...row, line: alternate.line, contextText: alternate.contextText, initialContextText: name.contextText, selected }
     if (selected)
       name.contextText = alternate.contextText
