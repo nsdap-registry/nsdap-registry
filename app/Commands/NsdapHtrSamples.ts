@@ -7,9 +7,11 @@ import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { Database } from 'bun:sqlite'
+import { projectInkRowsBytes } from 'zig-ocr'
 import { downloadRoll } from '../Lib/nara-storage'
+import { nameStripBounds } from '../Lib/nsdap-card-divider'
 import { locateNameRegions, locateSurnameRegions, nameHeading } from '../Lib/nsdap-card-layout'
-import { readPngDimensions, readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
+import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { cropDir } from '../Lib/nsdap-htr'
 import { hasReferenceSlipHints } from '../Lib/nsdap-reference-slips'
 import { sampleDirectory, samplePlan } from '../Lib/nsdap-sample-plan'
@@ -332,8 +334,7 @@ export default function (cli: CLI) {
           for (let j = 0; j < rendered.length; j++) {
             const { page, memPng } = rendered[j]!
             let result = resultByIdx.get(j)
-            let size = memPng ? readPngDimensionsFromBytes(memPng) : null
-            let pngBytes = memPng?.byteLength ?? 0
+            let image = memPng
 
             if (!result) {
               const detectPng = join(scratch, `detect-${crypto.randomUUID()}.png`)
@@ -342,8 +343,7 @@ export default function (cli: CLI) {
                 continue
               }
               result = await recognizePageWords(detectPng, langs, 'auto', { threads: ocrThreads })
-              size = await readPngDimensions(detectPng)
-              pngBytes = Bun.file(detectPng).size
+              image = await Bun.file(detectPng).bytes()
               await rm(detectPng, { force: true })
             }
 
@@ -360,6 +360,7 @@ export default function (cli: CLI) {
               continue
             }
 
+            const size = image ? readPngDimensionsFromBytes(image) : null
             const regions: FieldRegion[] = []
             if (size && options.field === 'name')
               regions.push(...locateNameRegions(result.words, size, labelPattern))
@@ -378,7 +379,7 @@ export default function (cli: CLI) {
 
               if (noLabel === 1) {
                 const seen = result.words.filter(w => w.text.length > 2).slice(0, 24)
-                log.info(`  p${page}: no "${options.field}" label. Rendered ${(pngBytes / 1024).toFixed(0)}KB PNG, -l ${langs}.`)
+                log.info(`  p${page}: no "${options.field}" label. Rendered ${((image?.byteLength ?? 0) / 1024).toFixed(0)}KB PNG, -l ${langs}.`)
                 log.info(`  OCR saw ${seen.length} words:`)
                 log.info(`    ${seen.map(w => w.text).join(' ') || '(nothing — blank or unreadable frame)'}`)
               }
@@ -395,7 +396,9 @@ export default function (cli: CLI) {
               try {
                 const cropPath = join(staging, 'strip.png')
                 const strip = await readFieldStrip(localPdf, page, label, {
-                  bounds,
+                  bounds: options.field === 'name' && bounds && size && image
+                    ? nameStripBounds(bounds, size, (area, bands) => projectInkRowsBytes(image, area, 160, bands))
+                    : bounds,
                   detectDpi,
                   readDpi: 600,
                   widthFactor,

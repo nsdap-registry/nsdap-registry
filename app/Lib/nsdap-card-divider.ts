@@ -30,8 +30,7 @@ function fitDivider(peaks: number[], height: number) {
   return best.length >= 6 ? best : undefined
 }
 
-/** Locate the heavy rule between the wide name and address rows on the original page. */
-export function locateNameDivider(field: Bounds, row: Bounds, page: PngDimensions, project: Project) {
+function measureDivider(field: Bounds, row: Bounds, page: PngDimensions, project: Project) {
   const { x, w: width } = row
   const bottom = row.y + row.h
   if (field.x <= page.width * 0.30 || width < page.width * 0.30 || x < 0 || x + width > page.width
@@ -63,6 +62,57 @@ export function locateNameDivider(field: Bounds, row: Bounds, page: PngDimension
     return
   const first = Math.min(...hits)
   const last = Math.max(...hits)
+  return { first, last, hits, y, end, mean, px, bottom }
+}
+
+/** Keep all of the sampled field, including corrections above the heading.
+ * A low rule or a short stroke crossing the cut needs extra space below. */
+export function nameStripBounds(field: Bounds, page: PngDimensions, project: Project) {
+  const rule = measureDivider(field, field, page, project)
+  if (!rule)
+    return field
+  const { last, bottom, mean, px, end } = rule
+  // Clear a low rule, then follow descending strokes only until the ink
+  // stops. A fixed margin can pick up the address or truncate a long loop.
+  const cut = Math.max(bottom, Math.min(page.height, last + px(0.003)))
+  const limit = Math.min(end, last + px(0.02))
+  const extend = (line: number) => line > bottom ? { ...field, h: line - field.y } : field
+  if (cut >= limit || cut > last + px(0.008))
+    return extend(cut)
+
+  // Ignore film edges. Dense or widespread ink suggests another row.
+  const strokes: number[] = []
+  for (let band = 1; band < bands - 1; band++) {
+    const ink = mean(cut, band)
+    if (ink >= 10)
+      return extend(cut)
+    if (ink >= 0.5 && mean(cut - 1, band) >= 0.25)
+      strokes.push(band)
+  }
+  if (strokes.length > 2)
+    return extend(cut)
+
+  let lower = cut
+  for (const band of strokes) {
+    // A vertical line into the address row has no clear gap.
+    let gap = 0
+    for (let line = cut + 1; line < limit; line++) {
+      gap = mean(line, band) < 0.5 ? gap + 1 : 0
+      if (gap >= px(0.002)) {
+        lower = Math.max(lower, line + 1)
+        break
+      }
+    }
+  }
+  return extend(lower)
+}
+
+/** Locate the heavy rule between the wide name and address rows on the original page. */
+export function locateNameDivider(field: Bounds, row: Bounds, page: PngDimensions, project: Project) {
+  const rule = measureDivider(field, row, page, project)
+  if (!rule)
+    return
+  const { first, last, hits, y, end, mean, px, bottom } = rule
 
   // Follow strokes crossing the upper edge back to a clear margin.
   // A distant speck or the film edge must not pull the row upward.

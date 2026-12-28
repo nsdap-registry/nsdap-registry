@@ -91,7 +91,10 @@ To retry rejected name strips after a layout change, run
 `./buddy nsdap:htr:samples --asset <id> --repair-rejected --pages 0 --max-confidence 101 --allow-empty`.
 This checks the PDF digest and retries each rejected card position. When
 a rejected legacy strip identifies only a frame, the detector can recover
-both names. Existing readings and active crops keep their positions.
+both names. On wide forms, the sampler checks the printed divider on the
+original page and extends the name strip when a low rule or a descending
+stroke crosses the estimated bottom edge. Existing readings and active
+crops keep their positions.
 Each replacement must differ from every earlier name crop on that frame.
 The original images and notes remain available.
 Use the blind review command to check the new strips before labeling them.

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { includeHeadingNote, locateNameDivider } from '../app/Lib/nsdap-card-divider'
+import { includeHeadingNote, locateNameDivider, nameStripBounds } from '../app/Lib/nsdap-card-divider'
 
 const page = { width: 2100, height: 3000 }
 const row = { x: 1100, y: 300, w: 800, h: 140 }
@@ -81,4 +81,43 @@ test('keep a handwritten addition that extends over the printed heading', () => 
   expect(compare(0, 180)).toBe(old)
   expect(compare(209, 240)).toBe(old)
   expect(includeHeadingNote(field, old, page, () => { throw new Error('unexpected projection') })).toBe(old)
+})
+
+function strip(last: number, stroke?: [number, number], band: number | number[] = 3, bounds = field, darkness = 95) {
+  return nameStripBounds(bounds, page, ({ y, height }, count) => {
+    const ink = new Uint32Array(height * count)
+    for (let i = 0; i < count; i++)
+      ink[(last - 2 * i - y) * count + i] = 9200
+    if (stroke) {
+      for (const section of [band].flat()) {
+        for (let line = stroke[0]; line <= stroke[1]; line++)
+          ink[(line - y) * count + section] = darkness
+      }
+    }
+    return ink
+  })
+}
+
+test('keep the full sample and protect a loop descending below a sloping divider', () => {
+  expect(strip(427, [436, 441])).toEqual({ ...field, h: 248 })
+  expect(strip(427, [436, 461])).toEqual({ ...field, h: 268 })
+  expect(strip(438)).toEqual({ ...field, h: 247 })
+  expect(strip(452)).toEqual({ ...field, h: 261 })
+  expect(strip(452, [464, 472])).toEqual({ ...field, h: 261 })
+  expect(strip(452, [457, 470])).toEqual({ ...field, h: 277 })
+  expect(strip(2986, undefined, 3, { ...field, y: 2730 })).toEqual({ ...field, y: 2730, h: 265 })
+})
+
+test('leave clear margins, isolated dots, vertical edges and older high rules alone', () => {
+  expect(strip(427)).toBe(field)
+  expect(strip(427, [440, 440])).toBe(field)
+  expect(strip(427, [435, 487])).toBe(field)
+  expect(strip(427, [436, 441], 7)).toBe(field)
+  expect(strip(427, [436, 448], [2, 3, 4])).toBe(field)
+  expect(strip(427, [436, 448], 3, field, 1700)).toBe(field)
+  expect(strip(412, [436, 448])).toBe(field)
+  expect(strip(380, [436, 441])).toBe(field)
+  const narrow = { ...field, x: 300 }
+  expect(nameStripBounds(narrow, page, () => { throw new Error('unexpected projection') })).toBe(narrow)
+  expect(nameStripBounds(field, page, ({ height }, bands) => new Uint32Array(height * bands))).toBe(field)
 })
