@@ -462,7 +462,7 @@ const literalOnlyGivenNames = new Set([
   'Abram', 'Alex', 'Änne', 'Annemie', 'Antoine', 'Apke', 'Arnoldine', 'Athanasius', 'Bärbl', 'Barthel',
   'Blasius', 'Bonifatius', 'Carsten', 'Centa', 'Chriemhild', 'Cilly',
   'Claus', 'Diedrich', 'Ehrhardt', 'Eldert', 'Erasmus', 'Ettje', 'Friedl', 'Fridolin', 'Hanns', 'Heino', 'Iwer', 'Jean', 'Jgnaz',
-  'Käthchen', 'Liddy', 'Ottmar', 'Reta', 'Rösel', 'Rudi', 'Salomon', 'Süntke', 'Theo', 'Toni', 'Vitus', 'Wenzel', 'Wilfred',
+  'Käthchen', 'Liddy', 'Ottmar', 'Reta', 'Rösel', 'Rudi', 'Salomon', 'Steffie', 'Süntke', 'Theo', 'Toni', 'Vitus', 'Wenzel', 'Wilfred',
 ])
 
 function isKnownGivenName(name: string): boolean {
