@@ -208,7 +208,7 @@ const headings = [
   { text: /^(?:[am]u|mhu)[fs]t[er]i/i, damaged: /^\p{L}{1,2}ustritt\P{L}*$/iu, dy: 0.103, wide: false },
   { text: /^gel[öo]sch/i, damaged: /^[gb]el[öo][fs]c?ht\P{L}*$/iu, dy: 0.117, wide: false },
   { text: /^aus[fs][ci]hl/i, damaged: /^\p{L}us[fs]c?hlu(?:ß|ss)t?\P{L}*$/iu, dy: 0.135, wide: false },
-  { text: /^[am]ufgehob/i, damaged: /^\p{L}{1,2}ufgehoben\P{L}*$/iu, dy: 0.15, wide: false },
+  { text: /^[am]ufgehob/i, damaged: /^\p{L}{1,2}ufge[bh]oben\P{L}*$/iu, dy: 0.15, wide: false },
   { ...entryHeading, dy: 0.089, wide: true },
   { text: /^ausgetr/i, damaged: /^ausgeti[ec]ten\P{L}*$/iu, dy: 0.114, wide: true },
   { text: /^wiedereing/i, damaged: /^wicdereingetr\p{L}*\P{L}*$/iu, dy: 0.135, wide: true },

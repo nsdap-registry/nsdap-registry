@@ -507,6 +507,20 @@ test('a short fragment above a projected heading can start a replacement surname
   expect(ordinary.bounds!.x).toBeGreaterThan(540)
 })
 
+test('pairs damaged Ausschluss and Aufgehoben headings below a missing name label', () => {
+  const exclusion = box('Musfhluß*', 247, 1062)
+  const revoked = box('Aufgeboben', 245, 1086)
+  const locate = (...row: ReturnType<typeof box>[]) => locateNameRegions(row, size, nameHeading)
+  const [lower] = locate(exclusion, revoked)
+  expect(lower?.position).toBe(2)
+  expect(lower?.bounds!.y).toBeLessThan(846)
+  expect(lower!.bounds!.y + lower!.bounds!.h).toBeGreaterThan(870)
+  expect(lower?.fieldOcr).toBeUndefined()
+  expect(locate(revoked, box('Meyer', 336, 846))).toHaveLength(0)
+  expect(locate(exclusion, { ...revoked, top: 1140 })).toHaveLength(0)
+  expect(locate(exclusion, { ...revoked, left: 295 })).toHaveLength(0)
+})
+
 test('a damaged label below a membership number cannot displace the inferred name', () => {
   const fragment = box('nane', 227, 926)
   const number = box('4918568', 272, 890)
