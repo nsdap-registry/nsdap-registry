@@ -1,5 +1,5 @@
-import { type OcrModel, projectInkBytes, recognizeBytesWithModels } from 'zig-ocr'
-import type { includeHeadingNote } from './nsdap-card-divider'
+import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
+import { includeHeadingNote, locateNameDivider } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { hasPrintedHook, measureNameSpacing } from './nsdap-card-spacing'
@@ -1450,7 +1450,23 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     const readings = await readFrameNames(pdf, page, dpi, rows, options.pageSurnames, options.handwriting)
     for (const [i, { bounds, line, contextText, surnameCheck }] of readings.entries()) {
       const name = names[i]!
-      name.handwriting = { bounds, line: line ?? null, contextText, surnameCheck }
+      const initial = { bounds, line: line ?? null, contextText, surnameCheck }
+      name.handwriting = initial
+      if (name.atFilmEdge)
+        continue
+      const divider = locateNameDivider(name.bounds, bounds, size, (area, bands) => projectInkRowsBytes(bytes, area, 160, bands))
+      if (!divider)
+        continue
+      const check = includeHeadingNote(name.bounds, divider, size, area => projectInkBytes(bytes, area, 170))
+      const [aligned] = await readFrameNames(pdf, page, dpi, [{ position: name.position, bounds: check.bounds, text: null }], options.pageSurnames, options.handwriting)
+      if (aligned) {
+        name.handwriting = compareHandwritingRows(initial, {
+          bounds: aligned.bounds,
+          line: aligned.line ?? null,
+          contextText: aligned.contextText,
+          surnameCheck: aligned.surnameCheck,
+        }, check)
+      }
     }
   }
   if (options.pageSurnames?.length) {
