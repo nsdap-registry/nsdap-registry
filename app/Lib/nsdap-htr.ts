@@ -411,8 +411,8 @@ const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GER
 // Spellings seen on the cards that should survive a literal reading.
 // Keep them out of the decoder vocabulary and automatic promotion rules.
 const literalOnlyGivenNames = new Set([
-  'Alex', 'Änne', 'Annemie', 'Barthel', 'Carsten', 'Centa', 'Diedrich', 'Ettje', 'Hanns', 'Heino',
-  'Jean', 'Jgnaz', 'Reta', 'Rudi', 'Süntke', 'Theo', 'Vitus',
+  'Alex', 'Änne', 'Annemie', 'Barthel', 'Carsten', 'Centa', 'Cilly', 'Diedrich', 'Ehrhardt', 'Ettje', 'Hanns',
+  'Heino', 'Jean', 'Jgnaz', 'Käthchen', 'Liddy', 'Ottmar', 'Reta', 'Rudi', 'Süntke', 'Theo', 'Vitus',
 ])
 
 function isKnownGivenName(name: string): boolean {
