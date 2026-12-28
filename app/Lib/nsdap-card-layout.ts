@@ -683,11 +683,20 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
 // the first heading is lost. Only return geometry for this projection.
 function applicationName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
   const matches: FieldRegion[] = []
+  // When the application headings are unreadable, the cancellation
+  // and withdrawal lines can independently locate the same column.
+  const strike = words.find(w => /^gestrichen\b/i.test(w.text)
+    && words.some(v => v.top === w.top && /^wegen\b/i.test(v.text) && Math.abs((v.left - w.left) / width - 0.063) < 0.012)
+    && words.some(v => /^zurückgenommen/i.test(v.text) && Math.abs(v.left - w.left) < width * 0.009
+      && Math.abs((v.top - w.top) / height - 0.044) < 0.009))
   for (const repeat of words) {
     const x = repeat.left / width
     const y = repeat.top / height
+    const heading = /^[wmq]iederau[fſ]n?[.,:]/i.test(repeat.text)
+    const projected = !heading && strike && Math.abs(repeat.left - strike.left) < width * 0.009
+      && Math.abs((strike.top - repeat.top) / height - 0.092) < 0.008
     const damagedHeading = /^wieder[ao]uf[tſ]$/i.test(repeat.text)
-    if (x < 0.09 || x > 0.16 || y < 0.45 || y > 0.57 || (!damagedHeading && !/^[wmq]iederau[fſ]n?[.,:]/i.test(repeat.text)))
+    if (x < 0.09 || x > 0.16 || y < 0.45 || y > 0.57 || (!projected && !damagedHeading && !heading))
       continue
     const above = words.filter(w => Math.abs(w.left - repeat.left) < width * 0.009)
     const application = above.some(w => /^auf[nr]ahme/i.test(w.text)
@@ -706,7 +715,7 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
       : []
     const repeated = reports.some(a => Math.abs((a.top - repeat.top) / height - 0.03) < 0.01
       && reports.some(b => Math.abs(b.left - a.left) < width * 0.009 && Math.abs((b.top - a.top) / height - 0.077) < 0.01))
-    if (damagedHeading ? !repeated : !entry || (!request && !number))
+    if (projected ? !entry || !number : damagedHeading ? !repeated : !entry || (!request && !number))
       continue
 
     for (const label of words) {
@@ -715,11 +724,13 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
         || Math.abs(label.left / width - x) > 0.026 || !/\p{L}/u.test(label.text))
         continue
       const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width)
-      const divider = row.find(w => Math.abs(w.left / width - x - 0.375) < 0.022)?.left
-        ?? addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)), repeat.left, label.top, { width, height })
+      const direct = projected ? undefined : row.find(w => Math.abs(w.left / width - x - 0.375) < 0.022)
+      const divider = direct?.left
+        ?? addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)), repeat.left, label.top, { width, height }, projected)
       if (!divider || (damagedHeading && !reports.some(w => Math.abs(w.left - divider) < width * 0.009)))
         continue
-      const line = row.filter(w => w.left >= repeat.left + 0.035 * width && w.left + w.width < divider && /\p{L}{2}/u.test(w.text))
+      const line = row.filter(w => w.left >= repeat.left + 0.035 * width && /\p{L}{2}/u.test(w.text)
+        && (w.left + w.width < divider || (projected && w.left < divider - width * 0.07 && w.left + w.width < divider + width * 0.07)))
       // Dense cursive can decode as digits. Keep the field for a
       // fresh reading only when both application labels survive.
       const damaged = application && request && line.length === 1 && row.some(w => /^\p{L}\d{3,}$/u.test(w.text)

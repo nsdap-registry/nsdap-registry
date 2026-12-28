@@ -1809,3 +1809,19 @@ test('a raised pair over the first heading needs a district and the rest of the 
   expect(find(pair[0]!, district)).toEqual([])
   expect(find(...pair)).toEqual([])
 })
+
+test('cancellation and reinstatement rows can confirm the two-column application form', () => {
+  const top = [box('was', 165, 660), box('Meyer', 232, 660), { ...box('Hans|Woh', 425, 660), width: 230 }]
+  const number = box('5732416', 228, 761)
+  const below = [box('xr', 165, 761), box('gest', 165, 794), box('undeutlich', 165, 829)]
+  const strike = [box('Gestrichen', 165, 978), box('wegen:', 241, 978), box('Zurückgenommen', 167, 1046)]
+  const addresses = [box('Wohnung', 596, 919), box('Wohnung:', 603, 1046), box('Wohnung', 605, 1165)]
+  const find = (...more: typeof top) => locateNameRegions([...top, ...below, ...more], size, nameHeading)
+  const [region] = find(number, ...strike, ...addresses)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(603)
+  expect(find(number, ...strike, addresses[0]!)).toEqual([])
+  expect(find(number, ...strike.slice(1), ...addresses)).toEqual([])
+  expect(find(...strike, ...addresses)).toEqual([])
+})
