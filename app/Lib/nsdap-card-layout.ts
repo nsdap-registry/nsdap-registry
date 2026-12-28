@@ -556,8 +556,10 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
     const y = repeat.top / height
     if (x < 0.09 || x > 0.16 || y < 0.45 || y > 0.57 || !/^[wmq]iederau[fſ]n?[.,:]/i.test(repeat.text))
       continue
-    const entry = words.some(w => Math.abs(w.left - repeat.left) < width * 0.009
-      && Math.abs((repeat.top - w.top) / height - 0.022) < 0.008)
+    const above = words.filter(w => Math.abs(w.left - repeat.left) < width * 0.009)
+    const application = above.some(w => /^auf[nr]ahme/i.test(w.text)
+      && Math.abs((repeat.top - w.top) / height - 0.021) < 0.009)
+    const entry = application || above.some(w => Math.abs((repeat.top - w.top) / height - 0.022) < 0.008)
     const request = words.some(w => w.top === repeat.top && /^beantra/i.test(w.text)
       && Math.abs((w.left - repeat.left) / width - 0.05) < 0.012)
     const number = words.some(w => /^[1-9]\d{4,7}[.,]?$/.test(w.text)
@@ -577,9 +579,13 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
       if (!divider)
         continue
       const line = row.filter(w => w.left >= repeat.left + 0.035 * width && w.left + w.width < divider && /\p{L}{2}/u.test(w.text))
-      const fused = label.width > width * 0.12 && /\p{L}{5}/u.test(label.text)
+      // Dense cursive can decode as digits. Keep the field for a
+      // fresh reading only when both application labels survive.
+      const damaged = application && request && line.length === 1 && row.some(w => /^\p{L}\d{3,}$/u.test(w.text)
+        && w.left > repeat.left + width * 0.035 && w.left + w.width < line[0]!.left)
+      const fused = label.width > width * (number && request ? 0.11 : 0.12) && /\p{L}{5}/u.test(label.text)
       const joined = line.length === 1 && /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(line[0]!.text)
-      if (!line.length || (!fused && !joined && !line.some(a => line.some(b => b.left >= a.left + a.width))))
+      if (!line.length || (!fused && !joined && !damaged && !line.some(a => line.some(b => b.left >= a.left + a.width))))
         continue
       const left = Math.min(label.left, repeat.left) + Math.round(width * (fused ? -0.01 : 0.008))
       const start = label.top - Math.round(height * 0.022)

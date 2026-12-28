@@ -453,6 +453,29 @@ test('overlapping ascenders and a fused address stay visible on the original fie
   expect(duplicate?.bounds).toEqual(fused?.bounds)
 })
 
+test('a damaged surname needs support from the printed application rows', () => {
+  const label = box('wm', 144, 660)
+  const damaged = box('Z0000', 238, 660)
+  const given = box('Maria', 390, 660)
+  const entry = box('Aufrahme', 143, 805)
+  const number = box('6345247', 218, 760)
+  const repeat = box('Wiederaufn.', 144, 827)
+  const request = box('Beantragt', 201, 827)
+  const address = box('Wohnung', 600, 665)
+  const find = (...words: typeof label[]) => locateNameRegions([repeat, given, address, ...words], size, nameHeading)
+  expect(find(label, damaged, entry, request)[0]?.position).toBe(1)
+  expect(find(label, { ...damaged, text: '10000' }, entry, request)).toEqual([])
+  expect(find(label, damaged, { ...entry, text: 'Other' }, request)).toEqual([])
+  expect(find(label, damaged, entry, number)).toEqual([])
+  const merged = { ...label, text: 'nmeier', width: 138 }
+  const [region] = find(merged, number, entry, request)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.x).toBeLessThan(label.left)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(find(merged, entry, request)).toEqual([])
+  expect(find(merged, number, entry)).toEqual([])
+})
+
 test('independently segmented address lines can confirm a reapplication form', () => {
   const header = box('wm', 143, 670)
   const words = [header, box('Bauer', 210, 670), box('Otto', 430, 670)]
