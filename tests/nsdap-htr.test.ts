@@ -257,6 +257,30 @@ describe('HTR training safeguards', () => {
     expect(await read([0, 9], true)).toEqual(['Kelaer Franz', 'Kelaer Franz'])
   })
 
+  test('distinguishes recurring letter confusions from separate or confirmed surname runs', async () => {
+    async function read(variant: string, positions: number[], evidence?: 'confirmed' | 'printed') {
+      const items = Array.from({ length: 18 }, (_, id) => ({ id, path: `1-p${id + 1}-name.png` }))
+      const options = {
+        confirmedTranscriptions: evidence === 'confirmed' ? [`${variant.toUpperCase()}, Emil`] : [],
+        pageSurnames: evidence === 'printed' ? [{ page: 90, surname: variant }] : [],
+      }
+      const results = await readSingleRollWithContext(items, options, async (batch, opts) => batch.map((item) => {
+        const first = positions.includes(Number(item.id)) ? variant : 'Bachbauer'
+        const text = (opts?.tta ? 'Bachbauer' : first) + ' Franz'
+        return { ...item, ok: true, model: 'fixture', text, rawText: first + ' Franz', confidence: 96 }
+      }))
+      return positions.map(i => results[i]!.text.split(' ')[0])
+    }
+    for (const variant of ['Baohbauer', 'Bachdauer']) {
+      expect(await read(variant, [1, 7, 14])).toEqual(Array(3).fill('Bachbauer'))
+      expect(await read(variant, [0, 1, 2])).toEqual(Array(3).fill(variant))
+      expect(await read(variant, [0, 1, 16])).toEqual(Array(3).fill(variant))
+      expect(await read(variant, [0, 7, 17])).toEqual([variant, 'Bachbauer', variant])
+      expect(await read(variant, [1, 7, 14], 'confirmed')).toEqual(Array(3).fill(variant))
+      expect(await read(variant, [1, 7, 14], 'printed')).toEqual(Array(3).fill(variant))
+    }
+  })
+
   test('detects blank geborene/verehelichte lower-row bleed (Geb.-Ort / cities / dates / dotted-line loops)', () => {
     expect(isBlankMarriedFieldBleed('Geb.-Ort: Berlin', 'Berlin')).toBe(true)
     expect(isBlankMarriedFieldBleed('Geb.-Ort: Frankfurt/M.', 'Frankfurt/M.')).toBe(true)

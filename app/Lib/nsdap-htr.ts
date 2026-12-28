@@ -859,6 +859,61 @@ export async function readBatchWithRollContext(
   })
 }
 
+// A closed c or mirrored b can recur throughout a typed surname run.
+// Keep these decisions out of the decoder's vocabulary so they cannot
+// change given names or the anchors used to interpret neighboring cards.
+function correctScatteredSurnames(
+  ordered: readonly { res: HtrBatchResult, page: number | null }[],
+  dominant: string,
+  surnamePages: ReadonlyMap<string, Set<number>>,
+  printed: ReadonlyMap<string, number>,
+  confirmed: readonly string[],
+): void {
+  const anchors = [...(surnamePages.get(dominant) ?? [])].sort((a, b) => a - b)
+  if (anchors.length < 12 || dominant.length < 5)
+    return
+
+  const protectedNames = new Set([...printed.keys(), ...confirmed.map(line => line.trim().split(/[\s,]+/)[0]!)]
+    .map(name => name.toLowerCase()))
+  const variants = new Set<string>()
+  for (const [word, pages] of surnamePages) {
+    if (word.length !== dominant.length || pages.size < 3 || anchors.length < pages.size * 4
+      || protectedNames.has(word.toLowerCase()))
+      continue
+    const i = [...word].findIndex((c, j) => c !== dominant[j])
+    if (i < 1 || word.slice(i + 1) !== dominant.slice(i + 1)
+      || !['co', 'oc', 'bd', 'db'].includes(dominant[i]! + word[i]!))
+      continue
+
+    // Demand three separate groups with intact readings between them.
+    const sorted = [...pages].sort((a, b) => a - b)
+    let gaps = 0
+    for (let j = 1; j < sorted.length; j++) {
+      if (anchors.some(p => p > sorted[j - 1]! && p < sorted[j]!))
+        gaps++
+    }
+    if (gaps >= 2)
+      variants.add(word)
+  }
+  if (!variants.size)
+    return
+
+  let next = 0
+  for (const { res, page } of ordered) {
+    if (!res.ok || page === null)
+      continue
+    while (next < anchors.length && anchors[next]! < page)
+      next++
+    const before = anchors[next - 1]
+    const after = anchors[next] === page ? anchors[next + 1] : anchors[next]
+    if (before === undefined || after === undefined || after - before > 180)
+      continue
+    const parts = res.text.split(' ')
+    if (parts.length === 2 && variants.has(parts[0]!) && knownGivenNames.has(parts[1]!))
+      res.text = `${dominant} ${parts[1]}`
+  }
+}
+
 export async function readSingleRollWithContext(
   items: HtrBatchItem[],
   options: {
@@ -1486,6 +1541,9 @@ export async function readSingleRollWithContext(
         }
       }
     }
+
+    if (dominantRollSurname)
+      correctScatteredSurnames(ordered, dominantRollSurname, surnamePages, pageSurnameCounts, options.confirmedTranscriptions ?? [])
 
     return secondPass
   }
