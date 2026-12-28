@@ -336,6 +336,13 @@ test('overlapping ascenders and a fused address stay visible on the original fie
   const [fused] = locateNameRegions([name, box('Bauer', 255, 610), merged], size, pattern)
   expect(fused!.bounds!.x + fused!.bounds!.w).toBeGreaterThan(600)
   expect(fused?.fieldOcr).not.toContain('Wohnung')
+  const address = box('Wohnung:', 594, 710)
+  const [repeated] = locateNameRegions([name, box('Bauer', 255, 610), merged, address, { ...address, top: 816 }], size, pattern)
+  const edge = repeated!.bounds!.x + repeated!.bounds!.w
+  expect(edge).toBeGreaterThan(594)
+  expect(edge).toBeLessThan(614)
+  const [duplicate] = locateNameRegions([name, box('Bauer', 255, 610), merged, address, address], size, pattern)
+  expect(duplicate?.bounds).toEqual(fused?.bounds)
 })
 
 test('a wide centered card uses its address column to locate a damaged name label', () => {

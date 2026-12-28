@@ -664,7 +664,16 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
     const fusedAddress = !wide && words.find(w => Math.abs(w.top / height - y) < 0.012
       && w.left / width > x + 0.275 && w.left / width < x + 0.33 && /^\p{L}{2,}[.:-]wohnung/iu.test(w.text))
-    const end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : fusedAddress ? 0.37 : reachesDivider ? 0.35 : 0.314))
+    let end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
+    // When the address and name touch, the combined word box extends
+    // into the next column. Locate its edge from later address labels,
+    // leaving room for the final strokes that cross the printed rule.
+    if (fusedAddress && !divider) {
+      const later = words.filter(w => /^[wm]ohnung/i.test(w.text) && w.top > fusedAddress.top
+        && w.left / width > x + 0.32 && w.left / width < x + 0.36)
+      const aligned = later.find(a => later.some(b => b.top - a.top > height * 0.04 && Math.abs(b.left - a.left) < width * 0.01))
+      end = aligned ? aligned.left / width + 0.011 : x + 0.37
+    }
     const evidenceEnd = wide || divider ? end : x + 0.314
     const bounds = {
       x: Math.round(start * width),
