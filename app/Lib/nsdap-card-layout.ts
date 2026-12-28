@@ -469,7 +469,10 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
     // In a shorter projection only a fragment of the surname may
     // survive above the occupation. Keep the full width and require
     // a nearby Name heading or a colon with a repeated address grid.
-    if (field.h < height * 0.063) {
+    // In taller fields, require a separate printed label under the
+    // two cursive words. A colon alone may belong to another row.
+    const short = field.h < height * 0.063
+    if (field.h < height * 0.08) {
       const raised = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.22
         && w.left > field.x + width * 0.04 && w.left + w.width < right
         && w.height > height * 0.012 && /\p{L}{2}/u.test(w.text))
@@ -478,15 +481,19 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
       if (first) {
         const below = words.filter(w => w.top > first.top + first.height * 0.60 && w.top < first.top + height * 0.034
           && w.left >= field.x - width * 0.02 && w.left + w.width <= right)
-        const label = below.some(w => /^name/i.test(w.text) && w.left < field.x + width * 0.02)
-        const colon = words.some(w => w.text === ':' && w.top === first.top && w.height === first.height
+        const label = below.some(w => w.left < field.x + width * 0.02
+          && (short ? /^name/i.test(w.text) : /^nam[es][.:]$/i.test(w.text)
+            && first.height > height * 0.024 && w.top < first.top + first.height))
+        const colon = short && words.some(w => w.text === ':' && w.top === first.top && w.height === first.height
           && w.left > field.x && w.left + w.width <= first.left)
         if (below.some(w => w.left > field.x + width * 0.06 && /\p{L}{3}/u.test(w.text))
           && (label || (colon && addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)),
             field.x, first.top + height * 0.006, { width, height }, true)))) {
           const x = Math.round(start)
-          const y = first.top - Math.round(height * 0.009)
-          return { x, y, w: right - x - Math.round(width * 0.011), h: first.top + first.height + Math.round(height * 0.006) - y }
+          // Cursive descenders can run below the printed baseline.
+          const y = first.top - Math.round(height * (short ? 0.009 : 0.005))
+          const end = first.top + first.height + Math.round(height * (short ? 0.006 : 0.012))
+          return { x, y, w: right - x - Math.round(width * 0.011), h: end - y }
         }
       }
     }

@@ -2866,3 +2866,17 @@ test('a short portrait cut by the film edge needs the membership row and a visib
     expect(find(...[...form, ...line].filter(w => w !== missed))).toEqual([])
   expect(find(...line, ...form, box('Beruf', 430, 620))).toEqual([])
 })
+
+test('tall cursive above a damaged heading keeps both names clear of the birth row', () => {
+  const field = { x: 149, y: 594, w: 444, h: 121 }
+  const pair = [box('Schrer', 233, 610), box('Jer', 461, 610)].map(w => ({ ...w, height: 48 }))
+  const lower = [box('Nams:', 137, 647), box('CSS', 270, 647)]
+  const read = (...words: typeof lower) => handwritingRow(words, field, size)
+  const row = read(...pair, ...lower)
+  expect(row.y).toBeLessThan(610)
+  expect(row.y + row.h).toBeGreaterThan(658)
+  expect(row.y + row.h).toBeLessThan(680)
+  for (const missed of [...pair, ...lower])
+    expect(read(...[...pair, ...lower].filter(w => w !== missed))).toEqual(read())
+  expect(read(...pair, box('Namex', 137, 647), lower[1]!)).toEqual(read())
+})
