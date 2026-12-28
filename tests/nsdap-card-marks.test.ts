@@ -41,6 +41,44 @@ test('require an isolated cross matching the typewriter pitch above the dotted r
     expect(read(mark)).toBeUndefined()
 })
 
+test('verify a literal plus when the tilted line ends in an extra e', () => {
+  const family = { ...words[0]!, top: 340 }
+  const word = { ...words[1]!, top: 320, text: 'Otto+', conf: 95 }
+  const scan = (kind = 'cross', box = word, text = 'Bauer Ottoe', confidence = 94) =>
+    read(kind, 'Bauer Otto+', { text, confidence }, 'Bauer Otto', [family, box])
+  expect(scan()?.text).toBe('Bauer Otto+')
+  expect(scan('letter')).toBeUndefined()
+  expect(scan('stem')).toBeUndefined()
+  expect(scan('cross', { ...word, top: 295 })).toBeUndefined()
+  expect(scan('cross', { ...word, conf: 65 })).toBeUndefined()
+  expect(scan('cross', word, 'Bauer Otter')).toBeUndefined()
+  expect(scan('cross', word, 'Bauer Ottoe', 75)).toBeUndefined()
+})
+
+test('follow the lower part of a cross in a separate word box above the rule', () => {
+  const boxes = [
+    { left: 341, top: 1088, width: 170, height: 66, conf: 92, text: 'Arzberger' },
+    { left: 746, top: 1068, width: 130, height: 63, conf: 93, text: 'Helmut+' },
+  ]
+  const check = (items = boxes) => printedCross(items, { x: 251, y: 1035, w: 669, h: 120 },
+    { width: 1979, height: 2784 }, 'Arzberger Helmut+', { text: 'Arzberger Helmute', confidence: 94 },
+    'Arzberger Helmut', ({ x, y, width, height }) => {
+      const ink = new Uint32Array(width * height)
+      for (let row = 0; row < height; row++) {
+        for (let col = 0; col < width; col++) {
+          const dx = x + col - 870
+          const dy = y + row - 1106
+          if ((Math.abs(dx) <= 1 && Math.abs(dy) <= 8) || (Math.abs(dx) <= 7 && Math.abs(dy) <= 1))
+            ink[row * width + col] = 80
+        }
+      }
+      return ink
+    })
+  expect(check()).toEqual({ text: 'Arzberger Helmut+', bounds: { x: 863, y: 1098, w: 15, h: 17 } })
+  expect(check([...boxes, { ...boxes[1]!, left: 884, width: 20, text: 'H.' }])).toBeUndefined()
+  expect(check([boxes[0]!, { ...boxes[1]!, height: 38 }])).toBeUndefined()
+})
+
 test('skip a different family, conflicting given names, extra words and uneven type', () => {
   expect(read('cross', 'Baier Ottoe')).toBeUndefined()
   expect(read('cross', 'Bauer Ottoe', { ...line, text: 'Bauer Olaf' })).toBeUndefined()

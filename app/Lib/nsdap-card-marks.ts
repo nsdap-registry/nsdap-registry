@@ -93,6 +93,11 @@ export function printedCross(words: readonly OcrWord[], field: { x: number, y: n
     || !given || !/^\p{Lu}\p{Ll}{3,}$/u.test(given))
     return
   const markedFamily = family !== surname
+  // A tilted row may be segmented into separate word boxes. Only follow
+  // the offset when the page actually read the plus and the close-up
+  // agrees on every letter before the final mark.
+  const explicit = !markedFamily && raw === given + '+' && line.confidence >= 90
+    && (line.text === suggestion || line.text === whole || line.text === suggestion + 'e')
   if (markedFamily) {
     if (!/^\p{Lu}\p{Ll}{3,}$/u.test(surname) || family.slice(0, -1) !== surname || !/[«»†*+]$/.test(family)
       || line.text !== family + ' ' + given || (raw !== given && raw !== given + '-'))
@@ -100,7 +105,7 @@ export function printedCross(words: readonly OcrWord[], field: { x: number, y: n
   }
   else {
     const stem = raw.slice(0, -1)
-    if ((line.text !== whole && line.text !== suggestion) || raw.length !== given.length + 1
+    if ((!explicit && line.text !== whole && line.text !== suggestion) || raw.length !== given.length + 1
       || (stem !== given && !editDistance1(stem, given)))
       return
   }
@@ -108,10 +113,20 @@ export function printedCross(words: readonly OcrWord[], field: { x: number, y: n
     && r.left >= field.x && r.left + r.width <= field.x + field.w)
   if (!label)
     return
-  const following = words.filter(r => r.top === label.top && r.height === label.height
-    && r.left >= label.left + label.width && r.left < field.x + field.w)
+  const following = words.filter((r) => {
+    if (r.left < label.left + label.width || r.left >= field.x + field.w)
+      return false
+    if (!explicit)
+      return r.top === label.top && r.height === label.height
+    const overlap = Math.min(r.top + r.height, label.top + label.height) - Math.max(r.top, label.top)
+    return Math.min(r.height, label.height) >= Math.max(r.height, label.height) * 0.85
+      && overlap >= Math.min(r.height, label.height) * 2 / 3
+  })
   const word = following[0]
   if (!word || following.length !== 1 || word.text !== raw || word.conf < 70)
+    return
+  if (explicit && (word.conf < 90 || label.conf < 90 || word.top < field.y || word.top + word.height > field.y + field.h
+    || word.left + word.width > field.x + field.w))
     return
   if (markedFamily) {
     const pitch = label.width / family.length
@@ -133,7 +148,7 @@ export function printedCross(words: readonly OcrWord[], field: { x: number, y: n
     return
   const width = Math.round(1.25 * pitch)
   const x = word.left + word.width + Math.round(pitch / 2) - width
-  const area = { x, y: word.top, width, height: Math.round(word.height * 0.68) }
+  const area = { x, y: word.top, width, height: Math.round(word.height * (explicit ? 0.8 : 0.68)) }
   if (x < 0 || x + width > Math.min(field.x + field.w, size.width) || area.y < 0 || area.y + area.height > size.height)
     return
   const bounds = crossBounds(project(area), area, pitch)
