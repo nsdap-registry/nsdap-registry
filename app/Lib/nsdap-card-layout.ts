@@ -1030,15 +1030,26 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
 // On the larger application cards, even a missing address column
 // leaves a measurable grid of cancellation headings below the name.
 // Recover only the field. The words on this line can be badly damaged.
-function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, projected = false): FieldRegion | undefined {
   const matches: FieldRegion[] = []
   for (const strike of words) {
     const x = strike.left / width
     const y = strike.top / height
-    if (x < 0.06 || x > 0.16 || y < 0.54 || y > 0.63 || !/[sſf]tr\p{L}{1,5}en/iu.test(strike.text)
+    if (x < 0.06 || x > 0.21 || y < 0.54 || y > 0.63 || !/[sſf]tr\p{L}{1,5}en/iu.test(strike.text)
       || !words.some(w => /^wegen\b/i.test(w.text) && w.top === strike.top
         && Math.abs((w.left - strike.left) / width - 0.063) < 0.011))
       continue
+    // On a shifted card the earlier projection may point at the
+    // birth row. Check the address grid against both cancellation
+    // rows before replacing an existing field.
+    if (x > 0.16 || projected) {
+      const addresses = words.filter(w => /^w[oa]hnung/i.test(w.text)
+        && Math.abs((w.left - strike.left) / width - 0.39) < 0.012)
+      if (!addresses.some(w => Math.abs(w.top - strike.top + height * 0.029) < height * 0.008
+        && addresses.some(v => Math.abs(v.left - w.left) < width * 0.008
+          && Math.abs(v.top - strike.top - height * 0.049) < height * 0.008)))
+        continue
+    }
     const column = words.filter(w => Math.abs(w.left - strike.left) < width * 0.012)
     const at = (offset: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
       && Math.abs((strike.top - w.top) / height - offset) < 0.008)
@@ -1064,7 +1075,8 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions):
     // leave the occupation underneath out of the handwriting line.
     const raised = row.find(w => label.top - w.top > height * 0.012
       && w.left > label.left + width * 0.04 && row.some(v => v.top === w.top && v.left >= w.left + w.width))
-    const top = raised ? raised.top - Math.round(height * 0.016) : strike.top - Math.round(height * 0.214)
+    const top = raised ? raised.top - Math.round(height * 0.016)
+      : strike.top - Math.round(height * (projected && label.top < strike.top - height * 0.19 ? 0.22 : 0.214))
     const end = Math.round((x + 0.394) * width)
     matches.push({ label, position: 1, bounds: {
       x: left, y: top, w: end - left, h: Math.round(height * 0.046),
@@ -2383,8 +2395,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     if (left)
       return [left]
   }
-  if (!found.size) {
-    const column = cancellationColumn(words, size)
+  if (!upper && !lower && !center?.rank) {
+    const column = cancellationColumn(words, size, !!center)
     if (column)
       return [column]
   }

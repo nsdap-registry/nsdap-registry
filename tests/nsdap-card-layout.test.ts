@@ -2637,3 +2637,18 @@ test('a sloping single portrait can carry spaced type to the right edge of the c
     expect(short.x + short.w).toBeLessThan(670)
   }
 })
+
+test('a shifted projection needs the cancellation grid and two aligned address rows', () => {
+  const row = [box('wnne', 211, 634), box('Klein', 354, 634), box('Anna', 575, 634)]
+  const column = [box('Austritt', 225, 827), box('Gelöscht', 225, 855), box('Ausschluß', 225, 886),
+    box('Aufgehoben', 224, 912), box('Gestrichen', 224, 945), box('wegen', 292, 945), box('Zurückgenommen', 224, 1022)]
+  const addresses = [box('Wohnung', 690, 899), box('Wahnung', 693, 1022)]
+  const find = (...words: typeof row) => locateNameRegions([...row, ...column, ...words], size, nameHeading)[0]!
+  const field = find(...addresses)
+  const area = handwritingRow([...row, ...column, ...addresses], field.bounds!, size)
+  expect(area.y).toBeLessThan(634)
+  expect(area.x + area.w).toBeGreaterThan(660)
+  expect(area.x + area.w).toBeLessThan(690)
+  expect(field.fieldOcr).toBeUndefined()
+  expect(find(addresses[0]!)?.bounds).not.toEqual(field.bounds)
+})
