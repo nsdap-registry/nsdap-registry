@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1259,4 +1259,31 @@ test('two readings can preserve a given name ending lost to a common spelling', 
   expect(read('Oünter', 'Meyer Tünter,', 'Meyer Günther')).toBeNull()
   expect(read('Oünter', 'Meyer Tünter', 'Meyer Günter')).toBeNull()
   expect(read('Martin', 'Meyer Martin', 'Meyer Martina')).toBeNull()
+})
+
+test('aligned high confidence print preserves names outside the roll vocabulary', () => {
+  const size = { width: 1200, height: 1600 }
+  const field = { x: 140, y: 580, w: 404, h: 69 }
+  const word = (text: string, left: number, conf = 99) => ({ text, left, conf, width: 68, height: 27, top: 610 })
+  const heading = word('Name:', 126)
+  const surname = word('Meyer', 211)
+  const first = word('Ria', 399)
+  const project = (w: typeof first) => /^\d/.test(w.text) ? 0 : 100
+  const read = (line: string, ...words: typeof first[]) => alignedPrintPair(words, field, size,
+    { text: line, rawText: ': ' + line, confidence: 98, dpi: 600 }, project)
+  expect(read('Meyer Ria', heading, surname, first, word('2', 480, 32))).toBe('Meyer Ria')
+  expect(read('Meyer Walfriede', heading, surname, word('2x.', 300, 75), word('Walfriede', 399))).toBe('Meyer Walfriede')
+  expect(read('Meyer Robert', heading, word('Meyer,', 211), word('Robert', 399))).toBe('Meyer Robert')
+  expect(read('Meyer Ria', heading, surname, first, word('II', 480))).toBeNull()
+  expect(read('Meyer Ria', heading, surname, first, word('2', 480))).toBeNull()
+  expect(read('Meyer Ria', heading, surname, first, word('Dr.', 300))).toBeNull()
+  expect(read('Meyer Ria', heading, surname, { ...first, top: 623 })).toBeNull()
+  expect(read('Meyer Ria', heading, surname, { ...first, conf: 60 })).toBeNull()
+  expect(read('Meyer Ria', surname, first)).toBeNull()
+  expect(read('Meyer Ria', heading, surname, word('Rita', 399))).toBeNull()
+  expect(read('Meyer Beruf', heading, surname, word('Beruf', 399))).toBeNull()
+  expect(read('Meyer Gustay', heading, surname, word('Gustay', 399))).toBeNull()
+  const line = { text: 'Meyer Ria', rawText: 'Meyer Ria', confidence: 99, dpi: 600 }
+  for (const ink of [0, 100])
+    expect(alignedPrintPair([heading, surname, first, word('2', 480, 30)], field, size, line, () => ink)).toBeNull()
 })

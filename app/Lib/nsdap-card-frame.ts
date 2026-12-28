@@ -194,6 +194,41 @@ function quotedInitial(word: string, surname: string) {
   return /^[“„"]/.test(word) && word.slice(1) === surname.slice(1)
 }
 
+// A roll dictionary can replace an uncommon given name even when
+// the type agrees at both scales. Require a complete aligned Name
+// row and the literal close-up before retaining an unlisted spelling.
+export function alignedPrintPair(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, line: NameReading, ink: (word: OcrWord) => number): string | null {
+  if (!line.text || line.confidence < 95 || field.x > size.width * 0.30 || field.w > size.width * 0.40
+    || !/^\p{Lu}\p{Ll}{3,} \p{Lu}\p{Ll}{2,}$/u.test(line.text)
+    || line.rawText.trim().replace(/^[-:]\s+/, '').replace(/\s+/g, ' ') !== line.text)
+    return null
+  const heading = words.find(w => /^Name[.:-]?$/.test(w.text) && w.conf >= 80
+    && Math.abs(w.left - field.x) < size.width * 0.02 && w.top >= field.y
+    && w.top + w.height <= field.y + field.h + size.height * 0.003)
+  if (!heading)
+    return null
+  const row = words.filter(w => w !== heading && w.top === heading.top && w.height === heading.height
+    && w.left >= heading.left && w.left < field.x + field.w).sort((a, b) => a.left - b.left)
+  // A faint rule can register as a digit or a count between the
+  // names. Preserve initials, titles, numerals and other annotations.
+  const noise = row.find(w => (w.conf < 50 && /^\d$/.test(w.text))
+    || (w.conf <= 80 && /^\dx\.$/.test(w.text) && w === row[1]))
+  const pair = row.filter(w => w !== noise)
+  const [first, last] = pair
+  if (row.length > 3 || pair.length !== 2 || !first || !last || first.conf < 90 || last.conf < 90
+    || first.left < heading.left + heading.width || first.left > field.x + size.width * 0.13
+    || last.left < first.left + first.width + size.width * 0.01 || last.left + last.width > field.x + field.w
+    || /^(?:Wohnung|Ortsgruppe|Geboren|Beruf|Stand|Verehlichte)/i.test(last.text))
+    return null
+  if (first.text.replace(/,$/, '') + ' ' + last.text !== line.text)
+    return null
+  if (!noise)
+    return first.text.endsWith(',') && literalGivenNames(first.text.slice(0, -1), line.text) ? line.text : null
+  // Check the pixels above the dotted rule. An empty box is only
+  // meaningful if both neighbors have visible strokes at this cutoff.
+  return ink(noise) === 0 && ink(first) > 0 && ink(last) > 0 ? line.text : null
+}
+
 // A more frequent spelling can add or replace a letter even though
 // both scans kept the same ending. Require a unique historical variant
 // and keep the proposed surname unchanged.
@@ -1130,6 +1165,16 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     for (const name of names) {
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue
+      if (name.line.text !== name.contextText) {
+        const aligned = alignedPrintPair(ocr.words, name.bounds, size, name.line, word => {
+          const columns = projectInkBytes(bytes, { x: word.left, y: word.top, width: word.width, height: Math.ceil(word.height * 0.78) }, 180)
+          return columns.reduce((sum, ink) => sum + ink, 0)
+        })
+        if (aligned) {
+          name.contextText = aligned
+          continue
+        }
+      }
       if (name.line.confidence >= 80) {
         const variant = supportedGivenEnding(ocr.words, name.bounds, size, name.line.text, name.contextText)
         if (variant) {
