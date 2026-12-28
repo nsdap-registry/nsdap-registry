@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { readOriginalFrame } from '../app/Lib/nsdap-card-frame'
+import { hasLiteralFrameName, readOriginalFrame } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -287,6 +287,20 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('prefers a literal name supported by both scales of the same card', () => {
+  const line = { text: 'Schulze Karl', rawText: 'Schulze  Karl |', dpi: 600, confidence: 92 }
+  expect(hasLiteralFrameName('Schulze Karl', line)).toBe(true)
+  expect(hasLiteralFrameName('Name:\\chulze Karl', line)).toBe(true)
+  expect(hasLiteralFrameName('Frau chulze Karl', line)).toBe(false)
+  expect(hasLiteralFrameName('Bchulze Karl', line)).toBe(false)
+  expect(hasLiteralFrameName('Schulze Ernst', line)).toBe(false)
+  expect(hasLiteralFrameName(null, line)).toBe(false)
+  expect(hasLiteralFrameName(line.text, { ...line, rawText: 'Schulke Karl' })).toBe(false)
+  expect(hasLiteralFrameName(line.text, { ...line, confidence: 85 })).toBe(false)
+  const typo = 'Schulze Zmil'
+  expect(hasLiteralFrameName(typo, { ...line, text: typo, rawText: typo })).toBe(false)
 })
 
 test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('focused name readings keep the whole-page text and both positions without files', async () => {

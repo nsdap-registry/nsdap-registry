@@ -1,6 +1,6 @@
 import { recognizeBytesWithModels } from 'zig-ocr'
 import { frameOcrEvidence } from './nsdap-card-layout'
-import { cleanHtrNameReading, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
+import { cleanHtrNameReading, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes } from './nsdap-ocr'
 
@@ -11,6 +11,21 @@ interface NameReading {
   rawText: string
   confidence: number
   dpi: number
+}
+
+/** Check the same position at both scales before applying a roll lexicon. */
+export function hasLiteralFrameName(whole: string | null, line: NameReading): boolean {
+  if (!whole || !line.text || line.confidence < 92 || cleanHtrNameReading(line.rawText) !== line.text)
+    return false
+  const family = line.text.split(' ')[0]!
+  if (!/^[A-ZÄÖÜ][a-zäöüßé-]{3,}$/.test(family) || !literalGivenNames(family, line.rawText))
+    return false
+  if (whole === line.text)
+    return true
+  // The preprinted label can absorb the initial. Require the entire
+  // remaining name, a long stem and a non-letter at the join.
+  const tail = line.text.slice(1)
+  return family.length >= 6 && whole.endsWith(tail) && /:\s*[^\p{L}\p{N}]*$/u.test(whole.slice(0, -tail.length))
 }
 
 /** Preserve both independent readings, including disagreements and blanks. */
@@ -52,6 +67,11 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
     // Resolve one card at a time. The other name on this frame is not
     // independent evidence, even when both cards have the same family.
     if (field.line && pageSurnames?.length) {
+      if (hasLiteralFrameName(name.text, field.line)) {
+        field.contextText = field.line.text
+        fields.push(field)
+        continue
+      }
       const item = { path: pdf, pageNumber: page, id: name.position, field: 'name' }
       const first = { ...item, ...field.line, ok: true, text: field.line.text ?? '', model: 'deu' }
       const [candidate] = await readSingleRollWithContext([item], {
