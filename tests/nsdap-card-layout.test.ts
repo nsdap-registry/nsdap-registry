@@ -2460,3 +2460,16 @@ test('a tilted correction stamp confirms a cursive pair above the birth row', ()
   for (const missed of [...top, ...column])
     expect(find(...[...top, ...column].filter(w => w !== missed))).toEqual([])
 })
+
+test('a narrow application form needs matching cancellation and address rows', () => {
+  const top = [box('yame', 162, 606), { ...box('MeyerWilhelm', 228, 606), width: 260 }, box('undeutlich', 574, 606)]
+  const grid = [box('Wiederaufn.', 163, 760), box('Geſtrihen', 166, 898), box('wegen', 225, 898),
+    box('Burüdgenommen', 166, 965), box('Mohnung', 577, 965), box('Monatsmeldg.', 574, 920)]
+  const find = (...words: typeof top) => locateNameRegions(words, size, nameHeading)
+  const [field] = find(...top, ...grid)
+  expect(field?.position).toBe(1)
+  expect(field!.bounds!.x + field!.bounds!.w).toBeLessThan(574)
+  expect(field!.fieldOcr).toBeUndefined()
+  for (const missed of [...top, ...grid])
+    expect(find(...[...top, ...grid].filter(w => w !== missed))).toEqual([])
+})

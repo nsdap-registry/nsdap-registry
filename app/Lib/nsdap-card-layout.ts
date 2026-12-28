@@ -969,14 +969,29 @@ function centeredCancellation(words: OcrWord[], { width, height }: PngDimensions
     const y = strike.top / height
     if (x < 0.085 || x > 0.16 || y < 0.53 || y > 0.64 || !/^[gs]e[sſf]tr\p{L}{1,4}en\b/iu.test(strike.text))
       continue
-    if (!words.some(w => w.top === strike.top && /^wegen\b/i.test(w.text)
-      && Math.abs((w.left - strike.left) / width - 0.053) < 0.005)
-      || !words.some(w => /^[zs]urü(?:ck?|d)genommen/i.test(w.text)
-        && Math.abs(w.left - strike.left) < width * 0.009 && Math.abs((w.top - strike.top) / height - 0.045) < 0.006))
+    const restored = words.find(w => /^[zsb]urü(?:ck?|d)genommen/i.test(w.text)
+      && Math.abs(w.left - strike.left) < width * 0.009 && Math.abs((w.top - strike.top) / height - 0.045) < 0.006)
+    if (!restored || !words.some(w => w.top === strike.top && /^wegen\b/i.test(w.text)
+      && Math.abs((w.left - strike.left) / width - 0.053) < 0.005))
       continue
     for (const label of words) {
       if (Math.abs(label.left / width - x) > 0.017 || Math.abs(y - label.top / height - 0.184) > 0.009
         || !/\p{L}{2}/u.test(label.text))
+        continue
+      // On the narrower version, a merged pair may be the only word
+      // beside Name. Check the right column on two separate rows.
+      if (/^\p{L}ame[.:]?$/iu.test(label.text) && words.some(w => /^wiederau/i.test(w.text)
+        && Math.abs(w.left - strike.left) < width * 0.01 && Math.abs(w.top - strike.top + height * 0.086) < height * 0.008)) {
+        const side = words.find(w => /^[wm]ohnung/i.test(w.text) && Math.abs(w.top - restored.top) < height * 0.006
+          && Math.abs((w.left - strike.left) / width - 0.342) < 0.01)
+        if (side && words.some(w => /^monatsmeld/i.test(w.text) && Math.abs(w.left - side.left) < width * 0.009
+          && Math.abs(w.top - strike.top - height * 0.014) < height * 0.006)
+          && words.some(w => w.top === label.top && Math.abs(w.left - side.left) < width * 0.01 && /\p{L}{3}/u.test(w.text))
+          && words.some(w => w.top === label.top && w.height === label.height && w.left > label.left + label.width
+            && w.width > width * 0.16 && w.left + w.width < side.left && /\p{L}{6}/u.test(w.text)))
+          return { label, divider: side.left / width }
+      }
+      if (/^b/i.test(restored.text))
         continue
       const divider = words.find(w => Math.abs(w.top - label.top) < height * 0.01
         && Math.abs(w.left / width - x - 0.376) < 0.014 && /\p{L}{3}/u.test(w.text))
