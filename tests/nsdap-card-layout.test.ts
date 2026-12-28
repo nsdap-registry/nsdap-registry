@@ -1531,3 +1531,43 @@ test('a damaged initial on a fused form label needs a separate given name on its
   expect(find({ ...given, top: 682 })).toEqual([])
   expect(find({ ...given, text: 'Ort' })).toEqual([])
 })
+
+test('one left-aligned card can put its name in the lower band and its address below', () => {
+  const exit = box('Ausgetreten:', 194, 1112)
+  const reentry = box('Wiedereingetreten:', 194, 1152)
+  const row = [box('Name:', 189, 768), box('Otto', 278, 768), box('Bauer', 399, 768)]
+  const column = [box('Geb.', 190, 808), box('Stand:', 191, 848), box('Wohnung:', 192, 888), box('Gau:', 194, 1022)]
+  const find = (...more: typeof exit[]) => locateNameRegions([...row, ...more], size, nameHeading)
+  const [region] = find(...column, exit, reentry)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.x).toBeLessThan(278)
+  expect(region?.bounds?.y).toBeLessThan(768)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(793)
+  expect(region?.fieldOcr).toBeUndefined()
+  for (const context of [[exit, reentry], [...column, reentry], [...column, exit],
+    [...column, exit, reentry, box('Name:', 180, 210)], [...column, exit, reentry, box('Wohnung', 820, 768)],
+    [...column, exit, reentry, { ...reentry, top: 1160 }], [...column, exit, { ...reentry, left: 412 }]]) {
+    expect(find(...context).at(-1)?.position).toBe(2)
+  }
+})
+
+test('a damaged first heading needs a matching grid above the exit and re-entry rows', () => {
+  const label = box('dane', 178, 674)
+  const form = [box('Peters', 270, 674), box('Albert', 410, 674), box('Geb.', 181, 722),
+    box('Stand', 186, 770), box('Wohnung', 186, 818), box('Gau', 188, 986),
+    box('Ausgetreten', 188, 1102), box('Wiedereingetreten', 189, 1150)]
+  const find = (heading: typeof label, ...rest: typeof label[]) => locateNameRegions([heading, ...rest], size, nameHeading)
+  const [region] = find(label, ...form)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.x).toBeLessThan(270)
+  expect(region?.bounds?.y).toBeLessThan(674)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(722)
+  expect(region?.fieldOcr).toBeUndefined()
+  const correction = box('Meyer', 440, 649)
+  const [corrected] = find(label, correction, ...form)
+  expect(corrected!.bounds!.y).toBeLessThan(649)
+  const [stamped] = find(label, { ...correction, text: 'berichtigt' }, ...form)
+  expect(stamped!.bounds!.y).toBe(region!.bounds!.y)
+  expect(find({ ...label, left: 70 }, ...form).some(r => r.position === 1)).toBe(false)
+  expect(find(label, ...form.slice(0, 2), ...form.slice(-3)).some(r => r.position === 1)).toBe(false)
+})

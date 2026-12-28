@@ -680,6 +680,58 @@ function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { 
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// A single portrait card can sit low on the left of otherwise blank
+// film. Exit and re-entry are the last two lines of the same form.
+// Check the intervening grid before overriding an apparent lower card.
+function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  if (words.some(w => w.top > height * 0.07 && w.top < height * 0.79
+    && (w.top < height * 0.31 || w.left > width * 0.66) && /\p{L}{2}/u.test(w.text)))
+    return
+  const matches: FieldRegion[] = []
+  for (const again of words) {
+    if (again.left < width * 0.09 || again.left > width * 0.28 || again.top < height * 0.65
+      || again.top > height * 0.77 || !/^[wb]iedereingetre/i.test(again.text))
+      continue
+    const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.021)
+    if (!column.some(w => /^(?:m?au|mu)s+getr/i.test(w.text)
+      && Math.abs((again.top - w.top) / height - 0.029) < 0.015))
+      continue
+    // The name can be raised above its heading. Use the printed
+    // column to measure row spacing, allowing for a skewed scan.
+    const label = words.filter(w => w.top >= height * 0.35 && w.top < height * 0.495
+      && (column.includes(w) || (/ame[.:]?$/i.test(w.text) && Math.abs(w.left - again.left) < width * 0.05))
+      && /\p{L}{2}/u.test(w.text) && !/^(?:\P{L}?kartei|berichtigt)/iu.test(w.text))
+      .sort((a, b) => a.top - b.top)[0]
+    if (!label || /^(?:geb|stand|wohnung)/i.test(label.text))
+      continue
+    const raised = /^name/i.test(label.text) && words.find(w => /\p{L}{3}/u.test(w.text)
+      && w.left > label.left + width * 0.05 && w.left < label.left + width * 0.18
+      && label.top - w.top > height * 0.008 && label.top - w.top < height * 0.022)
+    const line = raised || label
+    const pitch = (again.top - line.top) / 10
+    if (pitch < height * 0.023 || pitch > height * 0.033)
+      continue
+    const at = (slot: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
+      && Math.abs(w.top - line.top - pitch * slot) < pitch * 0.48)
+    if (!at(6.5, /^(?:[gs]au?|gu)\b/i) && !at(7.4, /^m[iü]tg/i))
+      continue
+    if ([1, 2, 3].filter(slot => at(slot, /[\p{L}\d]/u)).length < 2)
+      continue
+    const left = label.left + Math.round(width * 0.013)
+    const additions = words.filter(w => w.left > label.left + width * 0.17 && w.left + w.width < left + width * 0.36
+      && /\p{L}{3}/u.test(w.text) && !/kartei|berichtigt/i.test(w.text)
+      && w.top < line.top && w.top >= line.top - height * 0.024)
+    const top = Math.round(Math.min(line.top - height * 0.012, ...additions.map(w => w.top - height * 0.004)))
+    const padding = line.height > height * 0.022 ? 0.011 : 0.006
+    const bottom = line.top + Math.max(height * 0.028, line.height + height * padding)
+    matches.push({
+      label, position: 1,
+      bounds: { x: left, y: top, w: Math.round(width * 0.36), h: Math.round(bottom) - top },
+    })
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // On enlarged one-column cards the first four headings are evenly
 // spaced. The last is Wohnung on long forms and the dated membership
 // stamp on short forms. Only project bounds when the grid is unique.
@@ -1185,6 +1237,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
   const upper = found.get('upper')
   const lower = found.get('lower')
   const center = found.get('center')
+  if (!center && !upper) {
+    const left = leftColumnName(words, size)
+    if (left)
+      return [left]
+  }
   if (center && center.rank > Math.max(upper?.rank ?? -1, lower?.rank ?? -1))
     return [center.region]
   return [upper, lower].flatMap(item => item ? [item.region] : [])
