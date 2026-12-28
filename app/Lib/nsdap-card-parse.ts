@@ -82,12 +82,12 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     name: /[MN][ao]m[eco]s?\s*[.:,;‘’'"„\s-]{0,14}([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.,-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
     profession: /\bBeruf\b[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n]{2,40})/i,
     birth: /[OGB]eb[e.\-,]{0,3}\s*(?:Da[ntw]?[uv]?m|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,+]\s*(?:[0-9]{1,2}\s*[.,+]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})(?!\d)/i,
-    birthPlace: /[OGB]eb[e.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
+    birthPlace: /[OGB]eb[e.\-,]{0,3}[^\S\r\n]*[O0D]rt[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([A-ZÄÖÜ][^\r\n,;]{1,40})/,
     // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
     // application, and matching `aufnahme` first would swap the two.
     admission: initialEntry(/au(?:fng?|gen|nz)\b/),
     application: initialEntry(/(?:[a-z]?u[fſt][nuov]ahme|[fſ]?nahme|aufnahm?)\s+beantragt\s*am\b/),
-    localGroup: /Ort?s?g[erz]{1,2}\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    localGroup: /Ort?s?g[erz]{1,2}[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n,;]{2,40})/i,
     residence: /[WM]ohnun[gec][^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n;]{2,60})/i,
   },
   MFOK: {
@@ -100,10 +100,10 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     name: /(?:(?:Vor|Bor)[\s-]*und[\s-]*)?Zuname\s*[.:]{0,2}\s*([^\n]{3,60})/i,
     profession: /\b(?:beruf|stand)\b[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n]{2,40})/i,
     birth: /\bgeb(?:oren|urtszeit)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})(?!\d)/i,
-    birthPlace: /\b(?:Geburtsort|Ort)\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
+    birthPlace: /\b(?:Geburtsort|Ort)[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([A-ZÄÖÜ][^\r\n,;]{1,40})/,
     admission: initialEntry(/(?:eingetr(?:eten)?|aufgen(?:ommen)?)\b(?:\s+am\b)?/),
     application: initialEntry(/(?:antrag|gesuch)\b/),
-    localGroup: /(?:ortsgruppe|o[.\s-]*gr)\s*[.:]{0,2}\s*([^\n,;]{2,40})/i,
+    localGroup: /(?:ortsgruppe|o[.\s-]*gr)[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n,;]{2,40})/i,
     residence: /(?:wohnort|wohnhaft|anschrift|wohnung)[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n;]{2,60})/i,
   },
 }
@@ -975,6 +975,10 @@ function matchCardDate(text: string, primary: CardProfile, field: 'birth' | 'adm
   let first: string | undefined
   for (const profile of [primary, alt] as const) {
     for (const match of text.matchAll(toGlobalRegex(PROFILES[profile][field]))) {
+      // A date fragment or an unlabeled stamp on another row may
+      // belong to a different event on the same card.
+      if (/[\r\n]/.test(match[0]))
+        continue
       const date = cleanDate(match[1], field === 'birth' ? 'birth' : 'party')
       if (!date)
         continue

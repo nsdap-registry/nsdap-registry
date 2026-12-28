@@ -106,6 +106,32 @@ describe('parseCard', () => {
     expect(parseCard(columns, 92)?.residence).toBe('Hauptstr. 5')
   })
 
+  it('keeps unlabeled lines out of dates and locations on both layouts', () => {
+    const header = 'Name: Becker Karl\nNr.: 4912599\n'
+    const rows = [
+      'Geb.-Ort:\nBerlin', 'Geburtsort:\r\nKöln', 'Ortsgruppe: \nBerlin', 'Ortsgr.:\nBremen',
+      'Aufn.:\n10.3.38', 'Aufn.: 1.5.\n38', 'Geb.-Datum: 21.\n2.04', 'Geboren: \n21.2.04',
+      'Antrag:\n10.3.38', 'Aufnahme beantragt am: \r\n10.3.38', 'Eingetreten am:\n1. April 1933',
+    ]
+    for (const row of rows) {
+      const text = header + row
+      for (const parsed of [parseCard(text, 97, 'MFKL'), parseCardWithHtr(text, 97, { name: 'Becker Karl' }, 'MFOK')]) {
+        expect(parsed!.birth_place).toBeUndefined()
+        expect(parsed!.local_group).toBeUndefined()
+        expect(parsed!.birth_date).toBeUndefined()
+        expect(parsed!.application_date).toBeUndefined()
+        expect(parsed!.admission_date).toBeUndefined()
+      }
+    }
+    const repeated = rows.join('\n') + '\nGeboren:\t21. 2. 04\nAufn.: 1. Mai 1938\nAntrag: 2.4.38\nGeburtsort: Dresden\nOrtsgr.: Hamburg'
+    const card = parseCard(header + repeated, 97)!
+    expect(card.birth_date).toBe('21.2.04')
+    expect(card.admission_date).toBe('1.Mai 1938')
+    expect(card.application_date).toBe('2.4.38')
+    expect(card.birth_place).toBe('Dresden')
+    expect(card.local_group).toBe('Hamburg')
+  })
+
   it('withholds conflicting dates across OCR passes on both card layouts', () => {
     const second = '\nGeboren: 7.4.09\nEingetreten 1. Mai 1933\nAntrag: 2.9.38'
     for (const text of [card + second, second + '\n' + card]) {
