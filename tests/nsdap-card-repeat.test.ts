@@ -2,13 +2,14 @@ import { expect, test } from 'bun:test'
 import { frameInk, repeatPages, repeatWindow } from '../app/Lib/nsdap-card-repeat'
 
 const size = { width: 300, height: 379 }
-function scan(offset = 0, lower = 0) {
+function scan(offset = 0, lower = 0, jitter = 0) {
   return frameInk(size, (area, bands) => {
     expect(area).toEqual({ x: 54, y: 38, width: 192, height: 288 })
     const ink = new Uint32Array(bands * area.height)
     for (const half of [0, 1]) {
       for (let i = 0; i < 100; i++) {
         const col = 8 + (i * 13 % 67) + offset + half * lower
+          + (i % 3 === 0 ? jitter : 0)
         const row = 6 + (i * 7 % 58) + half * 72
         ink[2 * row * bands + col] = 100
       }
@@ -65,4 +66,41 @@ test('sparse selections render shared neighbors once and skip distant gaps', () 
   expect(pages.map(p => p.page)).toEqual([1, 2, 3, 4, 7, 8, 9])
   expect(pages.map(p => p.selected).filter(Boolean)).toEqual(frames)
   expect([...repeatPages([])]).toEqual([])
+})
+
+test('both cards can move independently when the frame is photographed again', () => {
+  const check = repeatWindow()
+  check(18, scan())
+  expect(check(20, scan(-3, 5))).toEqual({ page_number: 18, similarity: 1 })
+})
+
+test('minor print displacement within a card can still match a second exposure', () => {
+  const check = repeatWindow()
+  check(1, scan())
+  const jitter = scan(0, 0, 1)
+  expect(check(2, jitter)?.page_number).toBe(1)
+})
+
+test('similar ink density without matching details is insufficient', () => {
+  const check = repeatWindow()
+  check(1, scan())
+  expect(check(2, scan(0, 0, 2))).toBeUndefined()
+})
+
+test('matching blurred layouts still need fine detail at the same offset', () => {
+  // Horizontal and vertical rulings have similar density after smoothing.
+  const ruled = (vertical: boolean) => frameInk(size, (area, bands) => {
+    const ink = new Uint32Array(bands * area.height)
+    for (let y = 0; y < area.height; y += 2) {
+      for (let x = 0; x < bands; x++) {
+        if ((vertical ? x : y / 2) % 3 === 0)
+          ink[y * bands + x] = 100
+      }
+    }
+    return ink
+  })
+  const check = repeatWindow()
+  check(1, ruled(true))
+  expect(check(2, ruled(false))).toBeUndefined()
+  expect(check(3, ruled(false))?.page_number).toBe(2)
 })

@@ -129,8 +129,10 @@ two physical PDF pages, even before `--start` or across gaps in a pending
 queue. Extra pages are rendered in memory for comparison only. They receive
 no OCR, produce no images or output rows and do not count toward `--limit`.
 A `possibleRepeat` gives the earlier page number and an ink similarity
-score. Both halves must align. Similar forms can still match, and faint
-or shifted cards can be missed. Inspect both originals before recording
+score. The two cards can move independently between exposures. Both
+halves must match in layout and detail. The score reflects the weaker
+layout match. Similar forms can still match, and faint or heavily
+shifted cards can be missed. Inspect both originals before recording
 a repeat in step 3. This check never skips pages or saves decisions.
 
 To revisit the pages with unclaimed name strips, add `--pending-names`.

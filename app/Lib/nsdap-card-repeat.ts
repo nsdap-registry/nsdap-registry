@@ -1,5 +1,7 @@
 import type { ImageRegion } from 'zig-ocr'
 
+const lookback = 2
+const threshold = 0.9
 const columns = 96
 const rows = 144
 const middle = columns * rows / 2
@@ -43,38 +45,69 @@ export function frameInk(size: { width: number, height: number }, project: (area
   if (energy.some((value, half) => value < 6000 || occupied[half]! > middle * 0.75
     || activeRows[half]!.size < 8 || activeColumns[half]!.size < 12))
     return
-  return { cells, energy }
+  return { cells, energy, soft: soften(cells) }
+}
+
+// A letter close to a grid boundary can land in the next cell on a
+// second exposure. Smooth within each card, never across the center.
+// Two passes of [1, 2, 1] give a one-cell standard deviation per axis.
+function soften(cells: Float32Array) {
+  const result = cells.slice()
+  const temp = new Float32Array(cells.length)
+  const energy = [0, 0]
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < cells.length; i++) {
+      const x = i % columns
+      temp[i] = (2 * result[i]! + (x ? result[i - 1]! : 0) + (x < columns - 1 ? result[i + 1]! : 0)) / 4
+    }
+    for (let i = 0; i < cells.length; i++) {
+      const index = i % middle
+      const above = index >= columns ? temp[i - columns]! : 0
+      const below = index < middle - columns ? temp[i + columns]! : 0
+      result[i] = (above + 2 * temp[i]! + below) / 4
+    }
+  }
+  for (let i = 0; i < cells.length; i++)
+    energy[Number(i >= middle)]! += result[i]! ** 2
+  return { cells: result, energy }
 }
 
 type Ink = NonNullable<ReturnType<typeof frameInk>>
 
-// Both halves must align at the same displacement. Take the lower
-// similarity so that one identical card cannot mask a changed partner.
-function compareFrames(a: Ink, b: Ink) {
+// The cards can shift independently between exposures. Each half must
+// still match its own partner, including ink outside the overlap in the
+// denominator so a shift cannot hide a changed edge.
+function compareHalf(a: Ink, b: Ink, half: number) {
+  const total = a.energy[half]! + b.energy[half]!
+  const softTotal = a.soft.energy[half]! + b.soft.energy[half]!
   let best = 0
-  for (let dy = -2; dy <= 2; dy++) {
-    for (let dx = -2; dx <= 2; dx++) {
+  for (let dy = -5; dy <= 5; dy++) {
+    const first = half * rows / 2 + Math.max(0, -dy)
+    const last = (half + 1) * rows / 2 - Math.max(0, dy)
+    for (let dx = -5; dx <= 5; dx++) {
       const offset = dy * columns + dx
-      let score = 1
-      for (let half = 0; half < 2; half++) {
-        const total = a.energy[half]! + b.energy[half]!
-        let cross = 0
-        const first = half * rows / 2 + Math.max(0, -dy)
-        const last = (half + 1) * rows / 2 - Math.max(0, dy)
-        for (let y = first; y < last; y++) {
-          const end = (y + 1) * columns - Math.max(0, dx)
-          for (let i = y * columns + Math.max(0, -dx); i < end; i++)
-            cross += a.cells[i]! * b.cells[i + offset]!
+      let cross = 0
+      let softCross = 0
+      for (let y = first; y < last; y++) {
+        const end = (y + 1) * columns - Math.max(0, dx)
+        for (let i = y * columns + Math.max(0, -dx); i < end; i++) {
+          cross += a.cells[i]! * b.cells[i + offset]!
+          softCross += a.soft.cells[i]! * b.soft.cells[i + offset]!
         }
-        score = Math.min(score, 2 * cross / total)
       }
-      best = Math.max(best, score)
+      // Broad form lines alone cannot establish a match. Require fine
+      // detail to agree at the very same displacement.
+      if (2 * cross / total >= 0.45)
+        best = Math.max(best, 2 * softCross / softTotal)
     }
   }
   return best
 }
 
-const lookback = 2
+function compareFrames(a: Ink, b: Ink) {
+  const upper = compareHalf(a, b, 0)
+  return upper < threshold ? 0 : Math.min(upper, compareHalf(a, b, 1))
+}
 
 /** Expand an ordered selection just enough to compare each frame with
  * its physical neighbors. Only selected frames receive OCR or output. */
@@ -102,7 +135,7 @@ export function repeatWindow() {
       }
       if (ink) {
         const score = compareFrames(ink, other)
-        if (score >= 0.82 && (!match || score > match.similarity))
+        if (score >= threshold && (!match || score > match.similarity))
           match = { page_number: previous, similarity: score }
       }
     }
