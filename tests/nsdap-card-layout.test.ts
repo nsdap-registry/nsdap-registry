@@ -897,3 +897,15 @@ test('a dropped letter in the exit row needs another aligned wide heading', () =
   expect(read(exit, box('Fragment', 630, 202))).toEqual([])
   expect(read(exit, { ...again, top: 478 })).toEqual([])
 })
+
+test('a tall field can reach a lower typed pair only on the printed Name line', () => {
+  const field = { x: 231, y: 108, w: 362, h: 108 }
+  const heading = box('Name-', 217, 178)
+  const row = [box('Becker', 299, 178), box('Kurt', 410, 178)]
+  const read = (...words: ReturnType<typeof box>[]) => typedNameRow([...row, ...words], field, size)
+  expect(read(heading)?.text).toBe('Becker Kurt')
+  expect(read()).toBeUndefined()
+  expect(read({ ...heading, text: 'Beruf:' })).toBeUndefined()
+  expect(read({ ...heading, top: 152 })).toBeUndefined()
+  expect(read({ ...heading, left: 108 })).toBeUndefined()
+})

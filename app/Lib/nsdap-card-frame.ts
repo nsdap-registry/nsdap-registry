@@ -357,12 +357,23 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
   return fields
 }
 
+// A horizontal rule sometimes decodes as runs of capital letters.
+// Short lowercase fragments can also come from the printed labels.
+function damagedField(text: string): boolean {
+  if (/^\p{Ll}{2,5} \p{Ll}{2,4}$/u.test(text))
+    return true
+  const [first, second, , extra] = text.split(' ')
+  const repeated = (word: string) => /^\p{Lu}{4,}$/u.test(word) && /(\p{Lu})\1/u.test(word)
+    && new Set(word).size * 2 <= word.length
+  return !!first && !extra && repeated(first) && (!second || repeated(second))
+}
+
 // A typed row can lose a title, an initial or another given name.
 // Retry only a damaged pair or an unmistakable piece of a form label.
 function needsTypedRow(text: string | null | undefined): boolean {
   if (!text)
     return false
-  if (typedLabel.test(text))
+  if (typedLabel.test(text) || damagedField(text))
     return true
   const [family, given, more] = text.split(/\s+/)
   if (!family || !given || more || !/^[\p{L}\d]{3,}$/u.test(family) || !/^\p{L}{3,}$/u.test(given))
@@ -381,6 +392,16 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
   if (!family || !given || extra || !ink || !first || other || !focused || !reading || rest
     || !/^\p{Lu}\p{Ll}{2,}$/u.test(family) || literalGivenNames(family, candidate) !== given)
     return false
+
+  if (damagedField(initial)) {
+    if (ink !== family || reading !== given || (focused !== family && focused !== family + '.'))
+      return false
+    // Require a literal pair, or a damaged ending with a long
+    // matching stem. Never replace another readable given name.
+    const stem = first.match(/^(\p{Lu}\p{Ll}{3,})\p{S}\.?$/u)?.[1]
+    return first === given || (!!stem && stem.slice(0, 2) === given.slice(0, 2)
+      && substitutions(stem, given.slice(0, -1)) <= 1 && !literalGivenNames(family, printed))
+  }
 
   // Preserve the first surname when both literal rows misread the same
   // stem or dot and the roll decoder restored it on both passes.

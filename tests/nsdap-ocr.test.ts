@@ -642,3 +642,22 @@ test('keeps a literal given name, family variants and additional name tokens on 
   expect(retry('Schmidt Xaver', 'Schmidt Gustav', 'Schmidt Gustav')).toBe(false)
   expect(retry('Schmidt Errch', 'Schmidt Ernst', 'Schmidt Ernst')).toBe(false)
 })
+
+test('a damaged field can use a legible typed pair when both scales corroborate it', () => {
+  const read = (prior: string, printed = 'Schmidt Gustav', text = 'Schmidt Gustav', confidence = 97) =>
+    preferTypedRow(prior, printed, { text, rawText: text, confidence, dpi: 600 }, 'Schmidt Gustav')
+  expect(read('maie an')).toBe(true)
+  expect(read('TTTTK TEEEEEE Hans')).toBe(true)
+  expect(read('AAZZ', 'Schmidt Gustu£.', 'Schmidt. Gustav')).toBe(true)
+  expect(read('AAZZ', 'Schmidt Gustu£.', 'Schmidt. Gustav', 75)).toBe(false)
+  expect(read('AAZZ', 'Schmidt Guera£.', 'Schmidt. Gustav')).toBe(false)
+  expect(read('OTTO Karl')).toBe(false)
+  expect(read('AAZZ', 'Schmitt Gustu£.', 'Schmidt. Gustav')).toBe(false)
+  expect(read('AAZZ', 'Schmidt Erns£.', 'Schmidt. Gustav')).toBe(false)
+  expect(read('AAZZ', 'Schmidt Gustaf')).toBe(false)
+  expect(read('Schmidt')).toBe(false)
+  expect(read('HANS PETER')).toBe(false)
+  expect(read('von der Heide')).toBe(false)
+  expect(read('H. Schmidt')).toBe(false)
+  expect(read('maie an', 'Schmidt Gustav', 'Schmitt Gustav')).toBe(false)
+})

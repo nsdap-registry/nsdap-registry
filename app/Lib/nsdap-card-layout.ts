@@ -389,7 +389,13 @@ export function typedNameRow(words: OcrWord[], field: NonNullable<FieldRegion['b
   if (field.x > width * 0.30 || field.w > width * 0.355)
     return
   const right = field.x + field.w
-  const candidates = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.60
+  // Specks on the film edge can be mistaken for a correction above
+  // the name and enlarge the field. A later row needs a Name label
+  // on that very line to distinguish it from the occupation.
+  const label = words.find(w => /^name[.:,-]*$/i.test(w.text) && Math.abs(w.left - field.x) < width * 0.025
+    && w.top >= field.y && w.top < field.y + field.h && w.top + w.height <= field.y + field.h)
+  const candidates = words.filter(w => w.top >= field.y && (w.top < field.y + field.h * 0.60
+    || (w.top === label?.top && w.height === label.height))
     && w.left > field.x + width * 0.03 && w.left + w.width <= right + width * 0.002
     && w.height >= height * 0.007 && w.height <= height * 0.025
     && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
