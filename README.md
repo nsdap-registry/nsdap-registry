@@ -469,7 +469,9 @@ The separate `unpositioned` totals describe agreement anywhere on a frame.
 `exact` requires the full surname-first line. `formatted` allows changes in
 case, spacing, commas, Unicode composition and name order. A fully
 letterspaced surname such as `B a u e r` can match `Bauer` in either
-order. The comparison preserves given name boundaries. Surnames alone,
+order. A period between letters can have an optional space after it,
+so `Dr.Eugen` matches `Dr. Eugen`. The comparison preserves the period
+and the boundaries between given names. Surnames alone,
 multiple matching positions and missing readings have their own counts.
 Use `--details` for private JSON lines with the crop ID and matching
 positions. For disagreements, `readings` lists the names at eligible

@@ -23,7 +23,9 @@ interface Comparison extends Sample {
 }
 
 function fold(value: string) {
-  return value.normalize('NFC').toLowerCase().replace(/[,\s]+/g, ' ').trim()
+  return value.normalize('NFC').toLowerCase()
+    .replace(/(\p{L}\.)(?=\p{L})/gu, '$1 ')
+    .replace(/[,\s]+/g, ' ').trim()
 }
 
 // Only expand a known, complete surname. Joining arbitrary tokens in the
