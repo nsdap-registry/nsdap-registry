@@ -206,6 +206,28 @@ function quotedInitial(word: string, surname: string) {
   return /^[“„"]/.test(word) && word.slice(1) === surname.slice(1)
 }
 
+// Raised type can overlap the dotted rule at the beginning of the
+// close-up. Verify the complete pair above the printed Name heading.
+export function raisedPrintPair(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, whole: string | null, line: NameReading): string | null {
+  if (!line.text || whole !== line.text || line.confidence < 85 || field.x > size.width * 0.30 || field.w > size.width * 0.36
+    || !/^\p{Lu}\p{Ll}{3,} \p{Lu}\p{Ll}{3,}$/u.test(line.text)
+    || line.rawText.trim().replace(/^[„‚]/, '').replace(/\s+/g, ' ') !== line.text)
+    return null
+  const label = words.find(w => /^Name[.:r-]?$/.test(w.text) && w.conf >= 80
+    && Math.abs(w.left - field.x) < size.width * 0.02 && w.top > field.y && w.top + w.height <= field.y + field.h)
+  if (!label)
+    return null
+  const row = words.filter(w => w.left >= label.left + label.width && w.left < field.x + field.w
+    && w.top >= field.y && w.top < label.top).sort((a, b) => a.left - b.left)
+  const [family, given] = row
+  if (row.length !== 2 || !family || !given || family.top !== given.top || family.height !== given.height
+    || family.top + family.height < label.top || family.left > field.x + size.width * 0.12
+    || given.left < family.left + family.width + size.width * 0.01 || given.left + given.width > field.x + field.w
+    || family.conf < 95 || given.conf < 95 || family.text + ' ' + given.text !== line.text)
+    return null
+  return literalGivenNames(family.text, line.text) === given.text ? line.text : null
+}
+
 // A roll dictionary can replace an uncommon given name even when
 // the type agrees at both scales. Require a complete aligned Name
 // row and the literal close-up before retaining an unlisted spelling.
@@ -1194,6 +1216,11 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     for (const name of names) {
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue
+      const raised = raisedPrintPair(ocr.words, name.bounds, size, name.text, name.line)
+      if (raised) {
+        name.contextText = raised
+        continue
+      }
       if (name.line.text !== name.contextText) {
         const aligned = alignedPrintPair(ocr.words, name.bounds, size, name.line, word => {
           const columns = projectInkBytes(bytes, { x: word.left, y: word.top, width: word.width, height: Math.ceil(word.height * 0.78) }, 180)

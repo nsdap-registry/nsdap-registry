@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readFrameNames, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1323,4 +1323,26 @@ test('a disputed umlaut needs a fresh aligned reading of the complete pair', () 
   expect(read('Hülzmann Fıiedrich', 'Hülzmann Friedrich', 'Holzmann Friedrich')).toBeNull()
   expect(read('Hülzmann Fıiedrich', 'Hülzmann Friedrich', 'Hölzman Friedrich')).toBeNull()
   expect(read('Hülzmann Fıiederich')).toBeNull()
+})
+
+test('a raised pair needs a heading below and agreement on the full name', () => {
+  const size = { width: 1200, height: 1600 }
+  const field = { x: 140, y: 580, w: 404, h: 69 }
+  const word = (text: string, left: number, conf = 99) => ({ text, left, conf, width: 68, height: 25, top: 592 })
+  const label = { ...word('Namer', 126, 87), top: 610, height: 16 }
+  const surname = word('Weber', 204)
+  const given = word('Josef', 420)
+  const read = (text: string, rawText: string, ...words: typeof given[]) => raisedPrintPair(words, field, size, text,
+    { text, rawText, confidence: 87, dpi: 600 })
+  const exact = (...words: typeof given[]) => read('Weber Josef', '„Weber  Josef', ...words)
+  expect(exact(label, surname, given)).toBe('Weber Josef')
+  expect(raisedPrintPair([label, surname, given], field, size, 'w., Weber Josef',
+    { text: 'Weber Josef', rawText: 'Weber Josef', confidence: 87, dpi: 600 })).toBeNull()
+  expect(exact(surname, given)).toBeNull()
+  expect(exact(label, surname, { ...given, conf: 80 })).toBeNull()
+  expect(exact(label, surname, given, word('Dr.', 300))).toBeNull()
+  expect(exact(label, surname, { ...given, top: 611 })).toBeNull()
+  expect(exact(label, word('Weberl', 204), given)).toBeNull()
+  expect(read('Weber Josef', 'A.Weber Josef', label, surname, given)).toBeNull()
+  expect(read('Weber Josel', '„Weber Josel', label, surname, word('Josel', 420))).toBeNull()
 })
