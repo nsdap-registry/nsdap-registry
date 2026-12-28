@@ -404,6 +404,39 @@ describe('HTR training safeguards', () => {
     expect(await read('Johann Abt', 'Johann Abt', 99, 'Johann Abel')).toBe('Johann Abel')
   })
 
+  test('a distant surname cannot displace a literal reading across a repeated local family', async () => {
+    async function read(neighbors: number[], distant: number[], reverse = false, confidence = 87) {
+      const [first, suggested] = reverse ? ['Allen', 'Aljen'] : ['Aljen', 'Allen']
+      const items = [{ path: 'roll.pdf', pageNumber: 500, field: 'name', id: 1 }]
+      const pageSurnames = [
+        ...distant.map(page => ({ page, surname: suggested! })),
+        ...neighbors.map(page => ({ page, surname: 'Alka' })),
+      ]
+      const [result] = await readSingleRollWithContext(items, { pageSurnames }, async (batch, opts) => batch.map((item) => {
+        const text = (opts?.tta ? suggested : first) + ' Elerns'
+        return { ...item, ok: true, model: 'fixture', confidence, text, rawText: text }
+      }))
+      return result?.text
+    }
+    expect(await read([511, 514], [995, 998])).toBe('Aljen Elerns')
+    expect(await read([489, 486], [2, 5], true)).toBe('Allen Elerns')
+    expect(await read([511, 511], [995, 998])).toBe('Allen Elerns')
+    expect(await read([511, 514], [501, 995, 998])).toBe('Allen Elerns')
+    expect(await read([489, 486], [995, 998])).toBe('Allen Elerns')
+    expect(await read([511, 514], [995, 998], false, 70)).toBe('Allen Elerns')
+  })
+
+  test('a damaged printed label does not let a distant spelling replace the surname', async () => {
+    const items = [{ path: '1-p500-name.png', field: 'name', id: 1 }]
+    const pageSurnames = [400, 411, 485, 491].map(page => ({ page, surname: page < 450 ? 'Abel' : 'Abeler' }))
+    const [result] = await readSingleRollWithContext(items, { pageSurnames }, async (batch, opts) => batch.map(item => ({
+      ...item, ok: true, model: 'fixture', confidence: 88,
+      text: opts?.tta ? 'Abel Eduard' : 'Abelt Kduard',
+      rawText: opts?.tta ? 'Abel Eduard' : 'me:. ‚Abelt Kduard ;',
+    })))
+    expect(result?.text).toBe('Abelt Eduard')
+  })
+
   test('preserves a repeated given name when roll evidence repairs one surname letter', async () => {
     async function run(raw: string, confidence: number, field = 'name') {
       const items = [{ id: 1, path: '1-p1-name.png', field }]

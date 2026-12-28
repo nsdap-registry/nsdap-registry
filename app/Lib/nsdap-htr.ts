@@ -336,10 +336,6 @@ export function extractRollSurnamesFromPages(
   // `Adamloka`, `Mekrrger`, `Ahena`, `Adamitzky`) NEVER corrupt clean HTR readings!
   // Use German archival phonetic filing folding (`ck`/`kk` -> `k`, silent `h` after initial vowel
   // like `Ahrend`/`Arend`) so authentic co-filed spelling variants are never dropped!
-  const filingKey = (s: string): string =>
-    foldGermanSortKeyGlobal(s)
-      .replace(/ck|kk/g, 'k')
-      .replace(/^([aeiou])h/, '$1')
   const filtered: RollPageSurnameEntry[] = []
   const counts = new Map<string, number>()
   const pageByWord = new Map<string, Set<number>>()
@@ -1141,6 +1137,43 @@ function indexSurnamePages(entries: readonly RollPageSurnameEntry[]): Map<string
   return pages
 }
 
+function filingKey(surname: string) {
+  return foldGermanSortKeyGlobal(surname).replace(/ck|kk/g, 'k').replace(/^([aeiou])h/, '$1')
+}
+
+// A spelling found only far away on an alphabetical roll is weak evidence
+// if adopting it would skip a different family on two nearby pages.
+function crossesLocalFamily(page: number | null, original: string, proposed: string, printed: ReadonlyMap<string, Set<number>>) {
+  const sightings = printed.get(proposed)
+  if (!page || !sightings || sightings.size < 2)
+    return false
+  const from = filingKey(original)
+  const to = filingKey(proposed)
+  if (from === to)
+    return false
+  const direction = from < to ? 1 : -1
+  for (const other of sightings) {
+    if ((other - page) * direction <= 25)
+      return false
+  }
+  for (const [family, pages] of printed) {
+    if (pages.size < 2)
+      continue
+    const key = filingKey(family)
+    if (!(from < key && key < to) && !(to < key && key < from))
+      continue
+    let local = 0
+    for (const other of pages) {
+      const distance = (other - page) * direction
+      if (distance > 0 && distance <= 25)
+        local++
+      if (local === 2)
+        return true
+    }
+  }
+  return false
+}
+
 function reconcilePrintedSurnames(
   entries: readonly RollPageSurnameEntry[],
   surnamePages: ReadonlyMap<string, Set<number>>,
@@ -1420,6 +1453,7 @@ export async function readSingleRollWithContext(
       }
     }
 
+    const protectedByOrder = new Set<number>()
     const secondPass: HtrBatchResult[] = firstPass.map(r => ({ ...r }))
     if (needPass2Items.length > 0) {
       const refined = await decode(needPass2Items, {
@@ -1511,12 +1545,14 @@ export async function readSingleRollWithContext(
             && p2Sur !== p1Sur
             && !isUnattestedOneCharTypo
             && !givenFirstFixed
-          const distinctSurnameOverwritten = p1LooksCleanSur
-            && p1.confidence >= 82
-            && p2Sur !== p1Sur
-            && !givenFirstFixed
+          const canProtect = p1LooksCleanSur && p1.confidence >= 82 && p2Sur !== p1Sur && !givenFirstFixed
+          if (canProtect && editDist(p1Sur, p2Sur) === 1 && cleanHtrNameReading(p1.rawText ?? '') === p1.text
+            && crossesLocalFamily(pages[idx] ?? null, p1Sur, p2Sur, printedBySurname))
+            protectedByOrder.add(idx)
+          const distinctSurnameOverwritten = canProtect
             && (rollSurnameSet.has(p1Sur)
               || highConfCleanProtected
+              || protectedByOrder.has(idx)
               || (p1Sur.length >= 6 && editDist(p1Sur, p2Sur) >= 3)
               || (p1.confidence >= 88 && !isSingleVisualSub(p1Sur, p2Sur) && (rollSurnameCounts.get(p2Sur) ?? 0) < 6))
           if ((givenHijackedSurname && !givenFirstFixed) || distinctSurnameOverwritten) {
@@ -1731,11 +1767,9 @@ export async function readSingleRollWithContext(
             }
             const nearBefore = modeSurname(before)
             const nearAfter = modeSurname(after)
-            const step0FilingKey = (s: string) =>
-              foldGermanSortKey(s).replace(/ck|kk/g, 'k').replace(/^([aeiou])h/, '$1')
-            const loKey = nearBefore ? step0FilingKey(nearBefore.surname) : ''
-            const hiKey = nearAfter ? step0FilingKey(nearAfter.surname) : 'zzzzzz'
-            const curKey = step0FilingKey(curSur)
+            const loKey = nearBefore ? filingKey(nearBefore.surname) : ''
+            const hiKey = nearAfter ? filingKey(nearAfter.surname) : 'zzzzzz'
+            const curKey = filingKey(curSur)
             const outOfAlphaOrder = loKey <= hiKey && (curKey < loKey || curKey > hiKey)
             const curClean = curSur.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(curSur)
             const sameFlank = Boolean(
@@ -1761,7 +1795,10 @@ export async function readSingleRollWithContext(
               a.length === b.length && a[0]?.toLowerCase() === b[0]?.toLowerCase() && editDist(a, b) === 1
             const prefixTruncated = (a: string, b: string) =>
               a.length >= 4 && b.length > a.length && b.length <= a.length + 2 && b.toLowerCase().startsWith(a.toLowerCase())
-            const protectedCleanInOrder = curClean && res.confidence >= 93 && !sameFlank && !exactPageEntry
+            // An intervening family can rule out a distant suggestion.
+            // Its position on just one side cannot establish a replacement.
+            const protectedCleanInOrder = curClean && !sameFlank && !exactPageEntry
+              && (res.confidence >= 93 || (!outOfAlphaOrder && protectedByOrder.has(entry.idx)))
             if (!protectedCleanInOrder) {
               let bestCand: string | null = null
               let bestNorm = 1e9
