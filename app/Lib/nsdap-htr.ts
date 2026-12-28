@@ -251,14 +251,36 @@ export function extractRollSurnamesFromPages(
   pages: ReadonlyArray<{ pageNumber: number, rawText: string }>,
 ): RollPageSurnameEntry[] {
   const raw: RollPageSurnameEntry[] = []
-  const re = /(?:^|[\s|;,.])(?:Vor-?\s*und\s*)?(?:Zu)?Name[:;.,\s_—–-]{1,24}([A-ZÄÖÜ][a-zäöüßé-]{2,22})(?=[\s.,;|]|$)/g
+  const splitFields: RollPageSurnameEntry[] = []
+  const fragments = new Set<string>()
+  const labelPages = new Map<string, Set<number>>()
+  function add(page: number, surname: string) {
+    let seen = labelPages.get(surname)
+    if (!seen) {
+      seen = new Set()
+      labelPages.set(surname, seen)
+    }
+    if (!seen.has(page)) {
+      seen.add(page)
+      raw.push({ page, surname })
+    }
+  }
+  const re = /(?:^|[\s|;,.])(?:Vor-?\s*und\s*)?(?:Zu)?Name[:;.,\s_—–-]{1,24}([A-ZÄÖÜ][a-zäöüßé-]{0,22})(?=[\s.,;|]|$)/g
   for (const p of pages) {
     const text = String(p.rawText ?? '')
     if (text.length < 10)
       continue
-    const seenOnPage = new Set<string>()
     for (const m of text.matchAll(re)) {
       const following = text.slice(m.index + m[0].length)
+      // On reference cards the Vorname heading ends the surname field.
+      // OCR can split a single printed name into pieces such as Adom ei t.
+      const tail = following.match(/^((?:[ \t]+[A-Za-zÄÖÜäöüßé]{1,10}){1,8}?)[ \t]+Vorname\b/)
+      if (tail) {
+        const surname = m[1]! + tail[1]!.replace(/[ \t]/g, '').toLowerCase()
+        splitFields.push({ page: p.pageNumber, surname })
+        fragments.add(`${p.pageNumber}:${m[1]}`)
+        continue
+      }
       // Column order can put a postal district between two Name
       // labels. A number before Vorname can still follow a real surname.
       if (/^\s+\d{1,3}[.\s|,;]*Name[:;.]/.test(following))
@@ -273,12 +295,17 @@ export function extractRollSurnamesFromPages(
       const low = cand.toLowerCase()
       if (ROLL_PAGE_STOP_WORDS.has(low) || COMMON_GERMAN_GIVEN_NAMES.has(cand))
         continue
-      if (seenOnPage.has(cand))
-        continue
-      seenOnPage.add(cand)
-      raw.push({ page: p.pageNumber, surname: cand })
+      add(p.pageNumber, cand)
     }
   }
+  // Only intact labels on two other nearby pages can corroborate a join.
+  // Resolve all candidates before adding any, so splits cannot boost each other.
+  const supported = splitFields.filter(({ page, surname }) => {
+    const seen = labelPages.get(surname)
+    return seen && [...seen].filter(n => n !== page && Math.abs(n - page) <= 45).length >= 2
+  })
+  for (const { page, surname } of supported)
+    add(page, surname)
   raw.sort((a, b) => a.page - b.page)
   if (raw.length <= 4)
     return raw
@@ -327,8 +354,10 @@ export function extractRollSurnamesFromPages(
   const lineStarts = new Map(missing.map(r => [r.surname, new Set<number>()]))
   if (lineStarts.size) {
     for (const { pageNumber, rawText } of pages) {
-      for (const m of String(rawText ?? '').matchAll(/^[ \t]*([A-ZÄÖÜ][a-zäöüßé-]{4,22})(?=[\s.,;|]|$)/gm))
-        lineStarts.get(m[1]!)?.add(pageNumber)
+      for (const m of String(rawText ?? '').matchAll(/^[ \t]*([A-ZÄÖÜ][a-zäöüßé-]{4,22})(?=[\s.,;|]|$)/gm)) {
+        if (!fragments.has(`${pageNumber}:${m[1]}`))
+          lineStarts.get(m[1]!)?.add(pageNumber)
+      }
     }
     for (const { surname, page } of missing) {
       const hits = lineStarts.get(surname)!
@@ -364,7 +393,7 @@ export function extractRollSurnamesFromPages(
       if (text.length < 10) continue
       for (const { word, re } of singleRegexes) {
         const seen = pageByWord.get(word)!
-        if (seen.has(p.pageNumber)) continue
+        if (seen.has(p.pageNumber) || fragments.has(`${p.pageNumber}:${word}`)) continue
         if (re.test(text)) {
           seen.add(p.pageNumber)
           counts.set(word, (counts.get(word) ?? 0) + 1)

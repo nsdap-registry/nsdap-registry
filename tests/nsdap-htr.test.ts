@@ -185,6 +185,36 @@ describe('HTR training safeguards', () => {
     expect(extractRollSurnamesFromPages(pages.slice(0, 2))).toEqual([])
   })
 
+  test('joins split surname fields using independent nearby labels before Vorname', () => {
+    const pages = [
+      { pageNumber: 556, rawText: 'Name: __ Adom ei t Vorname: Erna' },
+      { pageNumber: 541, rawText: 'Name: Adomeit Gustav' },
+      { pageNumber: 574, rawText: 'Name: Adomeit Albert' },
+      { pageNumber: 581, rawText: 'Name: Ad ome it Vorname: Emil' },
+    ]
+    const read = (input: typeof pages) => extractRollSurnamesFromPages(input).map(r => [r.page, r.surname])
+    expect(read(pages)).toEqual([[541, 'Adomeit'], [556, 'Adomeit'], [574, 'Adomeit'], [581, 'Adomeit']])
+    expect(read([pages[0]!, pages[1]!, pages[1]!, pages[3]!])).toEqual([[541, 'Adomeit']])
+    expect(read([pages[0]!, pages[1]!, { ...pages[2]!, pageNumber: 900 }])).toEqual([[541, 'Adomeit'], [900, 'Adomeit']])
+  })
+
+  test('does not turn field fragments into rival surnames or join across columns', () => {
+    const pages = [
+      { pageNumber: 592, rawText: 'Name: Acker MZNNM Vorname: Emil\nName: Acker MANN Vorname: Emil' },
+      { pageNumber: 603, rawText: 'Name: Ackermann Hans' },
+      { pageNumber: 614, rawText: 'Name: Acker MANN Vorname: Emma' },
+      { pageNumber: 616, rawText: 'Name: Ackermann Fritz' },
+      { pageNumber: 626, rawText: 'Name: Acker MANN Vorname: Emmy' },
+      { pageNumber: 627, rawText: 'Name: Acker Mann | Wohnung: Bremen' },
+      { pageNumber: 628, rawText: 'Name: Acker\nMann Vorname: Gerd' },
+    ]
+    const found = extractRollSurnamesFromPages(pages)
+    expect(found.filter(r => r.surname === 'Ackermann').map(r => r.page)).toEqual([592, 603, 614, 616, 626])
+    expect(found.filter(r => r.surname === 'Acker').map(r => r.page)).toEqual([627, 628])
+    // A fragment in the original OCR must not corroborate a singleton.
+    expect(extractRollSurnamesFromPages(pages.slice(0, -1)).some(r => r.surname === 'Acker')).toBe(false)
+  })
+
   test('keeps a short family run where the surrounding names have different prefixes', () => {
     const pages = [
       { pageNumber: 62, rawText: 'Name: Asthe . uil' },
