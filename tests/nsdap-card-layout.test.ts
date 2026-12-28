@@ -415,6 +415,23 @@ test('a damaged entry heading beside re-entry still identifies the compact lower
   expect(locateNameRegions([entry, { ...reentry, top: 1890 }], frame, pattern)).toEqual([])
 })
 
+test('a compact exit heading needs the offset re-entry and a stamp on the name row', () => {
+  const exit = box('Ausgetreten', 193, 642)
+  const reentry = box('wiederdngren', 422, 587)
+  const stamp = box('B9588323', 308, 522)
+  const [region] = locateNameRegions([exit, reentry, stamp], size, pattern)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(region!.bounds!.x).toBeGreaterThan(490)
+  expect(region!.bounds!.y).toBeLessThan(stamp.top)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(stamp.top + stamp.height)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(reentry.top)
+  expect(locateNameRegions([exit, reentry], size, pattern)).toEqual([])
+  expect(locateNameRegions([exit, stamp], size, pattern)).toEqual([])
+  expect(locateNameRegions([exit, { ...reentry, left: 193 }, stamp], size, pattern)).toEqual([])
+  expect(locateNameRegions([exit, reentry, { ...stamp, top: 458 }], size, pattern)).toEqual([])
+})
+
 test('a compact form with illegible re-entry requires a number and aligned exclusion row', () => {
   const entry = box('Bingeteionam', 228, 288)
   const stamp = box('maw325499', 264, 212)

@@ -507,6 +507,18 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left + 0.255, top - 0.05, true, 3, true)
       continue
     }
+    // On compact cards the exit heading is closer to the name. Require
+    // the neighboring re-entry column and use the stamp's actual height.
+    if (typed && /^ausgetreten/i.test(word.text)
+      && words.some(w => /^wi[ec]der/i.test(w.text) && Math.abs(w.top / height - top + 0.03) < 0.008
+        && w.left / width > left + 0.16 && w.left / width < left + 0.24)) {
+      const stamp = words.find(w => /^\p{L}{0,4}\d{5,8}$/u.test(w.text) && w.left / width > left && w.left / width < left + 0.15
+        && Math.abs(w.top / height - top + 0.075) < 0.008)
+      if (stamp) {
+        register(word, left + 0.255, stamp.top / height, true, 3, true)
+        continue
+      }
+    }
     // When both entry headings are damaged, check the compact form's
     // other two rows. The stamp shares a line with the name and the
     // exclusion heading sits directly below the entry column.
