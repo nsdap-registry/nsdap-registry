@@ -207,6 +207,20 @@ suggestion. `selected` tells you whether the narrower reading supplied
 `contextText`. Check both against the scan, especially when a name
 has a handwritten correction.
 
+For some disagreements, `ocr.names[].typedCheck` records one more
+reading from the original PDF without a dictionary. Check its `part`
+before comparing the text.
+
+- `pair` reads the aligned name at 300 dpi to check a disputed surname.
+  The reader skips this check when the whole page already uses 300 dpi.
+- `given` reads an isolated given name at 600 dpi to check its initial.
+  If selected, the suggestion keeps the surname and replaces only the
+  given name. The check's `line.text` contains just the word it read.
+
+Use `initialContextText` and `selected` to see what changed. The original
+page, focused line and handwriting readings remain available. None of
+these comparisons writes a transcription or requires a saved crop.
+
 The whole page and the close-up share the same pixels, so the same
 error can appear in both.
 A common family spelling can displace a rarer one. The suggestion is
