@@ -1206,3 +1206,16 @@ test('a family comma seen at both scales survives a roll correction', () => {
   expect(read('Schneider, Christian', 'Schneider, Christian', 'Schneider Christoph')).toBeNull()
   expect(read('Schneider, Christian', 'Schneider, Christian', 'Schreiber Christian')).toBeNull()
 })
+
+test('a given name first can confirm a literal pair before roll decoding', () => {
+  const check = (text: string, whole = text, rawText = text) =>
+    hasLiteralFrameName(whole, { text, rawText, confidence: 96, dpi: 600 })
+  expect(check('Stephan Baumgartner', 'Stephan Baumgartner', '; Stephan Baumgartner, ')).toBe(true)
+  expect(check('Heinrich Müller')).toBe(true)
+  expect(check('Stephan Baumgartner', 'Stephan Baumgart')).toBe(false)
+  expect(check('Stephan Baumgartner', 'Stephan Baumgartner', 'Stephan Baumgärtner')).toBe(false)
+  expect(check('Stephan Baumgartner Dr.')).toBe(false)
+  expect(check('Stephan Mülle1')).toBe(false)
+  expect(check('Stephan Wohnung')).toBe(false)
+  expect(check('Stophan Baumgartner')).toBe(false)
+})

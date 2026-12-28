@@ -59,6 +59,12 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   // A trailing title is not another given name. Require the title and
   // punctuation to agree before checking the names without it.
   if (whole === line.text) {
+    // Some forms give the forename first. Check its spelling without
+    // changing the printed order or accepting the next column's label.
+    const reversed = /^\p{Lu}\p{Ll}{3,} (\p{Lu}\p{Ll}{4,})$/u.exec(whole)?.[1]
+    if (reversed && !/^(?:Wohnung|Ortsgruppe|Geboren|Beruf|Stand|Verehlichte)/i.test(reversed)
+      && literalGivenNames(reversed, reversed + ' ' + family) === family)
+      return true
     const title = / (?:Dr|Dipl\.[ -]?Ing)\.$/.exec(whole)
     if (title)
       return !!literalGivenNames(family, whole.slice(0, title.index))
