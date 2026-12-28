@@ -839,7 +839,7 @@ function repairSurnameOcr(surname: string): string {
   return SURNAME_OCR_REPAIRS[repaired] ?? repaired
 }
 
-function matchesRollInitial(surname: string, rollInitial: string | undefined): boolean {
+export function matchesRollInitial(surname: string, rollInitial: string | undefined): boolean {
   if (!rollInitial || !/^[A-ZÄÖÜ]$/i.test(rollInitial))
     return true
   const target = rollInitial.toUpperCase()

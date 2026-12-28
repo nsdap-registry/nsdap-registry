@@ -1,5 +1,6 @@
 import type { RollPageSurnameEntry } from './nsdap-htr'
 import { projectInkBytes } from 'zig-ocr'
+import { matchesRollInitial } from './nsdap-card-parse'
 import { readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 
@@ -102,26 +103,35 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: numb
 
 /** A strip can challenge the spacing of an otherwise supported reading.
  * It cannot establish the spelling or authorize a promotion. */
-export function measureStripSpacing(text: string, ink: Uint32Array) {
-  const match = /^(\p{Lu}\p{Ll}{3,11}) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
+export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?: string) {
+  const match = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
   if (!match)
     return
-  const family = match[1]!
-  const given = match[2]!
-  const run = measureRun(ink, undefined, family.length, true, given.length)
-  if (run)
-    return { ...run, text: [...family].join(' ') + ' ' + given }
+  // Keep the original order. Only switch the search to the second
+  // word when the roll rules out the first one as a surname.
+  const first = matchesRollInitial(match[1]!, rollInitial)
+  if (!first && !matchesRollInitial(match[2]!, rollInitial))
+    return
+  const family = match[first ? 1 : 2]!
+  const given = match[first ? 2 : 1]!
+  if (family.length < 4 || family.length > 12)
+    return
+  const run = measureRun(ink, undefined, family.length, first, given.length)
+  if (run) {
+    const spaced = [...family].join(' ')
+    return { ...run, text: first ? spaced + ' ' + given : given + ' ' + spaced }
+  }
 }
 
 // Ignore neighboring rows at the upper and lower edges of the strip.
-export function checkStripSpacing(text: string, bytes: Uint8Array) {
+export function checkStripSpacing(text: string, bytes: Uint8Array, rollInitial?: string) {
   const size = readPngDimensionsFromBytes(bytes)
   if (!size || size.height < 4)
     throw new Error('Cannot measure spacing on an invalid name strip')
   const { width, height } = size
   const y = Math.round(height * 0.25)
   const ink = projectInkBytes(bytes, { x: 0, y, width, height: height - 2 * y }, 175)
-  return measureStripSpacing(text, ink)
+  return measureStripSpacing(text, ink, rollInitial)
 }
 
 // Page OCR sometimes drops isolated leading capitals. Require the
