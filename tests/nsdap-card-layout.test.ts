@@ -1461,3 +1461,34 @@ test('two reports in the address column can corroborate a damaged reapplication 
   expect(find(stamp, report, { ...next, left: 690 })).toEqual([])
   expect(find(stamp, report, { ...next, top: 1026 })).toEqual([])
 })
+
+test('an enlarged card needs four aligned headings and an address or a stamped membership line', () => {
+  const lost = box('wum', 330, 672)
+  const birth = box('G.D.', 330, 720)
+  const stand = box('un', 330, 768)
+  const address = box('Wohnung:', 329, 816)
+  const short = [box('Mitgt.', 331, 816), box('518392', 430, 816), box('Feb.', 590, 816), box('1932', 650, 816)]
+  const again = box('Wiedereingetr.', 328, 912)
+  const line = [box('Sme', 329, 672), box('Winter', 438, 672), box('Johann', 587, 672)]
+  const find = (...more: typeof birth[]) => locateNameRegions([stand, ...more], size, nameHeading)
+  for (const region of [find(...line, birth, address)[0], find(lost, box('e', 330, 720), ...short, again)[0]]) {
+    expect(region?.position).toBe(1)
+    expect(region?.fieldOcr).toBeUndefined()
+    expect(region?.bounds?.x).toBeLessThan(438)
+    expect(region?.bounds?.y).toBeLessThan(663)
+    expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(723)
+    expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(736)
+  }
+  const field = find(...line, birth, address)[0]!.bounds!
+  const hand = handwritingRow([...line, birth, stand, address], field, size)
+  expect(hand.y).toBeLessThan(672)
+  expect(hand.y + hand.h).toBeLessThan(field.y + field.h)
+  expect(find(...line, birth)).toEqual([])
+  expect(find(...line, { ...birth, top: 735 }, address)).toEqual([])
+  expect(find(...line.slice(0, 2), birth, address)).toEqual([])
+  expect(find(...line, birth, { ...address, left: 620 })).toEqual([])
+  expect(find(lost, birth, ...short)).toEqual([])
+  expect(find(lost, birth, ...short.slice(0, 3), again)).toEqual([])
+  expect(find(lost, birth, ...short, { ...again, top: 954 })).toEqual([])
+  expect(find(lost, ...line, birth, ...short, again)).toEqual([])
+})

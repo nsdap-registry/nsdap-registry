@@ -445,6 +445,13 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
     if (projected?.bounds?.x === field.x && projected.bounds.y === field.y)
       bottom = Math.min(bottom, projected.label.top + projected.label.height + Math.round(height * 0.004))
   }
+  // The bottom of an enlarged form includes descenders from the
+  // name above the birth row. Anchor the line reader on its heading.
+  const enlarged = field.x >= width * 0.27 && field.x < width * 0.36 && field.w === Math.round(width * 0.36)
+    ? enlargedColumn(words, { width, height })
+    : undefined
+  if (enlarged?.bounds?.x === field.x && enlarged.bounds.y === field.y)
+    bottom = Math.min(bottom, enlarged.label.top + enlarged.label.height + Math.ceil(height * 0.005))
   const anchor = label?.top ?? bottom - height * (wide ? 0.030 : 0.024)
   const x = Math.round(Math.max(field.x, start))
   const y = Math.round(anchor - height * 0.016)
@@ -667,6 +674,55 @@ function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { 
       matches.push({
         label: reentry, position: 1,
         bounds: { x, y, w: Math.min(width - x, Math.round(width * 0.365)), h: Math.round(bottom) - y },
+      })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+// On enlarged one-column cards the first four headings are evenly
+// spaced. The last is Wohnung on long forms and the dated membership
+// stamp on short forms. Only project bounds when the grid is unique.
+function enlargedColumn(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const label of words) {
+    const x = label.left / width
+    const y = label.top / height
+    if (x < 0.25 || x > 0.335 || y < 0.36 || y > 0.44 || !/^\p{L}{2,5}[.:]?$/u.test(label.text))
+      continue
+    const column = words.filter(w => Math.abs(w.left - label.left) < width * 0.012)
+    for (const anchor of column) {
+      const pitch = (anchor.top - label.top) / 3
+      if (pitch < height * 0.027 || pitch > height * 0.035)
+        continue
+      const at = (slot: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
+        && Math.abs(w.top - label.top - pitch * slot) < pitch * 0.2)
+      if (!at(2, /\p{L}/u))
+        continue
+      if (/^wohnung[.:]?$/i.test(anchor.text)) {
+        if (!/me[.:]?$/i.test(label.text) || !at(1, /^[g6]\./i))
+          continue
+        const pair = words.filter(w => w.top === label.top && w.height === label.height && /\p{L}{3}/u.test(w.text)
+          && w.left > label.left + width * 0.05 && w.left + w.width < label.left + width * 0.37)
+        if (!pair.some(a => pair.some(b => b.left >= a.left + a.width)))
+          continue
+      }
+      else if (/^mitg/i.test(anchor.text) && at(1, /\p{L}/u) && column.some(w => /^wiedereinget/i.test(w.text)
+        && Math.abs((w.top - label.top) / 5 - pitch) < pitch * 0.1)) {
+        const stamp = words.filter(w => w.top === anchor.top && w.left > anchor.left && w.left < anchor.left + width * 0.35)
+          .sort((a, b) => a.left - b.left).map(w => w.text).join(' ')
+        if (!/\b[1-9]\d{4,7}\b[\d., ]+(?:Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez)\p{L}*\.? 19[234]\d\b/iu.test(stamp))
+          continue
+      }
+      else {
+        continue
+      }
+      const left = label.left + Math.round(width * 0.024)
+      // Cursive descenders extend below the next heading's top.
+      const top = Math.round(label.top - pitch * 0.7)
+      matches.push({
+        label, position: 1,
+        bounds: { x: left, y: top, w: Math.round(width * 0.36), h: Math.round(label.top + pitch * 1.2) - top },
       })
     }
   }
@@ -1102,7 +1158,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(line.label, line.x, line.y, false, 3, line.fused, line.divider, 'center')
   }
   if (!found.size) {
-    const region = singleColumnName(words, size) ?? applicationName(words, size)
+    const region = singleColumnName(words, size) ?? applicationName(words, size) ?? enlargedColumn(words, size)
     if (region)
       return [region]
   }
