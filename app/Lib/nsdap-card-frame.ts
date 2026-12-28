@@ -286,6 +286,21 @@ export function supportedRollName(whole: string | null, line: string | null, can
   const words = whole?.replace(/ \.$/, '').replace(/^(\p{L}+) [.-] (?=\p{L}+$)/u, '$1 ')
   const [family, given, extra] = words?.split(/\s+/) ?? []
   const [proposedFamily, proposedGiven, more, fourth] = candidate.split(/\s+/)
+  // The dictionary can repair a long surname and replace the intact
+  // given name in the same pass. Keep the latter only when both scales
+  // agree and other pages independently establish the repaired spelling.
+  const focused = pieces[0]
+  if (pieces.length === 1 && focused && family && given === last && !extra && !more
+    && proposedFamily && proposedGiven && proposedGiven !== given && given.length >= 4
+    && /^\p{Lu}\p{Ll}{7,}$/u.test(proposedFamily) && /^\p{L}+$/u.test(focused)
+    && family[0] === proposedFamily[0] && family !== proposedFamily && focused !== proposedFamily
+    && substitutions(family, proposedFamily) <= 2 && substitutions(focused, proposedFamily) <= 3
+    && literalGivenNames(proposedFamily, proposedFamily + ' ' + given) === given) {
+    const close = otherPages(entries, page)
+    if (!close.some(e => e.surname === family || e.surname.toLowerCase() === focused.toLowerCase())
+      && nearbySurname(close, page, proposedFamily.toLowerCase(), 6) === proposedFamily)
+      return proposedFamily + ' ' + given
+  }
   // Keep the proposed surname. Restore just the initial capital when
   // both line readings retained every letter of the printed given name.
   if (pieces.length === 1 && family && given && proposedFamily && !extra && !more && proposedGiven === last

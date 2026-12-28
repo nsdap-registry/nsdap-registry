@@ -383,6 +383,21 @@ test('retains a full given name read twice when the decoder changes its spelling
   expect(read('Berger Gxntxr', 'Berger Gxntxr', 'Berger Günther')).toBeNull()
 })
 
+test('preserves a shared given name when strong local evidence repairs both surname readings', () => {
+  const pages = [2, 4, 5, 6, 11, 14].map(page => ({ page, surname: 'Rosenbach' }))
+  const read = (page: string, line: string, suggestion = 'Rosenbach Irma', entries = pages) =>
+    supportedRollName(page, line, suggestion, 10, entries)
+  expect(read('Rosendack Irene', 'öosendsch Irene')).toBe('Rosenbach Irene')
+  expect(read('Rosendack Irene', 'öosendsch Irene', 'Rosenbach Irma', pages.slice(1))).toBeNull()
+  expect(read('Rosendack Irene', 'öosendsch Irene', 'Rosenbach Irma', [...pages, { page: 5, surname: 'Rosendack' }])).toBeNull()
+  expect(read('Rosendack Irene', 'öosendsch Irene', 'Rosenbach Irma', pages.map(v => ({ ...v, page: v.page + 10 })))).toBeNull()
+  expect(read('Rosendack Irene', 'öosendsch Irene', 'Rosenbach Irma Eva')).toBeNull()
+  expect(read('Rosendack Irene', 'öosendsch Irene', 'Rosenberg Irma')).toBeNull()
+  for (const line of ['öosendsch Ilse', 'öosendsch Irene Eva', 'öosendsch Gxxxx', 'Wiesental Irene'])
+    expect(read('Rosendack Irene', line)).toBeNull()
+  expect(read('Rosendack Gxxxx', 'öosendsch Gxxxx')).toBeNull()
+})
+
 test('uses a printed given name when a digit replaced its capital in the focused line', () => {
   const read = (whole: string, line: string, candidate = 'Bauer Katharina') => supportedRollName(whole, line, candidate, 10, [])
   expect(read('Bauer Marianne,', 'Baues 4arianne')).toBe('Bauer Marianne')
