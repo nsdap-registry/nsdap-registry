@@ -1533,6 +1533,13 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         && Math.abs(w.top / height - y - 0.285) < 0.034)
       const birth = words.find(w => /^geb/i.test(w.text) && Math.abs(w.left / width - x) < 0.036
         && Math.abs(w.top / height - y - 0.033) < 0.01)
+      // A stray dash joined to Name can move its left edge. Confirm
+      // the true column from birth, occupation and re-entry below it.
+      const inset = /^-name/i.test(word.text) && birth && birth.left - word.left > width * 0.02
+        && words.some(w => /^stand/i.test(w.text) && Math.abs(w.left - birth.left) < width * 0.01
+          && Math.abs((w.top - birth.top) / height - 0.03) < 0.008)
+        && words.some(w => /^wiedereingetre/i.test(w.text) && Math.abs(w.left - birth.left) < width * 0.016
+          && Math.abs((w.top - birth.top) / height - 0.255) < 0.02)
       const portrait = birth && (reentry || words.some(w => /^ausgetreten/i.test(w.text)
         && Math.abs(w.left - birth.left) < width * 0.015 && Math.abs(w.top / height - y - 0.246) < 0.022
         && words.some(v => /^wieder/i.test(v.text) && Math.abs(v.left - w.left) < width * 0.015
@@ -1546,7 +1553,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
           && w.width > width * 0.12 && right > end && right < x + 0.36 && /^\p{Lu}\p{L}{5}/u.test(w.text)
           && !/^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{3,}$/u.test(w.text))
           end = right + 0.024
-        if (right < end - 0.01 || right > x + 0.365 || above < -0.001 || above > 0.023 || !/^\p{Lu}\p{Ll}{2}/u.test(w.text))
+        if (inset && w.top === word.top && w.left > word.left + width * 0.15 && right >= end && right < x + 0.365
+          && w.conf >= 90 && /^\p{Lu}\p{Ll}{4,}$/u.test(w.text))
+          end = right + 0.016
+        const marked = above >= 0.014 && w.conf >= 90 && /^\.\p{Lu}\p{Ll}{3,}$/u.test(w.text)
+        if (right < end - 0.01 || right > x + 0.365 || above < -0.001 || above > 0.023 || (!marked && !/^\p{Lu}\p{Ll}{2}/u.test(w.text)))
           continue
         if (reentry && above < 0.014 && w.left / width > x + 0.045 && w.left / width < x + 0.26
           && (/^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{3,}$/u.test(w.text) || w.width > width * 0.12 && w.left / width > x + 0.15)) {
@@ -1559,7 +1570,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         if (above < 0.014 || w.left / width < x + 0.23 || !words.some(v => v.top === w.top && v.height === w.height
           && v.left / width > x + 0.04 && v.left + v.width < w.left && /\p{L}{3}/u.test(v.text)))
           continue
-        const column = addressDivider(words.filter(v => /^[mw]ohnung/i.test(v.text)), word.left, w.top, size, true)
+        // The addresses align with the heading even when the typist
+        // started above it. One damaged address may have lost its u.
+        const column = marked
+          ? addressDivider(words.filter(v => /^[mw]ohnu?ng/i.test(v.text)), word.left, word.top, size, true)
+          : addressDivider(words.filter(v => /^[mw]ohnung/i.test(v.text)), word.left, w.top, size, true)
         if (column && w.left + w.width < column) {
           end = Math.max(end, column / width - 0.014)
           raisedBy = Math.max(raisedBy, above + 0.005)

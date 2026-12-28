@@ -2197,3 +2197,26 @@ test('damaged short cards keep the name above exit when the lower addresses agre
   const heading = [box('Bame', 269, 698), box('Klein', 340, 698), box('Anna', 540, 698)]
   expect(find(exit, ...heading, ...addresses)[0]?.position).toBe(1)
 })
+
+test('a raised name with a leading print mark follows the address grid below the heading', () => {
+  const label = box('ame:', 190, 590)
+  const row = [box('Bauer', 327, 562), { ...box('.Heinrich', 480, 562), width: 123, conf: 93 }]
+  const grid = [box('Mohnungr', 642, 590), box('Wohnng', 644, 958), box('Mohnung:', 645, 1080)]
+  const find = (...extra: typeof label[]) => locateNameRegions([label, ...row, ...extra], size, nameHeading)[0]!.bounds!
+  const bounds = find(...grid)
+  expect(bounds.x + bounds.w).toBeGreaterThan(603)
+  expect(bounds.x + bounds.w).toBeLessThan(642)
+  expect(bounds.y).toBeLessThan(562)
+  expect(find(...grid.slice(0, 2)).w).toBeLessThan(bounds.w)
+})
+
+test('a mark fused to Name can shift its left edge away from the portrait column', () => {
+  const label = box('-Name:', 190, 662)
+  const row = [box('Hermann', 378, 662), { ...box('Bergmann', 504, 662), width: 115, conf: 92 }]
+  const grid = [box('Geb.', 233, 714), box('Stand', 234, 761), box('Wiedereingetreten', 245, 1128)]
+  const find = (...extra: typeof label[]) => locateNameRegions([label, ...row, ...extra], size, nameHeading)[0]!.bounds!
+  const bounds = find(...grid)
+  expect(bounds.x + bounds.w).toBeGreaterThan(627)
+  expect(find(...grid.slice(0, 2)).w).toBeLessThan(bounds.w)
+  expect(find(grid[0]!, grid[2]!).w).toBeLessThan(bounds.w)
+})
