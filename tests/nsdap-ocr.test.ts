@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { hasLiteralFrameName, readOriginalFrame, supportedFrameName } from '../app/Lib/nsdap-card-frame'
+import { hasLiteralFrameName, readOriginalFrame, supportedFrameName, supportedRollName } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -290,7 +290,7 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
 })
 
 test('recovers the whole-page given name only with matching family and letter evidence', () => {
-  expect(supportedFrameName('Meyer Elise', 'Meyer. Elise')).toBe('Meyer Elise')
+  expect(supportedFrameName('Meyer Elise', 'Meyer. Elise')).toBeNull()
   expect(supportedFrameName('Meyer Elise', 'Meyer. Else')).toBeNull()
   expect(supportedFrameName('Meyer Elise', 'Meyer, Elise')).toBeNull()
   expect(supportedFrameName('Meyer Elise', 'Meyer. Elise Anna')).toBeNull()
@@ -305,6 +305,41 @@ test('recovers the whole-page given name only with matching family and letter ev
   expect(supportedFrameName('Meyer Heini', 'Meyer Heini')).toBeNull()
   expect(supportedFrameName('Meyer Zmil', 'Meyer emil')).toBeNull()
   expect(supportedFrameName(null, 'Meyer emil')).toBeNull()
+})
+
+test('repairs separated surname letters only with independent pages on both sides', () => {
+  const anchors = [11, 15, 24, 28].map(page => ({ page, surname: 'Koch' }))
+  const read = (text: string, candidate: string, whole: string | null = null, pages = anchors) =>
+    supportedRollName(whole, text, candidate, 20, pages)
+  expect(read('Koch. Elise', 'Koch Else', 'Koch Elise')).toBe('Koch Elise')
+  expect(read('Koch. Elise', 'Koch Else', 'Koch Elise', [])).toBeNull()
+  expect(read('Koch. Elise', 'Koch Else', 'Koch Else')).toBeNull()
+  expect(read('Koch, Elise', 'Koch Else', 'Koch Elise')).toBeNull()
+  expect(read('Kuch. Anton', 'Koch Anton', 'Kuch Anton')).toBeNull()
+  expect(read('Ko ch August', 'Ko ch August')).toBe('Koch August')
+  expect(read('K- o ch Anton', 'K- o ch Anton')).toBe('Koch Anton')
+  expect(read('Ko Ch Ausust', 'Koch Ch August')).toBe('Koch August')
+  expect(read('Ko Ch Ausust', 'Koch Ch August', 'K0CH August')).toBe('Koch August')
+  expect(read('Ko Ch Ausust', 'Koch Ch August', 'Kohl August')).toBeNull()
+  expect(read('Ko Ch Ausust', 'Koch Ch August', 'K0CH Anton')).toBeNull()
+  expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors, { page: 11, surname: 'Kohl' }])).toBeNull()
+  expect(read('K0c4 August', 'K0c4 August', 'Koch August')).toBe('Koch August')
+  expect(read('K0c4 August', 'K0c4 August')).toBeNull()
+  expect(read('h Hanns', 'h Hans', 'Koch Hanns')).toBe('Koch Hanns')
+  expect(read('H Hanns', 'H Hans', 'Koch Hanns')).toBeNull()
+  expect(read('b Hanns', 'b Hans', 'Koch Hanns')).toBeNull()
+  expect(read('ch Hans', 'ch Hans', 'Koch Hanns')).toBeNull()
+  expect(read('Koch Hanns', 'Koch Hans')).toBeNull()
+  expect(read('K0c4 August', 'K0c4 August', 'Koch Anton')).toBeNull()
+  expect(read('Ko ch Elise', 'Ko ch Else')).toBe('Koch Elise')
+  expect(read('Ko ch Karl Otto', 'Ko ch Otto')).toBeNull()
+  expect(read('K. och Karl', 'K. och Karl')).toBeNull()
+  expect(read('Ko ch Anna', 'Ko ch Anna', 'Koch Anne')).toBeNull()
+  expect(read('Ko ch Urxx', 'Koch Hans')).toBeNull()
+  expect(read('Kohl Paul', 'Kohl Paul', 'Koch Paul')).toBeNull()
+  expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors.slice(0, 3), anchors[0]!, { page: 20, surname: 'Koch' }])).toBeNull()
+  expect(read('Ko ch Paul', 'Ko ch Paul', null, anchors.map(a => ({ ...a, page: a.page + 10 })))).toBeNull()
+  expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors, ...[16, 22].map(page => ({ page, surname: 'Kohl' }))])).toBeNull()
 })
 
 test('prefers a literal name supported by both scales of the same card', () => {

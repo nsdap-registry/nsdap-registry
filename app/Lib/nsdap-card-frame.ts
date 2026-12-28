@@ -28,24 +28,69 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   return family.length >= 6 && (whole === tail || (whole.endsWith(tail) && /:\s*[^\p{L}\p{N}]*$/u.test(whole.slice(0, -tail.length))))
 }
 
-/** Recover a name when the focused line picks up a rule dot or corrupts letters. */
+/** Recover an intact given name when the focused line has corrupted letters. */
 export function supportedFrameName(whole: string | null, focused: string | null): string | null {
   if (!whole || !focused || whole === focused)
     return null
   const [family, given, extra] = whole.split(/\s+/)
   const [surname, reading, more] = focused.split(/\s+/)
-  if (!family || !given || !reading || extra || more
+  if (!family || !given || !reading || extra || more || surname !== family
     || !/^[A-ZÄÖÜ][a-zA-ZäöüÄÖÜßé-]{2,}$/.test(family)
-    || literalGivenNames(family, whole) !== given)
-    return null
-  if (surname === family + '.' && reading === given)
-    return whole
-  if (surname !== family || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
-    || literalGivenNames(family, focused))
+    || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
+    || literalGivenNames(family, whole) !== given || literalGivenNames(family, focused))
     return null
   const letters = reading.toLowerCase()
   const differences = [...given.toLowerCase()].filter((letter, i) => letter !== letters[i])
   return differences.length <= 2 && differences.length * 4 <= given.length ? whole : null
+}
+
+/** Reassemble letter-spaced surnames only when distinct nearby pages
+ * on both sides corroborate the letters. Never use the other card as a vote. */
+export function supportedRollName(whole: string | null, line: string | null, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
+  if (!line || !candidate)
+    return null
+  const pieces = line.split(/\s+/)
+  const last = pieces.pop()
+  if (!last || !/^\p{L}{3,}$/u.test(last) || !pieces.length)
+    return null
+  const spaced = pieces.length > 1 && pieces.every(part => /^\p{L}{1,3}$/u.test(part) || /^\p{L}-$/u.test(part))
+  let target = pieces.join('').replaceAll('-', '').toLowerCase()
+  const [family, given, extra] = whole?.split(/\s+/) ?? []
+  if (!spaced) {
+    // A stray rule dot, clipped ending or digits are useful only
+    // when the full frame has an intact name with the same given name.
+    if (pieces.length !== 1 || !family || extra || given !== last || !/^\p{Lu}\p{Ll}{3,}$/u.test(family))
+      return null
+    const clipped = /^\p{Ll}{1,2}$/u.test(pieces[0]!) && family.endsWith(target)
+    const numeric = /\d/.test(target) && /\p{L}/u.test(target) && family.length === target.length
+      && [...target].every((c, i) => /\d/.test(c) || c === family[i]!.toLowerCase())
+    const dotted = pieces[0] === family + '.'
+    if (!clipped && !numeric && !dotted)
+      return null
+    target = family.toLowerCase()
+  }
+  const nearby = new Map<number, string | null>()
+  for (const entry of entries) {
+    if (entry.page === page || Math.abs(entry.page - page) > 60)
+      continue
+    const seen = nearby.get(entry.page)
+    nearby.set(entry.page, seen === undefined || seen === entry.surname ? entry.surname : null)
+  }
+  // Mixed pages cannot establish which surname goes with either position.
+  const votes = [...nearby].filter(([, word]) => word !== null)
+  const support = votes.filter(([, word]) => word?.toLowerCase() === target)
+  if (support.length < 4 || support.length * 4 < votes.length * 3
+    || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
+    return null
+  const surname = support[0]![1]!
+  const corrected = candidate.split(/\s+/).at(-1)!
+  const name = literalGivenNames(surname, surname + ' ' + last) ?? corrected
+  if (literalGivenNames(surname, surname + ' ' + name) !== name || name.length !== last.length
+    || [...name.toLowerCase()].filter((c, i) => c !== last[i]!.toLowerCase()).length > 1)
+    return null
+  if (family && whole && literalGivenNames(family, whole) && (given !== name || extra || (family !== surname && !/\d/.test(family))))
+    return null
+  return surname + ' ' + name
 }
 
 /** Preserve both independent readings, including disagreements and blanks. */
@@ -109,7 +154,8 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
           confidence: result.confidence,
         }
       }))
-      field.contextText = candidate?.ok && candidate.text ? candidate.text : null
+      const suggestion = candidate?.ok && candidate.text ? candidate.text : null
+      field.contextText = supportedRollName(name.text, field.line.text, suggestion, page, pageSurnames) ?? suggestion
     }
     fields.push(field)
   }
