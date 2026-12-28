@@ -361,6 +361,24 @@ describe('HTR training safeguards', () => {
     }
   })
 
+  test('does not decode a clipped address as a second name after a false word break', async () => {
+    const inputs = [
+      ['Huber Ernst', 'Huber Ernst', 'Huber Ernst'],
+      ['Huber Franz', '_ ‚Huber —..... FraNz . Wohnu', 'Huber Fra Vera'],
+      ['Huber Gustav', 'Huber Gustav', 'Huber Gustav'],
+      ['Huber Hans Karl', 'Huber HansKarl . Wohnu', 'Huber Hans Karl'],
+      ['Huber Hans', 'Huber Hans Karl . Wohnu', 'Huber Hans Karl'],
+    ] as const
+    const items = Array.from(inputs.keys(), id => ({ id, path: `1-p${id + 1}-name.png` }))
+    const results = await readSingleRollWithContext(items, {}, async (batch, options) => batch.map((item) => {
+      const [first, raw, refined] = inputs[Number(item.id)]!
+      const text = options?.tta ? refined : first
+      const original = options?.tta ? raw : first + ' . Wohnu'
+      return { ...item, ok: true, model: 'fixture', text, rawText: original, confidence: 75 }
+    }))
+    expect(results.map(r => r.text)).toEqual(['Huber Ernst', 'Huber Franz', 'Huber Gustav', 'Huber Hans Karl', 'Huber Hans Karl'])
+  })
+
   test('uses agreement between raw lines to discard spurious titles and address-column names', async () => {
     const cases = [
       ['Dr. Ernst Huber', 'Dr. Ernst Huber', 'u Dr. Ernst Huber', 'Dr. Ernst Huber'],

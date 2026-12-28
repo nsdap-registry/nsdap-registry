@@ -1481,6 +1481,22 @@ export async function readSingleRollWithContext(
             if (p1Completed)
               t2[1] = p1Completed
           }
+          // A capital inside a damaged word can split it in two before
+          // cleanup. Check the physical words up to the address heading
+          // on both passes before treating a decoder suffix as a name.
+          if (t1.length === 2 && t2.length === 3 && t2[1]!.length >= 3 && !isKnownGivenName(t2[1]!)
+            && (p1Sur === p2Sur || (rollSurnameSet.has(p2Sur) && editDist(p1Sur, p2Sur) === 1))) {
+            const [first, second] = [p1, p2].map((pass) => {
+              const words = (pass.rawText ?? '').split(/\s+/).filter(word => /\p{L}/u.test(word))
+              return words.length === 3 && addressHeading.test(words[2]!) ? words[1] : null
+            })
+            if (first && second && second.startsWith(t2[1]!) && /^\p{Lu}\p{Ll}+$/u.test(second.slice(t2[1]!.length))
+              && !isKnownGivenName(second.slice(t2[1]!.length)) && !literalGivenNames(p2Sur, p2.rawText ?? '')) {
+              t2.pop()
+              if (isKnownGivenName(first) && first.toLowerCase() === second.toLowerCase())
+                t2[1] = first
+            }
+          }
           // The dictionary can turn the next column's Wohnung heading
           // into a second given name. Require both raw lines to end there.
           if (t2.length >= 3 && t1[0] === t2[0] && knownGivenNames.has(t2[1]!)
