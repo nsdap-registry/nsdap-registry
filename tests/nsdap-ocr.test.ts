@@ -603,7 +603,7 @@ test('preserves a visible gap inside a long surname corroborated across the roll
 })
 
 test('keeps less common given names as literal readings without completing fragments', () => {
-  for (const given of ['Erichheinz', 'Justin', 'Korbinian', 'Lisa', 'Mariedl', 'Vollrad', 'Wulff']) {
+  for (const given of ['Bernhardt', 'Erichheinz', 'Justin', 'Korbinian', 'Lisa', 'Mariedl', 'Vollrad', 'Wulff']) {
     const text = 'Schulze ' + given
     const line = { text, rawText: text, confidence: 97, dpi: 600 }
     expect(hasLiteralFrameName(text, line)).toBe(true)
