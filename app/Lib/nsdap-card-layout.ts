@@ -924,9 +924,12 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
     }
     // The name can be raised above its heading. Use the printed
     // column to measure row spacing, allowing for a skewed scan.
+    const overlapped = (w: OcrWord) => w.text === 'W' && w.height > height * 0.032
+      && words.filter(v => v.top === w.top && v.height === w.height && v.left > w.left + width * 0.05
+        && v.left + v.width < w.left + width * 0.365 && /\p{L}{2}/u.test(v.text)).length >= 2
     const label = words.filter(w => w.top >= height * 0.35 && w.top < height * 0.495
       && (column.includes(w) || (/ame[.:]?$/i.test(w.text) && Math.abs(w.left - again.left) < width * 0.05))
-      && (/\p{L}{2}/u.test(w.text) || w.text === 'N') && !/kartei|berichti/i.test(w.text))
+      && (/\p{L}{2}/u.test(w.text) || w.text === 'N' || overlapped(w)) && !/kartei|berichti/i.test(w.text))
       .sort((a, b) => a.top - b.top)[0]
     if (!label || /^(?:geb|stand|wohnung)/i.test(label.text))
       continue
@@ -948,7 +951,7 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
     if (/^y/i.test(exit.text) || (/sger/i.test(exit.text) && (!district || rows < 3 || !at(7.4, /^mi[gdt]/i))))
       continue
     const local = rows === 3 && at(5, /^[o0]\.[g60]\b/i)
-    if (rows < 2 || (fragment && !district) || (!district && !local && !at(7.4, /^m[iü]tg/i)))
+    if (rows < 2 || ((fragment || label.text === 'W') && !district) || (!district && !local && !at(7.4, /^m[iü]tg/i)))
       continue
     const left = label.left + Math.round(width * 0.013)
     const additions = words.filter(w => w.left > label.left + width * 0.17 && w.left + w.width < left + width * 0.36
@@ -1011,6 +1014,34 @@ function enlargedColumn(words: OcrWord[], { width, height }: PngDimensions): Fie
         label, position: 1,
         bounds: { x: left, y: top, w: Math.round(width * 0.36), h: Math.round(label.top + pitch * 1.2) - top },
       })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+// On the small withdrawal form, the top line spans both columns.
+// The printed admission row below it can resemble a Zuname heading.
+function withdrawalName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const exit of words) {
+    if (!/^ausgeschieden/i.test(exit.text) || exit.left < width * 0.18 || exit.left > width * 0.32
+      || exit.top < height * 0.37 || exit.top > height * 0.49)
+      continue
+    const column = words.filter(w => Math.abs(w.left - exit.left) < width * 0.014)
+    const at = (offset: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
+      && Math.abs(w.top - exit.top - height * offset) < height * 0.009)
+    if (!at(-0.023, /^au[ft]ge/i) || !at(0.018, /^wieder/i) || !at(0.06, /^wohnung/i) || !at(0.117, /^wohnung/i))
+      continue
+    for (const label of column) {
+      if (Math.abs(label.top - exit.top + height * 0.07) > height * 0.008 || !/\p{L}{2}/u.test(label.text))
+        continue
+      const row = words.filter(w => Math.abs(w.top - label.top) < height * 0.013 && /\p{L}{3}/u.test(w.text))
+      if (!row.some(w => w.left >= label.left + label.width && w.left < label.left + width * 0.14)
+        || !row.some(w => w.left > label.left + width * 0.19 && w.left + w.width < label.left + width * 0.37))
+        continue
+      const x = label.left + Math.round(width * 0.016)
+      const y = label.top - Math.round(height * 0.022)
+      matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.36), h: Math.round(height * 0.047) } })
     }
   }
   return matches.length === 1 ? matches[0] : undefined
@@ -1387,6 +1418,15 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     }
     // Where the label itself is damaged, require both printed rows
     // below it in the same column before overriding a name fragment.
+    if (typed && /^name[ıil]$/i.test(word.text) && top >= 0.35 && top < 0.45
+      && words.some(w => /^geb[.-]dat/i.test(w.text) && Math.abs(w.left - word.left) < width * 0.009
+        && Math.abs(w.top - word.top - height * 0.043) < height * 0.008)) {
+      const divider = addressDivider(words.filter(w => /^wohnung/i.test(w.text)), word.left, word.top, size, true)
+      if (divider) {
+        register(word, left, top, false, 5, true, divider / width)
+        continue
+      }
+    }
     if (typed && /^nams[ıil]?[.:]?$/iu.test(word.text)
       && words.some(w => /^geb[.-]{0,2}da[rt]um/i.test(w.text) && Math.abs(w.left - word.left) < width * 0.01
         && Math.abs((w.top - word.top) / height - 0.032) < 0.006)
@@ -1533,6 +1573,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
   const upper = found.get('upper')
   const lower = found.get('lower')
   const center = found.get('center')
+  if (!upper && !lower && (!center || center.rank < 5)) {
+    const withdrawal = withdrawalName(words, size)
+    if (withdrawal)
+      return [withdrawal]
+  }
   if (!center && !upper) {
     const left = leftColumnName(words, size)
     if (left)

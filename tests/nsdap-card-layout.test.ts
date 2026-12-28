@@ -1872,3 +1872,35 @@ test('a portrait grid protects the final strokes even with a shifted re-entry he
     box('Wiedereingetreten', 304, 1118))
   expect(tall.y + tall.h).toBeGreaterThan(702)
 })
+
+test('an overlapped name sits above the date even if one heading letter remains', () => {
+  const initial = { ...box('W', 306, 641), height: 63 }
+  const words = [initial, { ...box('ar', 470, 641), height: 63 }, { ...box('Cpeet', 536, 641), height: 63 },
+    box('W22Mdto', 319, 691), box('sua', 312, 755), box('wornung', 312, 816),
+    box('Gau:', 319, 977), box('Ausgetreten', 320, 1103), box('Wiedereingetreten', 321, 1154)]
+  expect(locateNameRegions(words, size, nameHeading)[0]?.label).toEqual(initial)
+})
+
+test('a damaged name above birth and beside the address beats a surname heading', () => {
+  const label = box('nameı', 173, 646)
+  const words = [label, box('Mra', 269, 646), box('Meier', 439, 646), box('wrneng', 622, 646),
+    box('Game', 302, 682), box('Verehlichte', 301, 714), box('Geb-Datım:', 172, 718),
+    box('Wohnung:', 623, 784), box('Wohnung:', 625, 904)]
+  const [region] = locateNameRegions(words, size, nameHeading)
+  expect(region?.label).toEqual(label)
+  expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(622)
+  expect(locateNameRegions(words.slice(0, 6), size, nameHeading)[0]?.label.text).toBe('Game')
+})
+
+test('on the short withdrawal form the name crosses the two columns above admission', () => {
+  const falseName = box('ZAM', 412, 658)
+  const column = [box('Autgen.', 290, 658), box('ausgeschieden', 292, 696),
+    box('Wiederule_', 293, 722), box('Wohnung', 296, 792), box('Wohnung', 300, 883)]
+  const row = [box('vandYp', 287, 584), box('VelBansın', 378, 584), box('Zrunrtät', 550, 574)]
+  const find = (...more: typeof row) => locateNameRegions([falseName, ...row, ...more], size, nameHeading)[0]!
+  const { bounds } = find(...column)
+  expect(bounds!.y).toBeLessThan(565)
+  expect(bounds!.y + bounds!.h).toBeLessThan(635)
+  expect(bounds!.x + bounds!.w).toBeGreaterThan(695)
+  expect(find(...column.slice(0, 4)).label).toEqual(falseName)
+})
