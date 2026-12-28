@@ -469,6 +469,46 @@ export function typedNameRow(words: OcrWord[], field: NonNullable<FieldRegion['b
   return { bounds, text: row.map(w => w.text).join(' ') }
 }
 
+// Some single-card frames have a wider left column. A damaged Name
+// heading is useful only if the address column establishes the divider.
+// Later addresses repeat at regular intervals down that same column.
+function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
+  const addresses = words.filter(w => /^[mw]o(?:h+|d)n(?:un|n)/i.test(w.text))
+  if (!addresses.length)
+    return
+  for (const label of words) {
+    const x = label.left / width
+    const y = label.top / height
+    if (x < 0.075 || x > 0.16 || y < 0.34 || y > 0.45)
+      continue
+    const fused = /^(?:[Ss]t|[NnMmRr])[aä]me[-:.]\p{Lu}\p{Ll}{2,}$/u.test(label.text)
+    const damaged = /^(?:st|[\p{L}%])(?:ame|äme|eme)(?:t|[.:,‘’*-]+)?$/iu.test(label.text)
+    if (!fused && !damaged && !/^\p{L}[aäü](?:m|ne)[.:-]$/iu.test(label.text))
+      continue
+
+    const column = addresses.filter(a => Math.abs((a.left - label.left) / width - 0.38) <= 0.018)
+    if (column.some(a => a.top < label.top - height * 0.02))
+      continue
+    const direct = column.find(a => Math.abs(a.top - label.top) <= height * 0.012)
+    const rows = new Map<number, OcrWord>()
+    for (const address of column) {
+      const offset = (address.top - label.top) / height
+      const slot = Math.round(offset / 0.077)
+      if (slot >= 1 && slot <= 4 && Math.abs(offset - slot * 0.077) < 0.015)
+        rows.set(slot, address)
+    }
+    if ((!direct || (!damaged && !fused)) && rows.size < 2)
+      continue
+    const divider = direct?.left ?? Math.min(...Array.from(rows.values(), a => a.left))
+    const line = words.filter(w => w.left > label.left + width * 0.035 && w.left + w.width < divider
+      && w.top >= label.top - height * 0.018 && w.top <= label.top + height * 0.006 && /\p{L}/u.test(w.text))
+    const first = line.sort((a, b) => a.left - b.left).find(w => /\p{L}{2}/u.test(w.text) && (fused || /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(w.text)
+      || line.some(v => v !== w && v.top === w.top && v.height === w.height && (v.left >= w.left + w.width || w.left >= v.left + v.width))))
+    if (first)
+      return { label, x, y: first.top / height, divider: divider / width, fused }
+  }
+}
+
 /**
  * Portrait microfilm frames hold one centered card or two stacked cards.
  * Name on the typed form ends at the column divider. On the handwritten
@@ -482,7 +522,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     return label ? [{ label }] : []
   }
   const found = new Map<Band, { rank: number, region: FieldRegion }>()
-  function register(word: OcrWord, x: number, y: number, wide: boolean, rank: number, projected = false) {
+  function register(word: OcrWord, x: number, y: number, wide: boolean, rank: number, projected = false, divider?: number) {
     const slot = band(y)
     if (!slot)
       return
@@ -533,24 +573,24 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const correction = overwrittenStart !== undefined || uncertain || words.some((w) => {
       const offset = w.left / width - x
       const above = y - w.top / height
-      if (offset < (wide ? -0.065 : 0) || offset >= 0.13 || above > 0.043)
+      if (offset < (wide ? -0.065 : divider ? -0.03 : 0) || offset >= 0.13 || above > 0.043)
         return false
       // An inferred baseline may follow the higher handwritten text.
       // Keep fragments to its left even when only two letters survived.
       if (wide && projected && offset < 0)
         return above > 0.008 && /\p{L}{2}/u.test(w.text)
-      return above > (wide ? 0.012 : 0.021) && /\p{L}{3}/u.test(w.text)
+      return above > (wide || divider ? 0.012 : 0.021) && /\p{L}{3}/u.test(w.text)
     })
     const extraTop = correction ? 0.025 : projected ? 0.008 : 0
     const correctionStart = overwrittenStart ?? (prefix ? prefix.left / width - 0.04 : x - 0.075)
-    const start = wide && correction ? correctionStart : x + (wide ? 0.023 : 0.012) - margin
+    const start = correction && divider ? x - 0.04 : wide && correction ? correctionStart : x + (wide ? 0.023 : 0.012) - margin
     // Long given names sometimes straddle the divider. Keep their final
     // letters in the image without including the address in the evidence.
     const reachesDivider = !wide && words.some(w => Math.abs(w.top / height - y) <= 0.014
       && w.left / width >= x + 0.15 && w.left / width < x + 0.3 && (w.left + w.width) / width >= x + 0.29
       && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
-    const end = Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
-    const evidenceEnd = wide ? end : x + 0.314
+    const end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
+    const evidenceEnd = wide || divider ? end : x + 0.314
     const bounds = {
       x: Math.round(start * width),
       y: Math.round((y - (wide ? 0.026 : 0.019) - extraTop) * height),
@@ -572,8 +612,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     if (!projected && !correction) {
       const candidates = words.filter((w) => {
         const mid = (w.left + w.width / 2) / width
-        return w !== word && mid >= start && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
-          && !/^m?[wmb]ohnun/i.test(w.text)
+        return w !== word && mid >= (divider ? x + 0.035 : start) && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
+          && !(divider && w.text === '|') && !/^m?[wmb]ohnun/i.test(w.text)
       })
       const line = wide ? candidates : typedNameLine(candidates, y * height, height)
       const text = line.sort((a, b) => a.left - b.left).map(w => w.text)
@@ -724,6 +764,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
   for (const { word, x, y, wide } of inferred)
     register(word, x, y, wide, wide ? 2 : 0, true)
 
+  if (!found.size) {
+    const line = centeredNameLine(words, size)
+    if (line)
+      register(line.label, line.x, line.y, false, 3, line.fused, line.divider)
+  }
   const upper = found.get('upper')
   const lower = found.get('lower')
   const center = found.get('center')

@@ -234,6 +234,50 @@ test('centered and handwritten forms use the correct column at different raster 
   expect(Math.abs(doubled[0]!.bounds!.w - region.bounds!.w * 2)).toBeLessThanOrEqual(1)
 })
 
+test('a wide centered card uses its address column to locate a damaged name label', () => {
+  const at = (label: string, y = 640) => box(label, 104, y)
+  const pair = [box('Schneider', 185, 640), box('Robert', 481, 640)]
+  const address = box('Wohnung:', 560, 646)
+  const find = (...words: typeof address[]) => locateNameRegions(words, size, pattern)
+  for (const label of [at('Name-'), at('stame-'), at('Namet', 660)]) {
+    const [region] = find(label, ...pair, address)
+    expect(region?.position).toBe(1)
+    expect(region?.bounds?.x).toBeLessThan(185)
+    expect(region!.bounds!.x + region!.bounds!.w).toBeGreaterThan(526)
+    expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(560)
+    expect(region?.bounds?.y).toBeLessThan(635)
+    expect(region?.fieldOcr).toBe('Schneider Robert')
+  }
+  expect(find(at('Namet'), ...pair)).toEqual([])
+  expect(find(at('Namet'), address)).toEqual([])
+  expect(find(at('Namet'), ...pair, box('Wohnung:', 560, 714))).toEqual([])
+  expect(find(at('Namet'), ...pair, box('Wohnung:', 490, 640))).toEqual([])
+  expect(find(at('Namet'), ...pair, address, box('Wohnung:', 563, 520))).toEqual([])
+  expect(find(at('Namet'), box('1234567', 230, 640), address)).toEqual([])
+  expect(find(at('Namet'), ...pair, address, box('Name:', 210, 203)).map(r => r.label.top)).toEqual([203])
+})
+
+test('repeated address rows can corroborate a missing first address label', () => {
+  const later = [box('Wohnung:', 589, 775), box('Wohnung:', 590, 901)]
+  const row = [box('Dame:', 132, 650), box('Bauer', 218, 650), box('Erich', 398, 650)]
+  const find = (...words: typeof row) => locateNameRegions(words, size, pattern)
+  expect(find(...row, ...later)[0]?.fieldOcr).toBe('Bauer Erich')
+  expect(find(...row, later[0]!)).toEqual([])
+  expect(find(...row, later[0]!, later[0]!)).toEqual([])
+  expect(find(...row, later[0]!, box('Wohnung:', 640, 905))).toEqual([])
+  expect(find(...later)).toEqual([])
+  expect(find(box('Dame:', 132, 650), box('Karl', 210, 650), ...later)).toEqual([])
+  expect(find(box('Frau:', 132, 650), ...row.slice(1), ...later)).toEqual([])
+  const corrected = find(...row, ...later, box('Ersatz', 110, 623))[0]
+  expect(corrected?.bounds?.x).toBeLessThan(110)
+  expect(corrected?.bounds?.y).toBeLessThan(623)
+  expect(corrected?.fieldOcr).toBeUndefined()
+  const fused = [box('Näme-Bauer', 132, 650), box('Erich', 398, 650)]
+  const [region] = find(...fused, ...later)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+})
+
 test('label width, repeated addresses and border noise cannot select the wrong name', () => {
   const anchor = box('Name:', 245, 212)
   const noise = [box('Wohnung', 660, 396), box('Name', 14, 134), box('Wohnung', 644, 861)]
