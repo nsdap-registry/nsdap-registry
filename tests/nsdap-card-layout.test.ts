@@ -2075,3 +2075,21 @@ test('a comma can join a final spaced character to the given name', () => {
   expect(check({ ...last, top: 643 })).toBeUndefined()
   expect(check({ ...last, conf: 56 })).toBeUndefined()
 })
+
+test('digit-heavy surname retries need two literal reads and the given word from the page', () => {
+  const field = { x: 200, y: 596, w: 365, h: 78 }
+  const first = { ...box('64012', 258, 625), width: 90, height: 33, conf: 61 }
+  const second = { ...box('Erna', 373, 625), width: 40, height: 33, conf: 94 }
+  const retry = (a = first, b = second) => typewriterRetry([a, b], size, field)
+  const row = retry()!
+  expect(row?.confirm('Bauer Erna', 'Bauer Erna')).toBe('B a u e r Erna')
+  expect(row.confirm('Bauer Erna')).toBeUndefined()
+  expect(row.confirm('Bauer Erna', 'Bader Erna')).toBeUndefined()
+  expect(row.confirm('Bauer Else', 'Bauer Else')).toBeUndefined()
+  expect(row.confirm('Bauern Erna', 'Bauern Erna')).toBeUndefined()
+  expect(row.matchesRaw('Bauer Erna', 'Bauer Erna,')).toBe(false)
+  expect(retry({ ...first, text: 'Bader' })).toBeUndefined()
+  expect(retry({ ...first, width: 53 })).toBeUndefined()
+  expect(retry(first, { ...second, conf: 72 })).toBeUndefined()
+  expect(retry(first, { ...second, top: 667 })).toBeUndefined()
+})

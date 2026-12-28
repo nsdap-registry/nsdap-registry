@@ -658,9 +658,34 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
 export function typewriterRetry(words: OcrWord[], size: PngDimensions, field: NonNullable<FieldRegion['bounds']>) {
   const { width, height } = size
   const [a, b, extra] = typewriterWords(words, size, field)
-  if (!a || !b || extra || a.conf < 90 || b.conf < 90 || a.top !== b.top || a.height !== b.height
+  if (!a || !b || extra || b.conf < 90 || a.top !== b.top || a.height !== b.height
     || a.height < height * 0.009 || a.height > height * 0.026 || a.left + a.width >= b.left
     || b.left + b.width > field.x + field.w || a.top + a.height > field.y + field.h)
+    return
+  // A noisy surname may be mostly digits while the given word is
+  // legible. Measure the typewriter pitch on that word and require two
+  // literal close-ups before accepting a surname of the implied length.
+  if (a.conf < 80 && /^[\p{L}\d]{4,}$/u.test(a.text) && /\d{2}/.test(a.text)
+    && HISTORICAL_GERMAN_GIVEN_NAMES.includes(b.text) && b.text.length >= 4) {
+    const pitch = b.width / b.text.length
+    const count = Math.round((a.width / (width * 0.0082) + 1) / 2)
+    if (pitch < width * 0.007 || pitch > width * 0.010 || count < 5 || Math.abs(a.width / pitch - (count * 2 - 1)) > 1)
+      return
+    const tall = a.height > height * 0.022
+    const pad = Math.round(width * (tall ? 0.016 : 0.014))
+    const x = Math.max(field.x, a.left - pad)
+    const margin = Math.round(height * (tall ? 0.006 : 0.010))
+    const y = Math.max(field.y, a.top - margin)
+    const bounds = { x, y, w: Math.min(field.x + field.w, b.left + b.width + pad) - x, h: a.top + a.height + margin - y }
+    const confirm = (literal: string, other?: string) => {
+      const first = literal.split(' ')[0]!
+      if (literal === other && literal === first + ' ' + b.text && first.length === count
+        && /^\p{Lu}\p{Ll}+$/u.test(first) && (/^\d/.test(a.text) || first[0] === a.text[0]))
+        return [...first].join(' ') + ' ' + b.text
+    }
+    return { bounds, confirm, matchesRaw: (text: string, raw: string) => raw.trim() === text, minimum: 94 }
+  }
+  if (a.conf < 90)
     return
   const given = a.text.replace(/^[„‚]/u, '')
   if (!/^\p{Lu}\p{Ll}{2,}$/u.test(given) || !/^\p{Lu}\p{Ll}{3,}[\p{So}]?$/u.test(b.text))
@@ -698,7 +723,7 @@ export function typewriterRetry(words: OcrWord[], size: PngDimensions, field: No
   }
   const matchesRaw = (text: string, raw: string) => raw.trim() === text
     || (a.text !== given && raw.trim() === a.text[0] + text && text.startsWith(given + ' '))
-  return { bounds, confirm, matchesRaw }
+  return { bounds, confirm, matchesRaw, minimum: 95 }
 }
 
 /** Isolate an already aligned word without clipping its neighbours. */

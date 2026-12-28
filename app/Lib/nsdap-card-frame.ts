@@ -1076,7 +1076,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         if (!line?.text)
           break
         lines.push(line)
-        if (line.confidence < 95 || !retry.matchesRaw(line.text, line.rawText))
+        if (line.confidence < retry.minimum || !retry.matchesRaw(line.text, line.rawText))
           break
         const spaced = retry.confirm(lines[0]!.text!, scale === 300 ? line.text : undefined)
         if (spaced) {
