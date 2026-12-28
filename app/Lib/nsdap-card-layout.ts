@@ -393,6 +393,24 @@ function typedNameLine(words: OcrWord[], top: number, height: number): OcrWord[]
   return line ? words.filter(w => w.top <= line.top + height * 0.009) : words
 }
 
+// A preprinted correction notice is separate from any later
+// annotations. Only discard the notice when both words survive on
+// the same line and no other writing sits above the name.
+function correctionNotice(words: OcrWord[], label: OcrWord, { width, height }: PngDimensions) {
+  const above = words.filter(w => label.top - w.top > height * 0.009 && label.top - w.top < height * 0.044
+    && w.left >= label.left - width * 0.035 && w.left < label.left + width * 0.32 && /\p{L}{2}/u.test(w.text))
+  if (!above.length || above.length > 2)
+    return
+  above.sort((a, b) => a.left - b.left)
+  const first = above[0]!
+  if (first.left > label.left + width * 0.02 || (above[1] && (above[1].top !== first.top
+    || Math.abs(above[1].left - first.left - width * 0.063) > width * 0.025)))
+    return
+  const text = above.map(w => w.text).join('').replace(/\P{L}/gu, '')
+  if (/^ka[rp][tfl]?ei[bh]erich[tf]?igt$/i.test(text))
+    return above
+}
+
 // If Wohnung is illegible, look for the next heading (Ortsgruppe)
 // aligned directly below it in the same column.
 function isAddressColumn(word: OcrWord, words: OcrWord[], width: number, height: number): boolean {
@@ -992,7 +1010,10 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         }
       }
     }
+    const notice = slot === 'center' && !wide && !divider && !projected ? correctionNotice(words, word, size) : undefined
     const correction = overwrittenStart !== undefined || uncertain || words.some((w) => {
+      if (notice?.includes(w))
+        return false
       const offset = w.left / width - x
       const above = y - w.top / height
       if (offset < (wide ? -0.065 : divider ? -0.03 : 0) || offset >= 0.13 || above > 0.043)
@@ -1068,6 +1089,15 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       w: Math.round((end - start) * width),
       h: Math.round(((wide ? 0.056 : 0.043) + margin + extraTop) * height),
     }
+    if (notice) {
+      const bottom = Math.max(...notice.map(w => w.top + w.height))
+      // Tall cursive strokes may overlap the notice or the next rule.
+      const padding = word.height > height * 0.02 ? 0.015 : 0.009
+      const top = Math.round(Math.min(word.top - height * padding, bottom - height * 0.002))
+      const trim = Math.max(0, top - bounds.y)
+      bounds.y += trim
+      bounds.h = Math.max(bounds.h - trim, Math.round(word.top + word.height + height * 0.006) - bounds.y)
+    }
     // Follow descenders on a sloping handwritten line. Limit the extension
     // to the space above the next row, without widening the OCR evidence.
     if (wide) {
@@ -1083,7 +1113,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     if (!projected && !correction) {
       const candidates = words.filter((w) => {
         const mid = (w.left + w.width / 2) / width
-        return w !== word && w !== fusedAddress && mid >= (divider ? x + 0.035 : start) && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
+        return w !== word && w !== fusedAddress && !notice?.includes(w) && mid >= (divider ? x + 0.035 : start) && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
           && !(divider && w.text === '|') && !/^m?[wmb]ohnun/i.test(w.text)
       })
       const line = wide ? candidates : typedNameLine(candidates, y * height, height)

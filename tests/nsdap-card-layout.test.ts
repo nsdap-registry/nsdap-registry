@@ -1631,3 +1631,23 @@ test('a single OCR box spanning both names requires corroborating application he
   expect(find({ ...fused, text: 'Wohnanschrift' }, entry, request)).toEqual([])
   expect(find({ ...fused, width: 180 }, entry, request)).toEqual([])
 })
+
+test('a printed Kartei berichtigt notice above Name stays out of the name reading', () => {
+  const label = box('Name:', 234, 668)
+  const row = [label, box('Karl', 330, 668), box('Meyer', 430, 668)]
+  const stamp = [box('„Kartei', 224, 612), box('berichtigt:', 302, 612)]
+  const find = (...more: typeof row) => locateNameRegions([...row, ...more], size, nameHeading)[0]!
+  const plain = find()
+  for (const header of [stamp, [box('Karteiberichtigt', 231, 616)], stamp.map(w => ({ ...w, top: 639 }))]) {
+    const region = find(...header)
+    expect(region.fieldOcr).toBe('Karl Meyer')
+    expect(region.bounds!.y).toBeGreaterThan(630)
+    expect(region.bounds!.y).toBeLessThan(661)
+    expect(region.bounds!.y + region.bounds!.h).toBe(plain.bounds!.y + plain.bounds!.h)
+  }
+  for (const extra of [[box('Kartei', 240, 612)], [stamp[1]!], [...stamp, box('Maier', 338, 620)]]) {
+    const region = find(...extra)
+    expect(region.fieldOcr).toBeUndefined()
+    expect(region.bounds!.y).toBeLessThan(612)
+  }
+})
