@@ -432,13 +432,24 @@ function needsTypedRow(text: string | null | undefined): boolean {
 /** Compare a tighter PDF reading with the aligned words and the first
  * suggestion. Never let confidence alone settle a conflict. */
 export function preferTypedRow(initial: string | null | undefined, printed: string, line: NameReading | null | undefined, candidate: string | null | undefined): boolean {
-  if (!initial || !needsTypedRow(initial) || !line?.text || line.confidence < 90 || !candidate || candidate === initial)
+  if (!initial || !needsTypedRow(initial) || !line?.text || !candidate || candidate === initial)
     return false
   const [family, given, extra] = candidate.split(' ')
   const [ink, first, other] = printed.split(' ')
   const [focused, reading, rest] = line.text.split(' ')
   if (!family || !given || extra || !ink || !first || other || !focused || !reading || rest
     || !/^\p{Lu}\p{Ll}{2,}$/u.test(family) || literalGivenNames(family, candidate) !== given)
+    return false
+
+  // When the wide and tight readings agree on a long surname, the
+  // page can independently confirm the tight reading's given name.
+  const [original, previous, tail] = initial.split(' ')
+  if (line.confidence >= 85 && family.length >= 8 && given.length >= 5
+    && original === family && previous && !tail && substitutions(previous, given) === 1
+    && ink.startsWith(family.slice(0, 3)) && substitutions(ink, family) <= 2 && first === given
+    && line.text === candidate && cleanHtrNameReading(line.rawText) === candidate)
+    return true
+  if (line.confidence < 90)
     return false
 
   if (damagedField(initial)) {
@@ -459,7 +470,6 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
   if (!sameFamily && !repaired)
     return false
   if (!typedLabel.test(initial)) {
-    const [original, previous] = initial.split(' ')
     if (!original || !previous || (original !== family && !/\d/.test(original)))
       return false
     if (previous !== given && !editDistance1(previous, given))

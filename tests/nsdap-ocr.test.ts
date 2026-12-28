@@ -564,6 +564,18 @@ test('uses the page for case and Roman numerals only with the same name on the l
   expect(supportedFrameName('Schmidt II Zmil', 'Schmidt IL Zmil')).toBeNull()
 })
 
+test('combines a long surname confirmed twice with a given name confirmed twice', () => {
+  const choose = (initial: string, printed: string, rawText = ' Abbrederis  Hermine,', confidence = 88) =>
+    preferTypedRow(initial, printed, { text: 'Abbrederis Hermine', rawText, confidence, dpi: 600 }, 'Abbrederis Hermine')
+  expect(choose('Abbrederis Hexmine', 'Abbredoxis Hermine')).toBe(true)
+  expect(choose('Abbrederis Hexmine', 'Abbredoxis Hermina')).toBe(false)
+  expect(choose('Abbrederis Hexmine', 'Abbredoxis Hermine', 'Abbredoris Hermine')).toBe(false)
+  expect(choose('Abbrederis Hexmine', 'Abbredoxis Hermine', 'Abbrederis Hermine', 70)).toBe(false)
+  expect(choose('Abbrederis Hexmine', 'Abbrexxxs Hermine')).toBe(false)
+  expect(choose('Abbrederis Hexmine', 'Obbredoris Hermine')).toBe(false)
+  expect(choose('Abbrederis Hexmine Marie', 'Abbredoxis Hermine')).toBe(false)
+})
+
 test('only accepts a doubled initial when the focused line preserves the full spelling', () => {
   const line = { text: 'Abert Wenzel', rawText: 'Abert Wenzel ', dpi: 600, confidence: 98 }
   expect(hasLiteralFrameName('Abert wWenzel', line)).toBe(true)
