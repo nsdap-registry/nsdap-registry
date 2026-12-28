@@ -485,15 +485,22 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
  * those spaces only when the page and close-up agree on the letters.
  * Keep punctuation and additional words available for review. */
 export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string) {
-  const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})(?: (\p{Lu}\p{Ll}{3,}))?$/u.exec(text)
-  if (field.x > width * 0.3 || field.w > width * 0.37)
+  const portrait = field.x <= width * 0.37 && field.y >= height * 0.31 && field.y <= height * 0.46
+    && field.w >= width * 0.35 && field.w <= width * 0.37
+  if ((!portrait && field.x > width * 0.3) || field.w > width * 0.37)
     return
   const inside = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.71
     && w.left >= field.x + width * 0.022 && w.left < field.x + field.w
     && /[\p{L}\d,]/u.test(w.text))
   const row = inside.filter(w => /[\p{L},]/u.test(w.text) || inside.some(v => v.top === w.top && /\p{L}/u.test(v.text))).sort((a, b) => a.left - b.left)
-  const [a, b, c] = row
-  if (!a || row.some(w => w.top !== a.top || w.height !== a.height
+  const [leading, b, c] = row
+  if (!leading)
+    return
+  // A rule can merge into the first word. Discount only the
+  // leading marks, including their share of the measured width.
+  const literal = leading.text.replace(/^(?:\.{2,}|[„‚])(?=\p{Lu}\p{Ll})/u, '')
+  const a = { ...leading, text: literal, width: leading.width * literal.length / leading.text.length }
+  if (row.some(w => w.top !== a.top || w.height !== a.height
     || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
     return
   // Several letters may already be separate boxes. Check the
@@ -510,6 +517,12 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
       return a.text + ' ' + [...family].join(' ')
     return
   }
+  let reading = text.replace(/^(?:[ıa]me|me)[):]? /u, '')
+  if (b && !c && a.conf >= 95 && b.conf >= 95 && /^\p{L}+(?: \p{L}+)?$/u.test(reading)
+    && reading.replace(' ', '').toLowerCase() === (a.text + b.text).toLowerCase()
+    && (!reading.includes(' ') || reading.indexOf(' ') === a.text.length))
+    reading = a.text + ' ' + b.text
+  const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})(?: (\p{Lu}\p{Ll}{3,}))?$/u.exec(reading)
   if (!pair || row.length > 3)
     return
   const first = pair[1]!
@@ -536,7 +549,7 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
     // A joined box has no second word to measure. On single-column
     // cards the given name precedes the spaced family name.
     const pitch = a.width / (first.length + second.length * 2)
-    if (a.text === first + second && second.length >= 5 && a.conf >= 98 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first)
+    if (a.text === first + second && second.length >= 5 && a.conf >= 97 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first)
       && pitch > width * 0.009 && pitch < width * 0.0106)
       return first + ' ' + [...second].join(' ')
     return

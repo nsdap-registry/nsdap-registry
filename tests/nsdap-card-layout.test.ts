@@ -1904,3 +1904,22 @@ test('on the short withdrawal form the name crosses the two columns above admiss
   expect(bounds!.x + bounds!.w).toBeGreaterThan(695)
   expect(find(...column.slice(0, 4)).label).toEqual(falseName)
 })
+
+test('the close-up can merge two high-confidence portrait words or pick up the printed label', () => {
+  const field = { x: 385, y: 612, w: 432, h: 75 }
+  const given = { ...box('Karl', 430, 637), width: 48, conf: 98 }
+  const family = { ...box('Bauer', 526, 637), width: 108, conf: 99 }
+  const check = (text: string, first = given, last = family, bounds = field) =>
+    printedNameSpacing([first, last], size, bounds, text)
+  for (const text of ['Karl Bauer', 'karl Bauer', 'KarLBauer', 'me) Karl Bauer'])
+    expect(check(text)).toBe('Karl B a u e r')
+  expect(check('Karl Bauer', { ...given, left: 413, text: '...Karl', width: 65 })).toBe('Karl B a u e r')
+  expect(check('Karl Bauer', { ...given, text: '‚Karl' })).toBe('Karl B a u e r')
+  expect(check('Karl-Bauer')).toBeUndefined()
+  expect(check('Karl Bader')).toBeUndefined()
+  expect(check('Anne Karl Bauer')).toBeUndefined()
+  expect(check('Karl Bauer', given, family, { ...field, y: 98 })).toBeUndefined()
+  expect(check('Karl Bauer', given, family, { ...field, w: 498 })).toBeUndefined()
+  expect(check('KarLBauer', { ...given, conf: 91 })).toBeUndefined()
+  expect(check('Karl Bauer', { ...given, text: 'K.Karl' })).toBeUndefined()
+})
