@@ -256,6 +256,46 @@ test('tall portrait scans retain name, number and birth surname positions', () =
   }
 })
 
+test('a single-column card can place a damaged name above its exit and re-entry lines', () => {
+  const find = (...words: ReturnType<typeof box>[]) => locateNameRegions(words, size, pattern)
+  const row = [box('wum', 350, 578), box('Schneider', 415, 578), box('Anna', 627, 578)]
+  const exit = box('Ausgetr.', 348, 742)
+  const reentry = box('Wiedereingetr.', 352, 776)
+  const birth = box('G.D.', 351, 616)
+  const [region] = find(...row, birth, exit, reentry)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.x).toBeLessThan(415)
+  expect(region!.bounds!.x + region!.bounds!.w).toBeGreaterThan(672)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(626)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(birth.top + birth.height)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(find(...row, birth, exit)).toEqual([])
+  expect(find(...row, birth, reentry)).toEqual([])
+  const number = box('405959', 429, 680)
+  const date = box('1.5.37', 583, 680)
+  expect(find(...row, birth, reentry, number, date)[0]?.position).toBe(1)
+  expect(find(...row, birth, reentry, number, { ...date, top: 684 })).toEqual([])
+  expect(find(...row, birth, reentry, number)).toEqual([])
+  expect(find(...row, birth, { ...exit, left: 250 }, reentry)).toEqual([])
+  expect(find(...row, birth, exit, { ...reentry, top: 842 })).toEqual([])
+  expect(find(...row, exit, reentry)).toEqual([])
+  expect(find(row[0]!, birth, exit, reentry)).toEqual([])
+  expect(find(...row, birth, exit, reentry, box('Name:', 210, 203)).map(r => r.label.top)).toEqual([203])
+})
+
+test('single-column name checks retain replacements and require distinct lines', () => {
+  const labels = [box('Stand', 365, 665), box('Ausgetr.', 363, 740), box('MWiedereingetr', 367, 773)]
+  const pair = [box('Name', 367, 580), box('Schneider', 435, 580), box('Emil', 612, 580)]
+  const find = (...words: ReturnType<typeof box>[]) => locateNameRegions(words, size, pattern)
+  expect(find(...pair, ...labels)[0]?.fieldOcr).toBe('Schneider Emil')
+  const [corrected] = find(...pair, ...labels, box('Meyer', 455, 549))
+  expect(corrected?.fieldOcr).toBeUndefined()
+  expect(corrected?.bounds?.y).toBeLessThan(549)
+  const later = [box('Wohnung', 366, 895), box('Wohnung', 364, 973)]
+  expect(find(...pair, labels[0]!, labels[2]!, ...later)[0]?.position).toBe(1)
+  expect(find(...pair, labels[0]!, labels[2]!, later[0]!, later[0]!)).toEqual([])
+})
+
 test('a wide centered card uses its address column to locate a damaged name label', () => {
   const at = (label: string, y = 640) => box(label, 104, y)
   const pair = [box('Schneider', 185, 640), box('Robert', 481, 640)]
