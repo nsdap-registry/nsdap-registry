@@ -1,6 +1,7 @@
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { includeHeadingNote, locateNameDivider } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
+import { printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { hasPrintedHook, measureNameSpacing } from './nsdap-card-spacing'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
@@ -28,6 +29,7 @@ interface HandwritingReading extends NameSuggestion {
 }
 type ComparedName = FrameName & NameSuggestion & {
   line?: NameReading | null
+  markCheck?: { initialContextText: string, text: string, bounds: FrameName['bounds'] }
   contextOnlyAgreement?: boolean
   handwriting?: HandwritingReading & {
     dividerCheck?: ReturnType<typeof compareHandwritingRows>['dividerCheck']
@@ -1472,6 +1474,14 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   if (options.pageSurnames?.length) {
     for (const name of names) {
       compareInkSpacing(bytes, size, name, page, options.pageSurnames)
+      if (!name.atFilmEdge && name.line && name.contextText) {
+        const mark = printedCross(ocr.words, name.bounds, size, name.text, name.line, name.contextText,
+          area => projectInkRowsBytes(bytes, area, 160, area.width))
+        if (mark) {
+          name.markCheck = { initialContextText: name.contextText, ...mark }
+          name.contextText = mark.text
+        }
+      }
       if (name.handwriting)
         name.contextOnlyAgreement = contextOnlyAgreement(name)
     }

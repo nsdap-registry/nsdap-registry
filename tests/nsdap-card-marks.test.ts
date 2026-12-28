@@ -1,0 +1,51 @@
+import { expect, test } from 'bun:test'
+import { printedCross } from '../app/Lib/nsdap-card-marks'
+
+const field = { x: 400, y: 280, w: 660, h: 132 }
+const size = { width: 2300, height: 3000 }
+const words = [
+  { left: 535, top: 320, width: 100, height: 62, conf: 96, text: 'Bauer' },
+  { left: 720, top: 320, width: 100, height: 62, conf: 84, text: 'Ottoe' },
+]
+const line = { text: 'Bauer Otto', confidence: 90 }
+
+function read(kind: string, page = 'Bauer Ottoe', focused = line, suggestion = 'Bauer Otto', boxes = words) {
+  return printedCross(boxes, field, size, page, focused, suggestion, ({ width, height }) => {
+    const ink = new Uint32Array(width * height)
+    const fill = (x: number, y: number, w: number, h: number) => {
+      for (let row = y; row < y + h; row++)
+        ink.fill(65, row * width + x, row * width + x + w)
+    }
+    if (kind !== 'dash')
+      fill(6, 12, 4, 15)
+    if (kind !== 'stem')
+      fill(3, kind === 'tee' ? 12 : 18, 12, 3)
+    if (kind === 'letter')
+      fill(9, 24, 6, 3)
+    if (kind === 'touching')
+      fill(0, 18, 4, 2)
+    if (kind === 'colon')
+      ink.fill(0, 17 * width, 22 * width)
+    for (let x = 0; x < width - 2; x += 6)
+      fill(x, 34, 3, 2)
+    return ink
+  })
+}
+
+test('require an isolated cross matching the typewriter pitch above the dotted rule', () => {
+  const seen = read('cross')
+  expect(seen?.text).toBe('Bauer Otto+')
+  expect(seen?.bounds).toEqual({ x: 808, y: 332, w: 12, h: 15 })
+  expect(read('cross', 'Bauer Ottoe', { ...line, text: 'Bauer Ottoe' })?.text).toBe('Bauer Otto+')
+  for (const mark of ['dash', 'tee', 'stem', 'letter', 'touching', 'colon'])
+    expect(read(mark)).toBeUndefined()
+})
+
+test('skip a different family, conflicting given names, extra words and uneven type', () => {
+  expect(read('cross', 'Baier Ottoe')).toBeUndefined()
+  expect(read('cross', 'Bauer Ottoe', { ...line, text: 'Bauer Olaf' })).toBeUndefined()
+  expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otis')).toBeUndefined()
+  expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otto Emil')).toBeUndefined()
+  expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otto', [words[0]!, { ...words[1]!, top: 315 }])).toBeUndefined()
+  expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otto', [words[0]!, { ...words[1]!, width: 80 }])).toBeUndefined()
+})
