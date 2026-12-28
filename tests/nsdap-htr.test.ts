@@ -154,6 +154,21 @@ describe('HTR training safeguards', () => {
     expect(isNoisyGroundTruthLabel('Abé')).toBe(false)
   })
 
+  test('discards a numbered address before a second name label without banning a family name', () => {
+    const pages = [
+      { pageNumber: 869, rawText: 'Name: Berlin 14 Name: Abild Bruno Dr.' },
+      { pageNumber: 870, rawText: 'Name: Berlin 7 Vorname: Kurt' },
+      { pageNumber: 871, rawText: 'Name: Essen 4 | Name: Abild Hans' },
+      { pageNumber: 872, rawText: 'Name: Bremen 2. Name: Alberts Willi' },
+    ]
+    expect(pages.flatMap(page => extractRollSurnamesFromPages([page]))).toEqual([
+      { page: 869, surname: 'Abild' },
+      { page: 870, surname: 'Berlin' },
+      { page: 871, surname: 'Abild' },
+      { page: 872, surname: 'Alberts' },
+    ])
+  })
+
   test('excludes clipped address headings before looking for repeated surnames', () => {
     const pages = ['Wohnu', 'Wohnur', 'Wohnun', 'Wohnung', 'Wohnunger', 'Wohnig']
       .flatMap((word, i) => [0, 1, 2].map(offset => ({

@@ -251,6 +251,10 @@ export function extractRollSurnamesFromPages(
       continue
     const seenOnPage = new Set<string>()
     for (const m of text.matchAll(re)) {
+      // Column order can put a postal district between two Name
+      // labels. A number before Vorname can still follow a real surname.
+      if (/^\s+\d{1,3}[.\s|,;]*Name[:;.]/.test(text.slice(m.index + m[0].length)))
+        continue
       const cand = (m[1] ?? '').replace(/^-+|-+$/g, '')
       if (cand.length < 3 || !/^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(cand))
         continue
