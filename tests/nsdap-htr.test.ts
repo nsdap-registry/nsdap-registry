@@ -299,6 +299,14 @@ describe('HTR training safeguards', () => {
     expect(names.has('Mekrrger')).toBe(false)
   })
 
+  test('keeps surname endings and word boundaries in letter-spaced type', () => {
+    expect(cleanHtrNameReading('Name: A p p e l, Maria')).toBe('Appel, Maria')
+    expect(cleanHtrNameReading('B ä r,Änne Wohnung: Berlin')).toBe('Bär,Änne')
+    expect(cleanHtrNameReading('A l b r e ch t Otto')).toBe('Albrecht Otto')
+    expect(cleanHtrNameReading('A d a m K a r l')).toBe('Adam Karl')
+    expect(cleanHtrNameReading('Meyer , Franz')).toBe('Meyer Franz')
+  })
+
   test('keeps typed commas without inserting spaces or absorbing the address', () => {
     expect(cleanHtrNameReading('Name: Adomeit,Johannes')).toBe('Adomeit,Johannes')
     expect(cleanHtrNameReading('Albers,Heinrich Wohnung: Berlin')).toBe('Albers,Heinrich')
