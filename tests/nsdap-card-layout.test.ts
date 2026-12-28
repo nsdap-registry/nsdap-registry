@@ -714,6 +714,30 @@ test('one high word cannot displace a lower given name or a sloping handwritten 
   expect(locateNameRegions(script, size, pattern)[0]?.fieldOcr).toBe('Dr. Kurt Klein')
 })
 
+test('the image includes late name strokes before the address without adding them to page evidence', () => {
+  const heading = box('Name:', 160, 640)
+  const row = [heading, box('Becker', 252, 640), box('Hans', 445, 640)]
+  const address = box('Wohnung:', 615, 640)
+  const region = (word: ReturnType<typeof box>) => locateNameRegions([...row, word, address], size, pattern)[0]!
+  const edge = (word: ReturnType<typeof box>) => {
+    const bounds = region(word).bounds!
+    return bounds.x + bounds.w
+  }
+  const suffix = box('Paul', 535, 640)
+  expect(edge(suffix)).toBeGreaterThan(580)
+  expect(edge(suffix)).toBeLessThan(615)
+  expect(region(suffix).fieldOcr).toBe('Becker Hans')
+  expect(edge({ ...suffix, left: 505, width: 90 })).toBeGreaterThan(595)
+  expect(edge({ ...suffix, top: 688 })).toBeLessThan(580)
+  expect(edge({ ...suffix, text: 'Wohnung' })).toBeLessThan(580)
+  expect(edge({ ...suffix, text: '12345' })).toBeLessThan(580)
+  expect(edge({ ...suffix, width: 150 })).toBeLessThan(580)
+  address.text = 'Berlin'
+  expect(edge(suffix)).toBeLessThan(580)
+  row.push(box('Ortsgr:', 615, 676))
+  expect(edge(suffix)).toBeGreaterThan(580)
+})
+
 test('a narrow heading cannot trim a long given name at the address divider', () => {
   const row = [box('Name:', 220, 200), box('Allard', 320, 200), box('Philipp', 570, 200), box('Wohnung:', 629, 200)]
   const region = locateNameRegions(row, size, pattern)[0]!

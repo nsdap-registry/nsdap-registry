@@ -830,6 +830,26 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const fusedAddress = !wide && words.find(w => Math.abs(w.top / height - y) < 0.012
       && w.left / width > x + 0.275 && w.left / width < x + 0.33 && /^\p{L}{2,}[.:-]wohnung/iu.test(w.text))
     let end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
+    // A centered single card has another column on the same line beyond the
+    // normal crop. Follow a late capitalized word up to that gutter,
+    // keeping page evidence fixed even if the word is only a fragment.
+    if (!wide && !divider && slot === 'center') {
+      const edge = end - (projected ? 0.012 : 0.006)
+      for (const w of words) {
+        const right = (w.left + w.width) / width
+        if (Math.abs(w.top / height - y) > 0.014 || (!projected && w.top > y * height + 1)
+          || w.left / width < x + 0.15 || w.left / width >= x + 0.325 || right < edge || right > x + 0.366
+          || !/^\p{Lu}{1,2}\p{Ll}{2}/u.test(w.text) || /^m?[wmb]ohnun/i.test(w.text))
+          continue
+        const next = words.find(v => Math.abs(v.top - w.top) < height * 0.008 && v.left / width >= x + 0.37
+          && v.left / width < x + 0.405 && v.width > width * 0.035 && v.left / width > right + 0.008)
+        if (!next)
+          continue
+        if (/^Wohnung[.:]?$/i.test(next.text) || words.some(v => /^O\p{Ll}{2}/u.test(v.text)
+          && Math.abs(v.left - next.left) < width * 0.01 && v.top > next.top && v.top - next.top < height * 0.03))
+          end = Math.max(end, Math.min(next.left / width - 0.008, right + 0.014))
+      }
+    }
     // When the address and name touch, the combined word box extends
     // into the next column. Locate its edge from later address labels,
     // leaving room for the final strokes that cross the printed rule.
