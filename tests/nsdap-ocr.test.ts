@@ -559,13 +559,24 @@ test('repairs separated surname letters only with independent pages on both side
 })
 
 test('preserves historical spellings under a trailing rule dot', () => {
-  for (const given of ['Abram', 'Antoine', 'Athanasius', 'Bärbl', 'Fridolin', 'Rösel', 'Toni']) {
+  for (const given of ['Abram', 'Antoine', 'Athanasius', 'Bärbl', 'Fridolin', 'Rösel', 'Toni', 'Wenzl']) {
     const text = 'Schulze ' + given
     const line = { text, rawText: text, confidence: 98, dpi: 600 }
     expect(hasLiteralFrameName(text + '.', line)).toBe(true)
     expect(hasLiteralFrameName(text + ' H.', line)).toBe(false)
     expect(hasLiteralFrameName(text + '.', { ...line, rawText: text.slice(0, -1) })).toBe(false)
   }
+})
+
+test('keeps a complete focused name when only the page rule differs', () => {
+  const line = { text: 'Schulze Johann', rawText: 'ıme: Schulze Johann ', confidence: 92, dpi: 600 }
+  for (const whole of ['Schulze Johann,', '.. Schulze —Johann', 'Schulze —Johann']) {
+    expect(hasLiteralFrameName(whole, line)).toBe(true)
+    expect(hasLiteralFrameName(whole, { ...line, confidence: 89 })).toBe(false)
+    expect(hasLiteralFrameName(whole, { ...line, rawText: 'Schulze Johannes' })).toBe(false)
+  }
+  for (const whole of ['Schulze, Johann', 'Schulze Johann, Karl', '.. Schulz —Johann', 'Schulze -Johann', 'A. Schulze —Johann'])
+    expect(hasLiteralFrameName(whole, line)).toBe(false)
 })
 
 test('uses the page for case and Roman numerals only with the same name on the line', () => {

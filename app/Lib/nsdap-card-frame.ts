@@ -56,11 +56,15 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
     return !!literalGivenNames(family, whole.slice(0, -4))
   if (!literalGivenNames(family, line.rawText))
     return false
-  if (whole === line.text || whole === line.text + '.')
+  if (whole === line.text || whole === line.text + '.' || whole === line.text + ',')
+    return true
+  // The preprinted rule can surface as dots and a long stroke
+  // between words. Keep ordinary hyphens and initials significant.
+  const given = line.text.slice(family.length + 1)
+  if (/^\p{Lu}\p{Ll}{3,}$/u.test(given) && whole.replace(/^\.{2,} /, '') === family + ' —' + given)
     return true
   // A split capital can leave an extra lowercase stroke on the page.
   // Require one complete given name and the identical raw line above.
-  const given = line.text.slice(family.length + 1)
   if (/^\p{Lu}\p{Ll}{3,}$/u.test(given) && whole === family + ' ' + given[0]!.toLowerCase() + given)
     return true
   // The preprinted label can absorb the initial. Require the entire
