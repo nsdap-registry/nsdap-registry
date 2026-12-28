@@ -80,7 +80,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // capitalised tokens so the surrounding form text is not swallowed as a
     // given name; allows a comma separator (`Name: Kalander, Rudolf`) and dotted form leaders (`Name: ......Ascher`).
     name: /[MN][ao]m[eco]s?\s*[.:,;‘’'"„\s-]{0,14}([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.,-]{1,30}(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß.-]{1,30})?)/,
-    profession: /Beruf\s*[.:]{0,2}\s*([^\n]{2,40})/i,
+    profession: /\bBeruf\b[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n]{2,40})/i,
     birth: /[OGB]eb[e.\-,]{0,3}\s*(?:Da[ntw]?[uv]?m|Dat\.?|Tag)\s*[.:i]{0,2}\s*([0-9]{1,2}\s*[.,+]\s*(?:[0-9]{1,2}\s*[.,+]|[A-Za-zÄÖÜäöü]{3,9}\.?)\s*[0-9]{2,4})(?!\d)/i,
     birthPlace: /[OGB]eb[e.\-,]{0,3}\s*[O0D]rt\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     // `Aufn.:` is the admission date. `Aufnahme beantragt am:` is the
@@ -98,7 +98,7 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // frame sampled printed a bare `Zuname`, so requiring the full phrase
     // matched none of them.
     name: /(?:(?:Vor|Bor)[\s-]*und[\s-]*)?Zuname\s*[.:]{0,2}\s*([^\n]{3,60})/i,
-    profession: /(?:beruf|stand)\s*[.:]{0,2}\s*([^\n]{2,40})/i,
+    profession: /\b(?:beruf|stand)\b[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n]{2,40})/i,
     birth: /\bgeb(?:oren|urtszeit)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})(?!\d)/i,
     birthPlace: /\b(?:Geburtsort|Ort)\s*[.:]{0,2}\s*([A-ZÄÖÜ][^\n,;]{1,40})/,
     admission: initialEntry(/(?:eingetr(?:eten)?|aufgen(?:ommen)?)\b(?:\s+am\b)?/),
@@ -215,7 +215,8 @@ export function cleanDate(value: string | undefined, kind: 'birth' | 'party' = '
 
 function cleanProfession(value: string | undefined): string | undefined {
   let cleaned = clean(value)
-  if (!cleaned)
+  // Stand can also introduce a marital status on the older form.
+  if (!cleaned || /^(?:geschieden|verheiratet|verwitwet|ledig)\b/i.test(cleaned))
     return undefined
   if (/[<>()[\]{}:;„‚"“”‘’«»|/'\\]/.test(cleaned) || /\.{2,}/.test(cleaned))
     return undefined

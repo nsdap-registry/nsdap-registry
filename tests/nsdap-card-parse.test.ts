@@ -758,6 +758,21 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(parsed!.membership_number).toBe('6703343')
   })
 
+  it('does not read an occupation from a status label or a blank line', () => {
+    const header = 'Name: Bauer Inge\nNr.: 7654321\n'
+    for (const row of [
+      'Familienstand: Geschieden', 'Personenstand: Freiherr', 'Mitgliedsstand: Aktiv',
+      'Vorstand: Bauer', 'Standort: Dresden', 'Berufsstand: Handel', 'Berufsschule Berlin',
+      'Beruf:\nBauer', 'Stand:\r\nBerlin', 'Stand: Geschieden',
+    ]) {
+      const text = header + row
+      expect(parseCard(text, 95, 'MFKL')!.profession).toBeUndefined()
+      expect(parseCardWithHtr(text, 95, { name: 'Bauer Inge' }, 'MFOK')!.profession).toBeUndefined()
+    }
+    for (const row of ['Stand: Lehrer', 'Beruf Lehrer', 'Beruf:\tLehrer', 'Familienstand: Geschieden | Stand: Lehrer'])
+      expect(parseCard(header + row, 95)!.profession).toBe('Lehrer')
+  })
+
   it('distinguishes Betrieb and Betreuung occupations from damaged Gestrichen labels', () => {
     const card = (job: string) => 'Name: Becker Anna\nBeruf: ' + job + '\nNr.: 7654321'
     for (const job of ['Betriebsleiter', 'Betriebsschlosser', 'Betriebswirt', 'Betreuerin']) {
