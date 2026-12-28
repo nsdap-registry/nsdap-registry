@@ -564,19 +564,26 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
       w.top / height > 0.07 && w.top / height < 0.32 && /\p{L}{3}/u.test(w.text))))
       continue
     const fused = /^(?:[Ss]t|[NnMmRr])[aä]me[-:.]\p{Lu}\p{Ll}{2,}$/u.test(label.text)
-    const damaged = /^(?:st|[\p{L}%])(?:ame|äme|eme)(?:t|[.:,‘’“”*-]+)?$/iu.test(label.text)
-    if (!fused && !damaged && !/^(?:\p{L}[aäü](?:m|ne)[.:-]|[gn]am|namet\p{L})$/iu.test(label.text))
+    const distorted = /^[Nn][aä]ne[:.-]\p{Lu}\p{Ll}{2,}$/u.test(label.text) && label.width > width * 0.1
+    const damaged = /^(?:st|[\p{L}%])(?:ame|äme|eme|üme)(?:t|[.:,‘’“”*-]+)?$/iu.test(label.text)
+    if (!distorted && !fused && !damaged && !/^(?:\p{L}[aäü](?:m|ne)[.:-]|[gn]am|namet\p{L})$/iu.test(label.text))
       continue
 
-    const divider = addressDivider(addresses, label.left, label.top, { width, height }, low || (!damaged && !fused))
+    // If a given name and the first address merge, measure skew
+    // from the tall combined row and require two later addresses.
+    const crossing = (distorted || fused) && words.some(w => w.top === label.top && w.left > label.left + width * 0.16
+      && w.left < label.left + width * 0.3 && w.left + w.width > label.left + width * 0.38)
+    const baseline = label.top + (crossing ? label.height / 3 : 0)
+    const divider = addressDivider(addresses, label.left, baseline, { width, height }, low || crossing || (!damaged && !fused))
     if (!divider)
       continue
-    const line = words.filter(w => w.left > label.left + width * 0.035 && w.left + w.width < divider
+    const line = words.filter(w => w.left > label.left + width * 0.035
+      && (w.left + w.width < divider || (crossing && w.left > label.left + width * 0.16 && w.left < divider - width * 0.065 && w.top === label.top))
       && w.top >= label.top - height * 0.018 && w.top <= label.top + height * 0.006 && /\p{L}/u.test(w.text))
-    const first = line.sort((a, b) => a.left - b.left).find(w => /\p{L}{2}/u.test(w.text) && (fused || /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(w.text)
+    const first = line.sort((a, b) => a.left - b.left).find(w => /\p{L}{2}/u.test(w.text) && (distorted || fused || /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(w.text)
       || line.some(v => v !== w && v.top === w.top && v.height === w.height && (v.left >= w.left + w.width || w.left >= v.left + v.width))))
     if (first && first.top / height < 0.475)
-      return { label, x, y: first.top / height, divider: divider / width, fused }
+      return { label, x, y: first.top / height, divider: divider / width, fused: fused || distorted || line.some(w => w.top === first.top && /\d/u.test(w.text)) }
   }
 }
 
@@ -596,7 +603,7 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
       && Math.abs((repeat.top - w.top) / height - 0.021) < 0.009)
     const entry = application || above.some(w => Math.abs((repeat.top - w.top) / height - 0.022) < 0.008)
     const request = words.some(w => w.top === repeat.top && /^beantra/i.test(w.text)
-      && Math.abs((w.left - repeat.left) / width - 0.05) < 0.012)
+      && Math.abs((w.left - repeat.left) / width - 0.05) < (/^beantragtam/i.test(w.text) ? 0.018 : 0.012))
     const number = words.some(w => /^[1-9]\d{4,7}[.,]?$/.test(w.text)
       && Math.abs((w.left - repeat.left) / width - 0.06) < 0.012
       && Math.abs((repeat.top - w.top) / height - 0.042) < 0.009)
@@ -628,7 +635,14 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
         && w.left > repeat.left + width * 0.035 && w.left + w.width < line[0]!.left)
       const fused = label.width > width * (number && request ? 0.11 : 0.12) && /\p{L}{5}/u.test(label.text)
       const joined = line.length === 1 && /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(line[0]!.text)
-      if (!line.length || (!fused && !joined && !damaged && !line.some(a => line.some(b => b.left >= a.left + a.width))))
+      // A large box can span both names, occasionally even the label.
+      // Require both application headings and two distinct capitals.
+      const merged = application && request && (fused
+        ? label.width > width * 0.24 && label.left + label.width < divider && /\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}/u.test(label.text)
+        : line.length === 1 && /^nam[ie][.:-]$/i.test(label.text) && line[0]!.width > width * 0.11
+          && /^\p{Lu}[\p{Ll}\d]{4,}\p{Lu}\p{Ll}{2,}$/u.test(line[0]!.text))
+      const pair = line.some(a => line.some(b => b.left >= a.left + a.width))
+      if (!merged && (!line.length || !(fused || joined || damaged || pair)))
         continue
       const left = Math.min(label.left, repeat.left) + Math.round(width * (fused ? -0.01 : 0.008))
       const start = label.top - Math.round(height * 0.022)

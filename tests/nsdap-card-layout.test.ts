@@ -1594,3 +1594,40 @@ test('compact cards start with a name above membership and re-entry', () => {
   expect(find(reentry, membership, { ...label, top: 657 }, box('Hans', 320, 657))).toEqual([])
   expect(find(reentry, membership, box('Wohnung', 825, 752))).toEqual([])
 })
+
+test('damaged centered names can use a split baseline or a word crossing the address rule', () => {
+  const split = [box('Nüme:', 140, 670), box('Bauer', 212, 659), box('xsm', 312, 659)]
+  const direct = box('Wohnung', 596, 686)
+  const find = (...row: typeof split) => locateNameRegions(row, size, nameHeading)
+  expect(find(...split, direct)[0]?.position).toBe(1)
+  expect(find(...split)).toEqual([])
+  const label = { ...box('Nane:Bauer', 140, 670), width: 175, height: 48 }
+  const crossing = { ...box('Johann', 421, 670), width: 228 }
+  const later = [box('Wohnung', 596, 820), box('Wohnung', 596, 936)]
+  const [region] = find(label, crossing, ...later)
+  expect(region?.position).toBe(1)
+  expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(596)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(find(label, crossing, later[0]!)).toEqual([])
+  expect(find(label, ...later)).toEqual([])
+})
+
+test('a single OCR box spanning both names requires corroborating application headings', () => {
+  const entry = box('Aufnahme', 143, 801)
+  const repeat = box('Wiederaufn.', 145, 835)
+  const request = box('beantragt', 204, 835)
+  const later = [box('Wohnung:', 596, 795), box('Wohnung', 598, 916)]
+  const fused = { ...box('yneıBauerOtto|', 143, 670), width: 410 }
+  const joined = [box('Nami-', 143, 670), { ...box('Bau2erOtto', 212, 670), width: 165 }]
+  const find = (...row: typeof later) => locateNameRegions([...row, repeat, ...later], size, nameHeading)
+  for (const row of [[fused], joined]) {
+    const [region] = find(...row, entry, request)
+    expect(region?.position).toBe(1)
+    expect(region?.fieldOcr).toBeUndefined()
+    expect(find(...row, entry)).toEqual([])
+    expect(find(...row, { ...entry, text: 'Other' }, request)).toEqual([])
+  }
+  expect(find(fused, entry, box('beantragtam:', 223, 835))[0]?.position).toBe(1)
+  expect(find({ ...fused, text: 'Wohnanschrift' }, entry, request)).toEqual([])
+  expect(find({ ...fused, width: 180 }, entry, request)).toEqual([])
+})
