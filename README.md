@@ -162,6 +162,20 @@ with `ocr.names[].line.text` from the focused reading. The line also
 includes raw text, confidence and dpi. A rejected region has a null
 `line`. Neither suggestion changes the other or writes a transcription.
 
+To check a spelling against printed surnames on the same roll, use
+`--roll-context`. It includes `--read-names` and reads the registered
+pages' OCR once per command. Each card keeps its own page and position.
+
+```sh
+./buddy nsdap:cards:frames --asset 11 --pdf /private/rolls/11.pdf --start 233 --limit 1 --roll-context
+```
+
+Compare `ocr.names[].contextText` with the scan. It reuses the same
+name image, so agreement with `line.text` is not independent evidence.
+A common family spelling can displace a rarer one. The suggestion is
+absent when the roll has no usable surname evidence or the reader
+rejects the region. A null suggestion means the pass returned no name.
+
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
    pages. Page OCR stays in the review queue. The indexer only publishes
    identities with a located card reading.
