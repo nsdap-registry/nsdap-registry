@@ -2320,3 +2320,21 @@ test('a separate comma follows the same double pitch as a split surname', () => 
   expect(read('Baue r Karl', start, last, comma, given)).toBeUndefined()
   expect(read(raw, start, last, comma, given, word('Dr', 488, 24))).toBeUndefined()
 })
+
+test('a split final letter can cling to the following given name', () => {
+  const field = { x: 200, y: 590, w: 420, h: 100 }
+  const family = { ...box('Bauer', 259, 618), width: 108, conf: 97 }
+  const given = { ...box('Karl', 430, 618), width: 48, conf: 97 }
+  const occupation = box('Bauer', 430, 653)
+  const check = (text: string, first = family, second = given, context = 'Bauer Karl', confidence = 94) =>
+    printedNameSpacing([first, second, occupation], size, field, text, confidence, context, text)
+  for (const text of ['Baue r Karl', 'Baue rKarl'])
+    expect(check(text)).toBe('B a u e r Karl')
+  expect(check('Baue rKarl', { ...family, width: 61 })).toBeUndefined()
+  expect(check('Baue rKarl', family, given, 'Bauer Carl')).toBeUndefined()
+  expect(check('Baue rKarl', family, { ...given, top: 642 })).toBeUndefined()
+  expect(check('Baue rKarl', family, given, 'Bauer Karl', 81)).toBeUndefined()
+  expect(check('Baue nKarl')).toBeUndefined()
+  expect(check('Bauer Karl', family, { ...given, text: 'Karl,' }, 'Bauer Karl', 97)).toBe('B a u e r Karl')
+  expect(check('Bauer Karl,', family, { ...given, text: 'Karl,' }, 'Bauer Karl', 97)).toBeUndefined()
+})

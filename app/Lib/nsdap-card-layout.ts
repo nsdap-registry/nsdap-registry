@@ -613,6 +613,23 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
         return [...a.text].join(' ') + ' ' + given
     }
   }
+  // When the close-up splits off the final surname letter it may
+  // stick to the given name. Restore spacing only within a pair that
+  // the decoder already kept, with an ordinary pitch on the second word.
+  if (b && confidence >= 85 && a.conf >= 94 && b.conf >= 94 && a.top === b.top && a.height === b.height
+    && a.left + a.width < b.left && b.left + b.width <= field.x + field.w && a.height < height * 0.026
+    && row.slice(2).every(w => w.top > a.top + a.height) && /^\p{Lu}\p{Ll}{3,}$/u.test(a.text)) {
+    const given = b.text.replace(/,$/, '')
+    if (context === a.text + ' ' + given && HISTORICAL_GERMAN_GIVEN_NAMES.includes(given)) {
+      const split = a.text.slice(0, -1) + ' ' + a.text.at(-1)
+      const agrees = b.text === given
+        ? text === split + ' ' + given || text === split + given
+        : confidence >= 95 && text === context && raw?.trim() === context
+      const pitch = a.width / (a.text.length * 2 - 1)
+      if (agrees && pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(b.width / given.length / pitch - 1) < 0.25)
+        return [...a.text].join(' ') + ' ' + given
+    }
+  }
   // Spaced type is often read as digits at page resolution. Only
   // restore spaces to a literal close-up already kept by the decoder.
   // The surname must retain its ends and twice the given name's pitch.
