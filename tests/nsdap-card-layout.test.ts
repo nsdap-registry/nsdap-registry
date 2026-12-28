@@ -1645,6 +1645,9 @@ test('a printed Kartei berichtigt notice above Name stays out of the name readin
     expect(region.bounds!.y).toBeLessThan(661)
     expect(region.bounds!.y + region.bounds!.h).toBe(plain.bounds!.y + plain.bounds!.h)
   }
+  const medium = { ...label, height: 34 }
+  const full = locateNameRegions([medium, ...row.slice(1), ...stamp], size, nameHeading)[0]!
+  expect(handwritingRow([medium, ...row.slice(1), ...stamp], full.bounds!, size).y).toBe(handwritingRow(row, plain.bounds!, size).y)
   for (const extra of [[box('Kartei', 240, 612)], [stamp[1]!], [...stamp, box('Maier', 338, 620)]]) {
     const region = find(...extra)
     expect(region.fieldOcr).toBeUndefined()

@@ -1131,7 +1131,9 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       const top = Math.round(Math.min(word.top - height * padding, bottom - height * 0.002))
       const trim = Math.max(0, top - bounds.y)
       bounds.y += trim
-      bounds.h = Math.max(bounds.h - trim, Math.round(word.top + word.height + height * 0.006) - bounds.y)
+      bounds.h -= trim
+      if (word.height >= height * 0.023)
+        bounds.h = Math.max(bounds.h, Math.round(word.top + word.height + height * 0.006) - bounds.y)
     }
     // Follow descenders on a sloping handwritten line. Limit the extension
     // to the space above the next row, without widening the OCR evidence.
