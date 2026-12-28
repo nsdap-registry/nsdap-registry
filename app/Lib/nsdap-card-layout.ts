@@ -481,18 +481,40 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   }
 }
 
-/** Typewritten emphasis doubles the pitch of one word. Preserve
- * those spaces only when the page and close-up agree on the letters.
- * Keep punctuation and additional words available for review. */
-export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string) {
+function typewriterWords(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>) {
   const portrait = field.x <= width * 0.37 && field.y >= height * 0.31 && field.y <= height * 0.46
     && field.w >= width * 0.35 && field.w <= width * 0.37
   if ((!portrait && field.x > width * 0.3) || field.w > width * 0.37)
-    return
+    return []
   const inside = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.71
     && w.left >= field.x + width * 0.022 && w.left < field.x + field.w
     && /[\p{L}\d,]/u.test(w.text))
   const row = inside.filter(w => /[\p{L},]/u.test(w.text) || inside.some(v => v.top === w.top && /\p{L}/u.test(v.text))).sort((a, b) => a.left - b.left)
+  const first = row[0]
+  const last = row.at(-1)
+  if (first && last && row.length === 3) {
+    // The surname heading on the next line may just enter the field.
+    const next = row.find(w => /^[go]e[bd]orene[.:]?$/i.test(w.text)
+      && row.every(v => v === w || v.top + v.height < w.top))
+    if (next)
+      return row.filter(w => w !== next)
+    const middle = row[1]!
+    if (middle.top === last.top && middle.height === last.height && middle.conf >= 95 && last.conf >= 95
+      && /^\p{Lu}\p{Ll}{2,}$/u.test(middle.text) && /^\p{Ll}{2,}$/u.test(last.text)) {
+      const pitch = middle.width / (middle.text.length * 2 - 1)
+      if (Math.abs(last.left - middle.left - pitch * middle.text.length * 2) < pitch * 0.75
+        && Math.abs(last.width / (last.text.length * 2 - 1) / pitch - 1) < 0.2)
+        return [first, { ...middle, text: middle.text + last.text, width: last.left + last.width - middle.left }]
+    }
+  }
+  return row
+}
+
+/** Typewritten emphasis doubles the pitch of one word. Preserve
+ * those spaces only when the page and close-up agree on the letters.
+ * Keep punctuation and additional words available for review. */
+export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string, confidence = 0) {
+  const row = typewriterWords(words, { width, height }, field)
   const [leading, b, c] = row
   if (!leading)
     return
@@ -543,13 +565,16 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
     }
     return
   }
-  if (pair[3] || a.conf < 90 || (b && b.conf < 90))
+  const shortGiven = b && confidence >= 95 && a.conf >= 95 && b.conf >= 80
+    && b.text.length === 3 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(b.text)
+  if (pair[3] || a.conf < 90 || (b && b.conf < 90 && !shortGiven))
     return
   if (!b) {
     // A joined box has no second word to measure. On single-column
     // cards the given name precedes the spaced family name.
     const pitch = a.width / (first.length + second.length * 2)
-    if (a.text === first + second && second.length >= 5 && a.conf >= 97 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first)
+    const dotted = a.text.startsWith(first + '..') && a.text.replaceAll('.', '') === first + second
+    if ((dotted ? a.conf >= 94 : a.text === first + second && a.conf >= 97) && second.length >= 5 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first)
       && pitch > width * 0.009 && pitch < width * 0.0106)
       return first + ' ' + [...second].join(' ')
     return

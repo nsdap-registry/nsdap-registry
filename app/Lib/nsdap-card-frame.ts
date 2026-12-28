@@ -1054,7 +1054,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
       // Already segmented letters must also match the individual page boxes.
       if (name.line.confidence < 85 && !/ \p{L} \p{L} /u.test(name.line.text))
         continue
-      const text = printedNameSpacing(ocr.words, size, name.bounds, name.line.text)
+      const text = printedNameSpacing(ocr.words, size, name.bounds, name.line.text, name.line.confidence)
       if (text) {
         name.spacingCheck = { initialContextText: name.contextText, text }
         name.contextText = text

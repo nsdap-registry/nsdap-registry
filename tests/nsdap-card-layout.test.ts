@@ -1923,3 +1923,24 @@ test('the close-up can merge two high-confidence portrait words or pick up the p
   expect(check('KarLBauer', { ...given, conf: 91 })).toBeUndefined()
   expect(check('Karl Bauer', { ...given, text: 'K.Karl' })).toBeUndefined()
 })
+
+test('a focused reading can confirm split type or a printing rule inside a merged pair', () => {
+  const field = { x: 200, y: 596, w: 425, h: 92 }
+  const word = (text: string, left: number, width: number) => ({ ...box(text, left, 625), width, conf: 98 })
+  const given = word('Karl', 235, 48)
+  const part = word('Bau', 325, 60)
+  const end = word('er', 397, 36)
+  const check = (...words: typeof given[]) => printedNameSpacing(words, size, field, 'Karl Bauer')
+  expect(check(given, part, end)).toBe('Karl B a u e r')
+  expect(check(given, part, { ...end, left: 430 })).toBeUndefined()
+  expect(check(given, part, { ...end, text: 'Er' })).toBeUndefined()
+  expect(check(word('Karl..Ba.uer', 235, 168))).toBe('Karl B a u e r')
+  expect(check(word('Karl-Bauer', 235, 168))).toBeUndefined()
+  const family = word('Bauer', 235, 108)
+  const short = { ...word('Ida', 450, 34), conf: 82 }
+  const heading = box('Geborene', 366, 658)
+  const read = (...words: typeof given[]) => printedNameSpacing(words, size, field, 'Bauer Ida', 96)
+  expect(read(family, short, heading)).toBe('B a u e r Ida')
+  expect(read(family, short, { ...heading, text: 'Marie' })).toBeUndefined()
+  expect(printedNameSpacing([family, short], size, field, 'Bauer Ida', 86)).toBeUndefined()
+})
