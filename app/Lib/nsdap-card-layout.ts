@@ -1971,6 +1971,27 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         && Math.abs(w.left - birth.left) < width * 0.015 && Math.abs(w.top / height - y - 0.246) < 0.022
         && words.some(v => /^wieder/i.test(v.text) && Math.abs(v.left - w.left) < width * 0.015
           && Math.abs(v.top - w.top - height * 0.026) < height * 0.01)))
+      // A sloping portrait may have its last two headings well
+      // left of Name. Project the column through the lower headings
+      // and check both the birth and address rows against that slope.
+      if (birth && !portrait) {
+        const again = words.find(w => /^wiedereingetreten/i.test(w.text)
+          && Math.abs((w.top - word.top) / height - 0.26) < 0.022
+          && Math.abs(w.left - word.left) < width * 0.04)
+        if (again) {
+          const aligned = (w: OcrWord) => Math.abs(w.left - word.left
+            - (again.left - word.left) * (w.top - word.top) / (again.top - word.top)) < width * 0.009
+          const tail = words.find(w => w.top === word.top && w.left > word.left + width * 0.14
+            && w.width > width * 0.17 && w.left + w.width > width * end && w.left + w.width < word.left + width * 0.38
+            && /^\p{Lu}[\p{L}\d]{4,}$/u.test(w.text))
+          if (tail && aligned(birth)
+            && words.some(w => aligned(w) && /^wohnung/i.test(w.text) && Math.abs((w.top - word.top) / height - 0.09) < 0.011)
+            && words.some(w => aligned(w) && /^ausgetreten/i.test(w.text) && Math.abs((again.top - w.top) / height - 0.025) < 0.009)) {
+            end = (tail.left + tail.width) / width + 0.017
+            lastStroke = tail.top + tail.height + height * 0.003
+          }
+        }
+      }
       if (portrait && word.height > height * 0.028 && /^name\p{L}{3}/iu.test(word.text))
         lastStroke = Math.min(birth.top, word.top + word.height + height * 0.005)
       for (const w of words) {

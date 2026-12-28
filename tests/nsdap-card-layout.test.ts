@@ -2623,3 +2623,17 @@ test('repeated address headings protect the end of a long name and a trailing pa
   expect(end(box('Otto', 451, 634), suffix, ...addresses)).toBeGreaterThan(550)
   expect(end(box('Otto', 451, 634), { ...suffix, text: '3.' }, ...addresses)).toBeLessThan(550)
 })
+
+test('a sloping single portrait can carry spaced type to the right edge of the card', () => {
+  const head = [box('Name', 232, 714), box('Otto', 297, 714), { ...box('K1e1n', 409, 714), width: 261, height: 40 }]
+  const grid = [box('Geb', 229, 758), box('Wohnung', 224, 852), box('Ausgetreten', 208, 1080),
+    box('Wiedereingetreten', 204, 1117)]
+  const find = (...words: typeof head) => locateNameRegions([...head, ...words], size, nameHeading)[0]!.bounds!
+  const field = find(...grid)
+  expect(field.x + field.w).toBeGreaterThan(670)
+  expect(field.y + field.h).toBeGreaterThan(754)
+  for (const missed of grid) {
+    const short = find(...grid.filter(w => w !== missed))
+    expect(short.x + short.w).toBeLessThan(670)
+  }
+})
