@@ -2671,3 +2671,33 @@ test('the close-up must resolve double-pitch type without losing the title or co
   expect(read('Ludwig', 'Bauer', 'Iudwig Bader', 'ame: Iudwig Bader', 108)).toBeUndefined()
   expect(read('Ludwig', 'Bauer', 'Iudwig Bauer', 'ame: Iudwig Bauer', 60)).toBeUndefined()
 })
+
+test('a high or damaged withdrawal grid needs four supporting headings and a name line', () => {
+  const line = [box('sme', 137, 606), box('Klein', 250, 606), box('Anna', 422, 606)]
+  const column = [box('Aufnahme', 140, 739), box('Miederaufn,', 132, 767), box('Gelöſch', 129, 817),
+    box('Aufgehoben', 129, 873), box('Seftrihen', 127, 904), box('wegen:', 193, 904)]
+  const find = (offset: number, restored: string, ...words: typeof line) =>
+    locateNameRegions([...words, box(restored, 126, 981)].map(w => ({ ...w, top: w.top - offset })), size, nameHeading)
+  for (const [offset, restored] of [[0, 'Zurüdgenommer'], [58, 'Zurückgenommen']] as const) {
+    const [field] = find(offset, restored, ...line, ...column)
+    expect(field?.position).toBe(1)
+    expect(field?.fieldOcr).toBeUndefined()
+    expect(field!.bounds!.y).toBeLessThan(606 - offset)
+    expect(field!.bounds!.y + field!.bounds!.h).toBeGreaterThan(631 - offset)
+    for (const omitted of column)
+      expect(find(offset, restored, ...line, ...column.filter(w => w !== omitted))).toEqual([])
+    expect(find(offset, restored, ...column)).toEqual([])
+  }
+})
+
+test('repeated addresses bound a raised name above the birth date on a tilted form', () => {
+  const words = [box('„Namer', 107, 561), box('Klein', 179, 545), box('Anna', 366, 545), box('Geb.-Datum', 117, 601),
+    box('Wiederaufn,', 121, 711), box('Austritt', 122, 740), box('Gelöscht', 124, 763), box('Aufgehoben', 127, 818),
+    box('Gestrichen', 128, 846), box('wegen', 209, 846), box('Zurückgenommen', 133, 922),
+    box('Wohnung:', 571, 664), box('Wohnung:', 577, 786)]
+  const [region] = locateNameRegions(words, size, nameHeading)
+  const bounds = region!.bounds!
+  expect(bounds.x + bounds.w).toBeLessThan(565)
+  expect(bounds.y + bounds.h).toBeLessThan(601)
+  expect(bounds.y + bounds.h).toBeGreaterThan(570)
+})

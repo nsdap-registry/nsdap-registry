@@ -1060,7 +1060,7 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
   for (const strike of words) {
     const x = strike.left / width
     const y = strike.top / height
-    if (x < 0.06 || x > 0.21 || y < 0.54 || y > 0.63 || !/[sſf]tr\p{L}{1,5}en/iu.test(strike.text)
+    if (x < 0.06 || x > 0.21 || y < 0.52 || y > 0.63 || !/[sſf]tr\p{L}{1,5}en/iu.test(strike.text)
       || !words.some(w => /^wegen\b/i.test(w.text) && w.top === strike.top
         && Math.abs((w.left - strike.left) / width - 0.063) < 0.011))
       continue
@@ -1078,7 +1078,8 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
     const column = words.filter(w => Math.abs(w.left - strike.left) < width * 0.012)
     const at = (offset: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
       && Math.abs((strike.top - w.top) / height - offset) < 0.008)
-    if (!at(-0.049, /^[ze]ur[üä](?:ck|d)ge[nu]ommen/i))
+    const restored = at(-0.049, /^[ze]ur[üä](?:ck|d)ge[nu]ommen/i)
+    if (!restored && !at(-0.049, /^zurü(?:ck|d)genommer\b/i))
       continue
     const lines = [
       at(0.018, /^\p{L}u[ft]gehob/iu),
@@ -1088,7 +1089,9 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
       at(0.089, /^\p{L}iederau/iu),
       at(0.106, /^\p{L}[ufn][fn].?ahme/iu),
     ]
-    if (lines.filter(Boolean).length < 3)
+    // Require an extra heading when the grid sits high on the film
+    // or the end of Zurückgenommen is damaged.
+    if (lines.filter(Boolean).length < (y < 0.54 || !restored ? 4 : 3))
       continue
     const row = words.filter(w => Math.abs(y - w.top / height - 0.19) < 0.016
       && w.left / width >= x - 0.018 && w.left / width < x + 0.36 && /\p{L}{2}/u.test(w.text))
@@ -1098,11 +1101,12 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
     const left = Math.min(label.left, strike.left) + Math.round(width * 0.006)
     // When both names sit above the heading, keep the capitals and
     // leave the occupation underneath out of the handwriting line.
-    const raised = row.find(w => label.top - w.top > height * 0.012
+    const divider = addressDivider(words.filter(w => /^wohnung/i.test(w.text)), label.left, label.top, { width, height }, true)
+    const raised = row.find(w => label.top - w.top > height * (divider ? 0.008 : 0.012)
       && w.left > label.left + width * 0.04 && row.some(v => v.top === w.top && v.left >= w.left + w.width))
     const top = raised ? raised.top - Math.round(height * 0.016)
       : strike.top - Math.round(height * (projected && label.top < strike.top - height * 0.19 ? 0.22 : 0.214))
-    const end = Math.round((x + 0.394) * width)
+    const end = raised && divider ? divider - Math.round(width * 0.012) : Math.round((x + 0.394) * width)
     matches.push({ label, position: 1, bounds: {
       x: left, y: top, w: end - left, h: Math.round(height * 0.046),
     } })
