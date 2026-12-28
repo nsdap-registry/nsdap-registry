@@ -1377,6 +1377,31 @@ test('a tall field can reach a lower typed pair only on the printed Name line', 
   expect(read({ ...heading, left: 108 })).toBeUndefined()
 })
 
+test('a high name pair keeps the handwriting reader above the occupation', () => {
+  const field = { x: 145, y: 631, w: 375, h: 94 }
+  const pair = [box('Meier', 231, 645), box('Wilhelm', 387, 645)]
+  const job = box('Schlosser', 324, 675)
+  const bounds = handwritingRow([...pair, job], field, size)
+  expect(bounds.y).toBeLessThan(645)
+  expect(bounds.y + bounds.h).toBeGreaterThanOrEqual(670)
+  expect(bounds.y + bounds.h).toBeLessThan(691)
+  const original = handwritingRow([], field, size)
+  expect(handwritingRow(pair, field, size)).toEqual(original)
+  expect(handwritingRow([...pair, { ...job, left: 141 }], field, size)).toEqual(bounds)
+  expect(handwritingRow([pair[0]!, box('Wxlhelm', 387, 645), job], field, size)).toEqual(original)
+  expect(handwritingRow([pair[0]!, box('Wilhelm', 387, 646), job], field, size)).toEqual(original)
+  expect(handwritingRow([pair[0]!, job], field, size)).toEqual(original)
+  expect(handwritingRow([...pair, { ...job, left: 620 }], field, size)).toEqual(original)
+  expect(handwritingRow([...pair, { ...job, top: 653 }], field, size)).toEqual(original)
+  const address = box('Wohnung', 509, 652)
+  const aligned = handwritingRow([...pair, job, address], field, size)
+  expect(aligned.x + aligned.w).toBeLessThan(509)
+  expect(aligned.x + aligned.w).toBeGreaterThan(432)
+  const damaged = { ...address, text: 'wanz' }
+  expect(handwritingRow([...pair, job, damaged], field, size)).toEqual(bounds)
+  expect(handwritingRow([...pair, job, damaged, box('Ortsgr.', 508, 681)], field, size)).toEqual(aligned)
+})
+
 test('handwriting follows the heading and keeps room for descenders at any dpi', () => {
   const field = { x: 450, y: 97, w: 395, h: 112 }
   const label = { ...box('Zuname:', 426, 150), width: 50 }

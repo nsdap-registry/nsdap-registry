@@ -393,6 +393,13 @@ function typedNameLine(words: OcrWord[], top: number, height: number): OcrWord[]
   return line ? words.filter(w => w.top <= line.top + height * 0.009) : words
 }
 
+// If Wohnung is illegible, look for the next heading (Ortsgruppe)
+// aligned directly below it in the same column.
+function isAddressColumn(word: OcrWord, words: OcrWord[], width: number, height: number): boolean {
+  return /^Wohnung[.:]?$/i.test(word.text) || words.some(v => /^O\p{Ll}{2}/u.test(v.text)
+    && Math.abs(v.left - word.left) < width * 0.01 && v.top > word.top && v.top - word.top < height * 0.03)
+}
+
 /** A handwriting model needs the baseline and descenders, with as little
  * printed furniture as possible. Use the right edge of wide fields as
  * the fixed reference because a correction can extend the left edge.
@@ -410,10 +417,30 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   let start = field.x + width * 0.026
   if (wide)
     start = label ? Math.min(label.left + label.width - width * 0.0025, right - width * 0.37) : right - width * 0.381
-  // The projection can include the tops of letters in the next row.
-  // Anchor handwriting to the observed line before the extra padding.
   let bottom = field.y + field.h
+  // When the first line sits high in a tall field, the usual baseline
+  // can land on the occupation. Follow the aligned pair only if a
+  // separate row of text actually starts beneath it.
   if (!wide && field.h > height * 0.056) {
+    const pair = typedNameRow(words, field, { width, height })
+    const given = pair?.text.match(/^\p{Lu}\S{2,} (\p{Lu}\p{Ll}{2,})[.,]?$/u)?.[1]
+    const row = pair?.bounds
+    if (row && given && HISTORICAL_GERMAN_GIVEN_NAMES.includes(given)
+      && row.y - field.y < field.h / 4 && row.y + row.h < field.y + field.h - height * 0.01
+      && words.some(w => w.top >= row.y + row.h * 0.60 && w.top < field.y + field.h
+        && w.left >= field.x - width * 0.012 && w.left + w.width <= right && /\p{L}{3}/u.test(w.text))) {
+      // An address can start inside the right margin. A damaged label
+      // needs a second heading directly below it in the same column.
+      const address = words.find(w => w.left < right && w.left + w.width > right
+        && w.top >= row.y && w.top < row.y + row.h && w.left > right - width * 0.02
+        && isAddressColumn(w, words, width, height))
+      if (address && words.some(w => w.text === given && w.top >= row.y && w.top < row.y + row.h
+        && w.left > row.x && w.left + w.width < address.left - width * 0.01))
+        return { ...row, w: Math.min(row.w, address.left - row.x - Math.round(width * 0.005)) }
+      return row
+    }
+    // The projection can include the tops of letters in the next row.
+    // Anchor handwriting to the observed line before the extra padding.
     const projected = applicationName(words, { width, height })
     if (projected?.bounds?.x === field.x && projected.bounds.y === field.y)
       bottom = Math.min(bottom, projected.label.top + projected.label.height + Math.round(height * 0.004))
@@ -843,10 +870,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
           continue
         const next = words.find(v => Math.abs(v.top - w.top) < height * 0.008 && v.left / width >= x + 0.37
           && v.left / width < x + 0.405 && v.width > width * 0.035 && v.left / width > right + 0.008)
-        if (!next)
-          continue
-        if (/^Wohnung[.:]?$/i.test(next.text) || words.some(v => /^O\p{Ll}{2}/u.test(v.text)
-          && Math.abs(v.left - next.left) < width * 0.01 && v.top > next.top && v.top - next.top < height * 0.03))
+        if (next && isAddressColumn(next, words, width, height))
           end = Math.max(end, Math.min(next.left / width - 0.008, right + 0.014))
       }
     }
