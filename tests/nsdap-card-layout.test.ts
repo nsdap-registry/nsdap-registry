@@ -122,6 +122,21 @@ test('a warning card heading belongs only to the card directly below it', () => 
   expect(cards({ ...warning, left: 790 }).warning_cards).toEqual([])
 })
 
+test('a projected typed row separates a damaged heading from the surname beside it', () => {
+  function read(text: string, left = 200) {
+    const fused = { ...box(text, left, 200), width: 126 }
+    const words = [fused, box('Heinrich', 410, 200), box('Wohnung:', 600, 200)]
+    const result = frameOcrEvidence(words, size)
+    expect(result.words[0]?.text).toBe(text)
+    return result.names[0]?.text
+  }
+  expect(read('Namo:Weiß')).toBe('Weiß Heinrich')
+  expect(read('Kame:.Ahrent')).toBe('Ahrent Heinrich')
+  expect(read('Dr.Erich')).toBe('Dr.Erich Heinrich')
+  expect(read('Kame:Ahrent', 285)).toBe('Kame:Ahrent Heinrich')
+  expect(read('Namo:17')).toBe('Namo:17 Heinrich')
+})
+
 test('typed name suggestions exclude stray marks at the edges and preserve raw words', () => {
   for (const family of ['„Hahn', '‚Hahn', '"Hahn', '.Hahn', '_Hahn']) {
     const words = [box('Name:', 220, 200), box(family, 305, 200), box('Anna', 400, 200), box('*', 482, 200), box('*', 510, 200)]

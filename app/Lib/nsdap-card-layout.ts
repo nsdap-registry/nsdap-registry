@@ -1946,6 +1946,10 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       // Printed rules and marks along the edge can touch the surname.
       // Retain literal words and punctuation within names and initials.
       if (!wide && text.length >= 2) {
+        // A row located from Wohnung may still contain the printed
+        // heading. Only split it at the projected left edge of the form.
+        if (/^[wm]ohnun/i.test(word.text) && Math.abs(line[0]!.left / width - x) < 0.02)
+          text[0] = text[0]!.replace(/^(?:[NKM]ame|Namo):\.?(?=\p{Lu}\p{Ll})/u, '')
         text[0] = text[0]!.replace(/^[„‚"._]+(?=\p{Lu}\p{Ll})/u, '')
         while (text.length > 2 && /^\*+$/.test(text[text.length - 1]!))
           text.pop()
