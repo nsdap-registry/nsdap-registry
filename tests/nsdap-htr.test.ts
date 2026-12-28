@@ -194,6 +194,12 @@ describe('HTR training safeguards', () => {
     expect(extractRollSurnamesFromPages(pages).map(r => r.surname)).toEqual(Array(8).fill('Acker'))
   })
 
+  test('keeps separately attested k, ck and kk spellings filed together', () => {
+    const surnames = [...Array<string>(12).fill('Adamek'), 'Adameck', 'Adameck', 'Adamekk', 'Adamekk']
+    const pages = surnames.map((surname, pageNumber) => ({ pageNumber, rawText: `Name: ${surname} Werner` }))
+    expect(extractRollSurnamesFromPages(pages).map(r => r.surname)).toEqual(surnames)
+  })
+
   test('mines monotonic zero-label roll surnames from nara_pages while filtering form headers & 1-hit typos', () => {
     const pages = [
       { pageNumber: 571, rawText: 'Name: Ackermann Hans | Abgang: 1939' },

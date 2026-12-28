@@ -376,17 +376,17 @@ export function extractRollSurnamesFromPages(
   for (const [word, cnt] of attested) {
     // Only absorb clearly subordinate >= 6-char full-page OCR typos (`Achermann`/`Ackerma` -> `Ackermann`,
     // `Ablborn` -> `Ahlborn`, `Allrat` -> `Allram`) into a >= 5x stronger dominant printed surname!
-    // Never absorb short <= 5-char surnames (`Abe`, `Adami`, `Ahls`), distinct German `ck`/`kk`
+    // Never absorb short <= 5-char surnames (`Abe`, `Adami`, `Ahls`), distinct German `k`/`ck`/`kk`
     // spellings (`Akkermann` vs `Ackermann`), or distinct surnames of similar frequency.
-    const isCkKkVariant = (a: string, b: string) =>
-      a.toLowerCase().replace(/ck/g, 'kk') === b.toLowerCase().replace(/ck/g, 'kk') && a.toLowerCase() !== b.toLowerCase()
+    const isKVariant = (a: string, b: string) =>
+      a.toLowerCase().replace(/ck|kk/g, 'k') === b.toLowerCase().replace(/ck|kk/g, 'k') && a.toLowerCase() !== b.toLowerCase()
     const isSilentHVariant = (a: string, b: string) =>
       a.toLowerCase().replace(/^([aeiou])h/, '$1') === b.toLowerCase().replace(/^([aeiou])h/, '$1') && a.toLowerCase() !== b.toLowerCase()
     const parent = word.length >= 6
       ? canonicalEntries.find(c =>
           c.count >= cnt * 5
           && c.word[0] === word[0]
-          && !isCkKkVariant(c.word, word)
+          && !isKVariant(c.word, word)
           && !isSilentHVariant(c.word, word)
           && ((ed(c.word, word) <= 1) || (c.word.toLowerCase().startsWith(word.toLowerCase()) && c.word.length - word.length <= 2)),
         )
