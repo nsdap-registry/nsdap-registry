@@ -464,6 +464,20 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
     if (projected?.bounds?.x === field.x && projected.bounds.y === field.y)
       bottom = Math.min(bottom, projected.label.top + projected.label.height + Math.round(height * 0.004))
   }
+  // The top of a tall name line on a sloping portrait can overlap
+  // the correction notice. Anchor to the observed line and keep a
+  // surname touching the heading when they share an OCR box.
+  if (field.w === Math.round(width * 0.36) && field.h > height * 0.055 && !wide) {
+    const portrait = leftColumnName(words, { width, height })
+    if (portrait?.bounds?.x === field.x && portrait.bounds.y === field.y && portrait.label.height > height * 0.032
+      && words.some(w => /^wiedereinget/i.test(w.text) && w.top > field.y + field.h
+        && Math.abs(w.left - portrait.label.left) > width * 0.021)) {
+      const line = portrait.label
+      const x = line.width > width * 0.1 ? field.x : Math.round(start)
+      const y = Math.max(field.y, line.top - Math.round(height * 0.005))
+      return { x, y, w: right - x, h: line.top + line.height + Math.round(height * 0.003) - y }
+    }
+  }
   // The bottom of an enlarged form includes descenders from the
   // name above the birth row. Anchor the line reader on its heading.
   const enlarged = field.x >= width * 0.27 && field.x < width * 0.36 && field.w === Math.round(width * 0.36)
@@ -1028,6 +1042,29 @@ function compactNames(words: OcrWord[], column: OcrWord[], again: OcrWord, { wid
 function portraitGrid(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
   const matches: FieldRegion[] = []
   for (const label of words) {
+    if (label.left >= width * 0.16 && label.left < width * 0.32 && label.top > height * 0.35 && label.top < height * 0.435
+      && /^(?:nime|rame)[.:]?$/i.test(label.text)) {
+      // On a tilted card the member number can be outside the
+      // heading column. Follow the slope up through Stand and Wohnung.
+      for (const member of words) {
+        const pitch = (member.top - label.top) / 8
+        if (!/^mit[ge]l[.-]?nr/i.test(member.text) || pitch < height * 0.026 || pitch > height * 0.031
+          || Math.abs(member.left - label.left) > width * 0.035)
+          continue
+        const row = (slot: number, pattern: RegExp) => words.some(w => pattern.test(w.text)
+          && Math.abs(w.top - label.top - pitch * slot) < pitch * 0.24
+          && Math.abs(w.left - label.left - (member.left - label.left) * slot / 8) < width * 0.01)
+        if (!row(2, /^stand/i) || !row(3, /^[wk]ohnung/i))
+          continue
+        const pair = words.filter(w => w.top === label.top && w.height === label.height
+          && w.left > label.left + width * 0.05 && w.left + w.width < label.left + width * 0.36 && /[\p{L}\d]{2}/u.test(w.text))
+        if (pair.length !== 2 || !pair.some(w => /^\p{Lu}\p{Ll}{3,}$/u.test(w.text)))
+          continue
+        const x = label.left + Math.round(width * 0.013)
+        const y = label.top - Math.round(height * 0.012)
+        matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.36), h: Math.round(height * 0.044) } })
+      }
+    }
     if (label.left < width * 0.16 || label.left > width * 0.36 || label.top < height * 0.35 || label.top > height * 0.46
       || !/^Name(?:\p{Lu}|\P{L}*)$/u.test(label.text))
       continue
@@ -1109,6 +1146,18 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
       && Math.abs((again.top - w.top) / height - 0.029) < 0.015)
     if (!exit)
       continue
+    // Use the district row to project a sloping label column before
+    // interpreting the exit heading as a second card.
+    const gau = column.find(w => /^gau\b/i.test(w.text) && Math.abs((again.top - w.top) / height - 0.1) < 0.012)
+    if (gau && Math.abs(gau.left - again.left) > width * 0.006) {
+      const slope = (gau.left - again.left) / (gau.top - again.top)
+      for (const word of words) {
+        if (word.top >= gau.top || Math.abs(word.left - again.left) > width * 0.035 || column.includes(word))
+          continue
+        if (Math.abs(word.left - again.left - slope * (word.top - again.top)) < width * 0.011)
+          column.push(word)
+      }
+    }
     const cursive = cursivePortrait(words, column, again, { width, height })
     if (cursive.length) {
       matches.push(...cursive)

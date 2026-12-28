@@ -2138,3 +2138,41 @@ test('left-shifted Name requires repeated addresses even with a legible pair', (
   expect(read(upper, repeat, box('Wohnung:', 566, 1131))[0]?.position).toBe(1)
   expect(read(upper, repeat)).toEqual([])
 })
+
+test('the district row predicts horizontal drift on a skewed single portrait card', () => {
+  const entry = box('Wiedereingetreten', 255, 1061)
+  const district = box('Gau:', 265, 909)
+  const exit = box('Ausgetreten', 256, 1021)
+  const top = [box('Nne', 283, 587), box('Bauer', 396, 587), box('Anna', 518, 587)]
+  const mid = [box('06', 288, 641), box('St', 277, 693), box('Wohnung', 277, 749)]
+  const find = (...words: typeof top) => locateNameRegions([...words, exit, entry], size, nameHeading)
+  const [region] = find(...top, ...mid, district)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.y).toBeLessThan(587)
+  const hand = [{ ...top[0]!, text: 'nnBauer', width: 165, height: 56 }, { ...top[2]!, height: 56 }]
+  const words = [...hand, ...mid, district, exit, entry]
+  const [tall] = locateNameRegions(words, size, nameHeading)
+  const line = handwritingRow(words, tall!.bounds!, size)
+  expect(line.x).toBe(tall!.bounds!.x)
+  expect(line.y).toBeLessThan(587)
+  expect(line.y + line.h).toBeGreaterThan(643)
+  expect(find(...top, ...mid).map(r => r.position)).toEqual([2])
+  expect(find(...top, ...mid, { ...district, left: 225 }).map(r => r.position)).toEqual([2])
+  expect(find(...top, ...mid, district, box('Müller', 343, 205)).map(r => r.position)).toEqual([2])
+})
+
+test('damaged portrait headings need the aligned occupation, address and membership grid', () => {
+  const name = box('Nime', 260, 611)
+  const typed = [box('Heinrich', 361, 611), box('Albert', 490, 611)]
+  const occupation = box('Stand-', 248, 702)
+  const address = box('Wohnung,', 245, 746)
+  const stamp = box('Mitgl.Nr2021111', 223, 971)
+  const find = (...words: typeof typed) => locateNameRegions([name, ...typed, ...words], size, nameHeading)
+  const [region] = find(occupation, address, stamp)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(find(address, stamp)).toEqual([])
+  expect(find(occupation, address)).toEqual([])
+  expect(find(occupation, { ...address, left: 300 }, stamp)).toEqual([])
+  expect(find(occupation, address, { ...stamp, top: 916 })).toEqual([])
+})
