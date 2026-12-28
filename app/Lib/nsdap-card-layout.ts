@@ -1669,6 +1669,24 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
   for (const { word, x, y, wide } of inferred)
     register(word, x, y, wide, wide ? 2 : 0, true)
 
+  // On two-column forms the cancellation and withdrawal rows survive
+  // even when the heading is blank. Check their scale against "wegen"
+  // to distinguish the larger print on centered application cards.
+  for (const word of words) {
+    const x = word.left / width
+    const y = word.top / height - 0.171
+    const slot = band(y)
+    if ((slot !== 'upper' && slot !== 'lower') || found.has(slot) || x < 0.11 || x > 0.26
+      || !/^ge[sſf]tric?hen\b/i.test(word.text))
+      continue
+    if (words.some(w => /^wegen\b/i.test(w.text) && w.top === word.top && Math.abs(w.left / width - x - 0.046) < 0.007)
+      && words.some(w => /^[zb]urü(?:ck|d)gen[oe]mmen/i.test(w.text) && Math.abs(w.left / width - x) < 0.008
+        && Math.abs((w.top - word.top) / height - 0.044) < 0.007)
+      && words.some(w => Math.abs(w.top / height - y) < 0.009 && w.left / width > x + 0.05
+        && w.left / width < x + 0.25 && /\p{L}{3}/u.test(w.text)))
+      register(word, x + 0.005, y, false, 0, true)
+  }
+
   if (!found.size) {
     const line = centeredNameLine(words, size)
     if (line)

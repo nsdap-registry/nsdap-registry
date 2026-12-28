@@ -2004,3 +2004,22 @@ test('a partial Vor and damaged und Zuname require the matching birth row', () =
   expect(find(prefix, birth).map(v => v.position)).toEqual([2])
   expect(find(prefix, number).map(v => v.position)).toEqual([2])
 })
+
+test('three cancellation labels confirm a missing two-column heading', () => {
+  for (const [top, position] of [[154, 1], [882, 2]] as const) {
+    const strike = box(position === 1 ? 'Geſtrihen' : 'Geftrichen', 212, top + 274)
+    const why = box('wegen:', 267, strike.top)
+    const withdrawn = box(position === 1 ? 'Burüdgenommen' : 'Zurüdgenemmen', 210, strike.top + 71)
+    const name = box('Bruno', 389, top)
+    const find = (...words: typeof name[]) => locateNameRegions([strike, name, ...words], size, nameHeading)
+    const [result] = find(why, withdrawn)
+    expect(result?.position).toBe(position)
+    expect(result!.bounds!.y).toBeLessThan(top)
+    expect(result!.bounds!.y + result!.bounds!.h).toBeGreaterThan(top + name.height)
+    expect(result?.fieldOcr).toBeUndefined()
+    expect(find(why)).toEqual([])
+    expect(find(withdrawn)).toEqual([])
+    expect(find(why, { ...withdrawn, top: strike.top + 120 })).toEqual([])
+    expect(find({ ...why, left: 326 }, withdrawn)).toEqual([])
+  }
+})
