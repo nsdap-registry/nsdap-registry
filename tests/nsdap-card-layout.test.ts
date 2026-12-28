@@ -2447,3 +2447,16 @@ test('the short service form has two address columns below a shared name row', (
     expect(find(...[...head, ...grid].filter(w => w !== missed))).toEqual([])
   expect(find(...head, ...grid, box('Meyer', 830, 637))).toEqual([])
 })
+
+test('a tilted correction stamp confirms a cursive pair above the birth row', () => {
+  const top = [box('Kartei', 241, 612), box('berichigt', 303, 612),
+    { ...box('Anna', 323, 648), height: 46 }, { ...box('Meyer', 440, 648), height: 46 }]
+  const column = [box('W', 264, 683), box('Wohug', 270, 826),
+    box('Ausgetreten', 290, 1066), box('Wiedereingetreten', 296, 1109)]
+  const find = (...words: typeof top) => locateNameRegions(words, size, nameHeading).filter(w => w.position === 1)
+  const [field] = find(...top, ...column)
+  expect(field?.bounds?.y).toBeLessThan(648)
+  expect(field!.bounds!.y + field!.bounds!.h).toBeGreaterThan(694)
+  for (const missed of [...top, ...column])
+    expect(find(...[...top, ...column].filter(w => w !== missed))).toEqual([])
+})

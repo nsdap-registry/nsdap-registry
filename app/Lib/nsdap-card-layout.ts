@@ -1300,23 +1300,32 @@ function portraitPair(words: OcrWord[], { width, height }: PngDimensions): Field
     const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.019)
     for (const first of words) {
       if (first.top < height * 0.36 || first.top > height * 0.45 || first.height < height * 0.028 || first.height > height * 0.045
-        || first.left < again.left + width * 0.05 || first.left > again.left + width * 0.14 || !/^\p{Lu}\p{L}{2,}$/u.test(first.text))
+        || first.left < again.left + width * 0.015 || first.left > again.left + width * 0.14 || !/^\p{Lu}\p{L}{2,}$/u.test(first.text))
         continue
       const pitch = (again.top - first.top) / (short ? 5.5 : 9)
       if (pitch < height * 0.026 || pitch > height * 0.035)
         continue
       const at = (slot: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
         && Math.abs(w.top - first.top - pitch * slot) < pitch * 0.36)
-      if (!at(1, /[\p{L}\d]{2}/u) || !at(short ? 4.6 : 8, /^\P{L}?a?usge/iu))
+      if (!at(short ? 4.6 : 8, /^\P{L}?a?usge/iu))
         continue
-      if (short ? !at(2, /\p{L}/u) || !at(3, /\d{5,}/) || !at(10.6, /^m?wohnung/i)
-        : !at(2, /^stand/i) || (!at(6, /^gau\b/i) && !at(5, /^[o0][.]?[g6]/i)))
+      // A tilted label column may drift past the first strokes of the
+      // name. Confirm the projected heading with the correction notice.
+      const birth = !short && words.find(w => Math.abs(w.top - first.top - pitch) < pitch * 0.4
+        && Math.abs(w.left - again.left) < width * 0.035 && first.left - w.left > width * 0.04
+        && /^(?:w|geb[.:]?)$/i.test(w.text) && words.some(v => /^woh/i.test(v.text)
+          && Math.abs(v.top - first.top - 3.5 * pitch) < pitch * 0.35
+          && Math.abs(v.left - w.left - (again.left - w.left) * 0.3) < width * 0.01)
+        && correctionNotice(words, { ...first, left: w.left }, { width, height }))
+      if (!birth && (first.left < again.left + width * 0.05 || !at(1, /[\p{L}\d]{2}/u)
+        || (short ? !at(2, /\p{L}/u) || !at(3, /\d{5,}/) || !at(10.6, /^m?wohnung/i)
+          : !at(2, /^stand/i) || (!at(6, /^gau\b/i) && !at(5, /^[o0][.]?[g6]/i)))))
         continue
       const last = words.find(w => w.top === first.top && w.height === first.height && w.left > first.left + first.width
         && w.left + w.width < again.left + width * 0.36 && /^\p{Lu}\p{L}{2,}$/u.test(w.text))
       if (!last)
         continue
-      const x = again.left + Math.round(width * 0.012)
+      const x = (birth ? birth.left : again.left) + Math.round(width * 0.012)
       const y = first.top - Math.round(height * 0.012)
       matches.push({ label: first, position: 1, bounds: {
         x, y, w: Math.round(width * 0.36), h: first.top + first.height + Math.round(height * 0.011) - y,
