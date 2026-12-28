@@ -344,6 +344,8 @@ describe('HTR training safeguards', () => {
       expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
     for (const spelling of ['Apke', 'Betti', 'Blasius', 'Chriemhild', 'Claus', 'Erasmus', 'Friedl', 'Genovefa', 'Genoveva', 'Gerdi', 'Herbert', 'Heribert', 'Iwer', 'Otti', 'Salomon', 'Steffie', 'Vera', 'Wenzel', 'Wera'])
       expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
+    for (const spelling of ['Adrian', 'Amand', 'Ansas', 'Bernhold', 'Giselheid', 'Gretl', 'Henny'])
+      expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
     for (const spelling of ['Edy', 'Felizitas', 'Ida', 'Jda', 'Julian', 'Julius', 'Leendert', 'Liesl', 'Lisl', 'Tinni'])
       expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
     expect(literalGivenNames('Adler', 'Adler Frida')).toBe('Frida')
@@ -367,6 +369,10 @@ describe('HTR training safeguards', () => {
       ['Adler Artur', 'Adler Ernst', 'Adler', 'Adler'],
       ['Adler Artur', 'Adeler Artar', 'Adler', 'Adler'],
       ['Adler Bard.', 'Adler_ gerhard..... Wohnmg: .', 'Adler gerhard.....', 'Adler Gerhard'],
+      ['Adler Giselheid', '. Adler Giselheid ', 'Adler Gisela', 'Adler Giselheid'],
+      ['Adler Amand', 'Adler Amand', 'Adler Amanda', 'Adler Amand'],
+      ['Adler Ansas', 'Adler Ansas', 'Adler Andreas', 'Adler Ansas'],
+      ['Adler Gretl', '; Adler , Gretl .', 'Adler Grete', 'Adler Gretl'],
       ['Adler Frich', 'Adler Frich', 'Adler Erich', 'Adler Erich'],
       ['Adler Gertraud', 'Adler Gertraud Wohnun', 'Adler Gertrud', 'Adler Gertraud'],
       ['Adler Joseph', 'Adler Joseph', 'Adler Josef', 'Adler Joseph'],

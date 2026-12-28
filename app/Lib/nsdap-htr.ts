@@ -475,9 +475,9 @@ const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GER
 // Spellings seen on the cards that should survive a literal reading.
 // Keep them out of the decoder vocabulary and automatic promotion rules.
 const literalOnlyGivenNames = new Set([
-  'Abram', 'Alex', 'Änne', 'Annemie', 'Antoine', 'Apke', 'Arnoldine', 'Athanasius', 'Bärbl', 'Barthel',
-  'Bernhardt', 'Betti', 'Blasius', 'Bonifatius', 'Carsten', 'Centa', 'Chriemhild', 'Cilly',
-  'Claus', 'Diedrich', 'Edy', 'Ehrhardt', 'Eldert', 'Erasmus', 'Erichheinz', 'Ettje', 'Felizitas', 'Friedl', 'Fridolin', 'Gerdi', 'Hanns', 'Heino', 'Iwer', 'Jda', 'Jean', 'Jgnaz', 'Justin',
+  'Abram', 'Adrian', 'Alex', 'Amand', 'Änne', 'Annemie', 'Ansas', 'Antoine', 'Apke', 'Arnoldine', 'Athanasius', 'Bärbl', 'Barthel',
+  'Bernhardt', 'Bernhold', 'Betti', 'Blasius', 'Bonifatius', 'Carsten', 'Centa', 'Chriemhild', 'Cilly',
+  'Claus', 'Diedrich', 'Edy', 'Ehrhardt', 'Eldert', 'Erasmus', 'Erichheinz', 'Ettje', 'Felizitas', 'Friedl', 'Fridolin', 'Gerdi', 'Giselheid', 'Gretl', 'Hanns', 'Heino', 'Henny', 'Iwer', 'Jda', 'Jean', 'Jgnaz', 'Justin',
   'Käthchen', 'Korbinian', 'Liddy', 'Lisa', 'Lisl', 'Mariedl', 'Otti', 'Ottmar', 'Reta', 'Rösel', 'Rudi', 'Salomon', 'Steffie', 'Süntke', 'Theo', 'Tinni', 'Toni', 'Vitus', 'Vollrad', 'Wenzel', 'Wenzl', 'Wilfred', 'Wulff',
 ])
 
