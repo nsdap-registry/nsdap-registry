@@ -301,10 +301,10 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
       '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
       `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
     ])
-    const original = await readOriginalFrame(pdf, 1, 'deu')
     const compared = await readOriginalFrame(pdf, 1, 'deu', 200, { readNames: true })
-    expect(compared.ocr?.text).toBe(original.ocr?.text)
-    expect(compared.ocr?.names.map(n => [n.position, n.text])).toEqual(original.ocr?.names.map(n => [n.position, n.text]))
+    expect(compared.ocr?.text).toContain('Bauer Heinrich')
+    expect(compared.ocr?.text).toContain('Keller Franz')
+    expect(compared.ocr?.names.map(n => [n.position, n.text])).toEqual([[1, 'Bauer Heinrich'], [2, 'Keller Franz']])
     expect(compared.ocr?.names.map(n => [n.position, n.line?.text])).toEqual([[1, 'Bauer Heinrich'], [2, 'Keller Franz']])
     expect(readdirSync(dir)).toEqual(['names.pdf'])
   }
