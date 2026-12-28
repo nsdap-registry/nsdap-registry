@@ -2062,13 +2062,18 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left + (merged ? 0.03 : 0), top, true, 1, true)
       continue
     }
+    // A fragment starting with Zum can also be ordinary text. Let it
+    // fill a missing slot, never outrank an independent grid projection.
+    const ambiguous = /^zum/i.test(word.text)
+    const clearHeading = !ambiguous && pattern.test(word.text)
     // When the last heading is illegible, the adjacent printed prefix
-    // can still identify the baseline on a compact membership card.
-    if (handwritten && /^z\p{L}{3,6}\P{L}*$/iu.test(word.text) && !pattern.test(word.text)
+    // can still identify the baseline on a compact membership card. If
+    // the r is lost, require a stamp fused to the hyphenated prefix.
+    if (handwritten && /^z\p{L}{3,6}\P{L}*$/iu.test(word.text) && !clearHeading
       && words.some(w => /^und$/i.test(w.text) && w.top === word.top && w.left < word.left
-        && word.left - w.left < width * 0.045 && words.some(v => /vor-?$/i.test(v.text)
+        && word.left - w.left < width * 0.045 && words.some(v => /(?:vor-?|^\d{5,8}[vy]o-)$/i.test(v.text)
           && v.top === w.top && v.left < w.left && Math.abs(v.left + v.width - w.left) < width * 0.02))) {
-      register(word, left, top, true, 3, true)
+      register(word, left, top, true, ambiguous ? 1 : 3, true)
       continue
     }
     // A fused heading can sit below the address line. Use the observed
@@ -2081,7 +2086,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left, top, false, 3, true)
       continue
     }
-    if ((typed || handwritten) && (pairedName || (pattern.test(word.text) && !/^zum/i.test(word.text))
+    if ((typed || handwritten) && (pairedName || clearHeading
       || (typed && (/^(?:nme|wne|[gksnm]ame|nam|nm:|ame|nane|namo)[.:,?‘’“”*-]*$/i.test(word.text)
         || joinedSurname.test(word.text) || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {

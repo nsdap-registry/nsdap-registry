@@ -1234,6 +1234,19 @@ test('a damaged Zuname next to the printed prefix resolves a compact card', () =
   expect(locateNameRegions(row.slice(1), size, nameHeading)).toEqual([])
 })
 
+test('a stamp merged with the end of Vor can anchor a damaged name heading', () => {
+  const stamp = { ...box('842855yo-', 382, 230), width: 120 }
+  const prefix = box('und', 515, 230)
+  const heading = box('Zume', 550, 230)
+  const find = (...words: typeof stamp[]) => frameOcrEvidence([...words, heading], size)
+  expect(find(stamp, prefix).names).toMatchObject([{ position: 1, text: null }])
+  expect(find(stamp, prefix).numbers).toEqual([])
+  expect(find(stamp).names).toEqual([])
+  expect(find({ ...stamp, text: '842855' }, prefix).names).toEqual([])
+  expect(find({ ...stamp, top: 180 }, prefix).names).toEqual([])
+  expect(find({ ...stamp, width: 46 }, prefix).names).toEqual([])
+})
+
 test('damaged and fused Zuname headings need a related prefix and a nearby stamp', () => {
   for (const fused of [true, false]) {
     const stamp = box('B28900', 336, fused ? 180 : 210)
