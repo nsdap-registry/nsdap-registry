@@ -52,6 +52,15 @@ function evidence(root: string, { previous, field, ...source }: Source) {
   return { ...identity, ...revision, crop_sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex') }
 }
 
+// Use the same eligibility checks as blind review, including active
+// leases. Pagination counts physical pages even when both cards are open.
+export function pendingNamePages(db: Database, asset: number, start: number, last: number, limit: number) {
+  return db.query<{ id: number, page_number: number }, [string, number, number, number, number]>(`
+    SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources('pending', 'name', asset)})
+    WHERE page_number BETWEEN ?3 AND ?4 ORDER BY page_number LIMIT ?5
+  `).all('name', asset, start, last, limit)
+}
+
 // Expose the strip and its identity without priming the reader with OCR.
 export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending', field = 'name', asset?: number) {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)

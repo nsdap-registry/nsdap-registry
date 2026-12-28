@@ -119,6 +119,14 @@ extraction registers the page. Use the numeric position on the original
 frame even when only the lower card is legible. Record your reading as in
 step 3, then compare with the existing evidence before importing it.
 
+To revisit the pages with unclaimed name strips, add `--pending-names`.
+The reader opens the original PDF without reading the strip files or
+showing previous guesses. It lists each page once, even if both cards
+need review. `--start` is the first eligible page number to consider and
+`--limit` counts matching pages. Continue from the last page number plus
+one. This read-only list does not reserve work. Check for new claims
+before saving a review.
+
 For a second pass, add `--ocr` to the same command. It reads each full page
 in memory without creating strips or writing to the database. The private
 JSON includes `ocr.text`, all words with pixel coordinates and confidence,

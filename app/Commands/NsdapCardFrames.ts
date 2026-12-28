@@ -19,6 +19,7 @@ export default defineCommand({
     '--pdf <file>': { description: 'Local copy of the original PDF' },
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
+    '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
     '--read-numbers': { description: 'Check each located number against two close-ups from the original PDF', default: false },
@@ -32,7 +33,7 @@ export default defineCommand({
       throw new Error('Provide --asset and --pdf')
     const db = getReadDatabase()
     const asset = Number(options.asset)
-    const frames = originalFrames(db, asset, Number(options.start), Number(options.limit))
+    const frames = originalFrames(db, asset, Number(options.start), Number(options.limit), { pendingNames: options.pendingNames })
     if (!frames.length)
       return
     const pdf = resolve(String(options.pdf))

@@ -1,9 +1,10 @@
 import type { Database } from 'bun:sqlite'
 import { partialEvidence, repeatMatches, validateReference } from './nsdap-card-readings'
+import { pendingNamePages } from './nsdap-htr-review'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 /** Walk physical PDF pages, including gaps in extraction. Never expose guesses to a blind reader. */
-export function originalFrames(db: Database, asset: number, start: number, limit: number) {
+export function originalFrames(db: Database, asset: number, start: number, limit: number, options: { pendingNames?: boolean } = {}) {
   if (![asset, start, limit].every(n => Number.isSafeInteger(n) && n > 0))
     throw new Error('Expected positive integer asset, start and limit')
   return db.transaction(() => {
@@ -13,15 +14,16 @@ export function originalFrames(db: Database, asset: number, start: number, limit
     if (!source || !/^[a-f0-9]{64}$/.test(source.sha256) || !Number.isSafeInteger(source.page_count) || source.page_count < 1)
       throw new Error('Expected a registered PDF with checksum and page count')
     const last = Math.min(source.page_count, start + limit - 1)
-    const pages = db.query<{ id: number, page_number: number }, [number, number, number]>(`
+    const pages = options.pendingNames ? pendingNamePages(db, asset, start, source.page_count, limit) : db.query<{ id: number, page_number: number }, [number, number, number]>(`
       SELECT id, page_number FROM nara_pages WHERE nara_asset_id = ? AND page_number BETWEEN ? AND ?
     `).all(asset, start, last)
     const ids = new Map(pages.map(page => [page.page_number, page.id]))
     if (ids.size !== pages.length)
       throw new Error('Ambiguous PDF page registration')
-    return Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => ({
-      nara_page_id: ids.get(start + offset) ?? null,
-      page_number: start + offset,
+    const numbers = options.pendingNames ? [...ids.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
+    return numbers.map(page => ({
+      nara_page_id: ids.get(page) ?? null,
+      page_number: page,
       asset_sha256: source.sha256,
     }))
   })()

@@ -62,6 +62,33 @@ test('original frames follow PDF order even without OCR, strips or registered pa
   expect(() => originalFrames(db, 1, 73, 5)).toThrow()
 })
 
+test('pending name review walks each available PDF page once without opening any strips', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=82;
+    INSERT INTO nara_assets(id,storage_key,sha256,page_count) SELECT 2,'other.pdf',sha256,82 FROM nara_assets WHERE id=1;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES
+      (20,1,74),(4,1,75),(10,1,76),(12,1,77),(13,1,78),(14,1,81),(15,1,83),(16,2,79);
+    INSERT INTO htr_samples(id,nara_page_id,field,status,crop_key) VALUES
+      (1,20,'name','pending','claimed'),(2,4,'name','pending','top'),(3,4,'name','pending','bottom'),
+      (4,10,'name','pending','deferred'),(5,12,'name','pending','derived'),(6,13,'geborene','pending','other'),
+      (7,14,'name','done','complete'),(8,14,'name','pending','open'),(9,15,'name','pending','outside'),
+      (10,16,'name','pending','another roll'),(11,8,'name','bad_crop','rejected');
+    UPDATE htr_samples SET claimed_by='busy' WHERE id=1;
+    UPDATE htr_samples SET deferred_until='2030-01-01' WHERE id=4;
+    UPDATE htr_samples SET derived_from_membership=101 WHERE id=5;
+    UPDATE htr_samples SET machine_guess='Hidden', field_ocr='Hidden', card_position=id-1 WHERE id IN (2,3);
+  `)
+  const before = db.query('SELECT total_changes()').get()
+  const frames = originalFrames(db, 1, 73, 2, { pendingNames: true })
+  expect(frames).toEqual([75, 81].map((page_number, i) => ({
+    nara_page_id: i ? 14 : 4, page_number, asset_sha256: first.asset_sha256,
+  })))
+  expect(originalFrames(db, 1, 73, 1, { pendingNames: true })).toEqual(frames.slice(0, 1))
+  expect(originalFrames(db, 1, 76, 2, { pendingNames: true })).toEqual(frames.slice(1))
+  expect(originalFrames(db, 1, 82, 2, { pendingNames: true })).toEqual([])
+  expect(db.query('SELECT total_changes()').get()).toEqual(before)
+})
+
 test('stamp scans use only training labels and include unregistered target frames', () => {
   db.run("INSERT INTO nara_rolls(id,na_id,collection,roll_label,pdf_url) VALUES(1,123,'MFOK','A1','https://example.org/roll.pdf'),(2,124,'MFOK','A2','https://example.org/next.pdf')")
   db.run('UPDATE nara_assets SET nara_roll_id=1')
