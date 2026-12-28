@@ -631,6 +631,70 @@ export interface StripResult {
   geometry: { x: number, y: number, w: number, h: number }
 }
 
+function scaleField(bounds: StripResult['geometry'], scale: number) {
+  return {
+    x: Math.round(bounds.x * scale),
+    y: Math.round(bounds.y * scale),
+    w: Math.round(bounds.w * scale),
+    h: Math.round(bounds.h * scale),
+  }
+}
+
+/** Render a located field from the original PDF at reading resolution.
+ * Bounds use pixels at detectDpi, the same units as the full-frame OCR. */
+export async function renderFieldBytes(
+  pdfPath: string,
+  page: number,
+  bounds: StripResult['geometry'],
+  detectDpi: number,
+  readDpi = 600,
+): Promise<Uint8Array | null> {
+  if (![detectDpi, readDpi].every(n => Number.isSafeInteger(n) && n > 0))
+    throw new Error('Invalid PDF field resolution')
+  return renderFieldPng(pdfPath, page, scaleField(bounds, readDpi / detectDpi), readDpi)
+}
+
+async function renderFieldPng(pdfPath: string, page: number, geometry: StripResult['geometry'], readDpi: number) {
+  const renderer = await findRenderer()
+  if (renderer?.kind !== 'pdftoppm')
+    return null
+  const { x, y, w, h } = geometry
+  if (![x, y, w, h].every(Number.isSafeInteger) || w <= 0 || h <= 0)
+    throw new Error('Invalid PDF field bounds')
+  const streamed = await runBytes([
+    renderer.path,
+    '-png',
+    '-gray',
+    '-r',
+    String(readDpi),
+    '-x',
+    String(x),
+    '-y',
+    String(y),
+    '-W',
+    String(w),
+    '-H',
+    String(h),
+    '-f',
+    String(page),
+    '-l',
+    String(page),
+    pdfPath,
+  ])
+
+  if (!streamed.ok || !isPngBytes(streamed.stdout))
+    return null
+  try {
+    const trimmed = trimFilmEdgeBytes(streamed.stdout)
+    if (trimmed.trimmed && trimmed.png)
+      return trimmed.png
+  }
+  catch {
+    // A failed edge probe still leaves the original PNG available.
+  }
+  return streamed.stdout
+}
+
 /**
  * Crop one field strip off a PDF page at high DPI, trim any dark unexposed
  * microfilm border directly in-place via native `zig-ocr` `trimFilmEdge()`,
@@ -669,12 +733,7 @@ export async function readFieldStrip(
 
   const bounds = options.bounds
   const geometry = bounds
-    ? {
-        x: Math.round(bounds.x * scale),
-        y: Math.round(bounds.y * scale),
-        w: Math.round(bounds.w * scale),
-        h: Math.round(bounds.h * scale),
-      }
+    ? scaleField(bounds, scale)
     : {
         x: Math.max(0, Math.round((label.left + labelW) * scale) - padLeft),
         y: Math.max(0, Math.round(label.top * scale) - padTop),
@@ -683,45 +742,11 @@ export async function readFieldStrip(
       }
   const { x, y, w, h } = geometry
 
-  // Zero-disk fast path: stream the crop PNG from pdftoppm stdout, trim dark
-  // microfilm borders and reject narrow label slivers in memory before ever
-  // touching disk!
-  const streamed = await runBytes([
-    renderer.path,
-    '-png',
-    '-gray',
-    '-r',
-    String(readDpi),
-    '-x',
-    String(x),
-    '-y',
-    String(y),
-    '-W',
-    String(w),
-    '-H',
-    String(h),
-    '-f',
-    String(page),
-    '-l',
-    String(page),
-    pdfPath,
-  ])
-
-  if (streamed.ok && isPngBytes(streamed.stdout)) {
-    let pngBytes = streamed.stdout
-    try {
-      const trimmed = trimFilmEdgeBytes(pngBytes)
-      if (trimmed.trimmed && trimmed.png) {
-        pngBytes = trimmed.png
-        if (trimmed.width > 0)
-          geometry.w = trimmed.width
-      }
-    }
-    catch {
-      // Non-fatal: keep untrimmed PNG if edge probe cannot run.
-    }
-
+  const pngBytes = await renderFieldPng(pdfPath, page, geometry, readDpi)
+  if (pngBytes) {
     const dims = readPngDimensionsFromBytes(pngBytes)
+    if (dims)
+      geometry.w = dims.width
     if (dims && isSliverDimensions(dims.width, dims.height))
       return fail(`crop is a narrow label sliver (${dims.width}x${dims.height})`, geometry)
 

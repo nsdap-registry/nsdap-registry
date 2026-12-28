@@ -16,6 +16,7 @@ import {
   parseTesseractWords,
   recognizeBatchPageWordsBytes,
   recognizePageWordsBytes,
+  renderFieldBytes,
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
@@ -270,6 +271,12 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
       expect(readPngDimensionsFromBytes(frame.bytes)).toEqual({ width, height: width * 2 })
       expect(frame.dpi).toBe(width)
       expect(frame.ocr).toBeUndefined()
+    }
+    if (renderer?.kind === 'pdftoppm') {
+      const bounds = { x: 20, y: 100, w: 150, h: 50 }
+      const line = await renderFieldBytes(pdf, 1, bounds, 200)
+      expect(line && readPngDimensionsFromBytes(line)).toEqual({ width: 450, height: 150 })
+      expect(bounds).toEqual({ x: 20, y: 100, w: 150, h: 50 })
     }
     expect(readdirSync(dir)).toEqual(['page.pdf'])
   }
