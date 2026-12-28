@@ -302,6 +302,39 @@ describe('HTR training safeguards', () => {
     expect(await read([0, 9], true)).toEqual(['Kelaer Franz', 'Kelaer Franz'])
   })
 
+  test('checks repeated strip evidence before accepting a conflicting printed l', async () => {
+    const items = [12, 23, 34].map(id => ({ id, path: `4-p${id}-name.png` }))
+    const pageSurnames = [10, 12, 23, 34, 37].map(page => ({ page, surname: 'Wlnter' }))
+    const results = await readSingleRollWithContext(items, { pageSurnames }, async batch =>
+      batch.map(item => ({ ...item, ok: true, model: 'fixture', text: 'Winter Karl', rawText: 'Winter Karl', confidence: 96 })))
+    expect(results.map(r => r.text)).toEqual(items.map(() => 'Winter Karl'))
+    expect(pageSurnames.every(row => row.surname === 'Wlnter')).toBe(true)
+  })
+
+  test('uses a stronger flanking spelling only for an isolated weak reading', async () => {
+    async function run(confidence: number, protect = false, samePage = false, beforeOnly = false) {
+      const items = [4, 6, 9, 12].map(id => ({ id, path: `3-p${id}-name.png` }))
+      const pageSurnames = [
+        ...[2, 5, 7, beforeOnly ? 8 : 13].map(page => ({ page, surname: 'Wecker' })),
+        ...[1, samePage ? 9 : 20].map(page => ({ page, surname: 'Weoker' })),
+      ]
+      const result = await readSingleRollWithContext(items, {
+        pageSurnames,
+        confirmedTranscriptions: protect ? ['WEOKER, Ludwig'] : [],
+      }, async batch => batch.map((item) => {
+        const weak = item.id === 9
+        const text = weak ? 'Weoker Franz' : 'Wecker Karl'
+        return { ...item, ok: true, model: 'fixture', text, rawText: text, confidence: weak ? confidence : 96 }
+      }))
+      return result[2]?.text
+    }
+    expect(await run(85)).toBe('Wecker Franz')
+    expect(await run(95)).toBe('Weoker Franz')
+    expect(await run(85, true)).toBe('Weoker Franz')
+    expect(await run(85, false, true)).toBe('Weoker Franz')
+    expect(await run(85, false, false, true)).toBe('Weoker Franz')
+  })
+
   test('requires interleaved page and strip evidence before restoring a damaged i', async () => {
     async function run(alternating: boolean, protect = false, pages = true) {
       const items = Array.from({ length: 40 }, (_, id) => ({ id, path: `24-p${id + 1}-c1-name.png` }))

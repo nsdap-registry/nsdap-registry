@@ -878,7 +878,7 @@ function correctScatteredSurnames(
   ordered: readonly { res: HtrBatchResult, page: number | null }[],
   dominant: string,
   surnamePages: ReadonlyMap<string, Set<number>>,
-  pageSurnames: readonly RollPageSurnameEntry[],
+  printed: ReadonlyMap<string, Set<number>>,
   confirmed: readonly string[],
 ): void {
   const anchors = [...(surnamePages.get(dominant) ?? [])].sort((a, b) => a - b)
@@ -886,12 +886,6 @@ function correctScatteredSurnames(
     return
 
   const confirmedNames = new Set(confirmed.map(line => line.trim().split(/[\s,]+/)[0]!.toLowerCase()))
-  const printed = new Map<string, Set<number>>()
-  for (const { surname, page } of pageSurnames) {
-    const pages = printed.get(surname) ?? new Set<number>()
-    pages.add(page)
-    printed.set(surname, pages)
-  }
   const printedPages = printed.get(dominant)
   // A damaged dot or stem can leave l, d or nothing at the same position.
   // Require both OCR sources to favor the intact spelling, and at least
@@ -974,6 +968,48 @@ function correctBetweenAnchors(
   }
 }
 
+function indexSurnamePages(entries: readonly RollPageSurnameEntry[]): Map<string, Set<number>> {
+  const pages = new Map<string, Set<number>>()
+  for (const { surname, page } of entries) {
+    const numbers = pages.get(surname) ?? new Set<number>()
+    numbers.add(page)
+    pages.set(surname, numbers)
+  }
+  return pages
+}
+
+function reconcilePrintedSurnames(
+  entries: readonly RollPageSurnameEntry[],
+  surnamePages: ReadonlyMap<string, Set<number>>,
+  highConfSurnameSet: ReadonlySet<string>,
+  confirmedFamilies: ReadonlySet<string>,
+): RollPageSurnameEntry[] {
+  // The page reader can systematically lose the dot on an i. Require a
+  // direct disagreement on the same page, repeated clean strip evidence,
+  // and no independent support for the l spelling before pooling votes.
+  const printedPages = indexSurnamePages(entries)
+  return entries.map((entry) => {
+    const { surname, page } = entry
+    if (surname.length < 6 || surnamePages.has(surname) || confirmedFamilies.has(surname.toLowerCase()))
+      return entry
+    let replacement: string | undefined
+    for (let i = 1; i < surname.length - 1; i++) {
+      if (surname[i] !== 'l')
+        continue
+      const dotted = surname.slice(0, i) + 'i' + surname.slice(i + 1)
+      const pages = surnamePages.get(dotted)
+      if (!pages || pages.size < 3 || !highConfSurnameSet.has(dotted)
+        || ![...pages].some(p => Math.abs(p - page) <= 45)
+        || ![...pages].some(p => printedPages.get(surname)?.has(p) && Math.abs(p - page) <= 120))
+        continue
+      if (replacement)
+        return entry
+      replacement = dotted
+    }
+    return replacement ? { page, surname: replacement } : entry
+  })
+}
+
 export async function readSingleRollWithContext(
   items: HtrBatchItem[],
   options: {
@@ -1027,10 +1063,14 @@ export async function readSingleRollWithContext(
     }
   }
 
+  const confirmedFamilies = new Set(options.confirmedTranscriptions?.map(line => line.trim().split(/[\s,]+/)[0]!.toLowerCase()))
+  const pageSurnames = reconcilePrintedSurnames(options.pageSurnames ?? [], surnamePages, highConfSurnameSet, confirmedFamilies)
+
+  const printedBySurname = indexSurnamePages(pageSurnames)
   // Count printed surnames harvested from `nara_pages` of this roll.
   const pageSurnameCounts = new Map<string, number>()
-  for (const entry of options.pageSurnames ?? [])
-    pageSurnameCounts.set(entry.surname, (pageSurnameCounts.get(entry.surname) ?? 0) + 1)
+  for (const { surname } of pageSurnames)
+    pageSurnameCounts.set(surname, (pageSurnameCounts.get(surname) ?? 0) + 1)
 
   // Two distinct surnames normally form separate runs. A damaged
   // double letter can recur on either side of many intact readings.
@@ -1426,8 +1466,8 @@ export async function readSingleRollWithContext(
       //    visually closest local surname while NEVER overwriting a clean high-confidence
       //    surname that already fits inside the local alphabetical bracket `[loKey, hiKey]`!
       const hasHonorific = /^(?:dr|prof|dipl|ing)[.,]?$/i.test(toks[0]!)
-      if (!hasHonorific && entry.page !== null && options.pageSurnames && options.pageSurnames.length > 0) {
-        const nearby = options.pageSurnames.filter(ps => Math.abs(ps.page - entry.page!) <= 25)
+      if (!hasHonorific && entry.page !== null && pageSurnames.length > 0) {
+        const nearby = pageSurnames.filter(ps => Math.abs(ps.page - entry.page!) <= 25)
         if (nearby.length > 0) {
           const curSur = toks[0]!
           const curSurLow = curSur.toLowerCase()
@@ -1443,7 +1483,27 @@ export async function readSingleRollWithContext(
           // an exact same-page printed surname repairs a degraded truncation (`Adam` -> `Adami` on p509).
           const alreadyAttestedInRoll = rollSurnameSet.has(curSur) && !exactPageEntry
           const exactNearby = (nearby.some(ps => ps.surname.toLowerCase() === curSurLow) || alreadyAttestedInRoll) && !truncatedExactPage
-          if (!exactNearby) {
+          // A single weak strip can share a typo with page OCR elsewhere.
+          // Only prefer an alternative independently repeated on both sources
+          // when it flanks this card and has no competing local candidate.
+          const pageCount = printedBySurname.get(curSur)?.size ?? 0
+          if (res.confidence < 90 && !exactPageEntry && curSur.length >= 6
+            && !confirmedFamilies.has(curSurLow) && (surnamePages.get(curSur)?.size ?? 0) <= 1
+            && pageCount >= 2) {
+            const candidates = new Set(nearby.filter(({ surname, page }) =>
+              page < pagePos && surname.length === curSur.length && surname[0] === curSur[0]
+              && (surnamePages.get(surname)?.size ?? 0) >= 3
+              && (printedBySurname.get(surname)?.size ?? 0) >= 2 * pageCount
+              && editDist(surname, curSur) === 1
+              && (ocrGivenDist(curSur, surname) < 1 || curSur.replaceAll('o', 'c') === surname.replaceAll('o', 'c'))
+              && nearby.some(p => p.surname === surname && p.page > pagePos && p.page - page <= 25),
+            ).map(p => p.surname))
+            if (candidates.size === 1) {
+              toks[0] = [...candidates][0]!
+              res.text = toks.join(' ')
+            }
+          }
+          else if (!exactNearby) {
             // Compute local alphabetical bracket & dominant flanking surname from strictly
             // preceding and following printed pages (ignoring isolated 1-page outliers like `Abee`).
             const before = nearby.filter(ps => ps.page < entry.page!)
@@ -1640,7 +1700,7 @@ export async function readSingleRollWithContext(
     }
 
     if (dominantRollSurname)
-      correctScatteredSurnames(ordered, dominantRollSurname, surnamePages, options.pageSurnames ?? [], options.confirmedTranscriptions ?? [])
+      correctScatteredSurnames(ordered, dominantRollSurname, surnamePages, printedBySurname, options.confirmedTranscriptions ?? [])
 
     return secondPass
   }
