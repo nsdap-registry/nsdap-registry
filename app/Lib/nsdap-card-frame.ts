@@ -237,13 +237,53 @@ export function printedInitial(words: OcrWord[], field: FrameName['bounds'], siz
       && w.left >= field.x && w.left + w.width < given.left - pitch
       && Math.abs(w.width / w.text.length - pitch) <= pitch * 0.2))
     return null
-  const pad = Math.round(pitch * 0.7)
-  const split = Math.round(pitch * 0.82)
-  const box = { x: given.left - pad, y: given.top, w: pad * 3, h: split }
-  if (given.height < pitch * 1.5 || given.top + given.height > size.height || box.x < 0 || box.x + box.w > size.width)
+  return initialHasHook(given, size, pitch, Math.round(pitch * 0.82), ink) ? pair[1] + ' J' + given.text.slice(1) : null
+}
+
+// The page may already show J while the dictionary prefers I. Check
+// the unchanged family and suffix before trusting a hook on the scan.
+export function printedPageInitial(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, page: string, line: NameReading, candidate: string, ink: (bounds: FrameName['bounds']) => Uint32Array) {
+  const pair = /^(\p{Lu}\p{Ll}{2,}) J(\p{Ll}{2,})$/u.exec(page)
+  if (!pair || page === candidate || !line.text || line.confidence < 70 || cleanHtrNameReading(line.rawText) !== line.text)
     return null
+  const family = pair[1]!
+  const suffix = pair[2]!
+  const normalized = family + ' I' + suffix
+  if (literalGivenNames(family, normalized) !== 'I' + suffix)
+    return null
+  const close = line.text.replace(typedLabel, '').replace(/_+ /g, ' ')
+  // A damaged heading can contaminate the entire roll suggestion.
+  // In that case the wide line must give the complete normalized pair.
+  if (candidate === normalized) {
+    const first = close.slice(family.length + 1)
+    if (!close.startsWith(family + ' ') || !/^[IJ\p{Ll}]/u.test(first) || first.slice(1) !== suffix)
+      return null
+  }
+  else if (line.confidence < 85 || !typedLabel.test(candidate) || !typedLabel.test(line.text) || close !== normalized) {
+    return null
+  }
+
+  const row = typedNameRow(words, field, size)
+  if (!row || row.text !== page || !typedGivenBounds(words, row, size))
+    return null
+  const given = words.find(w => w.text === 'J' + suffix && w.left >= row.bounds.x && w.left + w.width <= row.bounds.x + row.bounds.w
+    && w.top >= row.bounds.y && w.top + w.height <= row.bounds.y + row.bounds.h)
+  if (!given)
+    return null
+  // Measure pitch on this word. Film magnification varies between
+  // frames and the shared OCR box includes space below the baseline.
+  const pitch = Math.round(given.width / given.text.length)
+  if (pitch < 12 || pitch < size.width * 0.007 || pitch > size.width * 0.012)
+    return null
+  return initialHasHook(given, size, pitch, Math.round(given.height * 0.4), ink) ? page : null
+}
+
+function initialHasHook(given: OcrWord, size: PngDimensions, pitch: number, split: number, ink: (bounds: FrameName['bounds']) => Uint32Array) {
+  const pad = Math.round(pitch * 0.7)
+  const box = { x: given.left - pad, y: given.top, w: pad * 3, h: split }
+  if (given.height < pitch * 1.5 || given.top < 0 || given.top + given.height > size.height || box.x < 0 || box.x + box.w > size.width)
+    return false
   return hasPrintedHook(pitch, ink(box), ink({ ...box, y: box.y + split, h: given.height - split }))
-    ? pair[1] + ' J' + given.text.slice(1) : null
 }
 
 // A stamp above a typed line can be segmented as extra words. Require
@@ -1560,8 +1600,10 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue
       const ink = ({ x, y, w, h }: FrameName['bounds']) => projectInkBytes(bytes, { x, y, width: w, height: h }, 210)
-      if (name.text === name.line.text && name.text === name.contextText && name.line.confidence >= 85) {
-        const text = printedInitial(ocr.words, name.bounds, size, name.text, ink)
+      if (name.text) {
+        const text = name.text === name.line.text && name.text === name.contextText && name.line.confidence >= 85
+          ? printedInitial(ocr.words, name.bounds, size, name.text, ink)
+          : printedPageInitial(ocr.words, name.bounds, size, name.text, name.line, name.contextText, ink)
         if (text) {
           name.initialCheck = { initialContextText: name.contextText, text }
           name.contextText = text

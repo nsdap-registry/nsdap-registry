@@ -343,6 +343,12 @@ A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.
 
+When the dictionary suggests I and the scan shows a hooked J,
+`ocr.names[].initialCheck` retains the earlier suggestion alongside the
+literal reading. The reader checks the upper bar and lower hook against
+the typewriter spacing. If the page already reads J, the close-up must
+also support the surname and the rest of the given name.
+
 A final comma can disappear during cleanup. When the whole page and
 the raw close-up agree on the given name and comma, check
 `ocr.names[].commaCheck` for the earlier and revised suggestions.

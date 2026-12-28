@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -986,6 +986,34 @@ test('a lost initial needs a matching typed pair at both close-up scales', () =>
   const unknown = { text: 'Sommer dxxy', rawText: 'Sommer dxxy', confidence: 95, dpi: 600 }
   expect(typedPairCheck('Sommer xxy', 'Sommer xxy', unknown, unknown.text,
     { ...tight, text: 'Sommer Jxxy', rawText: 'Sommer Jxxy' })).toBeNull()
+})
+
+test('confirm a page J against its hook when context proposes I', () => {
+  const size = { width: 2300, height: 3000 }
+  const field = { x: 450, y: 840, w: 690, h: 127 }
+  const word = (text: string, left: number) => ({ text, left, width: text.length * 20, height: 60, top: 890, conf: 95 })
+  const words = [word('Name:', 420), word('Ahl', 590), word('Jngrid', 850)]
+  const line = { text: 'Ahl_ yngrid', rawText: 'me: Ahl_ _ yngrid', confidence: 73, dpi: 600 }
+  const check = (close = line, proposal = 'Ahl Ingrid', boxes = words, serif = false, page = 'Ahl Jngrid') =>
+    printedPageInitial(boxes, field, size, page, close, proposal, ({ w, y }) => {
+      const ink = new Uint32Array(w).fill(850, 19, 22)
+      if (y === 890)
+        return ink.fill(330, 23, 26)
+      ink.fill(700, 9, 14)
+      return serif ? ink.fill(350, 23, 26) : ink
+    })
+  expect(check()).toBe('Ahl Jngrid')
+  expect(check(line, 'Ahl Ingrid', words, true)).toBeNull()
+  expect(check(line, 'Ahl Ingrid', words, false, 'Ahl Ingrid')).toBeNull()
+  expect(check(line, 'Ahl Ingrid', [words[0]!, words[1]!, word('Jngrid', 850), word('II', 1000)])).toBeNull()
+  expect(check(line, 'Ahl Ingrid', [words[0]!, words[1]!, { ...words[2]!, conf: 72 }])).toBeNull()
+  for (const text of ['Ahl Inge', 'Abl yngrid', 'Ahl yngrid II', 'Ahl yngrid,', 'Ahl Jugrid'])
+    expect(check({ ...line, text, rawText: text })).toBeNull()
+  expect(check({ ...line, rawText: 'Ahl Inge' })).toBeNull()
+  expect(check(line, 'Ahl Inge')).toBeNull()
+  const labeled = { text: 'ımc: Ahl Ingrid', rawText: 'ımc: Ahl  Ingrid', confidence: 92, dpi: 600 }
+  expect(check(labeled, 'ımc: Ahler Ignaz')).toBe('Ahl Jngrid')
+  expect(check(labeled, 'Ahler Ignaz')).toBeNull()
 })
 
 test('a third scale resolves ambiguous upright strokes only with the complete typed pair', () => {
