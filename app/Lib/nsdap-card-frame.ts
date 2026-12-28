@@ -53,8 +53,16 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
     return false
   // A trailing title is not another given name. Require the title and
   // punctuation to agree before checking the names without it.
-  if (whole === line.text && whole.endsWith(' Dr.'))
-    return !!literalGivenNames(family, whole.slice(0, -4))
+  if (whole === line.text) {
+    const title = / (?:Dr|Dipl\.[ -]?Ing)\.$/.exec(whole)
+    if (title)
+      return !!literalGivenNames(family, whole.slice(0, title.index))
+    // A surname after a spaced hyphen is not a given name for the
+    // lexicon to rewrite. Require the same separator at both scales.
+    const compound = /^\p{Lu}\p{Ll}{3,} - \p{Lu}\p{Ll}{2,} (\p{Lu}\p{Ll}{2,})$/u.exec(whole)
+    if (compound)
+      return literalGivenNames(family, family + ' ' + compound[1]) === compound[1]
+  }
   if (!literalGivenNames(family, line.rawText))
     return false
   if (whole === line.text || whole === line.text + '.' || whole === line.text + ',')
@@ -92,6 +100,10 @@ export function supportedFrameName(whole: string | null, focused: string | null)
   // only when the two scales otherwise agree letter for letter.
   if (family && given && /^\p{Lu}\p{Ll}{3,}$/u.test(family)) {
     if (!extra && focused === family.toLowerCase() + ' ' + given && literalGivenNames(family, whole) === given)
+      return whole
+    // On faint type the two lobes of ß can read as an internal B.
+    // Only the full-page spelling can supply the sharp s.
+    if (!extra && family.includes('ß') && focused === family.replace('ß', 'B') + ' ' + given && literalGivenNames(family, whole) === given)
       return whole
     if (extra && /^I{2,3}$/.test(given) && whole === [family, given, extra].join(' ')
       && focused === [family, given.slice(0, -1) + 'L', extra].join(' ')

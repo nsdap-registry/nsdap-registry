@@ -289,6 +289,15 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
   }
 })
 
+test('recognizes an internal sharp s misread as a capital B only with full page support', () => {
+  expect(supportedFrameName('Weißmann Anni', 'WeiBmann Anni')).toBe('Weißmann Anni')
+  expect(supportedFrameName('Maße Karl', 'MaBe Karl')).toBe('Maße Karl')
+  for (const text of ['Weibmann Anni', 'WeiBmann Anna', 'WeiBmann Anni Marie', 'WeiBman Anni', 'Weißmann Anni'])
+    expect(supportedFrameName('Weißmann Anni', text)).toBeNull()
+  expect(supportedFrameName('WeiBmann Anni', 'Weißmann Anni')).toBeNull()
+  expect(supportedFrameName('Weißmann Annx', 'WeiBmann Annx')).toBeNull()
+})
+
 test('checks an attached form fragment against both complete words on the page', () => {
   expect(supportedFrameName('Berger Doris', 'ımc: Berger. Doris')).toBe('Berger Doris')
   expect(supportedFrameName('Berger Doris', 'me- Berger Doris')).toBe('Berger Doris')
@@ -793,6 +802,23 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     rmSync(dir, { recursive: true, force: true })
   }
 }, 30000)
+
+test('protects compound surnames and titles when both scales retain punctuation', () => {
+  const agreed = (whole: string, text = whole, rawText = 'me: ‚' + text, confidence = 94) =>
+    hasLiteralFrameName(whole, { text, rawText, confidence, dpi: 600 })
+  expect(agreed('Meyer - Wolf Paul')).toBe(true)
+  expect(agreed('Meyer - Wolf Paul', 'Meyer Wolf Paul')).toBe(false)
+  expect(agreed('Meyer - Wolf Paul', 'Meyer - Wolf Paul', 'Meyer Wolf Paul')).toBe(false)
+  expect(agreed('Meyer - Wolf Pzul')).toBe(false)
+  expect(agreed('Meyer - Wolf Paul', undefined, undefined, 89)).toBe(false)
+  expect(agreed('Meyer - Wolf Paul Berlin')).toBe(false)
+  expect(agreed('Meyer Paul Dipl.Ing.')).toBe(true)
+  expect(agreed('Meyer Paul Dipl.-Ing.')).toBe(true)
+  expect(agreed('Meyer Paul Dipl. Ing.')).toBe(true)
+  expect(agreed('Meyer Paul Dipl.Ing')).toBe(false)
+  expect(agreed('Meyer Paul Dipl.Ing.', 'Meyer Paul Dipl.Ing')).toBe(false)
+  expect(agreed('Meyer Pzul Dipl.Ing.')).toBe(false)
+})
 
 test('an agreed title cannot make the decoder respell the given name', () => {
   const title = (whole: string, text = whole, confidence = 96) =>
