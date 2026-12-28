@@ -410,7 +410,15 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   let start = field.x + width * 0.026
   if (wide)
     start = label ? Math.min(label.left + label.width - width * 0.0025, right - width * 0.37) : right - width * 0.381
-  const anchor = label?.top ?? field.y + field.h - height * (wide ? 0.030 : 0.024)
+  // The projection can include the tops of letters in the next row.
+  // Anchor handwriting to the observed line before the extra padding.
+  let bottom = field.y + field.h
+  if (!wide && field.h > height * 0.056) {
+    const projected = applicationName(words, { width, height })
+    if (projected?.bounds?.x === field.x && projected.bounds.y === field.y)
+      bottom = Math.min(bottom, projected.label.top + projected.label.height + Math.round(height * 0.004))
+  }
+  const anchor = label?.top ?? bottom - height * (wide ? 0.030 : 0.024)
   const x = Math.round(Math.max(field.x, start))
   const y = Math.round(anchor - height * 0.016)
   return {
@@ -524,6 +532,53 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     if (first)
       return { label, x, y: first.top / height, divider: divider / width, fused }
   }
+}
+
+// On centered two-column forms the application and reapplication
+// rows follow the number. Use their spacing to identify the name when
+// the first heading is lost. Only return geometry for this projection.
+function applicationName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const repeat of words) {
+    const x = repeat.left / width
+    const y = repeat.top / height
+    if (x < 0.09 || x > 0.16 || y < 0.45 || y > 0.57 || !/^[wmq]iederau[fſ]n?[.,:]/i.test(repeat.text))
+      continue
+    const entry = words.some(w => Math.abs(w.left - repeat.left) < width * 0.009
+      && Math.abs((repeat.top - w.top) / height - 0.022) < 0.008)
+    const request = words.some(w => w.top === repeat.top && /^beantra/i.test(w.text)
+      && Math.abs((w.left - repeat.left) / width - 0.05) < 0.012)
+    const number = words.some(w => /^[1-9]\d{4,7}[.,]?$/.test(w.text)
+      && Math.abs((w.left - repeat.left) / width - 0.06) < 0.012
+      && Math.abs((repeat.top - w.top) / height - 0.042) < 0.009)
+    if (!entry || (!request && !number))
+      continue
+
+    for (const label of words) {
+      const top = label.top / height
+      if (top < 0.34 || top > 0.45 || Math.abs(y - top - 0.105) > 0.012
+        || Math.abs(label.left / width - x) > 0.026 || !/\p{L}/u.test(label.text))
+        continue
+      const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width)
+      const divider = row.find(w => Math.abs(w.left / width - x - 0.375) < 0.022)
+      if (!divider)
+        continue
+      const line = row.filter(w => w.left >= repeat.left + 0.035 * width && w.left + w.width < divider.left && /\p{L}{2}/u.test(w.text))
+      const fused = label.width > width * 0.12 && /\p{L}{5}/u.test(label.text)
+      if (!line.length || (!fused && !line.some(a => line.some(b => b.left >= a.left + a.width))))
+        continue
+      const left = Math.min(label.left, repeat.left) + Math.round(width * (fused ? -0.01 : 0.008))
+      const start = label.top - Math.round(height * 0.022)
+      // Tall cursive strokes can overlap the next printed line.
+      const padding = label.height > height * 0.03 ? 0.009 : 0.004
+      const bottom = label.top + Math.round(Math.min(height * 0.045, Math.max(height * 0.032, label.height + height * padding)))
+      matches.push({
+        label, position: 1,
+        bounds: { x: left, y: start, w: divider.left - Math.round(width * 0.007) - left, h: bottom - start },
+      })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 // On the small single-column form, the exit and re-entry lines sit
@@ -926,9 +981,9 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(line.label, line.x, line.y, false, 3, line.fused, line.divider)
   }
   if (!found.size) {
-    const compact = singleColumnName(words, size)
-    if (compact)
-      return [compact]
+    const region = singleColumnName(words, size) ?? applicationName(words, size)
+    if (region)
+      return [region]
   }
   const upper = found.get('upper')
   const lower = found.get('lower')

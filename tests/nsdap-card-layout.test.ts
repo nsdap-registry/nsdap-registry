@@ -417,6 +417,38 @@ test('overlapping ascenders and a fused address stay visible on the original fie
   expect(duplicate?.bounds).toEqual(fused?.bounds)
 })
 
+test('the reapplication and number rows can confirm a damaged centered name', () => {
+  const label = box('wm', 152, 650)
+  const pair = [box('Meier', 221, 650), box('Maria', 442, 650)]
+  const address = box('wm', 596, 650)
+  const number = box('6234518,', 227, 747)
+  const entry = box('Aune', 150, 788)
+  const repeat = box('Miederaufn.', 151, 817)
+  const request = box('beantragt', 210, 817)
+  const find = (...words: typeof label[]) => locateNameRegions(words, size, nameHeading)
+  const line = [label, ...pair, address]
+  for (const evidence of [[number, repeat], [repeat, request], [number, { ...repeat, text: 'Wiederauſ.' }]]) {
+    const [region] = find(...line, entry, ...evidence)
+    expect(region?.position).toBe(1)
+    expect(region?.fieldOcr).toBeUndefined()
+    expect(region?.bounds?.x).toBeLessThan(221)
+    expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(address.left)
+    expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(675)
+  }
+  const tall = line.map(w => ({ ...w, height: 55 }))
+  const field = find(...tall, entry, number, repeat)[0]!.bounds!
+  expect(field.y + field.h).toBeGreaterThan(717)
+  expect(handwritingRow([...tall, entry, number, repeat], field, size).y).toBeLessThan(650)
+  expect(find(...line, ...tall.map(w => ({ ...w, top: 657 })), entry, number, repeat)).toEqual([])
+  expect(find(...line, repeat, number)).toEqual([])
+  expect(find(...line, entry, repeat)).toEqual([])
+  expect(find(...line, entry, { ...number, left: 404 }, repeat)).toEqual([])
+  expect(find(...line, entry, repeat, { ...request, top: 849 })).toEqual([])
+  expect(find(...line, entry, request, { ...repeat, text: 'Wieder' })).toEqual([])
+  expect(find(label, pair[0]!, address, entry, number, repeat)).toEqual([])
+  expect(find(...line, entry, number, repeat, box('Name:', 216, 185))).toMatchObject([{ label: { top: 185 } }])
+})
+
 test('a raised typed pair can straddle the gap between card positions', () => {
   const find = (top: number, heading: number, includeAddress = true, includeGiven = true) => {
     const words = [box('Name:', 150, heading), box('Bauer', 224, top)]
