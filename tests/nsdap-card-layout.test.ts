@@ -2240,3 +2240,44 @@ test('a printed rule and final comma require the same letters in the close-up', 
   expect(read('Karl Bauer', word, { ...marked, conf: 66 })).toBeUndefined()
   expect(read('Karl Bauer', word, marked, 75)).toBeUndefined()
 })
+
+test('the centered cancellation grid locates damaged and merged name rows', () => {
+  const label = box('sme', 134, 680)
+  const row = [label, box('Berger', 220, 680), box('Emil', 365, 680)]
+  const address = box('Wohnung:', 580, 670)
+  const strike = box('Geftriden', 135, 976)
+  const reason = box('wegen‘', 199, 976)
+  const withdrawn = box('Zurüdgenommen', 136, 1050)
+  const find = (...words: typeof label[]) => locateNameRegions(words, size, nameHeading)
+  const grid = [address, strike, reason, withdrawn]
+  const result = find(...row, ...grid)
+  expect(result).toHaveLength(1)
+  expect(result[0]!.position).toBe(1)
+  expect(result[0]!.fieldOcr).toBeUndefined()
+  const area = result[0]!.bounds!
+  expect(area.y).toBeLessThan(680)
+  expect(area.y + area.h).toBeGreaterThan(705)
+  expect(area.x + area.w).toBeLessThan(580)
+  expect(area.x + area.w).toBeGreaterThan(550)
+  for (const omit of grid)
+    expect(find(...row, ...grid.filter(w => w !== omit))).toEqual([])
+  const fused = { ...label, text: 'NammBertKael', width: 360 }
+  expect(find(fused, ...grid)).toHaveLength(1)
+  expect(find({ ...fused, width: 120 }, ...grid)).toEqual([])
+  expect(find(...row, ...grid.slice(0, 3), { ...withdrawn, left: 245 })).toEqual([])
+  expect(find(...row, address, strike, { ...reason, left: 275 }, withdrawn)).toEqual([])
+})
+
+test('only a repeated address column can displace a weak second-card heading', () => {
+  const lower = box('zWMMW', 596, 860)
+  const center = [box('sme', 145, 655), box('Bauer', 220, 655), box('Karl', 400, 655),
+    box('Ort', 600, 644), box('Geftriden', 149, 954), box('wegen:', 212, 954), box('Zurückgenommen', 151, 1026)]
+  const addresses = [box('Wohnung', 592, 778), box('Wohnung', 593, 900), box('Wohnung', 594, 1023)]
+  const find = (heading: typeof lower, ...extra: typeof lower[]) =>
+    locateNameRegions([heading, ...center, ...extra], size, nameHeading).map(r => r.position)
+  expect(find(lower)).toEqual([2])
+  expect(find(lower, ...addresses)).toEqual([1])
+  expect(find(lower, ...addresses, box('Ausschluß', 146, 871), box('Aufgehoben', 146, 895))).toEqual([1])
+  expect(find({ ...lower, text: 'Zuname:' }, ...addresses)).toEqual([2])
+  expect(find({ ...lower, left: 530 }, ...addresses)).toEqual([2])
+})

@@ -908,6 +908,37 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
   }
 }
 
+// On centered application cards the cancellation reason and the
+// withdrawal heading survive even when OCR joins the entire name.
+// Check the opposite column and row spacing before projecting a field.
+function centeredCancellation(words: OcrWord[], { width, height }: PngDimensions) {
+  for (const strike of words) {
+    const x = strike.left / width
+    const y = strike.top / height
+    if (x < 0.085 || x > 0.16 || y < 0.53 || y > 0.64 || !/^[gs]e[sſf]tr\p{L}{1,4}en\b/iu.test(strike.text))
+      continue
+    if (!words.some(w => w.top === strike.top && /^wegen\b/i.test(w.text)
+      && Math.abs((w.left - strike.left) / width - 0.053) < 0.005)
+      || !words.some(w => /^[zs]urü(?:ck?|d)genommen/i.test(w.text)
+        && Math.abs(w.left - strike.left) < width * 0.009 && Math.abs((w.top - strike.top) / height - 0.045) < 0.006))
+      continue
+    for (const label of words) {
+      if (Math.abs(label.left / width - x) > 0.017 || Math.abs(y - label.top / height - 0.184) > 0.009
+        || !/\p{L}{2}/u.test(label.text))
+        continue
+      const divider = words.find(w => Math.abs(w.top - label.top) < height * 0.01
+        && Math.abs(w.left / width - x - 0.376) < 0.014 && /\p{L}{3}/u.test(w.text))
+      if (!divider || label.left + label.width >= divider.left)
+        continue
+      const fused = label.width > width * 0.23 && /\p{L}{5}/u.test(label.text)
+      const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width
+        && w.left + w.width < divider.left && /\p{L}{3}/u.test(w.text))
+      if (fused || row.some(a => row.some(b => b.left >= a.left + a.width)))
+        return { label, divider: divider.left / width }
+    }
+  }
+}
+
 // On centered two-column forms the application and reapplication
 // rows follow the number. Use their spacing to identify the name when
 // the first heading is lost. Only return geometry for this projection.
@@ -1916,8 +1947,19 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     if (region)
       return [region]
   }
-  const upper = found.get('upper')
   const lower = found.get('lower')
+  if (!found.has('upper') && (!found.size || (lower && lower.rank < 5 && !found.get('center')?.rank))) {
+    const line = centeredCancellation(words, size)
+    if (line) {
+      // A fragment in the address column can resemble Zuname. Require
+      // repeated addresses aligned with that fragment before moving it.
+      const repeated = lower && addressDivider(words.filter(w => /^m?[wm]ohnung/i.test(w.text)),
+        line.label.left, line.label.top, size, true)
+      if (!lower || (repeated && Math.abs(repeated - lower.region.label.left) < width * 0.012))
+        register(line.label, line.label.left / width, line.label.top / height, false, 5, true, line.divider, 'center')
+    }
+  }
+  const upper = found.get('upper')
   const center = found.get('center')
   if (!upper && !lower && (!center || center.rank < 5)) {
     const withdrawal = withdrawalName(words, size)
