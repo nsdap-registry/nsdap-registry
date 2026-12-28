@@ -1049,7 +1049,10 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     await compareTypedRows(pdf, page, dpi, names, ocr, options.pageSurnames)
     await verifyTypedNames(pdf, page, dpi, names, ocr, options.pageSurnames)
     for (const name of names) {
-      if (!name.contextText || !name.line?.text || name.line.confidence < 85 || name.typedRow?.selected || name.typedCheck?.selected)
+      if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
+        continue
+      // Already segmented letters must also match the individual page boxes.
+      if (name.line.confidence < 85 && !/ \p{L} \p{L} /u.test(name.line.text))
         continue
       const text = printedNameSpacing(ocr.words, size, name.bounds, name.line.text)
       if (text) {

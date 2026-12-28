@@ -484,28 +484,63 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
  * those spaces only when the page and close-up agree on the letters.
  * Keep punctuation and additional words available for review. */
 export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string) {
-  const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
-  if (!pair || field.x > width * 0.3 || field.w > width * 0.37)
+  const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})(?: (\p{Lu}\p{Ll}{3,}))?$/u.exec(text)
+  if (field.x > width * 0.3 || field.w > width * 0.37)
+    return
+  const inside = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.71
+    && w.left >= field.x + width * 0.022 && w.left < field.x + field.w
+    && /[\p{L}\d,]/u.test(w.text))
+  const row = inside.filter(w => /[\p{L},]/u.test(w.text) || inside.some(v => v.top === w.top && /\p{L}/u.test(v.text))).sort((a, b) => a.left - b.left)
+  const [a, b, c] = row
+  if (!a || row.some(w => w.top !== a.top || w.height !== a.height
+    || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
+    return
+  // Several letters may already be separate boxes. Check the
+  // advance between them, even when the last box holds a group.
+  if (b && c && row.length >= 4 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(a.text)
+    && row.every(w => w.conf >= 85) && row.map(w => w.text).join(' ') === text) {
+    const step = c.left - b.left
+    const tail = row.slice(1)
+    const family = tail.map(w => w.text).join('')
+    if (/^\p{Lu}\p{Ll}{3,}$/u.test(family) && b.text.length === 1 && c.text.length === 1
+      && step > width * 0.014 && step < width * 0.035 && b.left > a.left + a.width
+      && tail.every((w, i) => Math.abs(w.width - (w.text.length - 1) * step) < step * 0.60
+        && (!i || Math.abs(w.left - tail[i - 1]!.left - tail[i - 1]!.text.length * step) < step * 0.20)))
+      return a.text + ' ' + [...family].join(' ')
+    return
+  }
+  if (!pair || row.length > 3)
     return
   const first = pair[1]!
-  const last = pair[2]!
-  const row = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.71
-    && w.left >= field.x + width * 0.022 && w.left < field.x + field.w
-    && /[\p{L},]/u.test(w.text)).sort((a, b) => a.left - b.left)
-  const [a, b] = row
-  if (!a || row.length > 2 || row.some(w => w.conf < 90 || w.top !== a.top || w.height !== a.height
-    || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
+  const second = pair[2]!
+  if (b && c) {
+    const surname = pair[3]
+    if (!surname || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(first) || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(second)
+      || surname !== c.text || c.conf < 95 || a.left + a.width >= b.left || b.left + b.width >= c.left)
+      return
+    const confirms = (word: OcrWord, given: string) => word.conf >= 95 && word.text === given
+    const uncertain = (word: OcrWord, expected: string) => word.conf < 85 && !HISTORICAL_GERMAN_GIVEN_NAMES.includes(word.text)
+      && (!/\p{L}/u.test(word.text) || word.text.startsWith(expected))
+    if ((confirms(a, first) && (confirms(b, second) || uncertain(b, second))) || (uncertain(a, first) && confirms(b, second))) {
+      const pitch = c.width / (surname.length * 2 - 1)
+      if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(a.width / first.length / pitch - 1) < 0.2
+        && Math.abs(b.width / second.length / pitch - 1) < 0.2)
+        return first + ' ' + second + ' ' + [...surname].join(' ')
+    }
+    return
+  }
+  if (pair[3] || a.conf < 90 || (b && b.conf < 90))
     return
   if (!b) {
     // A joined box has no second word to measure. On single-column
     // cards the given name precedes the spaced family name.
-    const pitch = a.width / (first.length + last.length * 2)
-    if (a.text === first + last && last.length >= 5 && a.conf >= 98 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first)
+    const pitch = a.width / (first.length + second.length * 2)
+    if (a.text === first + second && second.length >= 5 && a.conf >= 98 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first)
       && pitch > width * 0.009 && pitch < width * 0.0106)
-      return first + ' ' + [...last].join(' ')
+      return first + ' ' + [...second].join(' ')
     return
   }
-  if (a.text !== first || b.text !== last || a.left + a.width >= b.left)
+  if (a.text !== first || b.text !== second || a.left + a.width >= b.left)
     return
   const spaced = (family: OcrWord, given: OcrWord) => {
     const pitch = family.width / (family.text.length * 2 - 1)
@@ -513,9 +548,9 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
       && pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(given.width / given.text.length / pitch - 1) < 0.30
   }
   if (spaced(a, b))
-    return [...first].join(' ') + ' ' + last
+    return [...first].join(' ') + ' ' + second
   if (spaced(b, a))
-    return first + ' ' + [...last].join(' ')
+    return first + ' ' + [...second].join(' ')
 }
 
 /** Isolate an already aligned word without clipping its neighbours. */

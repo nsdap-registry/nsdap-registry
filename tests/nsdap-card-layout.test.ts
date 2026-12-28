@@ -1694,3 +1694,23 @@ test('letter spacing follows the typewriter pitch and the close-up spelling', ()
   expect(line('Karl Bauer,', given, family)).toBeUndefined()
   expect(line('Karl Bauer', given, { ...family, left: 550 })).toBeUndefined()
 })
+
+test('typewriter spacing can span multiple OCR boxes or follow two given names', () => {
+  const field = { x: 200, y: 596, w: 425, h: 88 }
+  const word = (text: string, left: number, width: number) => ({ ...box(text, left, 625), width, conf: 98 })
+  const given = word('Anna', 235, 48)
+  const last = word('Meyer', 425, 108)
+  const line = (text: string, ...words: typeof given[]) => printedNameSpacing(words, size, field, text)
+  const two = 'Anna Maria Meyer'
+  const middle = word('Maria', 315, 60)
+  expect(line(two, given, middle, last)).toBe('Anna Maria M e y e r')
+  expect(line(two, given, { ...middle, text: 'Marie' }, last)).toBeUndefined()
+  expect(line(two, given, middle, { ...last, text: 'Meier' })).toBeUndefined()
+  expect(line(two, given, { ...middle, text: 'Marias', conf: 82 }, last)).toBe('Anna Maria M e y e r')
+  expect(line(two, given, { ...middle, text: 'Anna', conf: 82 }, last)).toBeUndefined()
+  const parts = [word('M', 315, 10), word('e', 347, 10), word('yer', 379, 74)]
+  expect(line('Anna M e yer', given, ...parts)).toBe('Anna M e y e r')
+  expect(line('Anna M e xer', given, ...parts)).toBeUndefined()
+  expect(line('Anna M e yer', given, ...parts.slice(0, 2), word('yer', 413, 74))).toBeUndefined()
+  expect(line('Anna M e yer', given, ...parts, word('F', 510, 10))).toBeUndefined()
+})
