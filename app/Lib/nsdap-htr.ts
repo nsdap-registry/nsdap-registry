@@ -251,6 +251,7 @@ export function extractRollSurnamesFromPages(
   pages: ReadonlyArray<{ pageNumber: number, rawText: string }>,
 ): RollPageSurnameEntry[] {
   const raw: RollPageSurnameEntry[] = []
+  const ambiguous: (RollPageSurnameEntry & { given: string })[] = []
   const splitFields: RollPageSurnameEntry[] = []
   const fragments = new Set<string>()
   const labelPages = new Map<string, Set<number>>()
@@ -293,10 +294,29 @@ export function extractRollSurnamesFromPages(
       if (cand.length < 3 || !/^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(cand))
         continue
       const low = cand.toLowerCase()
-      if (ROLL_PAGE_STOP_WORDS.has(low) || COMMON_GERMAN_GIVEN_NAMES.has(cand))
+      if (ROLL_PAGE_STOP_WORDS.has(low))
         continue
+      if (COMMON_GERMAN_GIVEN_NAMES.has(cand)) {
+        // Some surnames are common forenames. Require a different
+        // forename on this same line before considering one.
+        const given = following.match(/^[, \t]+(\p{Lu}\p{Ll}{2,})(?=[\s.,;|]|$)/u)?.[1]
+        if (cand.length >= 5 && /f$/.test(cand) && given && given !== cand && isKnownGivenName(given))
+          ambiguous.push({ page: p.pageNumber, surname: cand, given })
+        continue
+      }
       add(p.pageNumber, cand)
     }
+  }
+  // The archive files final f and ph together. Require two other
+  // labeled pages with the ph spelling and a second distinct pair.
+  // Neither a duplicate card nor its neighbour on the frame can vote.
+  const witnessed = ambiguous.filter(({ page, surname }) => {
+    const pages = labelPages.get(surname.slice(0, -1) + 'ph')
+    return pages && [...pages].filter(p => p !== page && Math.abs(p - page) <= 90).length >= 2
+  })
+  for (const { page, surname, given } of witnessed) {
+    if (witnessed.some(w => w.surname === surname && w.page !== page && w.given !== given))
+      add(page, surname)
   }
   // Only intact labels on two other nearby pages can corroborate a join.
   // Resolve all candidates before adding any, so splits cannot boost each other.

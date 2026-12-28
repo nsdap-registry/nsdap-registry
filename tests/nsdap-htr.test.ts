@@ -245,6 +245,26 @@ describe('HTR training safeguards', () => {
     expect(extractRollSurnamesFromPages(pages).map(r => r.surname)).toEqual(Array(8).fill('Acker'))
   })
 
+  test('a given name used as a surname needs distinct pairs near its filing variant', () => {
+    const form = (pageNumber: number, pair: string) => ({ pageNumber, rawText: 'Name: ' + pair })
+    const evidence = [form(4, 'Adolph Anna'), form(7, 'Adolph Peter')]
+    const first = form(5, 'Adolf Erika')
+    const last = form(8, 'Adolf Martin')
+    const read = (...items: typeof evidence) => extractRollSurnamesFromPages(items)
+      .filter(r => r.surname === 'Adolf').map(r => r.page)
+    expect(read(...evidence, first, last)).toEqual([5, 8])
+    expect(read(...evidence, first)).toEqual([])
+    expect(read(...evidence, first, form(5, 'Adolf Martin'))).toEqual([])
+    expect(read(...evidence, first, form(6, 'Adolf Erika'))).toEqual([])
+    expect(read(...evidence, first, form(6, 'Adolf Wohnung'))).toEqual([])
+    expect(read(...evidence, first, form(6, 'Adolf\nMartin'))).toEqual([])
+    expect(read(...evidence, first, form(600, 'Adolf Martin'))).toEqual([])
+    expect(read(first, last)).toEqual([])
+    expect(read(first, last, evidence[0]!)).toEqual([])
+    expect(read(first, last, form(5, 'Adolph Kurt'), form(8, 'Adolph Paul'))).toEqual([])
+    expect(read(first, last, form(6, 'Adolf Emil'), ...evidence)).toEqual([5, 6, 8])
+  })
+
   test('keeps separately attested k, ck and kk spellings filed together', () => {
     const surnames = [...Array<string>(12).fill('Adamek'), 'Adameck', 'Adameck', 'Adamekk', 'Adamekk']
     const pages = surnames.map((surname, pageNumber) => ({ pageNumber, rawText: `Name: ${surname} Werner` }))
