@@ -74,6 +74,21 @@ function compareFrames(a: Ink, b: Ink) {
   return best
 }
 
+const lookback = 2
+
+/** Expand an ordered selection just enough to compare each frame with
+ * its physical neighbors. Only selected frames receive OCR or output. */
+export function* repeatPages<T extends { page_number: number }>(frames: readonly T[]) {
+  let next = 1
+  for (const selected of frames) {
+    const page = selected.page_number
+    for (let previous = Math.max(next, page - lookback); previous < page; previous++)
+      yield { page: previous, selected: undefined }
+    yield { page, selected }
+    next = page + 1
+  }
+}
+
 /** Compare only nearby exposures in this roll. A blank page often
  * separates repeats. Never keep the original page bytes in the window. */
 export function repeatWindow() {
@@ -81,7 +96,7 @@ export function repeatWindow() {
   return (page: number, ink: Ink | undefined) => {
     let match: { page_number: number, similarity: number } | undefined
     for (const [previous, other] of recent) {
-      if (previous < page - 2 || previous >= page) {
+      if (previous < page - lookback || previous >= page) {
         recent.delete(previous)
         continue
       }

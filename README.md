@@ -125,7 +125,9 @@ frame even when only the lower card is legible. Record your reading as in
 step 3, then compare with the existing evidence before importing it.
 
 Add `--check-repeats` to compare each rendered frame with the previous
-two PDF pages in the selection. It works without OCR or saved images.
+two physical PDF pages, even before `--start` or across gaps in a pending
+queue. Extra pages are rendered in memory for comparison only. They receive
+no OCR, produce no images or output rows and do not count toward `--limit`.
 A `possibleRepeat` gives the earlier page number and an ink similarity
 score. Both halves must align. Similar forms can still match, and faint
 or shifted cards can be missed. Inspect both originals before recording

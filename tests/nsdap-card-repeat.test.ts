@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameInk, repeatWindow } from '../app/Lib/nsdap-card-repeat'
+import { frameInk, repeatPages, repeatWindow } from '../app/Lib/nsdap-card-repeat'
 
 const size = { width: 300, height: 379 }
 function scan(offset = 0, lower = 0) {
@@ -43,4 +43,26 @@ test('skip tiny frames, empty paper, uniform film and isolated rules', () => {
       ink[row * bands + 48] = 50
     return ink
   })).toBeUndefined()
+})
+
+// Selection controls what the reader sees. Repeat checks run on physical
+// neighbors, including unregistered pages and gaps in the review queue.
+test('a single selected page can find a repeat before the start of a batch', () => {
+  const frame = { page_number: 4, nara_page_id: null }
+  const check = repeatWindow()
+  const pages = [...repeatPages([frame])]
+  expect(pages.map(p => p.page)).toEqual([2, 3, 4])
+  const matches = pages.map(({ page, selected }) => {
+    const match = check(page, page === 3 ? undefined : scan())
+    return selected && { selected, match }
+  }).filter(Boolean)
+  expect(matches).toEqual([{ selected: frame, match: { page_number: 2, similarity: 1 } }])
+})
+
+test('sparse selections render shared neighbors once and skip distant gaps', () => {
+  const frames = [1, 2, 4, 9].map(page_number => ({ page_number }))
+  const pages = [...repeatPages(frames)]
+  expect(pages.map(p => p.page)).toEqual([1, 2, 3, 4, 7, 8, 9])
+  expect(pages.map(p => p.selected).filter(Boolean)).toEqual(frames)
+  expect([...repeatPages([])]).toEqual([])
 })
