@@ -283,6 +283,33 @@ test('a single-column card can place a damaged name above its exit and re-entry 
   expect(find(...row, birth, exit, reentry, box('Name:', 210, 203)).map(r => r.label.top)).toEqual([203])
 })
 
+test('a shifted single-column form needs the entire sequence of printed headings', () => {
+  for (const long of [true, false]) {
+    const offset = (slot: number) => 610 + slot * 48
+    const label = box('Name:', 847, offset(0))
+    const pair = [box('Meier', 934, 610), box('Anna', 1148, 610)]
+    const birth = box(long ? 'G.D' : '6.D', 850, offset(1))
+    const address = box('Wohnung:', 853, offset(long ? 3 : 8))
+    const exit = box('Ausgetr.', 844, offset(long ? 8 : 4))
+    const reentry = box(long ? 'Wiedereingetreten' : 'Wiedereingetr.', 848, offset(long ? 9 : 5))
+    const find = (...others: typeof birth[]) => locateNameRegions([label, ...pair, reentry, ...others], size, nameHeading)
+    const [region] = find(birth, address, exit)
+    expect(region?.position).toBe(1)
+    expect(region?.fieldOcr).toBeUndefined()
+    const field = region!.bounds!
+    expect(field.x + field.w).toBe(size.width)
+    expect(field.x).toBeLessThan(pair[0]!.left)
+    const row = handwritingRow(pair, field, size)
+    expect(row.x + row.w).toBe(size.width)
+    expect(row.x).toBeLessThan(pair[0]!.left)
+    expect(find(address, exit)).toEqual([])
+    expect(find(birth, exit)).toEqual([])
+    expect(find(birth, address)).toEqual([])
+    expect(find(birth, address, exit, box('Stand', 220, 710))).toEqual([])
+    expect(find(birth, { ...address, top: offset(6) }, exit)).toEqual([])
+  }
+})
+
 test('uses the printed row spacing on enlarged single-column forms', () => {
   const line = [box('dam', 317, 601), box('Schulze', 423, 601), box('Anna', 672, 601)]
   const stand = box('Stand', 315, 709)

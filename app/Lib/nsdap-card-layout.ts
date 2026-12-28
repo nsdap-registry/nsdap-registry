@@ -400,6 +400,10 @@ function typedNameLine(words: OcrWord[], top: number, height: number): OcrWord[]
 export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion['bounds']>, { width, height }: PngDimensions) {
   const wide = field.x > width * 0.30
   const right = field.x + field.w
+  // A single-column form can run off the film. Keep every surviving
+  // stroke at the right edge, including a clipped final letter.
+  if (right === width && field.x > width * 0.65)
+    return field
   const label = wide ? words.find(w => /^(?:z[uü]na|[bv]or[an])me[.:,-]*$/i.test(w.text)
     && w.left >= field.x - width * 0.04 && w.left < field.x + width * 0.10
     && w.top > field.y && w.top < field.y + field.h) : undefined
@@ -529,11 +533,14 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
   for (const reentry of words) {
     const x = reentry.left / width
     const y = reentry.top / height
-    if (x < 0.25 || x > 0.335 || !/^\p{L}?[wb]iederein[gd]et[rt]/iu.test(reentry.text))
+    const shifted = x >= 0.67 && x <= 0.76
+    if ((!shifted && (x < 0.25 || x > 0.335)) || !/^\p{L}?[wb]iederein[gd]et[rt]/iu.test(reentry.text))
       continue
     const extended = /getre[tf]en/i.test(reentry.text)
-    const enlarged = y > (extended ? 0.66 : 0.52)
+    const enlarged = shifted || y > (extended ? 0.66 : 0.52)
     if (extended ? y < 0.59 || y > 0.69 : y < 0.44 || y > 0.59)
+      continue
+    if (shifted && words.some(w => w.left < reentry.left - width * 0.04 && /\p{L}{2}/u.test(w.text)))
       continue
     if (!enlarged && /eindet[rt]/i.test(reentry.text))
       continue
@@ -562,7 +569,14 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
           continue
         const at = (slot: number, heading?: RegExp) => column.some(w =>
           Math.abs((w.top - label.top) / height / pitch - slot) < 0.43 && (!heading || heading.test(w.text)))
-        if (extended ? !at(2, /^stand/i) || !at(8, /^au/i)
+        if (shifted) {
+          // Confirm this is the only column on the film, not the address
+          // half of a two-column form with a missing name heading.
+          if (top < 0.35 || top > 0.42 || !at(1, /^[g6]\.d/i) || !at(extended ? 8 : 4, /^ausge/i)
+            || !at(extended ? 3 : 8, /^wohnung/i))
+            continue
+        }
+        else if (extended ? !at(2, /^stand/i) || !at(8, /^au/i)
           : ![1, 2, 3, 4].every(slot => at(slot)) || !at(8, /^wohnung/i))
           continue
       }
@@ -582,11 +596,12 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
       // Preserve descenders even when the rule slopes down across the row.
       const start = top - (correction ? 0.05 : 0.016)
       const bottom = birth ? Math.min(top + 0.034, birth.top / height + 0.008) : top + 0.033
+      const startX = Math.round((left + 0.02) * width)
       const bounds = {
-        x: Math.round((left + 0.02) * width), y: Math.round(start * height),
-        w: Math.round(width * (enlarged ? 0.365 : 0.325)), h: Math.round((bottom - start) * height),
+        x: startX, y: Math.round(start * height),
+        w: shifted ? width - startX : Math.round(width * (enlarged ? 0.365 : 0.325)), h: Math.round((bottom - start) * height),
       }
-      const fieldOcr = !correction && /^Name[.:]?$/.test(label.text) && line.length >= 2 && line.every(w => /^\p{L}{2,}$/u.test(w.text))
+      const fieldOcr = !shifted && !correction && /^Name[.:]?$/.test(label.text) && line.length >= 2 && line.every(w => /^\p{L}{2,}$/u.test(w.text))
         ? line.sort((a, b) => a.left - b.left).map(w => w.text).join(' ')
         : undefined
       return { label, position: 1, bounds, fieldOcr }
