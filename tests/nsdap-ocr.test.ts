@@ -1190,3 +1190,16 @@ test('a tight row repairs one damaged given initial only with the same long stem
   expect(preferTypedRow('Schneider Landesamt', 'Schneider Henning', { text: 'Schneider Henning', rawText: 'Schneider Henning', confidence: 99, dpi: 600 },
     'Schneider Benning', { text: 'Schneider Henning', rawText: 'Schneider Henning', confidence: 98, dpi: 600 })).toBe(false)
 })
+
+test('a family comma seen at both scales survives a roll correction', () => {
+  const read = (page: string, line: string, candidate = 'Schneider Christian') =>
+    supportedRollName(page, line, candidate, 10, [])
+  expect(read('S27neider, Christian', 'SCHneider, Christinn')).toBe('Schneider, Christian')
+  expect(read('Schneider, Christian', 'Schneider, Christian')).toBe('Schneider, Christian')
+  expect(read('Schneider Christian', 'Schneider, Christian')).toBeNull()
+  expect(read('Schneider, Christian', 'Schneider Christian')).toBeNull()
+  expect(read('Schneider, Christian', 'Schneider, Christine')).toBeNull()
+  expect(read('Schneider, Christian', 'Schneider, Christian Paul')).toBeNull()
+  expect(read('Schneider, Christian', 'Schneider, Christian', 'Schneider Christoph')).toBeNull()
+  expect(read('Schneider, Christian', 'Schneider, Christian', 'Schreiber Christian')).toBeNull()
+})

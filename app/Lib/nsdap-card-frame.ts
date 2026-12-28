@@ -201,6 +201,15 @@ function corroboratedParts(whole: string, line: string, candidate: string): stri
   const [surname, proposed, other, fourth] = candidate.split(' ')
   if (!family || !given || !focused || !first || !surname || !proposed || extra || more || fourth)
     return null
+  // The roll lexicon separates names with spaces. Retain a comma
+  // after the family when the page and close-up both show it.
+  if (!second && !last && !other && family.endsWith(',') && focused.endsWith(',')
+    && /^\p{Lu}\p{Ll}{4,}$/u.test(surname) && focused.slice(0, -1).toLowerCase() === surname.toLowerCase()
+    && family.length === surname.length + 1 && [...surname].every((c, i) => c === family[i] || /\d/.test(family[i]!))
+    && substitutions(family.slice(0, -1), surname) <= 2 && given === proposed
+    && literalGivenNames(surname, candidate) === given && (first === given || (given.length >= 6
+      && substitutions(first, given) === 1 && !literalGivenNames(surname, surname + ' ' + first))))
+    return surname + ', ' + given
   if (!second && !last && !other && family === surname && /^\p{Lu}\p{Ll}{3,}$/u.test(surname)
     && /^\p{Lu}\p{Ll}{3,}$/u.test(focused) && literalGivenNames(surname, candidate) === proposed
     && /^\d\p{Ll}{5,}$/u.test(first) && focused[0] === family[0] && substitutions(family, focused) <= 1) {
