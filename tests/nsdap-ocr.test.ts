@@ -1016,6 +1016,20 @@ test('confirm a page J against its hook when context proposes I', () => {
   expect(check(labeled, 'Ahler Ignaz')).toBeNull()
 })
 
+test('isolate a printed J missing from the page when every pass agrees on the family', () => {
+  const check = (whole = 'Sommer rmgurd', text = 'Sommer Jrngurd', candidate = 'Sommer Irmgard', confidence = 88, rawText = text) =>
+    typedGivenCheck(whole, { text, rawText, confidence, dpi: 600 }, candidate, 20, [])
+  expect(check()).toEqual({ given: 'Jrmgard', expected: 'Sommer Jrmgard' })
+  for (const page of ['Sommer Irmgard', 'Sommer rmgurd.', 'Sommer rmxurd', 'Sommer rmgurd II', 'Somme rmgurd'])
+    expect(check(page)).toBeNull()
+  for (const text of ['Sommer Irmgurd', 'Sommer Jrngart', 'Sommer Jrngurd II', 'Somme Jrngurd'])
+    expect(check(undefined, text)).toBeNull()
+  for (const candidate of ['Somme Irmgard', 'Sommer Irma', 'Sommer Irmgard I', 'Sommer Irmgurd'])
+    expect(check(undefined, undefined, candidate)).toBeNull()
+  expect(check(undefined, undefined, undefined, 72)).toBeNull()
+  expect(check(undefined, undefined, undefined, 90, 'Sommer Irmgard')).toBeNull()
+})
+
 test('a third scale resolves ambiguous upright strokes only with the complete typed pair', () => {
   const probe = (page: string, given: string, confidence = 92, suggested = given) =>
     typedStrokeCheck('Sommer ' + page, { text: 'Sommer ' + given, rawText: 'Sommer ' + given, confidence, dpi: 600 }, 'Sommer ' + suggested)

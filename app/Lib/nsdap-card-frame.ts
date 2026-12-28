@@ -978,17 +978,26 @@ function damagedField(text: string): boolean {
   return !!first && !extra && repeated(first) && (!second || repeated(second))
 }
 
-// The roll decoder may replace a damaged initial with a longer or
-// shorter name. Only re-read when the field retained every other letter
-// and no competing literal name or surname is visible.
+// Check a disputed initial by reading the given name in isolation.
+// The result must match both the raw and cleaned word without a lexicon.
 export function typedGivenCheck(whole: string, line: NameReading, candidate: string, page: number, entries: readonly RollPageSurnameEntry[]) {
-  if (!line.text || line.confidence < 90 || cleanHtrNameReading(line.rawText) !== line.text)
+  if (!line.text || line.confidence < 85 || cleanHtrNameReading(line.rawText) !== line.text)
     return null
   const [family, given, extra] = whole.split(' ')
   const [ink, first, rest] = line.text.split(' ')
   const [surname, proposed, more] = candidate.split(' ')
-  if (!family || !given || extra || !ink || !first || rest || !surname || !proposed || more
-    || !/^\p{Lu}\p{Ll}{4,}$/u.test(surname) || !/^\p{Lu}\p{Ll}{4,}$/u.test(given)
+  if (!family || !given || extra || !ink || !first || rest || !surname || !proposed || more)
+    return null
+  // The page can lose a printed J while the dictionary supplies I.
+  // Require the same family and closely matching lowercase letters.
+  if (family === surname && family === ink && /^\p{Lu}\p{Ll}{4,}$/u.test(family)
+    && /^\p{Ll}{5,}$/u.test(given) && /^J\p{Ll}+$/u.test(first) && /^I\p{Ll}+$/u.test(proposed)
+    && substitutions(first.slice(1), given) <= 1 && substitutions(proposed.slice(1), given) <= 1
+    && literalGivenNames(surname, candidate) === proposed) {
+    const printed = 'J' + proposed.slice(1)
+    return { given: printed, expected: surname + ' ' + printed }
+  }
+  if (line.confidence < 90 || !/^\p{Lu}\p{Ll}{4,}$/u.test(surname) || !/^\p{Lu}\p{Ll}{4,}$/u.test(given)
     || given === proposed || given === first || first.slice(1) !== given.slice(1) || !proposed.endsWith(given.slice(-4))
     || literalGivenNames(family, whole) !== given || literalGivenNames(ink, line.text)
     || literalGivenNames(surname, candidate) !== proposed)

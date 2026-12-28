@@ -327,6 +327,9 @@ before comparing the text.
 - `given` reads an isolated given name at 600 dpi to check its initial.
   If selected, the suggestion keeps the surname and replaces only the
   given name. The check's `line.text` contains just the word it read.
+  If the page drops a J seen in the close-up and the dictionary uses I,
+  all three surname readings must agree. The isolated word must confirm
+  every letter including the J in both raw and cleaned output.
 
 Use `initialContextText` and `selected` to see what changed. The original
 page, focused line and handwriting readings remain available. None of
