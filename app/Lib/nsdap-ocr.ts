@@ -50,7 +50,7 @@ function binary(name: string, ...candidates: string[]): string | null {
   return Bun.file(local).size > 0 ? local : null
 }
 
-export type Renderer = { kind: 'mutool' | 'gs' | 'pdftoppm', path: string }
+export type Renderer = { kind: 'mutool' | 'gs' | 'pdftoppm', path: string, version: string | null }
 
 function libraryPath(): string {
   let dirs: string[] = []
@@ -110,15 +110,17 @@ function isPngBytes(bytes: Uint8Array): boolean {
     && bytes[3] === 0x47
 }
 
-async function canRun(path: string, args: string[]): Promise<boolean> {
+async function probeRenderer(kind: Renderer['kind'], path: string, args: string[]): Promise<Renderer | null> {
   try {
     const { ok, stdout, stderr } = await run([path, ...args])
-    if (/Library not loaded|error while loading shared libraries/i.test(stderr))
-      return false
-    return ok || stdout.length > 0
+    if (/Library not loaded|error while loading shared libraries/i.test(stderr) || (!ok && !stdout))
+      return null
+    // Poppler and MuPDF normally print the version to stderr.
+    const version = /^(?:(?:pdftoppm|mutool) version )?(\d+\.\d+(?:\.\d+)?)/im.exec(`${stdout}\n${stderr}`)?.[1]
+    return { kind, path, version: version ?? null }
   }
   catch {
-    return false
+    return null
   }
 }
 
@@ -135,9 +137,12 @@ export async function findRenderer(): Promise<Renderer | null> {
   ]
 
   for (const candidate of candidates) {
-    if (candidate.path && await canRun(candidate.path, candidate.probe)) {
-      _renderer = { kind: candidate.kind, path: candidate.path }
-      return _renderer
+    if (!candidate.path)
+      continue
+    const renderer = await probeRenderer(candidate.kind, candidate.path, candidate.probe)
+    if (renderer) {
+      _renderer = renderer
+      return renderer
     }
   }
 

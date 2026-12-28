@@ -274,6 +274,10 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
       const width = dpi ?? 200
       expect(readPngDimensionsFromBytes(frame.bytes)).toEqual({ width, height: width * 2 })
       expect(frame.dpi).toBe(width)
+      expect(frame.pngSha256).toBe(Bun.SHA256.hash(frame.bytes, 'hex'))
+      expect(frame.renderer?.kind).toBe(renderer!.kind)
+      expect(frame.renderer?.version).toMatch(/^\d+\.\d+/)
+      expect(frame.renderer).not.toHaveProperty('path')
       expect(frame.ocr).toBeUndefined()
     }
     if (renderer?.kind === 'pdftoppm') {
@@ -750,6 +754,8 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     const { check, ...page } = checked.ocr!.numbers[0]!
     expect(page).toEqual(original.ocr?.numbers[0])
     expect(check?.readings.map(r => r.dpi)).toEqual([300, 600])
+    expect(check?.readings.map(r => r.pngSha256)).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/), expect.stringMatching(/^[a-f0-9]{64}$/)])
+    expect(check!.readings[0]!.pngSha256).not.toBe(check!.readings[1]!.pngSha256)
     expect(check?.readings.map(r => r.digits)).toEqual(['5916572', '5916572'])
     expect(readdirSync(dir)).toEqual(['numbers.pdf'])
   }
@@ -809,6 +815,10 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
       expect(name.contextOnlyAgreement).toBe(false)
       expect(name.handwriting!.bounds.x).toBeGreaterThan(name.bounds.x)
       expect(name.handwriting!.line?.dpi).toBe(600)
+      const hand = await renderFieldBytes(pdf, 1, name.handwriting!.bounds, 200)
+      const print = await renderFieldBytes(pdf, 1, name.bounds, 200)
+      expect(name.handwriting!.line?.pngSha256).toBe(Bun.SHA256.hash(hand!, 'hex'))
+      expect(name.line?.pngSha256).toBe(Bun.SHA256.hash(print!, 'hex'))
     }
     expect(roll.ocr?.names.map(n => n.contextText)).toEqual(['Bauer Heinrich', 'Keller Franz'])
     expect(roll.ocr?.names.map(({ position, line }) => ({ position, line })))

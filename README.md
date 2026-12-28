@@ -134,7 +134,14 @@ and suggestions grouped by field. The default is 200 dpi. For faint stamps
 or overlapping dates, try `--dpi 300` or `--dpi 400` with `--images` or
 `--ocr`. Larger pages take more memory and can change the reading. Check
 the original before accepting a suggestion. Each rendered frame records
-its `dpi`. With `--images`, the saved image is the one OCR read.
+its `dpi`, the PDF `renderer` and its version when available. With
+`--images`, the saved image is the one OCR read.
+
+Compare `pngSha256` on the frame and on individual name and number
+readings when investigating a disagreement. Equal hashes identify the
+same encoded input. Different hashes can reflect either a change in the
+pixels or a difference in PNG encoding. The PDF checksum alone cannot
+tell you whether two machines rendered a field the same way.
 
 - `ocr.warning_cards` flags a possible `WARNUNGSKARTE` heading above
   a card's number column. Check the position on the scan. A name on

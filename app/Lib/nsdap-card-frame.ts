@@ -4,7 +4,7 @@ import { measureNameSpacing } from './nsdap-card-spacing'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
-import { loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes } from './nsdap-ocr'
+import { findRenderer, loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes } from './nsdap-ocr'
 
 type FrameName = ReturnType<typeof frameOcrEvidence>['names'][number]
 interface NameSuggestion {
@@ -45,6 +45,7 @@ type ComparedName = FrameName & NameSuggestion & {
   }
 }
 interface NameReading {
+  pngSha256?: string
   text: string | null
   rawText: string
   confidence: number
@@ -523,6 +524,7 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
       ...name,
       line: reading.rejectedSliver ? null : {
         text: cleanHtrNameReading(reading.text) || null,
+        pngSha256: Bun.SHA256.hash(bytes, 'hex'),
         rawText: reading.rawText,
         confidence: reading.confidence,
         dpi: readDpi,
@@ -570,7 +572,7 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
           const selected = text === check.expected && retry.confidence >= 85
           field.surnameCheck = {
             initialContextText: field.contextText,
-            line: { text, rawText: retry.rawText, confidence: retry.confidence, dpi: readDpi },
+            line: { text, pngSha256: field.line.pngSha256, rawText: retry.rawText, confidence: retry.confidence, dpi: readDpi },
             selected,
           }
           if (selected)
@@ -990,13 +992,13 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
 }
 
 type FrameNumber = ReturnType<typeof frameOcrEvidence>['numbers'][number]
-type NumberReading = { rawText: string, confidence: number, rejectedSliver?: boolean }
+type NumberReading = { pngSha256?: string, rawText: string, confidence: number, rejectedSliver?: boolean }
 
 /** A conflict at either scale warrants review, even if the other agrees.
  * Keep every raw reading and never vote away a missing leading digit. */
 export function compareNumberReadings(pageDigits: string, first: NumberReading, second: NumberReading) {
-  const readings = [first, second].map(({ rawText, confidence, rejectedSliver }, i) => ({
-    dpi: i === 0 ? 300 : 600, rawText, confidence,
+  const readings = [first, second].map(({ rawText, confidence, rejectedSliver, pngSha256 }, i) => ({
+    dpi: i === 0 ? 300 : 600, rawText, confidence, pngSha256,
     digits: rejectedSliver || confidence < 90 ? null : membershipDigits(rawText),
   }))
   const conflict = readings.some(r => r.digits && r.digits !== pageDigits)
@@ -1019,9 +1021,10 @@ export async function readFrameNumbers(pdf: string, page: number, dpi: number, n
       const bytes = await renderFieldBytes(pdf, page, bounds, dpi, resolution)
       if (!bytes)
         throw new Error('Failed to render number on page ' + page + ' with pdftoppm')
-      return recognizeBytesWithModels(models, bytes, {
+      const reading = recognizeBytesWithModels(models, bytes, {
         mode: 'line', preprocess: 'cardStrip', threads: 1, beamWidth: 5, tta: true,
       })
+      return { rawText: reading.rawText, confidence: reading.confidence, rejectedSliver: reading.rejectedSliver, pngSha256: Bun.SHA256.hash(bytes, 'hex') }
     }
     const check = compareNumberReadings(number.digits, await read(300), await read(600))
     results.push({ ...number, check })
@@ -1072,8 +1075,14 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   const bytes = await renderPageBytes(pdf, page, dpi)
   if (!bytes)
     throw new Error('Failed to render original page ' + page)
+  const renderer = await findRenderer()
+  const frame = {
+    bytes, dpi,
+    pngSha256: Bun.SHA256.hash(bytes, 'hex'),
+    renderer: renderer && { kind: renderer.kind, version: renderer.version },
+  }
   if (!languages)
-    return { bytes, dpi, ocr: undefined }
+    return { ...frame, ocr: undefined }
   const size = readPngDimensionsFromBytes(bytes)
   if (!size)
     throw new Error('Invalid frame dimensions on page ' + page)
@@ -1141,5 +1150,5 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = options.readNumbers
     ? await readFrameNumbers(pdf, page, dpi, ocr.numbers)
     : ocr.numbers
-  return { bytes, dpi, ocr: { ...ocr, names, numbers } }
+  return { ...frame, ocr: { ...ocr, names, numbers } }
 }

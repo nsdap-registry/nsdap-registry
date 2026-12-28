@@ -55,7 +55,10 @@ export default defineCommand({
         image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
         await writeFile(image, rendered.bytes, { flag: 'wx', mode: 0o600 })
       }
-      await printAsync(JSON.stringify({ ...frame, source: source.href, image, dpi: rendered?.dpi, ocr: rendered?.ocr }))
+      await printAsync(JSON.stringify({
+        ...frame, source: source.href, image, dpi: rendered?.dpi,
+        renderer: rendered?.renderer, pngSha256: rendered?.pngSha256, ocr: rendered?.ocr,
+      }))
     }
   },
 })
