@@ -202,6 +202,9 @@ describe('HTR training safeguards', () => {
   test('preserves the given names read on the same surname line before frequency corrections', () => {
     expect(literalGivenNames('Adler', 'Adler Frida')).toBe('Frida')
     expect(literalGivenNames('Adler', 'Adler Gertraud Wohnun')).toBe('Gertraud')
+    expect(literalGivenNames('Adler', 'Adler Karl-Heinz')).toBe('Karl-Heinz')
+    expect(literalGivenNames('Adler', 'Adler Hans-Xyz')).toBeNull()
+    expect(literalGivenNames('Adler', 'Adler Hans--Peter')).toBeNull()
     expect(literalGivenNames('Adler', 'Adler Joseph')).toBe('Joseph')
     expect(literalGivenNames('Adermann', 'Adermann Wilhelm')).toBe('Wilhelm')
     expect(literalGivenNames('Adler,', 'Adler, Carl Friedrich')).toBe('Carl Friedrich')

@@ -366,10 +366,15 @@ export function extractRollSurnamesFromPages(
 
 const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GERMAN_GIVEN_NAMES])
 
+function isKnownGivenName(name: string): boolean {
+  const parts = name.split('-')
+  return parts.length <= 2 && parts.every(part => knownGivenNames.has(part))
+}
+
 /** Keep the spelling on the line when the surname and every given name align. */
 export function literalGivenNames(surname: string, raw: string): string | null {
   const [family, ...given] = cleanHtrNameReading(raw).split(/\s+/)
-  if (!surname || family !== surname || !given.length || given.length > 2 || !given.every(name => knownGivenNames.has(name)))
+  if (!surname || family !== surname || !given.length || given.length > 2 || !given.every(isKnownGivenName))
     return null
   return given.join(' ')
 }
@@ -1031,7 +1036,7 @@ export async function readSingleRollWithContext(
       return null
     const x = a[1]!
     const y = b[1]!
-    if (knownGivenNames.has(x) || knownGivenNames.has(y) || Math.min(x.length, y.length) < 5
+    if (isKnownGivenName(x) || isKnownGivenName(y) || Math.min(x.length, y.length) < 5
       || editDist(x, current) <= 1 || editDist(y, current) <= 1)
       return null
     let candidate: string | null = null
