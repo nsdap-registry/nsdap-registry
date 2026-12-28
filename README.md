@@ -132,8 +132,11 @@ its `dpi`. With `--images`, the saved image is the one OCR read.
   a card's number column. Check the position on the scan. A name on
   such a card alone does not establish membership. The other card
   on a two-card frame can be a different form.
-- `ocr.names` gives the position and bounds of each name. A null name
-  means the reader located the field but could not read the text.
+- `ocr.names` gives the position and bounds of each name. A null `text`
+  means the reader located the field and left the page reading open.
+  On a centered card with a damaged name heading, the reader can
+  use the adjacent or repeated Wohnung labels to find the field.
+  Check above the printed line for a handwritten replacement.
 - `ocr.occupations` gives the text, position, bounds and confidence for
   single occupations on typed cards. The reader preserves abbreviations
   and skips ambiguous lines. Check the whole line for faint prefixes,
@@ -211,8 +214,12 @@ For some disagreements, `ocr.names[].typedCheck` records one more
 reading from the original PDF without a dictionary. Check its `part`
 before comparing the text.
 
-- `pair` reads the aligned name at 300 dpi to check a disputed surname.
-  The reader skips this check when the whole page already uses 300 dpi.
+- `pair` reads the aligned name. Check `line.dpi` for its resolution.
+  A third scale can confirm a disputed surname at 300 dpi when the
+  page used a different resolution. If the dictionary changed a long
+  given name or dropped the final letter of a surname, the reader can
+  also check the tighter row at 300 or 600 dpi. This requires a literal
+  match for the complete pair and a confidence score of at least 95.
 - `given` reads an isolated given name at 600 dpi to check its initial.
   If selected, the suggestion keeps the surname and replaces only the
   given name. The check's `line.text` contains just the word it read.
@@ -222,7 +229,8 @@ page, focused line and handwriting readings remain available. None of
 these comparisons writes a transcription or requires a saved crop.
 
 The whole page and the close-up share the same pixels, so the same
-error can appear in both.
+error can appear in both. The print and handwriting models can also
+agree on the same incorrect suggestion when they use roll context.
 A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.
