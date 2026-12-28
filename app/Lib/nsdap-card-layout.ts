@@ -380,7 +380,7 @@ function withoutPrintedRule(line: string): string {
 
 // The typewriter can start directly against the printed colon. Only split
 // a complete mixed-case word. Dots on the rule often read as digits or TTTT.
-const joinedSurname = /^[NM]ame[.:,‘’“”-]*(\p{Lu}\p{Ll}+(?:[-'’]\p{Lu}\p{Ll}+)*)$/u
+const joinedSurname = /^[NM%]ame[.:,‘’“”-]*(\p{Lu}\p{Ll}+(?:[-'’]\p{Lu}\p{Ll}+)*)$/u
 
 // Zig OCR assigns the same vertical box to words on a detected line.
 // A typewritten name can sit above the printed heading, leaving room for
@@ -1128,6 +1128,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         || joinedSurname.test(word.text) || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {
       rank = /^(?:name|zuname)[.:,]*$/i.test(word.text) ? 5 : 4
+      // A non-letter initial cannot establish the heading on its own.
+      if (word.text.startsWith('%') && !words.some(v => v.top === word.top && v.height === word.height
+        && v.left >= word.left + word.width && v.left + v.width < word.left + width * 0.314
+        && HISTORICAL_GERMAN_GIVEN_NAMES.includes(v.text)))
+        continue
       // A short fragment inside the name is weaker than two independent
       // printed rows agreeing on a heading column farther to the left.
       if (typed && /^nam$/i.test(word.text) && inferred.some(a => !a.wide && a.pairedY !== undefined

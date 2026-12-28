@@ -1521,3 +1521,13 @@ test('a trailing particle is visible when a confirmed address starts beyond the 
   expect(bounds.x + bounds.w).toBeLessThan(593)
   expect(region('Berlin').bounds!.w).toBeLessThan(bounds.w)
 })
+
+test('a damaged initial on a fused form label needs a separate given name on its row', () => {
+  const label = { ...box('%ameHuber', 150, 630), width: 155 }
+  const find = (...more: typeof label[]) => locateNameRegions([label, ...more], size, nameHeading)
+  const given = box('Karl', 347, 630)
+  expect(find(given)[0]?.fieldOcr).toBe('Huber Karl')
+  expect(find()).toEqual([])
+  expect(find({ ...given, top: 682 })).toEqual([])
+  expect(find({ ...given, text: 'Ort' })).toEqual([])
+})
