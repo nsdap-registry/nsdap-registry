@@ -302,6 +302,23 @@ describe('HTR training safeguards', () => {
     expect(results[1]?.rawText).toBe('Adler Frida')
   })
 
+  test('preserves a repeated given name when roll evidence repairs one surname letter', async () => {
+    async function run(raw: string, confidence: number, field = 'name') {
+      const items = [{ id: 1, path: '1-p1-name.png', field }]
+      const pageSurnames = [1, 2].map(page => ({ page, surname: 'Adamiak' }))
+      const [result] = await readSingleRollWithContext(items, { pageSurnames }, async (batch, opts) => batch.map(item => ({
+        ...item, ok: true, model: 'fixture', confidence,
+        text: opts?.tta ? 'Adamiak Ilse' : 'Alamiak Theo',
+        rawText: opts?.tta ? raw : 'Alamiak Theo',
+      })))
+      return result?.text
+    }
+    expect(await run('Alamiak Theo', 87)).toBe('Adamiak Theo')
+    expect(await run('Alamiak Ilse', 87)).toBe('Adamiak Ilse')
+    expect(await run('Alamiak Theo', 71)).toBe('Adamiak Ilse')
+    expect(await run('Alamiak Theo', 87, 'geborene')).toBe('Adamiak Ilse')
+  })
+
   test('prefers a unique historical spelling supported by both raw readings', async () => {
     const cases = [
       ['Ciara', 'Ciara', 'Klara', 'Clara'],

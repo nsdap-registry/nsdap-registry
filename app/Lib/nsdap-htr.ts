@@ -1830,7 +1830,9 @@ export async function readSingleRollWithContext(
 
     // A comma or a restored capital on one card must not change the
     // alphabetical window or surname evidence used by another card.
-    for (const { res, idx } of ordered) {
+    for (const { res, idx, item } of ordered) {
+      if (item.field && item.field !== 'name')
+        continue
       const first = firstPass[idx]!
       if (!res.ok || res.confidence < 80 || first.confidence < 80 || !decodedTwice.has(idx))
         continue
@@ -1841,8 +1843,16 @@ export async function readSingleRollWithContext(
       if (raw !== cleanHtrNameReading(first.rawText ?? ''))
         continue
       const [surname, spelling, tail] = raw.split(' ')
-      if (!spelling || tail || (surname !== family && surname !== family + ','))
+      if (!surname || !spelling || tail)
         continue
+      // A corrected surname should not displace a given name read
+      // identically on both passes. Keep the roll spelling of the family.
+      if (surname !== family && surname !== family + ',') {
+        if (family.length >= 5 && surname.length === family.length && surname[0] === family[0]
+          && editDist(surname, family) === 1 && isKnownGivenName(spelling))
+          res.text = `${family} ${spelling}`
+        continue
+      }
       const name = spelling.replace(/^[a-zäöü]/, c => c.toUpperCase())
       if (isKnownGivenName(name))
         res.text = `${surname} ${name}`
