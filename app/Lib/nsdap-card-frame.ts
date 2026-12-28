@@ -76,6 +76,13 @@ export function supportedRollName(whole: string | null, line: string | null, can
   // Keep hyphens within names and the original page reading intact.
   const words = whole?.replace(/^(\p{L}+) [.-] (?=\p{L}+$)/u, '$1 ')
   const [family, given, extra] = words?.split(/\s+/) ?? []
+  // Keep the proposed surname. Restore just the initial capital when
+  // both line readings retained every letter of the printed given name.
+  const [proposedFamily, proposedGiven, more] = candidate.split(/\s+/)
+  if (pieces.length === 1 && family && given && proposedFamily && !extra && !more && proposedGiven === last
+    && /^\p{Lu}\p{Ll}+$/u.test(proposedFamily) && /^\p{Ll}+$/u.test(last)
+    && given === last[0]!.toUpperCase() + last.slice(1) && literalGivenNames(proposedFamily, proposedFamily + ' ' + given) === given)
+    return proposedFamily + ' ' + given
   let splitFinal = false
   if (!spaced) {
     // A stray rule dot, clipped ending or digits are useful only

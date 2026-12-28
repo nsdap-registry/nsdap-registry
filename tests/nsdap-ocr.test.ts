@@ -319,6 +319,19 @@ test('keeps a trailing printed title when both readings show the given name and 
   expect(supportedFrameTitle('Becker Gxyz Frau', 'Becker Gxyz Frau', 'Becker Gxyz Franz')).toBeNull()
 })
 
+test('restores a capital from the full card only when both line readings agree on the letters', () => {
+  const read = (whole: string, line: string, guess: string) => supportedRollName(whole, line, guess, 10, [])
+  expect(read('Meier Paul', 'Meier paul', 'Meier paul')).toBe('Meier Paul')
+  expect(read('„er Paul', 'Meler paul', 'Meier paul')).toBe('Meier Paul')
+  expect(read('Meier PauL', 'Meier paul', 'Meier paul')).toBeNull()
+  expect(read('Meier Zmil', 'Meier zmil', 'Meier zmil')).toBeNull()
+  expect(read('Meier Karl', 'Meier paul', 'Meier paul')).toBeNull()
+  expect(read('Meier Paul', 'Meier Raul', 'Meier paul')).toBeNull()
+  expect(read('Meier Paul', 'Meier paul', 'Meier Karl')).toBeNull()
+  expect(read('Meier Paul Franz', 'Meier paul', 'Meier paul')).toBeNull()
+  expect(read('Meier Paul', 'Meier paul', 'Meier paul Otto')).toBeNull()
+})
+
 test('checks a split final m against the full name and competing printed surnames', () => {
   const anchors = [11, 15, 24, 28, 31, 33].map(page => ({ page, surname: 'Böhm' }))
   expect(supportedRollName('Böhm Karl', 'Böhn Karl', 'Böhn Karl', 20, anchors)).toBe('Böhm Karl')
