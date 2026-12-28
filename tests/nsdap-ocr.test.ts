@@ -348,6 +348,25 @@ test('checks the printed given name again after a corroborated surname correctio
   expect(read('Schmeider Thea', 'Schreiber Ihea', 'Schneider Ilse')).toBeNull()
 })
 
+test('rejects an extra name expanded from a damaged surname ending', () => {
+  const anchors = [3, 6, 9, 21, 22, 23].map(page => ({ page, surname: 'Hoffmann' }))
+  const line = 'Hoff;ann Peter'
+  const guess = 'Hoffmann Anna Peter'
+  const read = (text: string, full = text, candidate = guess, pages = anchors) =>
+    supportedRollName(full, text, candidate, 15, pages)
+  expect(read(line)).toBe('Hoffmann Peter')
+  expect(read('Hofr_ann Peter')).toBe('Hoffmann Peter')
+  expect(read('Hoff Ann Peter')).toBeNull()
+  expect(read('Hoff-Ann Peter')).toBeNull()
+  expect(read('Hoff;Ann Peter')).toBeNull()
+  expect(read(line, 'Hoffmann Anna Peter')).toBeNull()
+  expect(read(line, line, 'Hoffmann Anna Paul')).toBeNull()
+  expect(read(line, line, 'Hoffmann Anne Marie Peter')).toBeNull()
+  expect(read(line, line, 'Hoffmann Eva Peter')).toBeNull()
+  expect(read(line, line, guess, anchors.slice(2))).toBeNull()
+  expect(read('Hoff;ert Peter')).toBeNull()
+})
+
 test('checks a split final m against the full name and competing printed surnames', () => {
   const anchors = [11, 15, 24, 28, 31, 33].map(page => ({ page, surname: 'Böhm' }))
   expect(supportedRollName('Böhm Karl', 'Böhn Karl', 'Böhn Karl', 20, anchors)).toBe('Böhm Karl')

@@ -62,6 +62,18 @@ export function supportedFrameTitle(whole: string | null, line: string | null, c
   return surname === family && first === given && second && !extra && literalGivenNames(family, candidate) ? line : null
 }
 
+// A missing stem can look like punctuation. If the dictionary expanded
+// the suffix to a separate given name, require the original two words at
+// both scales and account for every letter before dropping the expansion.
+function expandedEnding(token: string, surname: string, inserted: string): boolean {
+  const gap = /^(\p{Lu}\p{Ll}{3,})[;._](\p{Ll}{3,})$/u.exec(token)
+  if (!gap || !/^\p{Lu}\p{Ll}+$/u.test(surname) || token[0] !== surname[0])
+    return false
+  const suffix = gap[2]!
+  return surname.endsWith(suffix) && substitutions(token, surname) <= 2
+    && inserted.toLowerCase().startsWith(suffix) && inserted.length <= suffix.length + 1
+}
+
 /** Reassemble letter-spaced surnames only when distinct nearby pages
  * on both sides corroborate the letters. Never use the other card as a vote. */
 export function supportedRollName(whole: string | null, line: string | null, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
@@ -83,7 +95,7 @@ export function supportedRollName(whole: string | null, line: string | null, can
   const [family, given, extra] = words?.split(/\s+/) ?? []
   // Keep the proposed surname. Restore just the initial capital when
   // both line readings retained every letter of the printed given name.
-  const [proposedFamily, proposedGiven, more] = candidate.split(/\s+/)
+  const [proposedFamily, proposedGiven, more, fourth] = candidate.split(/\s+/)
   if (pieces.length === 1 && family && given && proposedFamily && !extra && !more && proposedGiven === last
     && /^\p{Lu}\p{Ll}+$/u.test(proposedFamily) && /^\p{Ll}+$/u.test(last)
     && given === last[0]!.toUpperCase() + last.slice(1) && literalGivenNames(proposedFamily, proposedFamily + ' ' + given) === given)
@@ -95,8 +107,11 @@ export function supportedRollName(whole: string | null, line: string | null, can
     && family[0] === proposedFamily[0] && pieces[0]![0] === family[0]
     && substitutions(family, proposedFamily) <= 1 && substitutions(pieces[0]!, family) <= 1
     && substitutions(given, last) === 1
+  const expanded = whole === line && pieces.length === 1 && proposedFamily && proposedGiven
+    && more === last && !fourth && expandedEnding(pieces[0]!, proposedFamily, proposedGiven)
+    && literalGivenNames(proposedFamily, proposedFamily + ' ' + last) === last
   let splitFinal = false
-  if (recheck) {
+  if (recheck || expanded) {
     target = proposedFamily.toLowerCase()
   }
   else if (!spaced) {
@@ -129,10 +144,12 @@ export function supportedRollName(whole: string | null, line: string | null, can
   // Mixed pages cannot establish which surname goes with either position.
   const votes = [...nearby].filter(([, word]) => word !== null)
   const support = votes.filter(([, word]) => word?.toLowerCase() === target)
-  if (support.length < (splitFinal || recheck ? 6 : 4) || support.length * 4 < votes.length * 3
+  if (support.length < (splitFinal || recheck || expanded ? 6 : 4) || support.length * 4 < votes.length * 3
     || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
     return null
   const surname = support[0]![1]!
+  if (expanded)
+    return surname + ' ' + last
   if (recheck)
     return supportedFrameName(surname + ' ' + given, surname + ' ' + last)
   const corrected = candidate.split(/\s+/).at(-1)!
