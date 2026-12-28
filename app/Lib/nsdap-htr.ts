@@ -1978,7 +1978,20 @@ export async function readSingleRollWithContext(
       if (!res.ok || res.confidence < 80 || first.confidence < 80 || !decodedTwice.has(idx))
         continue
       const [family, given, extra] = res.text.split(' ')
-      if (!family || !given || extra || !rollSurnameSet.has(family))
+      if (!family || !given || extra)
+        continue
+      // An amended card can show two surnames above the same given
+      // name. Retain both readings of the surname for visual review
+      // when both passes agree and the dictionary changes the name.
+      if (first.confidence >= 90 && res.confidence >= 90 && first.text === first.rawText && first.rawText === res.rawText) {
+        const [initial, middle, last, more] = first.text.split(' ')
+        if (initial === family && middle && last && !more && /^\p{Lu}\p{Ll}{2,}$/u.test(middle)
+          && isKnownGivenName(last) && isKnownGivenName(given) && editDist(last, given) === 1) {
+          res.text = first.text
+          continue
+        }
+      }
+      if (!rollSurnameSet.has(family))
         continue
       const raw = cleanHtrNameReading(res.rawText ?? '')
       if (raw !== cleanHtrNameReading(first.rawText ?? ''))

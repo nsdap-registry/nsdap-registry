@@ -409,6 +409,26 @@ describe('HTR training safeguards', () => {
     expect(results[1]?.rawText).toBe('Adler Frida')
   })
 
+  test('keep the original three words when the dictionary drops one and changes a clear given name', async () => {
+    const items = [{ path: 'roll.pdf', pageNumber: 7, field: 'name', id: 1 }]
+    const pageSurnames = [1, 2, 3].map(page => ({ page, surname: 'Adler' }))
+    const line = 'Altr Zuber Anni'
+    async function read(first = line, raw = first, confidence = 91, refined = 'Altr Anna') {
+      const [result] = await readSingleRollWithContext(items, { pageSurnames }, async (batch, opts) => batch.map(item => ({
+        ...item, ok: true, model: 'fixture', confidence,
+        text: opts?.tta ? refined : first, rawText: opts?.tta ? raw : first,
+      })))
+      return result
+    }
+    expect(await read()).toMatchObject({ text: line, rawText: line })
+    expect((await read('Adler Maria Anni', 'Adler Maria Anni', 97, 'Adler Anna'))?.text).toBe('Adler Maria Anni')
+    expect((await read(line, 'Altr Zuber Anna'))?.text).toBe('Altr Anna')
+    expect((await read(line, line, 80))?.text).toBe('Altr Anna')
+    expect((await read('Altr Zuber Anni', line, 91, 'Altr Anni'))?.text).toBe('Altr Anni')
+    expect((await read('Altr Zuber Annu'))?.text).toBe('Altr Anna')
+    expect((await read('Altr Zuber Anni', line, 91, 'Altr Emil'))?.text).toBe('Altr Emil')
+  })
+
   test('dictionary decoding cannot drop the second word of a clear given-first name', async () => {
     const items = [{ path: '1-p6-name.png', field: 'name', id: 1 }]
     const pageSurnames = [1, 2, 3].map(page => ({ page, surname: 'Abel' }))
