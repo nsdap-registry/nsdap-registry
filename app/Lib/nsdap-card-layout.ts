@@ -495,11 +495,31 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   const anchor = label?.top ?? bottom - height * (wide ? 0.030 : 0.024)
   const x = Math.round(Math.max(field.x, start))
   const y = Math.round(anchor - height * 0.016)
-  return {
+  const row = {
     x, y,
     w: Math.round(right - x - width * (wide ? 0.035 : 0.011)),
     h: Math.round(height * 0.047),
   }
+  // Tall capitals can cross the upper edge of the line. Trust two boxes
+  // sharing a baseline inside the name field, never a lone correction.
+  // Keep the original bottom so a descender survives the adjustment.
+  if (wide && (label || words.some(w => /^und$/i.test(w.text)
+    && x - w.left > width * 0.03 && x - w.left < width * 0.09 && w.top >= y && w.top < anchor))) {
+    const pair = words.filter(w => w.left >= x && w.left + w.width <= x + row.w
+      && w.top >= field.y && w.top < y && w.top + w.height > anchor
+      && w.width >= width * 0.045 && /\p{L}{3}/u.test(w.text))
+      .sort((a, b) => a.left - b.left)
+    const [first, second] = pair
+    if (first && second && pair.length === 2 && first.top === second.top && first.height === second.height
+      && first.left + first.width <= second.left
+      && first.height >= height * 0.029 && first.height <= height * 0.041
+      && !words.some(w => w.top === first.top && w.left >= first.left + first.width
+        && w.left < second.left)) {
+      const top = Math.max(field.y, first.top - Math.round(height * 0.003))
+      return { ...row, y: top, h: row.h + y - top }
+    }
+  }
+  return row
 }
 
 function typewriterWords(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>) {

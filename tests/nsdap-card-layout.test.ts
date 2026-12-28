@@ -1431,6 +1431,27 @@ test('handwriting follows the heading and keeps room for descenders at any dpi',
     .toEqual({ x: 236, y: 126, w: 265, h: 94 })
 })
 
+test('a tall aligned pair can start above the handwriting window', () => {
+  const field = { x: 451, y: 97, w: 395, h: 112 }
+  const frame = { width: 1000, height: 2000 }
+  const heading = box('Zuname:', 426, 150)
+  const first = { ...box('Adolph', 511, 110), width: 82, height: 66 }
+  const second = { ...box('Albert', 665, 110), width: 72, height: 66 }
+  const read = (...words: typeof heading[]) => handwritingRow([heading, ...words], field, frame)
+  const plain = read()
+  const pair = read(second, first)
+  expect(pair.y).toBeLessThan(first.top)
+  expect(pair.y).toBeGreaterThanOrEqual(field.y)
+  expect(pair.y + pair.h).toBe(plain.y + plain.h)
+  expect(read(first)).toEqual(plain)
+  expect(read(first, { ...second, top: 112 })).toEqual(plain)
+  expect(read(first, { ...second, height: 40 })).toEqual(plain)
+  expect(read(first, second, box('Jr', 610, 110))).toEqual(plain)
+  expect(read(first, second, box('%,', 610, 110))).toEqual(plain)
+  expect(read({ ...first, top: 70 }, { ...second, top: 70 })).toEqual(plain)
+  expect(read(first, { ...second, left: 813 })).toEqual(plain)
+})
+
 test('a birth date resembling Name cannot displace a reversed wide heading', () => {
   const row = [box('zu.', 456, 864), box('und', 488, 864), box('Vomame-', 520, 864)]
   const date = [box('Geboren', 227, 928), { ...box('ZAMA/', 302, 928), conf: 99 }, box('08', 407, 928)]
