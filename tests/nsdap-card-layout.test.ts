@@ -1825,3 +1825,33 @@ test('cancellation and reinstatement rows can confirm the two-column application
   expect(find(number, ...strike.slice(1), ...addresses)).toEqual([])
   expect(find(...strike, ...addresses)).toEqual([])
 })
+
+test('a tall cursive line can bridge a missing heading below the correction stamp', () => {
+  const stamp = [box('Kartei', 218, 570), box('berichtigt:', 297, 570)]
+  const hand = { ...box('Mrarten', 457, 612), width: 180, height: 100 }
+  const grid = [box('eus', 260, 704), box('za', 246, 757), box('56', 257, 859), box('eu', 256, 917)]
+  const exit = box('Yusgetreten', 264, 1040)
+  const again = box('Wiedereingetreten', 270, 1087)
+  const find = (...more: typeof grid) => locateNameRegions([...grid, again, ...more], size, nameHeading)
+  const [region] = find(...stamp, hand, exit)
+  expect(region?.position).toBe(1)
+  expect(region!.bounds!.y).toBeLessThanOrEqual(hand.top)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThanOrEqual(grid[0]!.top)
+  expect(find(...stamp, hand)).toEqual([])
+  expect(find(hand, exit)).toEqual([])
+  expect(find(...stamp, { ...hand, height: 28 }, exit)).toEqual([])
+})
+
+test('overlapping cursive needs aligned district and membership evidence without a stamp', () => {
+  const row = [box('ws', 289, 650), { ...box('Adachrti', 535, 578), height: 82 }]
+  const grid = [box('Sas', 294, 698), box('w', 301, 752), box('os', 298, 845),
+    box('an:', 306, 918), box('we', 298, 941), box('Ausgetrefent', 298, 1024), box('Miedereingetrefen', 304, 1072)]
+  const district = box('Oberbayern', 354, 918)
+  const number = box('LE99463', 393, 941)
+  const find = (...more: typeof grid) => locateNameRegions([...grid, ...row, ...more], size, nameHeading)
+  const [region] = find(district, number)
+  expect(region?.position).toBe(1)
+  expect(region!.bounds!.y).toBeLessThanOrEqual(row[1]!.top)
+  expect(find(number)).toEqual([])
+  expect(find(district)).toEqual([])
+})

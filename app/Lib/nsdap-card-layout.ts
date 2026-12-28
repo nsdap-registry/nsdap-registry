@@ -856,6 +856,40 @@ function portraitGrid(words: OcrWord[], { width, height }: PngDimensions): Field
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// A tall cursive line can absorb both the heading and the notice
+// above it. Measure back from the birth row only when the lower
+// grid and either the stamp or both district and number survive.
+function cursivePortrait(words: OcrWord[], column: OcrWord[], again: OcrWord, { width, height }: PngDimensions) {
+  const matches: FieldRegion[] = []
+  for (const birth of column) {
+    const pitch = (again.top - birth.top) / 9
+    if (pitch < height * 0.023 || pitch > height * 0.033 || birth.top < height * 0.39 || birth.top > height * 0.48)
+      continue
+    const at = (slot: number) => column.find(w => Math.abs(w.top - birth.top - pitch * slot) < pitch * 0.44)
+    const district = at(5)
+    if (!at(1) || !at(3.6) || !district)
+      continue
+    const hand = words.find(w => w.height > height * 0.04 && w.height < height * 0.07
+      && w.left > birth.left + width * 0.10 && w.left + w.width < birth.left + width * 0.365
+      && w.top < birth.top - pitch * 1.5 && w.top > birth.top - pitch * 3.1
+      && w.top + w.height > birth.top - pitch * 1.5 && /\p{L}{3}/u.test(w.text))
+    if (!hand)
+      continue
+    const stamped = words.some(w => /^kartei$/i.test(w.text) && Math.abs(w.left - birth.left) < width * 0.045
+      && w.top < hand.top && hand.top - w.top < pitch * 1.5
+      && words.some(v => v.top === w.top && /^berichtigt/i.test(v.text) && Math.abs(v.left - w.left - width * 0.065) < width * 0.02))
+    const member = at(6)
+    if (!stamped && (!member || !at(-1)
+      || !words.some(w => w.top === district.top && Math.abs(w.left - district.left - width * 0.05) < width * 0.02 && /^\p{Lu}\p{Ll}{6}/u.test(w.text))
+      || !words.some(w => w.top === member.top && Math.abs(w.left - member.left - width * 0.075) < width * 0.025 && /\d{5,8}$/.test(w.text))))
+      continue
+    const x = birth.left + Math.round(width * 0.012)
+    const y = hand.top - Math.round(height * 0.004)
+    matches.push({ label: hand, position: 1, bounds: { x, y, w: Math.round(width * 0.36), h: birth.top - Math.round(pitch * 0.70) - y } })
+  }
+  return matches
+}
+
 // A single portrait card can sit low on the left of otherwise blank
 // film. Exit and re-entry are the last two lines of the same form.
 // Check the intervening grid before overriding an apparent lower card.
@@ -876,9 +910,17 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
       matches.push(...compactNames(words, column, again, { width, height }))
       continue
     }
-    if (again.top < height * 0.63 || !column.some(w => /^(?:m?au|mu)s+ge[ti]r/i.test(w.text)
-      && Math.abs((again.top - w.top) / height - 0.029) < 0.015))
+    if (again.top < height * 0.63)
       continue
+    const exit = column.find(w => /^(?:m?au|[my]u)s+ge[ti]?r/i.test(w.text)
+      && Math.abs((again.top - w.top) / height - 0.029) < 0.015)
+    if (!exit)
+      continue
+    const cursive = cursivePortrait(words, column, again, { width, height })
+    if (cursive.length) {
+      matches.push(...cursive)
+      continue
+    }
     // The name can be raised above its heading. Use the printed
     // column to measure row spacing, allowing for a skewed scan.
     const label = words.filter(w => w.top >= height * 0.35 && w.top < height * 0.495
@@ -902,6 +944,8 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
       && Math.abs(w.top - line.top - pitch * slot) < pitch * 0.48)
     const rows = [1, 2, 3].filter(slot => at(slot, /[\p{L}\d]/u)).length
     const district = at(6.5, /^(?:[gs]au?|gu|gauleitung)\b/i)
+    if (/^y/i.test(exit.text) || (/sger/i.test(exit.text) && (!district || rows < 3 || !at(7.4, /^mi[gdt]/i))))
+      continue
     const local = rows === 3 && at(5, /^[o0]\.[g60]\b/i)
     if (rows < 2 || (fragment && !district) || (!district && !local && !at(7.4, /^m[iü]tg/i)))
       continue
