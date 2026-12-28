@@ -1461,6 +1461,43 @@ function transferCardName(words: OcrWord[], { width, height }: PngDimensions): F
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// The short portrait form has three addresses below Ausgetr. and
+// Wiedereingetr. A wide card has similar headings but its names are
+// on the right. Measure the last address to distinguish the forms.
+function shortPortrait(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const again of words) {
+    if (again.left < width * 0.14 || again.left > width * 0.28 || again.top < height * 0.515 || again.top > height * 0.57
+      || !/^m?[wm]iedereinge[tl][rt](?:\P{L}|$)/iu.test(again.text))
+      continue
+    const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.027)
+    if (!column.some(w => /^[ay]usgetr/i.test(w.text) && Math.abs(w.left - again.left) < width * 0.007
+      && Math.abs(again.top - w.top - height * 0.025) < height * 0.005))
+      continue
+    for (const last of column) {
+      const pitch = (last.top - again.top) / 5
+      if (pitch < height * 0.029 || pitch > height * 0.032 || !/^m?wohnung/i.test(last.text))
+        continue
+      const at = (slot: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
+        && Math.abs(w.top - again.top - slot * pitch) < pitch * 0.28)
+      if (!at(5.95, /[\p{L}\d]/u) || (!at(3, /^m?wohnung/i) && !(at(2.75, /\p{L}{3}/u) && at(-2.3, /^m/i))))
+        continue
+      const origin = 2 * again.left - last.left
+      const row = words.filter(w => Math.abs(w.top - again.top + pitch * 5.4) < pitch * 0.43
+        && w.left > origin - width * 0.02 && w.left + w.width < origin + width * 0.39 && /\p{L}{2}/u.test(w.text))
+      const pair = row.find(w => (w.left > origin + width * 0.04 || w.width > width * 0.11)
+        && w.left < origin + width * 0.13 && row.some(v => v.top === w.top && v.height === w.height
+          && v.left >= w.left + w.width && v.left >= origin + width * 0.15))
+      if (!pair)
+        continue
+      const x = Math.round(origin - width * 0.008)
+      const y = pair.top - Math.round(height * (pair.height < height * 0.028 ? 0.022 : 0.009))
+      matches.push({ label: again, position: 1, bounds: { x, y, w: Math.round(width * 0.402), h: Math.round(height * 0.046) } })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // A single portrait card can sit low on the left of otherwise blank
 // film. Exit and re-entry are the last two lines of the same form.
 // Check the intervening grid before overriding an apparent lower card.
@@ -1468,6 +1505,9 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
   if (words.some(w => w.top > height * 0.07 && w.top < height * 0.79
     && (w.top < height * 0.31 || w.left > width * 0.66) && /\p{L}{2}/u.test(w.text)))
     return
+  const short = shortPortrait(words, { width, height })
+  if (short)
+    return short
   const matches: FieldRegion[] = []
   for (const again of words) {
     if (again.left < width * 0.09 || again.left > width * 0.37 || again.top < height * 0.45 || again.top > height * 0.77)
@@ -2252,7 +2292,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     if (withdrawal)
       return [withdrawal]
   }
-  if (!center && !upper) {
+  if (!upper && (!center || /^(?:ausgetr|wiedereingetr)/i.test(center.region.label.text))) {
     const left = leftColumnName(words, size)
     if (left)
       return [left]

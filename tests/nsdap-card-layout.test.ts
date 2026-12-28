@@ -2543,3 +2543,22 @@ test('a complete cancellation column locates a damaged name even when the addres
   expect(find(...grid)).toEqual([])
   expect(find(...line, ...grid.map(w => w.text === 'wegen:' ? { ...w, top: w.top + 28 } : w))).toEqual([])
 })
+
+test('a short single portrait has repeated addresses below the exit pair and names on the left', () => {
+  const pair = [box('Anna', 307, 602), box('Klein', 534, 602)]
+  const grid = [box('Ausgetr.', 223, 823), box('Wiedereingetr.', 222, 862),
+    box('Wohnung', 221, 1010), box('Wohnung', 220, 1106), box('O.Gr.', 220, 1147)]
+  const find = (...words: typeof pair) => locateNameRegions(words, size, nameHeading)
+  const onLeft = (...words: typeof pair) => find(...words).some(r => r.position === 1 && r.bounds!.x < 290)
+  const [field] = find(...pair, ...grid, box('zunm', 220, 906))
+  expect(field?.position).toBe(1)
+  const area = handwritingRow([...pair, ...grid], field!.bounds!, size)
+  expect(area.x).toBeLessThan(307)
+  expect(area.x + area.w).toBeGreaterThan(579)
+  expect(area.y).toBeLessThan(602)
+  expect(area.y + area.h).toBeGreaterThan(627)
+  for (const omitted of [...pair, ...grid])
+    expect(onLeft(...[...pair, ...grid].filter(w => w !== omitted))).toBe(false)
+  expect(onLeft(...pair, ...grid, box('Ort', 960, 717))).toBe(false)
+  expect(onLeft(...pair, ...grid, box('Name', 310, 235))).toBe(false)
+})
