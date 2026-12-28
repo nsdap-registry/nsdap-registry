@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1436,4 +1436,25 @@ test('an abbreviated close-up needs both isolated words before restoring a damag
   expect(find('Asen Gerharg', 'Asen Gerda')).toBeNull()
   expect(find('Asen Gerharg', 'Asen Gerhard', [family, given])).toBeNull()
   expect(find('Asen Gerharg', 'Asen Gerhard', [...words, { ...label, text: 'II', left: 478 }])).toBeNull()
+})
+
+test('compare the unaltered given names when the dictionary changes both to a distant name', () => {
+  const bounds = { x: 0, y: 0, w: 500, h: 90 }
+  const line = (text: string, confidence: number) => ({ text, rawText: text, confidence, dpi: 600 })
+  const entries = [8, 11, 14, 21, 22, 23].map(page => ({ page, surname: 'Schneider' }))
+  const contextText = 'Schneider Helmut'
+  const handwriting = { contextText, bounds, line: line('Schneidr Reimar', 93) }
+  const name = { text: '"chneider Reinur-', position: 1, line: line('chneider. Reimur', 79), bounds, contextText, handwriting }
+  const read = (item = name, votes = entries) => corroboratedGivenCheck(item, 15, votes)
+  expect(read()).toBe('Schneider Reimar')
+  expect(contextOnlyAgreement(name)).toBe(true)
+  expect(read({ ...name, text: '"chneider Erwin' })).toBeNull()
+  expect(read({ ...name, text: '"chneider Reinur Paul' })).toBeNull()
+  expect(read({ ...name, line: line('chneider Reimer', 60) })).toBeNull()
+  expect(read({ ...name, line: line('chneider Helmut', 95) })).toBeNull()
+  expect(read({ ...name, contextText: 'Schneider Reiner' })).toBeNull()
+  expect(read({ ...name, handwriting: { ...handwriting, line: line('Schneidr Reimar', 89) } })).toBeNull()
+  expect(read({ ...name, handwriting: { ...handwriting, line: { ...handwriting.line, rawText: 'Schneidr Reimar Uwe' } } })).toBeNull()
+  expect(read(name, entries.slice(0, 5))).toBeNull()
+  expect(read(name, [...entries, { page: 19, surname: 'Schneidr' }])).toBeNull()
 })

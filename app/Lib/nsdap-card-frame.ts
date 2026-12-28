@@ -29,6 +29,7 @@ interface HandwritingReading extends NameSuggestion {
 }
 type ComparedName = FrameName & NameSuggestion & {
   line?: NameReading | null
+  givenCheck?: string
   markCheck?: { initialContextText: string, text: string, bounds: FrameName['bounds'] }
   contextOnlyAgreement?: boolean
   handwriting?: HandwritingReading & {
@@ -1308,6 +1309,34 @@ export function contextOnlyAgreement(name: ComparedName): boolean {
   return ![name.text, name.line?.text, name.handwriting.line?.text, name.typedRow?.text, name.typedRow?.line.text, pair].includes(suggestion)
 }
 
+/** The shared vocabulary can displace a rare given name in both
+ * suggestions. Offer a separate comparison, leaving both passes intact. */
+export function corroboratedGivenCheck(name: ComparedName, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
+  const hand = name.handwriting?.line
+  if (name.atFilmEdge || !name.contextText || !contextOnlyAgreement(name)
+    || !hand?.text || hand.confidence < 90 || hand.rawText !== hand.text
+    || !name.text || !name.line?.text || name.line.confidence < 75)
+    return null
+  const proposed = name.contextText.match(/^(\p{Lu}\p{Ll}{5,}) (\p{Lu}\p{Ll}{2,})$/u)
+  const literal = hand.text.match(/^(\p{Lu}\p{Ll}+) (\p{Lu}\p{Ll}{4,})$/u)
+  const whole = name.text.match(/^["„']?(\p{L}+) (\p{Lu}\p{Ll}+)[.-]?$/u)
+  const focus = name.line.text.match(/^(\p{L}+)\.? (\p{Lu}\p{Ll}+)$/u)
+  if (!proposed || !literal || !whole || !focus)
+    return null
+  const family = proposed[1]!
+  const given = literal[2]!
+  const short = literal[1]!
+  if (short[0] !== family[0] || short.length !== family.length - 1 || !editDistance1(short, family)
+    || ![whole[1], focus[1]].every(word => word === family || word === family.slice(1))
+    || substitutions(whole[2]!, given) > 2 || substitutions(focus[2]!, given) > 1
+    || [given, whole[2]!, focus[2]!].some(word => word[0] !== given[0] || word[0] === proposed[2]![0] || levenshtein(word, proposed[2]!) < 3))
+    return null
+  const close = otherPages(entries, page)
+  if (close.some(e => e.surname === short) || nearbySurname(close, page, family.toLowerCase(), 6) !== family)
+    return null
+  return family + ' ' + given
+}
+
 // The page image can establish spacing without a new OCR pass. Keep
 // both readings independent and retain the exact pre-spacing suggestions.
 function compareInkSpacing(bytes: Uint8Array, size: { width: number, height: number }, name: ComparedName, page: number, entries: readonly RollPageSurnameEntry[]) {
@@ -1482,8 +1511,14 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
           name.contextText = mark.text
         }
       }
-      if (name.handwriting)
+      if (name.handwriting) {
         name.contextOnlyAgreement = contextOnlyAgreement(name)
+        if (name.contextOnlyAgreement) {
+          const alternative = corroboratedGivenCheck(name, page, options.pageSurnames)
+          if (alternative)
+            name.givenCheck = alternative
+        }
+      }
     }
   }
   const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = options.readNumbers
