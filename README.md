@@ -124,12 +124,13 @@ extraction registers the page. Use the numeric position on the original
 frame even when only the lower card is legible. Record your reading as in
 step 3, then compare with the existing evidence before importing it.
 
-Add `--check-repeats` to compare each rendered frame with the previous
-two physical PDF pages, even before `--start` or across gaps in a pending
-queue. Extra pages are rendered in memory for comparison only. They receive
+Add `--check-repeats` to compare each rendered frame with the two PDF
+pages on each side, even beyond the requested range or across gaps in a
+pending queue. Extra pages render in memory for comparison only. They receive
 no OCR, produce no images or output rows and do not count toward `--limit`.
-A `possibleRepeat` gives the earlier page number and an ink similarity
-score. The two cards can move independently between exposures. Both
+`possibleRepeat` identifies an earlier exposure. `followingRepeat` identifies
+a later one. Each gives the page number and an ink similarity score.
+The two cards can move independently between exposures. Both
 halves must match in layout and detail. The score reflects the weaker
 layout match. Similar forms can still match, and faint or heavily
 shifted cards can be missed. Inspect both originals before recording

@@ -1,6 +1,6 @@
 import type { ImageRegion } from 'zig-ocr'
 
-const lookback = 2
+const radius = 2
 const threshold = 0.9
 const columns = 96
 const rows = 144
@@ -109,33 +109,85 @@ function compareFrames(a: Ink, b: Ink) {
   return upper < threshold ? 0 : Math.min(upper, compareHalf(a, b, 1))
 }
 
-/** Expand an ordered selection just enough to compare each frame with
- * its physical neighbors. Only selected frames receive OCR or output. */
-export function* repeatPages<T extends { page_number: number }>(frames: readonly T[]) {
+/** Expand an ordered selection to both sides of each requested page.
+ * The next selected frame owns its own render, even in overlapping windows. */
+export function* repeatPages<T extends { page_number: number }>(frames: readonly T[], pageCount: number) {
   let next = 1
-  for (const selected of frames) {
+  for (const [index, selected] of frames.entries()) {
     const page = selected.page_number
-    for (let previous = Math.max(next, page - lookback); previous < page; previous++)
-      yield { page: previous, selected: undefined }
-    yield { page, selected }
-    next = page + 1
+    const stop = Math.min(page + radius, pageCount, (frames[index + 1]?.page_number ?? Infinity) - 1)
+    for (let n = Math.max(next, page - radius); n <= stop; n++)
+      yield { page: n, selected: n === page ? selected : undefined }
+    next = stop + 1
   }
+}
+
+interface Match {
+  page_number: number
+  similarity: number
+}
+
+interface Neighbors {
+  possibleRepeat?: Match
+  followingRepeat?: Match
+}
+
+/** Delay only the output metadata until the following exposures arrive.
+ * A missing page count disables comparison and streams selections directly. */
+export async function* reviewFrames<T extends { page_number: number }, U extends object>(
+  frames: readonly T[],
+  pageCount: number | undefined,
+  read: (page: number, selected: T | undefined) => Promise<{ ink?: Ink, output?: U }>,
+): AsyncGenerator<U & Neighbors> {
+  if (pageCount === undefined) {
+    for (const frame of frames) {
+      const { output } = await read(frame.page_number, frame)
+      if (!output)
+        throw new Error('Missing review for page ' + frame.page_number)
+      yield output
+    }
+    return
+  }
+  const pending = new Map<number, U & Neighbors>()
+  const compare = repeatWindow()
+  for (const { page, selected } of repeatPages(frames, pageCount)) {
+    const { ink, output } = await read(page, selected)
+    const possibleRepeat = compare(page, ink, (previous, similarity) => {
+      const row = pending.get(previous)
+      if (row && (!row.followingRepeat || similarity > row.followingRepeat.similarity))
+        row.followingRepeat = { page_number: page, similarity }
+    })
+    if (selected) {
+      if (!output)
+        throw new Error('Missing review for page ' + page)
+      pending.set(page, possibleRepeat ? { ...output, possibleRepeat } : { ...output })
+    }
+    const ready = pending.get(page - radius)
+    if (ready) {
+      pending.delete(page - radius)
+      yield ready
+    }
+  }
+  yield* pending.values()
 }
 
 /** Compare only nearby exposures in this roll. A blank page often
  * separates repeats. Never keep the original page bytes in the window. */
 export function repeatWindow() {
   const recent = new Map<number, Ink>()
-  return (page: number, ink: Ink | undefined) => {
-    let match: { page_number: number, similarity: number } | undefined
+  return (page: number, ink: Ink | undefined, onMatch?: (previous: number, similarity: number) => void) => {
+    let match: Match | undefined
     for (const [previous, other] of recent) {
-      if (previous < page - lookback || previous >= page) {
+      if (previous < page - radius || previous >= page) {
         recent.delete(previous)
         continue
       }
       if (ink) {
         const score = compareFrames(ink, other)
-        if (score >= threshold && (!match || score > match.similarity))
+        if (score < threshold)
+          continue
+        onMatch?.(previous, score)
+        if (!match || score > match.similarity)
           match = { page_number: previous, similarity: score }
       }
     }

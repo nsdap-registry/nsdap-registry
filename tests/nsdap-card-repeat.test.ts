@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameInk, repeatPages, repeatWindow } from '../app/Lib/nsdap-card-repeat'
+import { frameInk, repeatPages, repeatWindow, reviewFrames } from '../app/Lib/nsdap-card-repeat'
 
 const size = { width: 300, height: 379 }
 function scan(offset = 0, lower = 0, jitter = 0) {
@@ -51,7 +51,7 @@ test('skip tiny frames, empty paper, uniform film and isolated rules', () => {
 test('a single selected page can find a repeat before the start of a batch', () => {
   const frame = { page_number: 4, nara_page_id: null }
   const check = repeatWindow()
-  const pages = [...repeatPages([frame])]
+  const pages = [...repeatPages([frame], 4)]
   expect(pages.map(p => p.page)).toEqual([2, 3, 4])
   const matches = pages.map(({ page, selected }) => {
     const match = check(page, page === 3 ? undefined : scan())
@@ -61,11 +61,11 @@ test('a single selected page can find a repeat before the start of a batch', () 
 })
 
 test('sparse selections render shared neighbors once and skip distant gaps', () => {
-  const frames = [1, 2, 4, 9].map(page_number => ({ page_number }))
-  const pages = [...repeatPages(frames)]
-  expect(pages.map(p => p.page)).toEqual([1, 2, 3, 4, 7, 8, 9])
+  const frames = [1, 2, 4, 11].map(page_number => ({ page_number }))
+  const pages = [...repeatPages(frames, 11)]
+  expect(pages.map(p => p.page)).toEqual([1, 2, 3, 4, 5, 6, 9, 10, 11])
   expect(pages.map(p => p.selected).filter(Boolean)).toEqual(frames)
-  expect([...repeatPages([])]).toEqual([])
+  expect([...repeatPages([], 9)]).toEqual([])
 })
 
 test('both cards can move independently when the frame is photographed again', () => {
@@ -103,4 +103,55 @@ test('matching blurred layouts still need fine detail at the same offset', () =>
   check(1, ruled(true))
   expect(check(2, ruled(false))).toBeUndefined()
   expect(check(3, ruled(false))?.page_number).toBe(2)
+})
+
+test('a pending first exposure can find a later copy beyond the limit', async () => {
+  const visits: number[] = []
+  const frames = [{ page_number: 7, id: 42 }]
+  const results = []
+  for await (const result of reviewFrames(frames, 9, async (page, frame) => {
+    visits.push(page)
+    return { ink: page === 7 || page === 9 ? scan() : undefined, output: frame }
+  }))
+    results.push(result)
+  expect(visits).toEqual([5, 6, 7, 8, 9])
+  expect(results).toEqual([{ ...frames[0], followingRepeat: { page_number: 9, similarity: 1 } }])
+})
+
+test('lookahead keeps PDF order without rereading a shared neighbor or crossing the roll end', async () => {
+  const visits: number[] = []
+  const frames = [1, 2, 3, 10].map(page_number => ({ page_number }))
+  const results = []
+  for await (const result of reviewFrames(frames, 11, async (page, frame) => {
+    visits.push(page)
+    return { ink: scan(), output: frame }
+  }))
+    results.push(result)
+  expect(visits).toEqual([1, 2, 3, 4, 5, 8, 9, 10, 11])
+  expect(results.map(item => item.page_number)).toEqual([1, 2, 3, 10])
+  expect(results[0]?.followingRepeat?.page_number).toBe(2)
+  expect(results[1]?.possibleRepeat?.page_number).toBe(1)
+  expect(results[1]?.followingRepeat?.page_number).toBe(3)
+  expect(results[3]?.possibleRepeat?.page_number).toBe(8)
+  expect(results[3]?.followingRepeat?.page_number).toBe(11)
+})
+
+test('without a repeat check, only selected pages are opened', async () => {
+  const frames = [{ page_number: 2 }, { page_number: 20 }]
+  const visits: number[] = []
+  const results = []
+  for await (const result of reviewFrames(frames, undefined, async (page, frame) => {
+    visits.push(page)
+    return { output: frame }
+  }))
+    results.push(result)
+  expect(visits).toEqual([2, 20])
+  expect(results).toEqual(frames)
+})
+
+test('a requested page must produce a review even if no ink is found', async () => {
+  for (const limit of [undefined, 4]) {
+    const reviews = reviewFrames([{ page_number: 2 }], limit, async () => ({}))
+    await expect(reviews.next()).rejects.toThrow('Missing review for page 2')
+  }
 })
