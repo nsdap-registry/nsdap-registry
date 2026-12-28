@@ -877,7 +877,7 @@ describe('roll-letter consistency and German linguistic coherence', () => {
 
   it('requires the literal reading to pass without dropping tokens or repairing names', () => {
     const config = { confidence: 99, field: 'name', promoteFloor: 94 }
-    for (const text of ['Albrecht t Fritz', 'Adler JeHann', 'Asselmeler Heinrich'])
+    for (const text of ['Albrecht t Fritz', 'Adler JeHann', 'Asselmeler Heinrich', 'Albrecht Hanns', 'Albrecht Rudi'])
       expect(canAutoPromoteZigOcr({ ...config, text })).toBe(false)
     expect(canAutoPromoteZigOcr({ ...config, text: 'Albrecht, Fritz' })).toBe(true)
     expect(canAutoPromoteZigOcr({ ...config, text: 'Albrecht Fritz', confidence: Number.NaN })).toBe(false)

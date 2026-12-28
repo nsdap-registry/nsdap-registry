@@ -366,9 +366,13 @@ export function extractRollSurnamesFromPages(
 
 const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GERMAN_GIVEN_NAMES])
 
+// Spellings seen on the cards that should survive a literal reading.
+// Keep them out of the decoder vocabulary and automatic promotion rules.
+const literalOnlyGivenNames = new Set(['Änne', 'Carsten', 'Centa', 'Diedrich', 'Ettje', 'Hanns', 'Jgnaz', 'Reta', 'Rudi'])
+
 function isKnownGivenName(name: string): boolean {
   const parts = name.split('-')
-  return parts.length <= 2 && parts.every(part => knownGivenNames.has(part))
+  return parts.length <= 2 && parts.every(part => knownGivenNames.has(part) || literalOnlyGivenNames.has(part))
 }
 
 /** Keep the spelling on the line when the surname and every given name align. */

@@ -200,6 +200,8 @@ describe('HTR training safeguards', () => {
   })
 
   test('preserves the given names read on the same surname line before frequency corrections', () => {
+    for (const spelling of ['Änne', 'Carsten', 'Centa', 'Diedrich', 'Ettje', 'Hanns', 'Jgnaz', 'Reta', 'Rudi'])
+      expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
     expect(literalGivenNames('Adler', 'Adler Frida')).toBe('Frida')
     expect(literalGivenNames('Adler', 'Adler Gertraud Wohnun')).toBe('Gertraud')
     expect(literalGivenNames('Adler', 'Adler Karl-Heinz')).toBe('Karl-Heinz')
@@ -245,7 +247,8 @@ describe('HTR training safeguards', () => {
       ['Ciara', 'Klara', 'Clara', 'Klara'],
       ['Zngelbert', 'Adalbert', 'Albert', 'Adalbert'],
       ['Zngelbert', 'Engelbort', 'Engelbert', 'Engelbert'],
-      ['Rudi', 'Rudi', 'Ruth', 'Ruth'],
+      ['Rudi', 'Rudi', 'Ruth', 'Rudi'],
+      ['Rudl', 'Rudl', 'Ruth', 'Ruth'],
       ['Jort', 'Jort', 'Gert', 'Gert'],
       ['Gerxa', 'Gerxa', 'Fritz', 'Fritz'],
     ] as const
