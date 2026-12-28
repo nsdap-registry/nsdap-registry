@@ -24,7 +24,20 @@ export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
     position && bounds ? [{ position, bounds, text: fieldOcr || null }] : [])
   const numbers = slip ? [] : locateNumberRegions(words, size, names)
   const occupations = locateOccupations(words, size, regions)
-  return { size, words, possible_reference: slip, names, numbers, occupations }
+  const warningCards = regions.flatMap(({ label, position }) => {
+    // Other cards can mention a Warnungskarte in their remarks. Require
+    // the block heading over the number column on this particular card.
+    if (!position || label.left < size.width * 0.35)
+      return []
+    const title = words.find(w => /^WARNUNGSK?ARTE$/.test(w.text)
+      && w.left >= size.width * 0.1 && w.left < size.width * 0.35
+      && label.top - w.top >= size.height * 0.01 && label.top - w.top <= size.height * 0.04)
+    return title ? [{
+      position, text: title.text, confidence: title.conf,
+      bounds: { x: title.left, y: title.top, w: title.width, h: title.height },
+    }] : []
+  })
+  return { size, words, possible_reference: slip, warning_cards: warningCards, names, numbers, occupations }
 }
 
 // On typed forms the occupation sits one row below Name. Some forms

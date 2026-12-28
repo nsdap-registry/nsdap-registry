@@ -122,12 +122,16 @@ step 3, then compare with the existing evidence before importing it.
 For a second pass, add `--ocr` to the same command. It reads each full page
 in memory without creating strips or writing to the database. The private
 JSON includes `ocr.text`, all words with pixel coordinates and confidence,
-and three lists of suggestions. The default is 200 dpi. For faint stamps
+and suggestions grouped by field. The default is 200 dpi. For faint stamps
 or overlapping dates, try `--dpi 300` or `--dpi 400` with `--images` or
 `--ocr`. Larger pages take more memory and can change the reading. Check
 the original before accepting a suggestion. Each rendered frame records
 its `dpi`. With `--images`, the saved image is the one OCR read.
 
+- `ocr.warning_cards` flags a possible `WARNUNGSKARTE` heading above
+  a card's number column. Check the position on the scan. A name on
+  such a card alone does not establish membership. The other card
+  on a two-card frame can be a different form.
 - `ocr.names` gives the position and bounds of each name. A null name
   means the reader located the field but could not read the text.
 - `ocr.occupations` gives the text, position, bounds and confidence for

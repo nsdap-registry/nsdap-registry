@@ -107,6 +107,19 @@ test('whole-frame OCR preserves every word and orders names by physical position
   expect(slip.names).toEqual([])
 })
 
+test('a warning card heading belongs only to the card directly below it', () => {
+  const upper = box('Zuname', 510, 200)
+  const lower = box('Zuname', 510, 850)
+  const warning = { ...box('WARNUNGSKARTE', 270, 164), width: 180 }
+  const cards = (...extra: typeof upper[]) => frameOcrEvidence([upper, lower, ...extra], size)
+  const result = cards(warning)
+  expect(result.warning_cards).toEqual([{ position: 1, text: 'WARNUNGSKARTE', confidence: 84, bounds: { x: 270, y: 164, w: 180, h: 25 } }])
+  expect(result.names).toEqual(cards().names)
+  expect(cards({ ...warning, top: 814 }).warning_cards[0]?.position).toBe(2)
+  expect(cards({ ...warning, top: 470 }, box('Warnungskarte', 270, 164)).warning_cards).toEqual([])
+  expect(cards({ ...warning, left: 790 }).warning_cards).toEqual([])
+})
+
 test('typed name suggestions exclude stray marks at the edges and preserve raw words', () => {
   for (const family of ['„Hahn', '‚Hahn', '"Hahn', '.Hahn', '_Hahn']) {
     const words = [box('Name:', 220, 200), box(family, 305, 200), box('Anna', 400, 200), box('*', 482, 200), box('*', 510, 200)]
