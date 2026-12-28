@@ -1174,3 +1174,19 @@ test('only retries a damaged handwritten surname with independent support on bot
   expect(read('Achermant Antort', 'Achermant Anton', neighbors)?.expected).toBe('Ackermann Anton')
   expect(read('Akkermann Frauz', 'Akkermann Franz', neighbors)).toBeNull()
 })
+
+test('a tight row repairs one damaged given initial only with the same long stem at every scale', () => {
+  const read = (printed = 'Schneider Teendert,', close = 'Schneider Teendert', wide = 'Schneidcr Teendert', confidence = 96) =>
+    preferTypedRow('Schneider Landesamt', printed, { text: close, rawText: close, confidence, dpi: 600 }, 'Schneider Leendert',
+      { text: wide, rawText: wide, confidence: 92, dpi: 600 })
+  expect(read()).toBe(true)
+  expect(read('Schneider Teendert')).toBe(true)
+  expect(read('Schneider Beendert')).toBe(false)
+  expect(read('Schneidcr Teendert')).toBe(false)
+  expect(read(undefined, 'Schneider Beendert')).toBe(false)
+  expect(read(undefined, undefined, 'Schneidcr Leendert')).toBe(false)
+  expect(read(undefined, undefined, 'Browning Teendert')).toBe(false)
+  expect(read(undefined, undefined, undefined, 88)).toBe(false)
+  expect(preferTypedRow('Schneider Landesamt', 'Schneider Henning', { text: 'Schneider Henning', rawText: 'Schneider Henning', confidence: 99, dpi: 600 },
+    'Schneider Benning', { text: 'Schneider Henning', rawText: 'Schneider Henning', confidence: 98, dpi: 600 })).toBe(false)
+})

@@ -824,6 +824,17 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
   const sameFamily = family === focused && family === ink
   const repaired = initial.startsWith(family + ' ') && ink === focused && substitutions(ink, family) === 1
     && (ink.replaceAll('n', 'm') === family.replaceAll('n', 'm') || ink.replaceAll('l', 'i') === family.replaceAll('l', 'i'))
+  // When a weak initial survives all three scans, allow the context
+  // suggestion to repair just that letter on a long, unknown given name.
+  if (sameFamily && family.length >= 7 && given.length >= 7 && reading !== given
+    && reading.slice(1) === given.slice(1) && /^\p{Lu}\p{Ll}+$/u.test(reading)
+    && !literalGivenNames(family, line.text) && first.replace(/,$/, '') === reading
+    && line.confidence >= 95 && line.rawText.trim() === line.text
+    && wide?.text && wide.confidence >= 90 && wide.rawText.trim() === wide.text) {
+    const [stem, name, suffix] = wide.text.split(' ')
+    if (stem && !suffix && name === reading && stem[0] === family[0] && substitutions(stem, family) <= 1)
+      return true
+  }
   if (!sameFamily && !repaired)
     return false
   if (!typedLabel.test(initial)) {
