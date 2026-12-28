@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { hasPrintedHook, measureNameSpacing, measureStripSpacing } from '../app/Lib/nsdap-card-spacing'
+import { hasPrintedHook, measureNameSpacing, measureStripBands, measureStripSpacing } from '../app/Lib/nsdap-card-spacing'
 
 const entries = [9, 11].map(page => ({ page, surname: 'Bauer' }))
 function profile(start: number, count = 5, pitch = 40) {
@@ -153,4 +153,57 @@ test('use the roll initial to check a surname typed after a given name', () => {
   first.fill(1200, 300, 420)
   expect(measureStripSpacing('Anna Bauer', first, 'B')).toBeUndefined()
   expect(measureStripSpacing('Anna Bauer', first, 'A')?.text).toBe('A n n a Bauer')
+})
+
+test('recover a displaced line only with stable spacing inside the name area', () => {
+  const width = 660
+  const height = 320
+  const pixels = new Uint32Array(width * height)
+  function draw(top: number, rows: number, count = 5) {
+    pixels.fill(0)
+    const line = profile(110, count)
+    line.fill(1200, 375, 455)
+    for (let y = top; y < top + rows; y++)
+      pixels.set(line.map(value => value / 10), y * width)
+  }
+  function readBand(text: string) {
+    return measureStripBands(text, { width, height }, pixels, width)
+  }
+  draw(192, 22)
+  expect(readBand('Bauer Anna')?.text).toBe('B a u e r Anna')
+  expect(readBand('Bauer, Anna')).toBeUndefined()
+  draw(192, 1)
+  expect(readBand('Bauer Anna')).toBeUndefined()
+  draw(266, 32)
+  expect(readBand('Bauer Anna')).toBeUndefined()
+  draw(145, 24, 6)
+  expect(readBand('Bauer Anna')).toBeUndefined()
+  expect(readBand('Bauers Anna')?.text).toBe('B a u e r s Anna')
+})
+
+test('recognize ordinary type starting one full pitch after the spaced word', () => {
+  const ink = profile(110, 6)
+  for (const center of [350, 370, 390, 410])
+    ink.fill(900, center - 8, center + 8)
+  expect(measureStripSpacing('Bauers Anna', ink)?.text).toBe('B a u e r s Anna')
+  expect(measureStripSpacing('Bauer Anna', ink)).toBeUndefined()
+  ink.fill(100, 362, 378)
+  expect(measureStripSpacing('Bauers Anna', ink)).toBeUndefined()
+})
+
+test('do not turn connected handwriting into spaced type from a slice of the pen strokes', () => {
+  const width = 660
+  const height = 320
+  const pixels = new Uint32Array(width * height)
+  const line = profile(110, 6).map(v => v / 10)
+  line.fill(120, 400, 480)
+  for (let y = 126; y < 142; y++)
+    pixels.set(line, y * width)
+  // The loops line up like type near the top. Their connecting strokes
+  // fill the apparent gaps immediately below that narrow band.
+  for (let y = 142; y < 157; y++) {
+    for (let x = 130; x < 310; x += 40)
+      pixels.fill(160, y * width + x - 8, y * width + x + 8)
+  }
+  expect(measureStripBands('Bauers Anna', { width, height }, pixels, width)).toBeUndefined()
 })

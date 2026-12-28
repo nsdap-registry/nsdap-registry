@@ -1,7 +1,7 @@
 import type { RollPageSurnameEntry } from './nsdap-htr'
-import { projectInkBytes } from 'zig-ocr'
+import { projectInkBytes, projectInkRowsBytes } from 'zig-ocr'
 import { matchesRollInitial } from './nsdap-card-parse'
-import { readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
+import { type PngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 
 interface Reading {
@@ -64,8 +64,26 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: numb
         continue
       let contrast = (faintest - gap) / mean
       // An extra letter on either side would make this a substring.
-      const outer = Math.max(average(x - pitch, pitch * 0.32), average(x + span + pitch, pitch * 0.32))
       const limit = gap + (mean - gap) * 0.32
+      const before = average(x - pitch, pitch * 0.32)
+      const after = average(x + span + pitch, pitch * 0.32)
+      const far = first ? before : after
+      const near = first ? after : before
+      let outer = Math.max(before, after)
+      if (!pageWidth && near > limit && far <= limit && contrast >= 0.35) {
+        // A normal word can start one pitch beyond the last letter.
+        // Require ink at half-pitch intervals to rule out a longer run.
+        const direction = first ? pitch : -pitch
+        const endLetter = first ? x + span : x
+        let connected = true
+        for (let j = 0; j <= Math.min(givenLength - 1, 3) * 2; j++) {
+          const pos = endLetter + direction * (1 + j * 0.25)
+          if (pos < pitch * 0.18 || pos + pitch * 0.18 > ink.length || average(pos, pitch * 0.18) <= limit)
+            connected = false
+        }
+        if (connected)
+          outer = far
+      }
       if (faintest - gap < 65 || contrast < 0.30 || outer > limit) {
         // In a raised, letter-spaced row the printed heading can reach
         // into the previous cell. Require continuous heading ink from
@@ -101,9 +119,7 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: numb
   return best
 }
 
-/** A strip can challenge the spacing of an otherwise supported reading.
- * It cannot establish the spelling or authorize a promotion. */
-export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?: string) {
+function stripWords(text: string, rollInitial?: string) {
   const match = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
   if (!match)
     return
@@ -116,10 +132,78 @@ export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?
   const given = match[first ? 2 : 1]!
   if (family.length < 4 || family.length > 12)
     return
+  return { family, given, first }
+}
+
+/** A strip can challenge the spacing of an otherwise supported reading.
+ * It cannot establish the spelling or authorize a promotion. */
+export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?: string) {
+  const words = stripWords(text, rollInitial)
+  if (!words)
+    return
+  const { family, given, first } = words
   const run = measureRun(ink, undefined, family.length, first, given.length)
   if (run) {
     const spaced = [...family].join(' ')
-    return { ...run, text: first ? spaced + ' ' + given : given + ' ' + spaced }
+    return { ...run, count: family.length, text: first ? spaced + ' ' + given : given + ' ' + spaced }
+  }
+}
+
+// Some name strips include a rule or several other fields. Check overlapping
+// horizontal bands for the same run, excluding the lower quarter where dates
+// and occupations commonly occur. A short word needs three aligned bands.
+export function measureStripBands(text: string, size: PngDimensions, pixels: Uint32Array, bands: number, rollInitial?: string) {
+  const { width, height } = size
+  const band = Math.min(Math.round(width * 0.047), Math.floor(height * 0.45))
+  if (band < 4 || bands < 1 || bands > width || pixels.length !== height * bands)
+    return
+  const columns = new Uint32Array(width)
+  const step = Math.round(band * 0.42)
+  function project(top: number, bottom: number) {
+    for (let j = 0; j < bands; j++) {
+      let total = 0
+      for (let i = top; i < bottom; i++)
+        total += pixels[i * bands + j]!
+      const x = Math.floor(j * width / bands)
+      const end = Math.floor((j + 1) * width / bands)
+      columns.fill(Math.round(total / (end - x)), x, end)
+    }
+  }
+
+  const matches = []
+  for (let y = Math.round(height * 0.15); y + band / 2 <= height * 0.75; y += step) {
+    project(y, y + band)
+    const run = measureStripSpacing(text, columns, rollInitial)
+    if (run)
+      matches.push({ ...run, y })
+  }
+  for (const run of matches) {
+    const long = run.count >= 6
+    const aligned = matches.filter(m => Math.abs(m.center - run.center) <= run.pitch * 0.3
+      && Math.abs(m.pitch - run.pitch) <= run.pitch * 0.1 && Math.abs(m.y - run.y) <= step)
+    const stable = long
+      ? run.contrast >= 0.5 || aligned.length >= 2
+      : aligned.length >= 3 && aligned.some(m => m.contrast >= 0.45)
+    if (!stable)
+      continue
+
+    // A slice across handwriting can hit only the tops of the loops.
+    // Require the same gaps to stay open above and below that slice.
+    const { pitch, center, y } = run
+    const pad = Math.round(pitch * 0.55)
+    project(Math.max(0, y - pad), Math.min(height, y + band + pad))
+    const mean = (offset: number, radius: number) => {
+      const left = Math.round(center + (offset - radius) * pitch)
+      const right = Math.round(center + (offset + radius) * pitch)
+      let total = 0
+      for (let x = left; x < right; x++)
+        total += columns[x]!
+      return total / (right - left)
+    }
+    const letters = Array.from({ length: run.count }, (_, i) => mean(i, 0.20))
+    const gaps = Array.from({ length: run.count - 1 }, (_, i) => mean(i + 0.5, 0.15))
+    if (Math.min(...letters) > Math.max(...gaps))
+      return run
   }
 }
 
@@ -128,10 +212,17 @@ export function checkStripSpacing(text: string, bytes: Uint8Array, rollInitial?:
   const size = readPngDimensionsFromBytes(bytes)
   if (!size || size.height < 4)
     throw new Error('Cannot measure spacing on an invalid name strip')
+  if (!stripWords(text, rollInitial))
+    return
   const { width, height } = size
   const y = Math.round(height * 0.25)
   const ink = projectInkBytes(bytes, { x: 0, y, width, height: height - 2 * y }, 175)
-  return measureStripSpacing(text, ink, rollInitial)
+  const run = measureStripSpacing(text, ink, rollInitial)
+  if (run)
+    return run
+  const bands = Math.ceil(width / 6)
+  const rows = projectInkRowsBytes(bytes, { x: 0, y: 0, width, height }, 175, bands)
+  return measureStripBands(text, size, rows, bands, rollInitial)
 }
 
 // Page OCR sometimes drops isolated leading capitals. Require the
