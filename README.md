@@ -119,6 +119,13 @@ extraction registers the page. Use the numeric position on the original
 frame even when only the lower card is legible. Record your reading as in
 step 3, then compare with the existing evidence before importing it.
 
+Add `--check-repeats` to compare each rendered frame with the previous
+two PDF pages in the selection. It works without OCR or saved images.
+A `possibleRepeat` gives the earlier page number and an ink similarity
+score. Both halves must align. Similar forms can still match, and faint
+or shifted cards can be missed. Inspect both originals before recording
+a repeat in step 3. This check never skips pages or saves decisions.
+
 To revisit the pages with unclaimed name strips, add `--pending-names`.
 The reader opens the original PDF without reading the strip files or
 showing previous guesses. It lists each page once, even if both cards

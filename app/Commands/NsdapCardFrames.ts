@@ -3,10 +3,12 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
-import { OcrModel } from 'zig-ocr'
+import { OcrModel, projectInkRowsBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { originalFrames } from '../Lib/nsdap-card-queue'
+import { frameInk, repeatWindow } from '../Lib/nsdap-card-repeat'
 import { extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
+import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { availableLanguages, checkRollChecksum, ocrLanguages } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { readRollPages } from '../Lib/nsdap-transcription'
@@ -20,6 +22,7 @@ export default defineCommand({
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
+    '--check-repeats': { description: 'Compare each frame with the preceding two PDF pages in this selection', default: false },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
     '--read-numbers': { description: 'Check each located number against two close-ups from the original PDF', default: false },
@@ -46,17 +49,26 @@ export default defineCommand({
     const languages = options.ocr || readNames || readNumbers || handwriting ? ocrLanguages(await availableLanguages()) : null
     if (output)
       await mkdir(output, { mode: 0o700 })
+    const compare = options.checkRepeats ? repeatWindow() : undefined
     for (const frame of frames) {
       const source = pathToFileURL(pdf)
       source.hash = 'page=' + frame.page_number
       let image: string | undefined
-      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages, Number(options.dpi), { readNames, readNumbers, pageSurnames, handwriting }) : undefined
+      const rendered = output || languages || compare ? await readOriginalFrame(pdf, frame.page_number, languages, Number(options.dpi), { readNames, readNumbers, pageSurnames, handwriting }) : undefined
+      let possibleRepeat
+      if (compare && rendered) {
+        const size = readPngDimensionsFromBytes(rendered.bytes)
+        if (!size)
+          throw new Error('Invalid frame dimensions on page ' + frame.page_number)
+        const ink = frameInk(size, (area, bands) => projectInkRowsBytes(rendered.bytes, area, 160, bands))
+        possibleRepeat = compare(frame.page_number, ink)
+      }
       if (output && rendered) {
         image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
         await writeFile(image, rendered.bytes, { flag: 'wx', mode: 0o600 })
       }
       await printAsync(JSON.stringify({
-        ...frame, source: source.href, image, dpi: rendered?.dpi,
+        ...frame, source: source.href, image, dpi: rendered?.dpi, possibleRepeat,
         renderer: rendered?.renderer, pngSha256: rendered?.pngSha256, ocr: rendered?.ocr,
       }))
     }
