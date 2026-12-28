@@ -7,7 +7,7 @@ import { ExitCode } from '@stacksjs/types'
 import { canAutoPromoteZigOcr, givenNameRetryCandidate, hasNameSupport, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { confirmedSamples, importGroundTruth, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, importGroundTruth, type MachineSample, pendingMachineSamples, readRollPages, saveMachineReading } from '../Lib/nsdap-transcription'
 import {
   evaluateNameReadings,
   evaluateTranscriptions,
@@ -265,12 +265,10 @@ export default function (cli: CLI) {
       const assetIds = [...new Set([...pageMetaById.values()].map(m => m.assetId))]
       const activeRolls = new Set(pending.map(row => pageMetaById.get(Number(row.nara_page_id))?.assetId))
       for (const aid of assetIds) {
-        const rows = readDb.query<{ page_number: number, raw_text: string }, [number]>(`
-          SELECT page_number, raw_text FROM nara_pages WHERE nara_asset_id = ? AND raw_text IS NOT NULL AND length(raw_text) > 40 ORDER BY page_number ASC
-        `).all(aid)
+        const rows = readRollPages(aid, readDb, 40)
         if (activeRolls.has(aid))
-          rollPages.set(aid, new Map(rows.map(r => [Number(r.page_number), r.raw_text])))
-        const entries = extractRollSurnamesFromPages(rows.map(r => ({ pageNumber: Number(r.page_number), rawText: r.raw_text })))
+          rollPages.set(aid, new Map(rows.map(r => [r.pageNumber, r.rawText])))
+        const entries = extractRollSurnamesFromPages(rows)
         const counts = new Map<string, number>()
         for (const e of entries) {
           knownSurnames.add(e.surname)
@@ -286,8 +284,8 @@ export default function (cli: CLI) {
         // Also collect clean capitalized German words appearing right before a capitalized word on each page
         // so rare 1-card surnames with umlauts (`Arnstädter Karl` on page 734) snap HTR typos (`Arnstddter`).
         for (const r of rows) {
-          const pk = `${aid}:${Number(r.page_number)}`
-          for (const m of r.raw_text.matchAll(/(?:^|[\s.,:;])([A-ZÄÖÜ][a-zäöüß]{4,24})(?=\s+[A-ZÄÖÜ][a-zäöüß]{2,})/g)) {
+          const pk = `${aid}:${r.pageNumber}`
+          for (const m of r.rawText.matchAll(/(?:^|[\s.,:;])([A-ZÄÖÜ][a-zäöüß]{4,24})(?=\s+[A-ZÄÖÜ][a-zäöüß]{2,})/g)) {
             const w = m[1]!
             let s = samePageSurnames.get(pk)
             if (!s) {

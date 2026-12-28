@@ -12,6 +12,7 @@ import {
   importGroundTruth,
   pendingMachineSamples,
   readCookieFromHeader,
+  readRollPages,
   readTranscriptionSession,
   saveMachineReading,
   saveTranscription as saveWithInvite,
@@ -83,6 +84,26 @@ function seedSamples(count = 3): void {
 
 describe('collaborative transcription leases', () => {
   beforeEach(() => seedSamples())
+
+  test('loads OCR from the queue database in page order for just the requested roll', () => {
+    const pages = new Database(':memory:')
+    try {
+      expect(() => readRollPages(24, pages)).toThrow('no such table')
+      pages.run('CREATE TABLE nara_pages (nara_asset_id INTEGER, page_number INTEGER, raw_text TEXT)')
+      pages.run(`INSERT INTO nara_pages VALUES
+        (24, 8, 'Name: Müller'), (25, 1, 'Name: Zimmer'),
+        (24, 3, 'Name: Aigner'), (24, 4, NULL), (24, 7, '')`)
+      expect(readRollPages(24, pages)).toEqual([
+        { pageNumber: 3, rawText: 'Name: Aigner' },
+        { pageNumber: 8, rawText: 'Name: Müller' },
+      ])
+      expect(readRollPages(24, pages, 40)).toEqual([])
+      expect(readRollPages(26, pages)).toEqual([])
+    }
+    finally {
+      pages.close()
+    }
+  })
 
   test('only machine readers receive field evidence for the selected card', () => {
     database.run("UPDATE htr_samples SET card_position = 2, field_ocr = 'Lower field' WHERE id = 1")

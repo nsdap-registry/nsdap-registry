@@ -342,6 +342,15 @@ export type MachineSample = Pick<TranscriptionSample, 'id' | 'field' | 'crop_key
   field_ocr: string | null
 }
 
+/** Use the same SQLite source as the queue, including when the app's default connection differs. */
+export function readRollPages(assetId: number, database = getReadDatabase(), longerThan = 0) {
+  return database.query<{ pageNumber: number, rawText: string }, [number, number]>(`
+    SELECT page_number AS pageNumber, raw_text AS rawText FROM nara_pages
+    WHERE nara_asset_id = ? AND length(raw_text) > ?
+    ORDER BY page_number
+  `).all(assetId, longerThan)
+}
+
 /** Apply eligibility before LIMIT so an already-read prefix cannot starve the queue. */
 export function pendingMachineSamples(options: DatabaseOptions & {
   field: string

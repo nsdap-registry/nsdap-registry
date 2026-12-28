@@ -14,7 +14,7 @@ import {
   type RollPageSurnameEntry,
 } from '../Lib/nsdap-htr'
 import { resolveLanguageModelPath } from '../Lib/nsdap-ocr'
-import { confirmedSamples, type MachineSample, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, type MachineSample, pendingMachineSamples, readRollPages, saveMachineReading } from '../Lib/nsdap-transcription'
 
 interface ReadOptions {
   limit: number
@@ -147,21 +147,9 @@ export default function (cli: CLI) {
             rollIds.add(Number(rm[1]))
         }
         for (const assetId of rollIds) {
-          try {
-            const pages = await NaraPage.where('nara_asset_id', assetId).get()
-            const pageList = Array.isArray(pages) ? pages : [pages].filter(Boolean)
-            const entries = extractRollSurnamesFromPages(
-              pageList.map((p: any) => ({
-                pageNumber: Number(p.page_number ?? 0),
-                rawText: String(p.raw_text ?? ''),
-              })),
-            )
-            if (entries.length > 0)
-              pageSurnamesByRoll.set(String(assetId), entries)
-          }
-          catch {
-            continue
-          }
+          const entries = extractRollSurnamesFromPages(readRollPages(assetId))
+          if (entries.length > 0)
+            pageSurnamesByRoll.set(String(assetId), entries)
         }
         if (pageSurnamesByRoll.size > 0)
           log.info(`roll-context: mined printed surname anchors from nara_pages for ${pageSurnamesByRoll.size} roll(s)`)
