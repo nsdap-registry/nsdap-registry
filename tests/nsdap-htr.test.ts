@@ -299,6 +299,31 @@ describe('HTR training safeguards', () => {
     expect(await read([0, 9], true)).toEqual(['Kelaer Franz', 'Kelaer Franz'])
   })
 
+  test('requires interleaved page and strip evidence before restoring a damaged i', async () => {
+    async function run(alternating: boolean, protect = false, pages = true) {
+      const items = Array.from({ length: 40 }, (_, id) => ({ id, path: `24-p${id + 1}-c1-name.png` }))
+      const family = (id: number) => {
+        if (!alternating)
+          return id >= 10 && id < 16 ? 'Wlnter' : id >= 24 && id < 30 ? 'Wnter' : 'Winter'
+        return id % 6 === 1 ? 'Wlnter' : id % 6 === 3 ? 'Wnter' : 'Winter'
+      }
+      const results = await readSingleRollWithContext(items, {
+        pageSurnames: pages ? items.map(({ id }) => ({ page: id + 1, surname: family(id) })) : [{ page: 1, surname: 'Wlnter' }],
+        confirmedTranscriptions: protect ? ['WLNTER, Paul'] : [],
+      }, async batch => batch.map((item) => {
+        const text = family(Number(item.id)) + ' Karl'
+        return { ...item, ok: true, model: 'fixture', text, rawText: text, confidence: 97 }
+      }))
+      return results.map(r => r.text)
+    }
+    const scattered = await run(true)
+    expect(scattered[13]).toBe('Winter Karl')
+    expect(scattered[15]).toBe('Winter Karl')
+    expect((await run(false))[13]).toBe('Wlnter Karl')
+    expect((await run(true, true))[13]).toBe('Wlnter Karl')
+    expect((await run(true, false, false))[13]).toBe('Wlnter Karl')
+  })
+
   test('distinguishes recurring letter confusions from separate or confirmed surname runs', async () => {
     async function read(variant: string, positions: number[], evidence?: 'confirmed' | 'printed') {
       const items = Array.from({ length: 18 }, (_, id) => ({ id, path: `1-p${id + 1}-name.png` }))

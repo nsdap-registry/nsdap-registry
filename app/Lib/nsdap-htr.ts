@@ -874,15 +874,46 @@ function correctScatteredSurnames(
   ordered: readonly { res: HtrBatchResult, page: number | null }[],
   dominant: string,
   surnamePages: ReadonlyMap<string, Set<number>>,
-  printed: ReadonlyMap<string, number>,
+  pageSurnames: readonly RollPageSurnameEntry[],
   confirmed: readonly string[],
 ): void {
   const anchors = [...(surnamePages.get(dominant) ?? [])].sort((a, b) => a - b)
   if (anchors.length < 12 || dominant.length < 5)
     return
 
-  const protectedNames = new Set([...printed.keys(), ...confirmed.map(line => line.trim().split(/[\s,]+/)[0]!)]
-    .map(name => name.toLowerCase()))
+  const confirmedNames = new Set(confirmed.map(line => line.trim().split(/[\s,]+/)[0]!.toLowerCase()))
+  const printed = new Map<string, Set<number>>()
+  for (const { surname, page } of pageSurnames) {
+    const pages = printed.get(surname) ?? new Set<number>()
+    pages.add(page)
+    printed.set(surname, pages)
+  }
+  const printedPages = printed.get(dominant)
+  // A damaged dot or stem can leave l, d or nothing at the same position.
+  // Require both OCR sources to favor the intact spelling, and at least
+  // two different errors scattered across the same run of pages.
+  if (dominant.includes('i') && printedPages && printedPages.size >= 12) {
+    const intact = [...new Set([...anchors, ...printedPages])].sort((a, b) => a - b)
+    const damaged = new Set<string>()
+    for (let i = 1; i < dominant.length - 1; i++) {
+      if (dominant[i] !== 'i')
+        continue
+      const candidates = ['', 'l', 'd'].map(c => dominant.slice(0, i) + c + dominant.slice(i + 1))
+      const scattered = candidates.filter((word) => {
+        const pages = [...(surnamePages.get(word) ?? [])].sort((a, b) => a - b)
+        if (confirmedNames.has(word.toLowerCase()) || pages.length < 3 || pages.length >= anchors.length
+          || (printed.get(word)?.size ?? 0) * 1.5 > printedPages.size)
+          return false
+        const separated = pages.filter((p, j) => j > 0 && intact.some(n => n > pages[j - 1]! && n < p))
+        return separated.length >= 2
+      })
+      if (scattered.length >= 2)
+        scattered.forEach(word => damaged.add(word))
+    }
+    if (damaged.size)
+      correctBetweenAnchors(ordered, dominant, intact, damaged)
+  }
+  const protectedNames = new Set([...confirmedNames, ...[...printed.keys()].map(name => name.toLowerCase())])
   const variants = new Set<string>()
   for (const [word, pages] of surnamePages) {
     if (word.length !== dominant.length || pages.size < 2 || anchors.length < pages.size * 4
@@ -913,9 +944,16 @@ function correctScatteredSurnames(
     if (gaps >= 2)
       variants.add(word)
   }
-  if (!variants.size)
-    return
+  if (variants.size)
+    correctBetweenAnchors(ordered, dominant, anchors, variants)
+}
 
+function correctBetweenAnchors(
+  ordered: readonly { res: HtrBatchResult, page: number | null }[],
+  dominant: string,
+  anchors: readonly number[],
+  variants: ReadonlySet<string>,
+): void {
   let next = 0
   for (const { res, page } of ordered) {
     if (!res.ok || page === null)
@@ -1598,7 +1636,7 @@ export async function readSingleRollWithContext(
     }
 
     if (dominantRollSurname)
-      correctScatteredSurnames(ordered, dominantRollSurname, surnamePages, pageSurnameCounts, options.confirmedTranscriptions ?? [])
+      correctScatteredSurnames(ordered, dominantRollSurname, surnamePages, options.pageSurnames ?? [], options.confirmedTranscriptions ?? [])
 
     return secondPass
   }
