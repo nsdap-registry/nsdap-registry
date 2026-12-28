@@ -18,6 +18,7 @@ export default defineCommand({
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
+    '--read-names': { description: 'Include whole-page OCR and a second reading of each name from the PDF', default: false },
     '--ocr': { description: 'Include whole-page OCR with located names, occupations and membership numbers', default: false },
   },
   async handle(options) {
@@ -29,14 +30,15 @@ export default defineCommand({
     const pdf = resolve(String(options.pdf))
     await checkRollChecksum(pdf, frames[0]!.asset_sha256)
     const output = options.images ? resolve(String(options.images)) : null
-    const languages = options.ocr ? ocrLanguages(await availableLanguages()) : null
+    const readNames = Boolean(options.readNames)
+    const languages = options.ocr || readNames ? ocrLanguages(await availableLanguages()) : null
     if (output)
       await mkdir(output, { mode: 0o700 })
     for (const frame of frames) {
       const source = pathToFileURL(pdf)
       source.hash = 'page=' + frame.page_number
       let image: string | undefined
-      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages, Number(options.dpi)) : undefined
+      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages, Number(options.dpi), { readNames }) : undefined
       if (output && rendered) {
         image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
         await writeFile(image, rendered.bytes, { flag: 'wx', mode: 0o600 })

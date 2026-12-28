@@ -246,6 +246,17 @@ test('original page rendering rejects invalid dpi before opening a roll', async 
     await expect(readOriginalFrame('absent.pdf', 1, null, dpi)).rejects.toThrow('Expected a positive integer dpi')
 })
 
+function writePdf(pdf: string, objects: string[]) {
+  let body = '%PDF-1.4\n'
+  const offsets = objects.map((value, i) => {
+    const offset = body.length
+    body += `${i + 1} 0 obj\n${value}\nendobj\n`
+    return String(offset).padStart(10, '0') + ' 00000 n \n'
+  })
+  writeFileSync(pdf, body + `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.join('')
+    + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`)
+}
+
 const renderer = await findRenderer()
 test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps the full frame at the requested resolution', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nsdap-frame-'))
@@ -257,14 +268,7 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
       '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
       '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 144] /Resources << >> >>',
     ]
-    let body = '%PDF-1.4\n'
-    const offsets = objects.map((value, i) => {
-      const offset = body.length
-      body += `${i + 1} 0 obj\n${value}\nendobj\n`
-      return String(offset).padStart(10, '0') + ' 00000 n \n'
-    })
-    writeFileSync(pdf, body + 'xref\n0 4\n0000000000 65535 f \n' + offsets.join('')
-      + `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`)
+    writePdf(pdf, objects)
     for (const dpi of [undefined, 300, 400]) {
       const frame = await readOriginalFrame(pdf, 1, null, dpi)
       const width = dpi ?? 200
@@ -284,3 +288,27 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('focused name readings keep the whole-page text and both positions without files', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nsdap-names-'))
+  try {
+    const pdf = join(dir, 'names.pdf')
+    const text = 'BT /F 10 Tf 100 680 Td (Name:     Bauer Heinrich) Tj 0 -320 Td (Name:     Keller Franz) Tj ET'
+    writePdf(pdf, [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    ])
+    const original = await readOriginalFrame(pdf, 1, 'deu')
+    const compared = await readOriginalFrame(pdf, 1, 'deu', 200, { readNames: true })
+    expect(compared.ocr?.text).toBe(original.ocr?.text)
+    expect(compared.ocr?.names.map(n => [n.position, n.text])).toEqual(original.ocr?.names.map(n => [n.position, n.text]))
+    expect(compared.ocr?.names.map(n => [n.position, n.line?.text])).toEqual([[1, 'Bauer Heinrich'], [2, 'Keller Franz']])
+    expect(readdirSync(dir)).toEqual(['names.pdf'])
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 30000)

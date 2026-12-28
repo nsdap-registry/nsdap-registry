@@ -145,6 +145,19 @@ its `dpi`. With `--images`, the saved image is the one OCR read.
 Possible reference slips retain their page text and omit field
 suggestions. An empty list leaves the field open for visual review.
 
+To compare a second reading without saving crops, use `--read-names`.
+It includes `--ocr` and requires `pdftoppm` and the German `deu` model.
+
+```sh
+./buddy nsdap:cards:frames --asset 12 --pdf /private/rolls/12.pdf --start 56 --limit 1 --read-names
+```
+
+For each located name it reads the same region directly from the PDF
+at 600 dpi in memory. Compare `ocr.names[].text` from the whole page
+with `ocr.names[].line.text` from the focused reading. The line also
+includes raw text, confidence and dpi. A rejected region has a null
+`line`. Neither suggestion changes the other or writes a transcription.
+
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
    pages. Page OCR stays in the review queue. The indexer only publishes
    identities with a located card reading.
