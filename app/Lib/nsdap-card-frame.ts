@@ -1003,10 +1003,26 @@ export function typedLiteralCheck(whole: string, line: NameReading, candidate: s
 // A form label or the rule at either edge can leave punctuation outside
 // the aligned pair. Require the full row and verify it again without a
 // dictionary before replacing a shortened surname or a fused line.
-export function typedPairCheck(whole: string, row: string, line: NameReading, candidate: string) {
+export function typedPairCheck(whole: string, row: string, line: NameReading, candidate: string, tight?: NameReading) {
   if (!line.text || whole.replace(/^(?:\p{Ll}\.{2,}|[.]+) /u, '').replace(/ —$/, '') !== row
     || cleanHtrNameReading(line.rawText) !== line.text)
     return null
+  // A faint J can disappear from the page and look like a lowercase
+  // letter on the wide strip. Keep the suffix and surname fixed. The
+  // aligned row must supply the entire pair at both 600 and 300 dpi.
+  if (whole === row && tight?.dpi === 600 && candidate === line.text && line.confidence >= 90) {
+    const lost = /^(\p{Lu}\p{Ll}{3,}) (\p{Ll}{3,})$/u.exec(row)
+    if (lost) {
+      const family = lost[1]!
+      const suffix = lost[2]!
+      const expected = family + ' J' + suffix
+      const first = candidate.slice(family.length + 1)
+      if (candidate.startsWith(family + ' ') && /^\p{Ll}/u.test(first) && first.slice(1) === suffix
+        && literalGivenNames(family, family + ' I' + suffix) === 'I' + suffix
+        && confirmsTypedSurname({ expected, minimum: 90 }, tight))
+        return { expected, minimum: 85 }
+    }
+  }
   const [family, first, extra] = row.split(' ')
   if (!family || !first || extra || !/^\p{Lu}\p{Ll}{5,}$/u.test(family) || !/^\p{Lu}\p{L}{3,}$/u.test(first))
     return null
@@ -1356,7 +1372,7 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     const row = ending ? { bounds: ending.bounds, text: name.text } : typedNameRow(evidence.words, name.bounds, evidence.size)
     if (!row)
       continue
-    const aligned = dpi === 300 ? null : typedPairCheck(name.text, row.text, name.line, name.contextText)
+    const aligned = dpi === 300 ? null : typedPairCheck(name.text, row.text, name.line, name.contextText, name.typedRow?.line)
     if (!aligned && row.text !== name.text)
       continue
     const literal = aligned || ending ? null : typedLiteralCheck(name.text, name.line, name.contextText)

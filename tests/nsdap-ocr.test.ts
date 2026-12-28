@@ -965,6 +965,29 @@ test('checks a legible aligned pair when the close-up fused both names after a f
   expect(check(undefined, undefined, 50, 'Steinberger Anna')).toBeNull()
 })
 
+test('a lost initial needs a matching typed pair at both close-up scales', () => {
+  const row = 'Sommer lse'
+  const line = { text: 'Sommer dlse', rawText: 'Sommer dlse ', confidence: 90, dpi: 600 }
+  const tight = { text: 'Sommer Jlse', rawText: ' ‚Sommer Jlse |', confidence: 90, dpi: 600 }
+  const check = (alternate = tight, whole = row, wide = line) =>
+    typedPairCheck(whole, row, wide, wide.text, alternate)
+  const pair = check()
+  expect(pair?.expected).toBe('Sommer Jlse')
+  const retry = { ...tight, dpi: 300, confidence: 89, rawText: '‚Sommer Jlse ' }
+  expect(confirmsTypedSurname(pair!, retry)).toBe(true)
+  expect(confirmsTypedSurname(pair!, { ...retry, text: 'Sommer Ilse' })).toBe(false)
+  expect(confirmsTypedSurname(pair!, { ...retry, confidence: 80 })).toBe(false)
+  expect(check({ ...tight, dpi: 300 })).toBeNull()
+  expect(check({ ...tight, rawText: 'Sommer Ilse' })).toBeNull()
+  expect(check({ ...tight, confidence: 75 })).toBeNull()
+  expect(check(tight, 'Sommer Ilse')).toBeNull()
+  for (const text of ['Sommer Else', 'Sommer Ilse', 'Sommer dlse Marie', 'Somer dlse', 'Sommer dlso'])
+    expect(check(tight, row, { ...line, text, rawText: text })).toBeNull()
+  const unknown = { text: 'Sommer dxxy', rawText: 'Sommer dxxy', confidence: 95, dpi: 600 }
+  expect(typedPairCheck('Sommer xxy', 'Sommer xxy', unknown, unknown.text,
+    { ...tight, text: 'Sommer Jxxy', rawText: 'Sommer Jxxy' })).toBeNull()
+})
+
 test('a third scale resolves ambiguous upright strokes only with the complete typed pair', () => {
   const probe = (page: string, given: string, confidence = 92, suggested = given) =>
     typedStrokeCheck('Sommer ' + page, { text: 'Sommer ' + given, rawText: 'Sommer ' + given, confidence, dpi: 600 }, 'Sommer ' + suggested)

@@ -317,6 +317,9 @@ before comparing the text.
   match for the complete pair and a confidence score of at least 95.
   For digit-like initials, the 300 dpi reading must preserve the family
   and the ending of the given name and reach at least 90 confidence.
+  When the page omits an initial and the wide line reads a lowercase
+  letter, a printed J requires the same complete pair on the aligned
+  row at both 600 and 300 dpi.
 - `label` checks a printed heading attached to the surname. Compare the
   two `rawText` values at 600 and 300 dpi. Both must retain every letter
   after the heading. If a page reading exists it must match the pair
