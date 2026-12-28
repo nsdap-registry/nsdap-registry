@@ -197,6 +197,9 @@ describe('HTR training safeguards', () => {
       expect(cleanHtrNameReading(`Albert Ernst ${suffix} Wohnung:`)).toBe(`Albert Ernst ${suffix}`)
     expect(cleanHtrNameReading('Albert Ernst Wohnung: Hamburg')).toBe('Albert Ernst')
     expect(cleanHtrNameReading('Albert Ernst Wohnunz: .')).toBe('Albert Ernst')
+    expect(cleanHtrNameReading('Ahland „Artur | WMohnung: £, Pförtnerot')).toBe('Ahland Artur')
+    expect(cleanHtrNameReading('_ Ahlers Grete Wohnne‘ G.. Schulstr.')).toBe('Ahlers Grete')
+    expect(cleanHtrNameReading('Huber Karl | Hans')).toBe('Huber Karl Hans')
     expect(cleanHtrNameReading('Wohnunger Ernst')).toBe('Wohnunger Ernst')
     expect(cleanHtrNameReading('Albert Ernst E')).toBe('Albert Ernst')
     expect(cleanHtrNameReading('Albert Ernst i')).toBe('Albert Ernst')
@@ -287,6 +290,9 @@ describe('HTR training safeguards', () => {
       ['Huber Hedwig', 'Huber Hedwig Wohnm', 'Huber Hedwig Heidi', 'Huber Hedwig'],
       ['Huber Anna', 'Huber Anna Maria Wohnung', 'Huber Anna Maria', 'Huber Anna Maria'],
       ['Huber Jda Wohnut', 'Huber Ida | Wohnut', 'Huber Ida Helmut', 'Huber Ida'],
+      ['Huber Maria', 'Huber Maria Wohnun M.', 'Huber Maria Hermann M.', 'Huber Maria'],
+      ['Huber Grete', 'Huber Grete Wohnne‘ G.. Schulstr.', 'Huber Grete Werner G.. Christa', 'Huber Grete'],
+      ['Huber Hans', 'Huber Hans Karl Wohnun M.', 'Huber Hans Karl', 'Huber Hans Karl'],
       ['Huber Max', 'Huber Max', 'Huber Max Karl', 'Huber Max Karl'],
       ['Huber Johann', 'Huber Johann', 'Huber Johann', 'Huber Johann'],
       ['Huber Dohann', 'Huber Dohana', 'Huber Johanna', 'Huber Johann'],

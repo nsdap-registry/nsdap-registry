@@ -136,6 +136,10 @@ export function splitHtrTrainingPairs(paths: string[], validationPercent: number
 
 const PARTICLES = new Set(['von', 'zu', 'van', 'de', 'der', 'und'])
 
+// The vertical rule can become an extra letter and the colon can look
+// like a quote. Require punctuation for the less reliable OCR variants.
+const addressHeading = /^(?:wohnu(?:n[gz]?|[rt])?[.:,]*|w(?:[mn]?ohn[umn]n?[gez]?|ebnung)[:'‘’”]+)$/i
+
 /**
  * Strip printed NSDAP form furniture (`Vorname:`, `First name`, trailing
  * `Wohnung:`/`Wohn`/`Wwoh`/`Wo`, leading `me:`/`e:`, and isolated trailing
@@ -149,7 +153,7 @@ export function cleanHtrNameReading(raw: string): string {
     .filter(tok => tok && !/^vor?[mnar]{2,5}e[:.;,]?$/i.test(tok))
   // A wide strip can include an address after the printed column label.
   // Only treat it as a boundary after the name has actually started.
-  const address = tokens.findIndex((token, i) => i >= 2 && /^wohnu(?:n[gz]?|[rt])?[.:,]*$/i.test(token))
+  const address = tokens.findIndex((token, i) => i >= 2 && addressHeading.test(token))
   if (address >= 0)
     tokens.splice(address)
   while (tokens.length >= 3) {
@@ -1432,10 +1436,13 @@ export async function readSingleRollWithContext(
           }
           // The dictionary can turn the next column's Wohnung heading
           // into a second given name. Require both raw lines to end there.
-          if (t2.length === 3 && t1[0] === t2[0] && knownGivenNames.has(t2[1]!)
-            && [p1, p2].every(pass => /\bwohn[\p{L}]*[.:]?\s*$/iu.test(pass.rawText ?? '')
-              && cleanHtrNameReading(pass.rawText ?? '').split(' ').length === 2))
-            t2.pop()
+          if (t2.length >= 3 && t1[0] === t2[0] && knownGivenNames.has(t2[1]!)
+            && [p1, p2].every((pass) => {
+              const raw = pass.rawText ?? ''
+              return (/\bwohn[\p{L}]*[.:]?\s*$/iu.test(raw) || raw.split(/\s+/).some(token => addressHeading.test(token)))
+                && cleanHtrNameReading(raw).split(' ').length === 2
+            }))
+            t2.splice(2)
           p2.text = cleanHtrNameReading(t2.join(' '))
         }
         secondPass[idx] = p2
