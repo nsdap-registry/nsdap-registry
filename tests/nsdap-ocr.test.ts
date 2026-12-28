@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { compareNumberReadings, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { compareNumberReadings, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -883,6 +883,26 @@ test('checks a legible aligned pair when the close-up fused both names after a f
     expect(check(undefined, reading)).toBeNull()
   expect(check(undefined, undefined, 95)).toBeNull()
   expect(check(undefined, undefined, 50, 'Steinberger Anna')).toBeNull()
+})
+
+test('a third scale resolves ambiguous upright strokes only with the complete typed pair', () => {
+  const probe = (page: string, given: string, confidence = 92, suggested = given) =>
+    typedStrokeCheck('Sommer ' + page, { text: 'Sommer ' + given, rawText: 'Sommer ' + given, confidence, dpi: 600 }, 'Sommer ' + suggested)
+  const read = (text: string, rawText = text, confidence = 96) => ({ text, rawText, confidence, dpi: 300 })
+  const probeLisa = probe('TIisa.', 'Iisa')!
+  expect(probeLisa).toBeTruthy()
+  expect(confirmsTypedStrokes(probeLisa, read('Sommer Lisa', 'Sommer Lisa. -', 90))).toBe(true)
+  expect(confirmsTypedStrokes(probe('01lga', '01ga')!, read('Sommer Olga'))).toBe(true)
+  expect(confirmsTypedStrokes(probe('lse', '11se')!, read('Sommer Ilse'))).toBe(true)
+  for (const text of ['Sommer Elsa', 'Sommer Lise', 'Sömmer Lisa', 'Sommer Iisa', 'Sommer Liza', 'Sommer Lisa II'])
+    expect(confirmsTypedStrokes(probeLisa, read(text))).toBe(false)
+  expect(confirmsTypedStrokes(probeLisa, read('Sommer Lisa', 'Sommer Lisa a'))).toBe(false)
+  expect(confirmsTypedStrokes(probeLisa, read('Sommer Lisa', 'Sommer Lisa', 89))).toBe(false)
+  expect(probe('Lisa', 'Lisa')).toBeNull()
+  expect(probe('TIisa.', 'Iisa', 85)).toBeNull()
+  expect(probe('TIisa.', 'Iisa', 96, 'Elsa')).toBeNull()
+  for (const page of ['Lisa I', 'T1ise', 'Lise', 'TIisa Rose', 'isa', 'Anna', 'Tisa', 'LLLIsa'])
+    expect(probe(page, 'Iisa')).toBeNull()
 })
 
 test('a third scale can confirm a typed surname without dropping a competing name', () => {

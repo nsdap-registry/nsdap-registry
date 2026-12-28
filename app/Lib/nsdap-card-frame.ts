@@ -630,6 +630,43 @@ export function typedPairCheck(whole: string, row: string, line: NameReading, ca
   return null
 }
 
+// On faint type, adjacent upright strokes can look like digits or
+// merge with the initial. Require the same family and intact ending
+// before seeking the complete pair at a different resolution.
+export function typedStrokeCheck(whole: string, line: NameReading, candidate: string) {
+  if (!line.text || line.text !== candidate || line.confidence < 90 || cleanHtrNameReading(line.rawText) !== line.text)
+    return null
+  const match = /^(\p{Lu}\p{Ll}{3,}) ([01I])([1il])(\p{Ll}{2,})$/u.exec(candidate)
+  if (!match)
+    return null
+  const family = match[1]!
+  const initial = match[2]!
+  const second = match[3]!
+  const ending = match[4]!
+  if (literalGivenNames(family, candidate) || !whole.startsWith(family + ' '))
+    return null
+  const printed = whole.slice(family.length + 1).replace(/\.$/, '')
+  const upright = (text: string) => text.replace(/[Iil1]/g, '|')
+  const strokes = upright(initial + second)
+  if (!printed.endsWith(ending))
+    return null
+  const start = upright(printed.slice(0, -ending.length))
+  if (start !== strokes && start !== 'T' + strokes && start !== strokes + '|' && !(initial + second === '11' && start === '|'))
+    return null
+  return { family, initial, second, ending }
+}
+
+export function confirmsTypedStrokes(check: NonNullable<ReturnType<typeof typedStrokeCheck>>, line: NameReading): boolean {
+  if (!line.text || line.confidence < 90 || line.rawText.trim().replace(/\.(?: -)?$/, '') !== line.text)
+    return false
+  const { family, initial, second, ending } = check
+  const given = literalGivenNames(family, line.text)
+  if (!given || line.text !== family + ' ' + given || given.slice(2) !== ending)
+    return false
+  return (initial === '0' ? given[0] === 'O' : /^[IL]/.test(given))
+    && (second === '1' ? /^[il]$/.test(given[1]!) : given[1] === second)
+}
+
 // A small gap in a typewritten surname can close at higher resolution.
 // Only seek another reading if the roll decoder left the disputed
 // surname untouched and the complete page supplies a plausible pair.
@@ -809,7 +846,8 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     const literal = aligned ? null : typedLiteralCheck(name.text, name.line, name.contextText)
     const pair = aligned ?? literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
     const word = pair ? null : typedGivenCheck(name.text, name.line, name.contextText, page, entries)
-    if (!pair && !word)
+    const strokes = pair || word || dpi === 300 ? null : typedStrokeCheck(name.text, name.line, name.contextText)
+    if (!pair && !word && !strokes)
       continue
     const bounds = word ? typedGivenBounds(evidence.words, row, evidence.size) : row.bounds
     if (!bounds)
@@ -820,7 +858,7 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     const { line } = result
     const selected = word
       ? line.confidence >= 90 && line.text === word.given && line.rawText.trim() === word.given
-      : confirmsTypedSurname(pair!, line)
+      : strokes ? confirmsTypedStrokes(strokes, line) : confirmsTypedSurname(pair!, line)
     name.typedCheck = { part: word ? 'given' : 'pair', bounds, initialContextText: name.contextText, line, selected }
     if (selected)
       name.contextText = word?.expected ?? line.text
