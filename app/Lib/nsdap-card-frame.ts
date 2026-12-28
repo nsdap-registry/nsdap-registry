@@ -101,9 +101,10 @@ export function supportedFrameName(whole: string | null, focused: string | null)
   if (family && given && /^\p{Lu}\p{Ll}{3,}$/u.test(family)) {
     if (!extra && focused === family.toLowerCase() + ' ' + given && literalGivenNames(family, whole) === given)
       return whole
-    // On faint type the two lobes of ß can read as an internal B.
-    // Only the full-page spelling can supply the sharp s.
-    if (!extra && family.includes('ß') && focused === family.replace('ß', 'B') + ' ' + given && literalGivenNames(family, whole) === given)
+    // The lobes of ß can read as an internal capital, sometimes
+    // duplicating the original glyph. Require the rest of both names.
+    if (!extra && family.includes('ß') && literalGivenNames(family, whole) === given
+      && ['B', 'S', 'Bß'].some(shape => focused === family.replace('ß', shape) + ' ' + given))
       return whole
     if (extra && /^I{2,3}$/.test(given) && whole === [family, given, extra].join(' ')
       && focused === [family, given.slice(0, -1) + 'L', extra].join(' ')
@@ -177,6 +178,13 @@ function sharedGivenName(whole: string, line: string, candidate: string): string
   const [family, given, extra] = whole.split(' ')
   const [focused, first, more] = line.split(' ')
   const [surname, proposed, other] = candidate.split(' ')
+  // Digits can obscure the page surname. Preserve a given name seen
+  // twice if the decoder changes only the case of the focused surname.
+  if (family && /\d/.test(family) && surname && !extra && !more && !other
+    && given && given === first && proposed && proposed !== given
+    && /^\p{Lu}\p{Ll}{3,}$/u.test(surname) && focused !== surname && focused?.toLowerCase() === surname.toLowerCase()
+    && literalGivenNames(surname, surname + ' ' + given) === given)
+    return surname + ' ' + given
   if (!family || !given || !focused || !first || !proposed || extra || more || other
     || family !== surname || proposed === given || first.replace(/\.$/, '') !== given
     || !/^\p{Lu}\p{Ll}{3,}$/u.test(family) || literalGivenNames(family, whole) !== given)

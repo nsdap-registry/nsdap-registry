@@ -377,6 +377,24 @@ test('keeps a trailing printed title when both readings show the given name and 
   expect(supportedFrameTitle('Becker Gxyz Frau', 'Becker Gxyz Frau', 'Becker Gxyz Franz')).toBeNull()
 })
 
+test('keeps the shared given name when only the surname case needs the decoder', () => {
+  const read = (page: string, line: string, guess = 'Meyer Julian') => supportedRollName(page, line, guess, 10, [])
+  expect(read('M3yer Julius', 'MEyer Julius')).toBe('Meyer Julius')
+  expect(read('M3yer Julius', 'MEyer Julias')).toBeNull()
+  expect(read('M3yer Julius', 'MEier Julius')).toBeNull()
+  expect(read('Meier Julius', 'MEyer Julius')).toBeNull()
+  expect(read('M3yer Julius', 'MEyer Julius', 'Meyer Julian Paul')).toBeNull()
+  expect(read('M3yer Julias', 'MEyer Julias')).toBeNull()
+})
+
+test('a sharp s can split into a capital and a surviving sharp s', () => {
+  expect(supportedFrameName('Weißner Paul', 'WeiBßner Paul')).toBe('Weißner Paul')
+  expect(supportedFrameName('Weißner Paul', 'WeiSner Paul')).toBe('Weißner Paul')
+  expect(supportedFrameName('Weißner Paul', 'Weisner Paul')).toBeNull()
+  expect(supportedFrameName('Weißner Paul', 'WeiBßner Karl')).toBeNull()
+  expect(supportedFrameName('Weißner Paul', 'WeiBßner Paul II')).toBeNull()
+})
+
 test('retains a full given name read twice when the decoder changes its spelling', () => {
   const read = (whole: string, line: string, guess: string) => supportedRollName(whole, line, guess, 10, [])
   expect(read('Berger Friedl', 'Berger Friedl.', 'Berger Frieda')).toBe('Berger Friedl')
