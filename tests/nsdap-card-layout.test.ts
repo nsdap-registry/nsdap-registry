@@ -2562,3 +2562,18 @@ test('a short single portrait has repeated addresses below the exit pair and nam
   expect(onLeft(...pair, ...grid, box('Ort', 960, 717))).toBe(false)
   expect(onLeft(...pair, ...grid, box('Name', 310, 235))).toBe(false)
 })
+
+test('a low single card needs the transfer footer and the complete column before changing its position', () => {
+  const row = [box('Name', 203, 778), box('Anna', 269, 778), box('Meyer', 372, 778)]
+  const column = [box('Geb.', 203, 818), box('Stand', 200, 869), box('Wohnung', 201, 904), box('Gau', 204, 1040),
+    box('Mitgl.Nr', 203, 1061), box('Ausgetreten', 205, 1118), box('Biebereingetreten', 203, 1173)]
+  const footer = [box('Weitere', 310, 1218), box('Überweiſungen', 369, 1218), box('umſeitig!', 472, 1218)]
+  const find = (...words: typeof row) => locateNameRegions([...row, ...words], size, nameHeading)
+  const [result] = find(...column, ...footer)
+  expect(result?.position).toBe(1)
+  expect(result?.bounds!.y).toBeLessThan(778)
+  expect(result?.bounds!.x).toBeLessThan(269)
+  for (const omitted of [...column, ...footer])
+    expect(find(...[...column, ...footer].filter(w => w !== omitted))[0]?.position).toBe(2)
+  expect(find(...column, ...footer, box('Name', 216, 182)).map(w => w.position)).toEqual([1, 2])
+})

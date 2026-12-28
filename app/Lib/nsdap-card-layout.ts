@@ -1422,17 +1422,17 @@ function portraitPair(words: OcrWord[], { width, height }: PngDimensions): Field
 function transferCardName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
   const matches: FieldRegion[] = []
   for (const again of words) {
-    if (again.left < width * 0.15 || again.left > width * 0.35 || again.top < height * 0.63 || again.top > height * 0.74
-      || !/^[wn]iedereingetreten/i.test(again.text))
+    if (again.left < width * 0.1 || again.left > width * 0.35 || again.top < height * 0.63 || again.top > height * 0.74
+      || !/^[wnb]ie[db]e[rt]eingetreten/i.test(again.text))
       continue
     const footer = words.find(w => /^[üo]ber\p{L}{4,}gen/iu.test(w.text)
       && Math.abs(w.top - again.top - height * 0.03) < height * 0.012
-      && Math.abs(w.left - again.left - width * 0.11) < width * 0.024)
+      && Math.abs(w.left - again.left - width * 0.116) < width * 0.030)
     if (!footer || !words.some(w => w.top === footer.top && w.height === footer.height && /^um\p{L}{4,}/iu.test(w.text)
       && w.left >= footer.left + footer.width && w.left < footer.left + width * 0.105))
       continue
     for (const label of words) {
-      if (label.top < height * 0.35 || label.top > height * 0.46 || Math.abs(label.left - again.left) > width * 0.04
+      if (label.top < height * 0.35 || label.top > height * 0.50 || Math.abs(label.left - again.left) > width * 0.04
         || !/^(?:name\P{L}*|\p{L}{1,5})$/iu.test(label.text) || /^(?:geb|stand|gau)/i.test(label.text))
         continue
       const step = (again.top - label.top) / 9
@@ -1440,8 +1440,20 @@ function transferCardName(words: OcrWord[], { width, height }: PngDimensions): F
         continue
       const at = (slot: number, pattern: RegExp) => words.some(w => pattern.test(w.text)
         && Math.abs(w.top - label.top - slot * step) < step * 0.46
-        && Math.abs(w.left - label.left - (again.left - label.left) * slot / 9) < width * 0.012)
-      if (!at(1, /[\p{L}\d]{2}/u) || !at(2, /^sta?nd/i) || !at(3, /\p{L}{3}/u) || !at(8, /^ausgetreten/i))
+        && Math.abs(w.left - label.left - (again.left - label.left) * slot / 9) < width * 0.014)
+      // A low Name heading can look like a second card. Require
+      // the whole printed column and all three footer words before
+      // overriding that position or accepting a damaged re-entry.
+      const offset = footer.left - again.left > width * 0.134 || label.top > height * 0.46
+        || again.left < width * 0.15 || !/^[wn]iedereingetreten/i.test(again.text)
+      if (offset) {
+        if (!at(1, /[\p{L}\d]/u) || !at(2, /^stand/i) || !at(3, /^[wm]ohnung/i)
+          || !at(6, /^[gs]au\b/i) || !at(6.75, /^mitg/i) || !at(8, /^[am]usgetreten/i)
+          || !words.some(w => w.top === footer.top && /^weitere/i.test(w.text)
+            && Math.abs(w.left - again.left - width * 0.09) < width * 0.013 && w.left + w.width <= footer.left))
+          continue
+      }
+      else if (!at(1, /[\p{L}\d]{2}/u) || !at(2, /^sta?nd/i) || !at(3, /\p{L}{3}/u) || !at(8, /^ausgetreten/i))
         continue
       const clear = /^name/i.test(label.text)
       if (!at(6, /^(?:[gs]au|gu|gm)\b/i) && !(clear && at(7, /^mitgl/i)))
@@ -1454,7 +1466,11 @@ function transferCardName(words: OcrWord[], { width, height }: PngDimensions): F
       const y = label.top - Math.round(height * 0.01)
       // Leave room for descenders at the right edge on a downhill line.
       const drift = Math.max(0, label.left - again.left) * width * 0.1 / (again.top - label.top)
-      const bottom = label.top + label.height + drift + height * (label.height > height * 0.024 ? 0.009 : 0.005)
+      // A tall merged box already includes the slope. Extra drift
+      // would anchor the line reader on the birth date.
+      const padding = offset && label.height > height * 0.03 ? height * 0.004
+        : drift + height * (label.height > height * 0.024 ? 0.009 : 0.005)
+      const bottom = label.top + label.height + padding
       matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.36), h: Math.round(bottom) - y } })
     }
   }
