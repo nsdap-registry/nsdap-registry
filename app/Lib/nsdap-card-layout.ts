@@ -452,7 +452,7 @@ export function typedNameRow(words: OcrWord[], field: NonNullable<FieldRegion['b
   const candidates = words.filter(w => w.top >= field.y && (w.top < field.y + field.h * 0.60
     || (w.top === label?.top && w.height === label.height))
     && w.left > field.x + width * 0.03 && w.left + w.width <= right + width * 0.002
-    && w.height >= height * 0.007 && w.height <= height * 0.025
+    && w.height >= height * 0.007 && w.height <= Math.round(height * 0.025)
     && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
   candidates.sort((a, b) => a.top - b.top || a.left - b.left)
   const first = candidates[0]

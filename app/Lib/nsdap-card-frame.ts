@@ -80,7 +80,7 @@ function substitutions(a: string, b: string): number {
   return [...a].filter((letter, i) => letter !== b[i]).length
 }
 
-const typedLabel = /^(?:[a-zı]?ame[.:-]+|[a-zı]meı|[ıil]m[ec]:|me[ı.:-]|m\d['’]) /u
+const typedLabel = /^(?:[a-zı]?ame[.:-]+|[a-zı]me[ı.:]|[ıil]m[ec]:|me[ı.:-]|m\d['’]) /u
 
 /** Recover an intact given name when the focused line has corrupted letters. */
 export function supportedFrameName(whole: string | null, focused: string | null): string | null {
@@ -860,13 +860,17 @@ function attachedLabelPair(line: NameReading) {
 
 export function confirmedLabelPair(whole: string | null, line: NameReading, retry: NameReading): string | null {
   const a = attachedLabelPair(line)
-  const b = attachedLabelPair(retry)
-  if (!a || !b || line.dpi === retry.dpi || a.given !== b.given || a.family.toLowerCase() !== b.family.toLowerCase())
+  if (!a || line.dpi === retry.dpi)
     return null
   // Keep a spelling actually present in a reading. Neither scale can
   // resolve case on its own when both have stray capitals.
   const family = a.family[0]! + a.family.slice(1).toLowerCase()
   const pair = family + ' ' + a.given
+  if (whole === pair && retry.confidence >= 90 && retry.text === pair && retry.rawText.trim() === pair)
+    return pair
+  const b = attachedLabelPair(retry)
+  if (!b || a.given !== b.given || a.family.toLowerCase() !== b.family.toLowerCase())
+    return null
   if (whole)
     return whole === pair ? whole : null
   return a.family === family || b.family === family ? pair : null
@@ -879,10 +883,14 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     if (!name.line?.text || !name.contextText || name.typedRow?.selected)
       continue
     if (name.line.text === name.contextText && attachedLabelPair(name.line)) {
-      const [result] = await readFrameNames(pdf, page, dpi, [name], undefined, undefined, 300)
+      // Use the aligned row when the page confirms it. A second wide
+      // reading can join the same printed label to the initial again.
+      const row = typedNameRow(evidence.words, name.bounds, evidence.size)
+      const bounds = row && row.text === name.text ? row.bounds : name.bounds
+      const [result] = await readFrameNames(pdf, page, dpi, [{ ...name, bounds }], undefined, undefined, 300)
       if (result?.line) {
         const pair = confirmedLabelPair(name.text, name.line, result.line)
-        name.typedCheck = { part: 'label', bounds: name.bounds, initialContextText: name.contextText, line: result.line, selected: !!pair }
+        name.typedCheck = { part: 'label', bounds, initialContextText: name.contextText, line: result.line, selected: !!pair }
         if (pair)
           name.contextText = pair
       }

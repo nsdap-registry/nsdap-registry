@@ -996,6 +996,13 @@ test('damaged and fused Zuname headings need a related prefix and a nearby stamp
   }
 })
 
+test('compares row height at pixel precision on fractional page dimensions', () => {
+  const field = { x: 205, y: 200, w: 380, h: 94 }
+  const words = [box('Sommer', 269, 212), box('Gustav', 444, 212)].map(word => ({ ...word, height: 40 }))
+  expect(typedNameRow(words, field, { width: 1200, height: 1595 })?.text).toBe('Sommer Gustav')
+  expect(typedNameRow(words, field, { width: 1200, height: 1578 })).toBeUndefined()
+})
+
 test('locates the first aligned typewritten row above an occupation without losing the right edge', () => {
   const field = { x: 205, y: 200, w: 380, h: 94 }
   const surname = box('Schmidt', 269, 212)

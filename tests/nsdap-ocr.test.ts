@@ -912,6 +912,10 @@ test('separates a fused form heading only when both scales preserve every letter
     confirmedLabelPair(page, first, line(raw, confidence))
   expect(confirmedLabelPair(null, first, first)).toBeNull()
   expect(read('iameScheuer Maria')).toBe('Scheuer Maria')
+  expect(read('Scheuer Maria', 'Scheuer Maria', 98)).toBe('Scheuer Maria')
+  expect(read('Scheuer Maria', 'Scheuer Maria', 89)).toBeNull()
+  expect(read('Scheuer Maria I', 'Scheuer Maria', 99)).toBeNull()
+  expect(read('Scheuer Maria', 'Scheuer Marie', 99)).toBeNull()
   expect(read('ume:..‚ScHeuer Maria', 'Scheuer Maria')).toBe('Scheuer Maria')
   expect(read('ume:..‚ScHeuer Maria')).toBeNull()
   expect(read('iameScheuer Maria', 'Scheuer Marie')).toBeNull()
@@ -1007,6 +1011,8 @@ test('a damaged form heading can be checked against a complete aligned typed pai
   const read = (page: string, wide = 'umeı BBeEE XXaa', narrow = 'Steinl Emil', confidence = 93, raw = '‚Steinl Emil') =>
     preferTypedRow('umeı Horst Gregor', page, line(narrow, confidence, raw), narrow, line(wide, 33))
   expect(read('Stein1 Emil')).toBe(true)
+  expect(preferTypedRow('ume. Stein Irma', 'Stein1 Emil', line('Steinl Emil', 95),
+    'Steinl Emil', line('ume. STein Enir', 34))).toBe(true)
   expect(read('Stein1 Emil', 'Herr Horst Gregor')).toBe(false)
   expect(read('Stein1 Emil', undefined, undefined, 89)).toBe(false)
   expect(read('Stein1 Emil', undefined, undefined, 97, 'Steinl Emil II')).toBe(false)
