@@ -536,6 +536,17 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left, top, true, 3, true)
       continue
     }
+    // "und" may merge into Zuname. Pair the surviving prefix with the
+    // number just to its left, allowing for a stamp above the baseline.
+    const merged = /^und\p{L}?zu[nm]a[mn]e\P{L}*$/iu.test(word.text)
+    if (handwritten && (merged || /^zu(?:mam|nan)e\P{L}*$/iu.test(word.text))
+      && words.some(w => (merged ? /^vor-?$/i : /^und$/i).test(w.text)
+        && w.top === word.top && left - w.left / width > 0.01 && left - w.left / width < 0.045)
+      && words.some(w => /^\p{L}?\d{5,8}$/u.test(w.text) && left - w.left / width > 0.08
+        && left - w.left / width < 0.2 && top - w.top / height >= 0 && top - w.top / height < 0.025)) {
+      register(word, left + (merged ? 0.03 : 0), top, true, 1, true)
+      continue
+    }
     // When the last heading is illegible, the adjacent printed prefix
     // can still identify the baseline on a compact membership card.
     if (handwritten && /^z\p{L}{3,6}\P{L}*$/iu.test(word.text) && !pattern.test(word.text)

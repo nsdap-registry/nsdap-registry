@@ -803,3 +803,21 @@ test('a damaged Zuname next to the printed prefix resolves a compact card', () =
   expect(name!.fieldOcr).toBeUndefined()
   expect(locateNameRegions(row.slice(1), size, nameHeading)).toEqual([])
 })
+
+test('damaged and fused Zuname headings need a related prefix and a nearby stamp', () => {
+  for (const fused of [true, false]) {
+    const stamp = box('B28900', 336, fused ? 180 : 210)
+    const prefix = box(fused ? 'Vor' : 'und', 480, 210)
+    const heading = box(fused ? 'undiZunane' : 'Zumame', 518, 210)
+    const [name] = locateNameRegions([stamp, prefix, heading], size, nameHeading)
+    expect(name?.position).toBe(1)
+    expect(name?.fieldOcr).toBeUndefined()
+    expect(name!.bounds!.x).toBeGreaterThan(530)
+    expect(name!.bounds!.x).toBeLessThan(590)
+    expect(name!.bounds!.y + name!.bounds!.h).toBeGreaterThan(235)
+    expect(locateNameRegions([prefix, heading], size, nameHeading)).toEqual([])
+    expect(locateNameRegions([stamp, heading], size, nameHeading)).toEqual([])
+    expect(locateNameRegions([{ ...stamp, top: 310 }, prefix, heading], size, nameHeading)).toEqual([])
+    expect(locateNameRegions([stamp, { ...prefix, left: 355 }, heading], size, nameHeading)).toEqual([])
+  }
+})
