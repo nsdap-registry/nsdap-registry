@@ -458,6 +458,28 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
         return { ...row, w: Math.min(row.w, address.left - row.x - Math.round(width * 0.005)) }
       return row
     }
+    // The projected heading can be a row too low. A damaged Name
+    // label and two aligned words above a separate line of text
+    // locate the handwriting without discarding the review margin.
+    if (field.h > height * 0.07) {
+      const headings = words.filter(w => Math.abs(w.left - field.x) < width * 0.02
+        && w.top > field.y + height * 0.01 && w.top < field.y + height * 0.026
+        && w.height > height * 0.021 && w.height < height * 0.04 && /\p{L}/u.test(w.text))
+      for (const heading of headings) {
+        const line = words.filter(w => w.top === heading.top && w.height === heading.height
+          && w.left >= heading.left + heading.width && w.left > field.x + width * 0.035
+          && w.left < right - width * 0.025 && /\p{L}{2}/u.test(w.text))
+        if (!line.some(a => a.left < field.x + width * 0.13 && line.some(b => b.left >= a.left + a.width
+          && b.left > field.x + width * 0.11 && !/^m?wohnung/i.test(b.text))))
+          continue
+        if (!words.some(w => w.top > heading.top + heading.height * 0.65 && w.top < bottom
+          && w.left > field.x - width * 0.015 && w.left + w.width <= right && /\p{L}{3}/u.test(w.text)))
+          continue
+        const y = heading.top - Math.round(height * 0.01)
+        const x = Math.round(start)
+        return { x, y, w: right - x - Math.round(width * 0.011), h: heading.top + heading.height + Math.round(height * 0.005) - y }
+      }
+    }
     // The projection can include the tops of letters in the next row.
     // Anchor handwriting to the observed line before the extra padding.
     const projected = applicationName(words, { width, height })

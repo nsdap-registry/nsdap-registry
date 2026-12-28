@@ -2715,3 +2715,20 @@ test('an enlarged short portrait keeps the high strokes of a close surname above
   expect(row.y).toBeLessThan(540)
   expect(row.y + row.h).toBeLessThan(608)
 })
+
+test('a projected field can include the occupation below a tall three-part name line', () => {
+  const field = { x: 140, y: 571, w: 415, h: 122 }
+  const line = [box('stame:', 124, 602), box('Meier', 256, 602), box('Hermann', 404, 602)].map(w => ({ ...w, height: 45 }))
+  const below = [box('Beruf:', 279, 645), box('Bäcker', 422, 645), box('Geb.', 126, 669)]
+  const read = (...words: typeof line) => handwritingRow([...words, ...below], field, size)
+  const row = read(...line)
+  expect(row.y).toBeLessThan(602)
+  expect(row.y + row.h).toBeGreaterThan(647)
+  expect(row.y + row.h).toBeLessThan(665)
+  expect(row.x).toBeLessThan(256)
+  expect(row.x + row.w).toBeGreaterThan(449)
+  for (const word of line)
+    expect(read(...line.filter(w => w !== word))).toEqual(read())
+  expect(read(line[0]!, line[1]!, { ...line[2]!, top: 633 })).toEqual(read())
+  expect(read(...line.map(w => ({ ...w, top: 575 })))).toEqual(read())
+})
