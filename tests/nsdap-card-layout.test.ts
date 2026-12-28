@@ -480,6 +480,23 @@ test('uncertain handwriting above Vor- und stays visible even without a recogniz
   expect(ordinary.fieldOcr).toBe('Example')
 })
 
+test('a correction can start left of a merged heading and overlap its first letter', () => {
+  const prefix = box('Vor-und', 493, 170)
+  const label = box('Zuname', 565, 170)
+  const given = box('Anna', 785, 170)
+  const over = { ...box('Berger', 470, 141), height: 34, width: 94 }
+  const locate = (extra: typeof over) => locateNameRegions([prefix, label, given, extra], size, pattern)[0]!
+  const corrected = locate(over)
+  expect(corrected.bounds!.x).toBeLessThanOrEqual(over.left - size.width * 0.015)
+  expect(corrected.bounds!.y).toBeLessThan(over.top)
+  expect(corrected.fieldOcr).toBeUndefined()
+  for (const separate of [{ ...over, left: 370 }, { ...over, height: 20 }, { ...over, text: '123456' }]) {
+    const ordinary = locate(separate)
+    expect(ordinary.bounds!.x).toBeGreaterThan(label.left)
+    expect(ordinary.fieldOcr).toBe('Anna')
+  }
+})
+
 test('a short fragment above a projected heading can start a replacement surname', () => {
   const row = [box('Wiedereingetr.', 236, 384), box('Surname', 627, 163), box('km)', 491, 147)]
   const region = locateNameRegions(row, size, pattern)[0]!

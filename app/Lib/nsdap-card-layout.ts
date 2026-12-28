@@ -409,11 +409,23 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       && /\p{L}/u.test(w.text)))
     // A second OCR line overlapping a merged Vor-und prefix can be
     // the only trace of a handwritten replacement above the rule.
-    const overwritten = wide && words.find(w => /^[vy]or-?und$/i.test(w.text)
-      && Math.abs(w.top / height - y) < 0.008 && x - w.left / width > 0.04 && x - w.left / width < 0.08
-      && words.some(v => v.left >= w.left && v.left < w.left + w.width
-        && v.top < w.top && v.top + v.height > w.top && /\p{L}{2}/u.test(v.text)))
-    const correction = overwritten || uncertain || words.some((w) => {
+    let overwrittenStart: number | undefined
+    if (wide) {
+      for (const w of words) {
+        if (!/^[vy]or-?und$/i.test(w.text) || Math.abs(w.top / height - y) >= 0.008
+          || x - w.left / width <= 0.04 || x - w.left / width >= 0.08)
+          continue
+        for (const v of words) {
+          if (v.left < w.left - width * 0.04 || v.left >= w.left + w.width || v.left + v.width <= w.left
+            || v.top >= w.top || v.top + v.height <= w.top || !/\p{L}{2}/u.test(v.text))
+            continue
+          // Leave room for the initial stroke beyond the OCR box.
+          const edge = v.left < w.left ? v.left / width - 0.02 : w.left / width - 0.01
+          overwrittenStart = Math.min(overwrittenStart ?? edge, edge)
+        }
+      }
+    }
+    const correction = overwrittenStart !== undefined || uncertain || words.some((w) => {
       const offset = w.left / width - x
       const above = y - w.top / height
       if (offset < (wide ? -0.065 : 0) || offset >= 0.13 || above > 0.043)
@@ -425,8 +437,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       return above > (wide ? 0.012 : 0.021) && /\p{L}{3}/u.test(w.text)
     })
     const extraTop = correction ? 0.025 : projected ? 0.008 : 0
-    const correctionStart = overwritten ? overwritten.left / width - 0.01
-      : prefix ? prefix.left / width - 0.04 : x - 0.075
+    const correctionStart = overwrittenStart ?? (prefix ? prefix.left / width - 0.04 : x - 0.075)
     const start = wide && correction ? correctionStart : x + (wide ? 0.023 : 0.012) - margin
     // Long given names sometimes straddle the divider. Keep their final
     // letters in the image without including the address in the evidence.
