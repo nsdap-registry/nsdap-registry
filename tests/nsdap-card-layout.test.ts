@@ -1970,3 +1970,37 @@ test('a tight reading of spaced type must corroborate the two printed words', ()
   expect(damaged.confirm('Karl Bauer')).toBeUndefined()
   expect(damaged.confirm('Karl Bauer', 'Karl Bauer')).toBe('Karl B a u e r')
 })
+
+test('a fused Vor und Zuname aligns with the member number and entry grid', () => {
+  const label = { ...box('Vor-undZmane', 443, 472), width: 117 }
+  const stamp = box('194968', 265, 472)
+  const member = box('Migieds', 191, 472)
+  const exit = box('Ausgetreien', 191, 588)
+  const other = box('Ausgeschlwn', 192, 625)
+  const name = box('Huber', 598, 472)
+  const find = (...words: typeof label[]) => locateNameRegions([label, name, ...words], size, nameHeading)
+  const [result] = find(stamp, member, exit, other)
+  expect(result?.position).toBe(1)
+  expect(result!.bounds!.x).toBeGreaterThan(label.left)
+  expect(result!.bounds!.x).toBeLessThan(name.left)
+  expect(result?.fieldOcr).toBeUndefined()
+  expect(find(member, exit, other)).toEqual([])
+  expect(find(stamp, member, exit)).toEqual([])
+  expect(find(stamp, { ...member, top: 430 }, exit, other)).toEqual([])
+})
+
+test('a partial Vor and damaged und Zuname require the matching birth row', () => {
+  const label = { ...box('undZuane', 519, 192), width: 78 }
+  const prefix = { ...box('or', 489, 192), width: 21 }
+  const number = box('71.6044', 340, 192)
+  const birth = box('Geboren', 226, 252)
+  const pair = [box('Name', 243, 842), box('Hansen', 341, 842), box('Karl', 483, 842)]
+  const find = (...words: typeof pair) => locateNameRegions([label, ...words, ...pair], size, nameHeading)
+  const [upper, lower] = find(prefix, number, birth)
+  expect(upper?.position).toBe(1)
+  expect(upper?.fieldOcr).toBeUndefined()
+  expect(lower?.position).toBe(2)
+  expect(find(number, birth).map(v => v.position)).toEqual([2])
+  expect(find(prefix, birth).map(v => v.position)).toEqual([2])
+  expect(find(prefix, number).map(v => v.position)).toEqual([2])
+})

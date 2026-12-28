@@ -1568,6 +1568,28 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left, top, true, 3, true)
       continue
     }
+    // On compact forms a damaged "Vor- und Zuname" can collapse into
+    // one box. Require the stamp on that line and the matching form grid.
+    if (handwritten && /^(?:vor-?)?undz(?:mane|uane|uname)[.:]?$/i.test(word.text)
+      && word.width >= width * 0.05 && word.width <= width * 0.12
+      && words.some(w => /^\d{2}\.?\d{4,6}$/.test(w.text) && w.top === word.top && w.height === word.height
+        && word.left - w.left > width * 0.1 && word.left - w.left < width * 0.19 && w.left + w.width < word.left)) {
+      const full = /^vor/i.test(word.text)
+      const grid = full
+        ? words.some(m => /^mi\p{L}{3}/iu.test(m.text) && m.top === word.top && word.left - m.left > width * 0.18
+          && word.left - m.left < width * 0.23 && words.some(w => /^ausget/i.test(w.text)
+            && Math.abs(w.left - m.left) < width * 0.01 && Math.abs(w.top / height - top - 0.073) < 0.009)
+          && words.some(w => /^ausgesch/i.test(w.text) && Math.abs(w.left - m.left) < width * 0.01
+            && Math.abs(w.top / height - top - 0.095) < 0.009))
+        : words.some(w => /^v?or-?$/i.test(w.text) && w.top === word.top && w.left + w.width <= word.left
+          && word.left - w.left - w.width < width * 0.02)
+          && words.some(w => /^geboren/i.test(w.text) && Math.abs(left - w.left / width - 0.245) < 0.015
+            && Math.abs(w.top / height - top - 0.038) < 0.009)
+      if (grid) {
+        register(word, (word.left + word.width) / width - 0.032, top, true, 3, true)
+        continue
+      }
+    }
     // "und" may merge into Zuname. Pair the surviving prefix with the
     // number just to its left, allowing for a stamp above the baseline.
     const merged = /^und\p{L}?zu[nm]a[mn]e\P{L}*$/iu.test(word.text)
