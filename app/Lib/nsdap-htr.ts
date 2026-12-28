@@ -753,10 +753,8 @@ export async function readBatchWithZigOcr(
 /**
  * Two-pass roll-context batch reader tailored for alphabetically sorted NARA
  * microfilm rolls:
- *  1. Fast greedy pass harvests repeated high-confidence (>= 92%) surnames on the roll.
- *  2. Uncertain items are re-read with multi-view TTA + roll-context & German given-name
- *     visual-confusion lexicon reranking — boosting archival printed cards to near-100% accuracy
- *     with zero prior human labels!
+ *  1. Collect repeated surnames from the initial readings on this roll.
+ *  2. Compare uncertain readings against the roll and German given names.
  */
 export async function readBatchWithRollContext(
   items: HtrBatchItem[],
@@ -892,6 +890,7 @@ export async function readSingleRollWithContext(
   // PLUS zero-label printed surnames mined from `nara_pages` on the SAME roll!
   // NEVER collapse two distinct surnames that each appear >= 2 times (keeps `Aberle` vs `Abert`,
   // `Ahrend` vs `Ahrendt`, `Alschner` vs `Alscher`, `Adami` vs `Adams` strictly distinct!).
+  const surnamePages = new Map<string, Set<number>>()
   const rawSurnameHits = new Map<string, number>()
   const highConfSurnameSet = new Set<string>()
   for (const res of firstPass) {
@@ -899,6 +898,12 @@ export async function readSingleRollWithContext(
       continue
     const firstTok = (res.text.trim().split(/[\s,]+/)[0] ?? '').replace(/^[.,;:]+|[.,;:]+$/g, '')
     if (firstTok.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(firstTok)) {
+      const page = res.path.match(/-p(\d+)-/i)?.[1]
+      if (page) {
+        const pages = surnamePages.get(firstTok) ?? new Set<number>()
+        pages.add(Number(page))
+        surnamePages.set(firstTok, pages)
+      }
       rawSurnameHits.set(firstTok, (rawSurnameHits.get(firstTok) ?? 0) + 1)
       if (res.confidence >= 94)
         highConfSurnameSet.add(firstTok)
@@ -909,6 +914,34 @@ export async function readSingleRollWithContext(
   const pageSurnameCounts = new Map<string, number>()
   for (const entry of options.pageSurnames ?? [])
     pageSurnameCounts.set(entry.surname, (pageSurnameCounts.get(entry.surname) ?? 0) + 1)
+
+  // Two distinct surnames normally form separate runs. A damaged
+  // double letter can recur on either side of many intact readings.
+  function splitDouble(word: string, other: string) {
+    const pages = surnamePages.get(word)
+    const anchors = surnamePages.get(other)
+    if (!pages || !anchors || word.length !== other.length || word.length < 5
+      || pages.size < 2 || anchors.size < pages.size * 4 || pageSurnameCounts.has(word)
+      || options.confirmedTranscriptions?.some(line => line.split(/\s+/)[0] === word))
+      return false
+    const i = [...word].findIndex((c, j) => c !== other[j])
+    if (i < 1 || word.slice(i + 1) !== other.slice(i + 1)
+      || (other[i] !== other[i - 1] && other[i] !== other[i + 1]))
+      return false
+    let lo = Infinity
+    let hi = -Infinity
+    for (const p of pages) {
+      lo = Math.min(lo, p)
+      hi = Math.max(hi, p)
+    }
+    let inside = 0
+    let outside = false
+    for (const p of anchors) {
+      if (p > lo && p < hi) inside++
+      if (p < lo || p > hi) outside = true
+    }
+    return inside >= 3 && outside
+  }
 
   const sortedHits = [...rawSurnameHits.entries()].sort((a, b) => b[1] - a[1])
   const canonicalSurnames: Array<{ word: string, count: number }> = []
@@ -956,6 +989,8 @@ export async function readSingleRollWithContext(
     const canAbsorbSingle = count === 1 && !highConfSurnameSet.has(word) && (pageSurnameCounts.get(word) ?? 0) === 0
     const cluster = canonicalSurnames.find((c) => {
       if ((pageSurnameCounts.get(word) ?? 0) === 0 && c.count >= count * 2 && isSameLenVisualSub(word, c.word))
+        return true
+      if (count >= 2 && splitDouble(word, c.word))
         return true
       if (!canAbsorbSingle)
         return false
@@ -1044,6 +1079,11 @@ export async function readSingleRollWithContext(
           const t1 = p1.text.trim().split(/\s+/).filter(Boolean)
           const t2 = p2.text.trim().split(/\s+/).filter(Boolean)
           const p1Sur = t1[0] ?? ''
+          // A speck above the title can be decoded as an extra letter.
+          // Both readings must agree on the title and the rest of the line.
+          if (/^(?:dr|prof|dipl|ing)[.,]$/i.test(p1Sur) && /^[a-z]$/.test(t2[0] ?? '')
+            && t2.slice(1).join(' ') === t1.join(' '))
+            t2.shift()
           const p2Sur = t2[0] ?? ''
           const p1LooksCleanSur = p1Sur.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(p1Sur)
           // Position-0 (Surname) protection:
@@ -1149,6 +1189,12 @@ export async function readSingleRollWithContext(
             if (p1Completed)
               t2[1] = p1Completed
           }
+          // The dictionary can turn the next column's Wohnung heading
+          // into a second given name. Require both raw lines to end there.
+          if (t1.length === 2 && t2.length === 3 && t1[0] === t2[0] && knownGivenNames.has(t2[1]!)
+            && [p1, p2].every(pass => /\bwohn[\p{L}]*[.:]?\s*$/iu.test(pass.rawText ?? '')
+              && cleanHtrNameReading(pass.rawText ?? '').split(' ').length === 2))
+            t2.pop()
           p2.text = cleanHtrNameReading(t2.join(' '))
         }
         secondPass[idx] = p2
@@ -1400,7 +1446,14 @@ export async function readSingleRollWithContext(
           const rawIsExact = knownGivenNames.has(p1Given) && knownGivenNames.has(rawGiven)
           const curIsExact = knownGivenNames.has(toks[1]!)
           const outOfOrder = curKey < loKey || curKey > hiKey
-          if (!rawIsExact && (outOfOrder || !curIsExact || res.confidence < 75)) {
+          // A dictionary suffix can change a given name even though both
+          // raw readings have the length of the preceding name. Compare
+          // the two spellings against the ink before accepting the suffix.
+          const repeated = !knownGivenNames.has(p1Given) && !knownGivenNames.has(rawGiven)
+            && prevSame && prevToks![1] === toks[1]!.slice(0, -1)
+            && p1Given.length === prevToks![1]!.length && rawGiven.length === p1Given.length
+            && editDist(p1Given, prevToks![1]!) === 1 && editDist(rawGiven, prevToks![1]!) <= 2
+          if (!rawIsExact && (outOfOrder || !curIsExact || res.confidence < 75 || repeated)) {
             let bestCand: string | null = null
             let bestNorm = 1e9
             const probes = p1Given === rawGiven ? [rawGiven] : [rawGiven, p1Given]

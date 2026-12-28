@@ -221,6 +221,42 @@ describe('HTR training safeguards', () => {
     expect(results[1]?.rawText).toBe('Adler Frida')
   })
 
+  test('uses agreement between raw lines to discard spurious titles and address-column names', async () => {
+    const cases = [
+      ['Dr. Ernst Huber', 'Dr. Ernst Huber', 'u Dr. Ernst Huber', 'Dr. Ernst Huber'],
+      ['Huber Hedwig', 'Huber Hedwig Wohnm', 'Huber Hedwig Heidi', 'Huber Hedwig'],
+      ['Huber Anna', 'Huber Anna Maria Wohnung', 'Huber Anna Maria', 'Huber Anna Maria'],
+      ['Huber Max', 'Huber Max', 'Huber Max Karl', 'Huber Max Karl'],
+      ['Huber Johann', 'Huber Johann', 'Huber Johann', 'Huber Johann'],
+      ['Huber Dohann', 'Huber Dohana', 'Huber Johanna', 'Huber Johann'],
+      ['Huber Johanna', 'Huber Johanna', 'Huber Johanna', 'Huber Johanna'],
+    ] as const
+    const items = cases.map((_, id) => ({ id, path: `1-p${id + 1}-name.png` }))
+    const results = await readSingleRollWithContext(items, {}, async (batch, options) => batch.map((item) => {
+      const [first, raw, refined] = cases[Number(item.id)]!
+      const text = options?.tta ? refined : first
+      return { ...item, ok: true, model: 'fixture', text, rawText: raw, confidence: 87 }
+    }))
+    expect(results.map(r => r.text)).toEqual(cases.map(row => row[3]))
+    expect(results[1]?.rawText).toBe('Huber Hedwig Wohnm')
+  })
+
+  test('distinguishes scattered double-letter errors from an attested family or a separate run', async () => {
+    async function read(positions: number[], confirmed = false) {
+      const items = Array.from({ length: 12 }, (_, id) => ({ id, path: `1-p${id + 1}-name.png` }))
+      const options = confirmed ? { pageSurnames: [{ page: 1, surname: 'Kelaer' }] } : {}
+      const results = await readSingleRollWithContext(items, options, async (batch, opts) => batch.map((item) => {
+        const first = positions.includes(Number(item.id)) ? 'Kelaer' : 'Keller'
+        const text = (opts?.tta ? 'Keller' : first) + ' Franz'
+        return { ...item, ok: true, model: 'fixture', text, rawText: first + ' Franz', confidence: 96 }
+      }))
+      return positions.map(i => results[i]!.text)
+    }
+    expect(await read([0, 9])).toEqual(['Keller Franz', 'Keller Franz'])
+    expect(await read([0, 1])).toEqual(['Kelaer Franz', 'Kelaer Franz'])
+    expect(await read([0, 9], true)).toEqual(['Kelaer Franz', 'Kelaer Franz'])
+  })
+
   test('detects blank geborene/verehelichte lower-row bleed (Geb.-Ort / cities / dates / dotted-line loops)', () => {
     expect(isBlankMarriedFieldBleed('Geb.-Ort: Berlin', 'Berlin')).toBe(true)
     expect(isBlankMarriedFieldBleed('Geb.-Ort: Frankfurt/M.', 'Frankfurt/M.')).toBe(true)
