@@ -556,6 +556,26 @@ function spacedBeforeComma(row: OcrWord[], width: number, text: string) {
   return [...family].join(' ') + ',' + match[2]
 }
 
+// A separate comma on the name line can carry the same emphasis
+// as the surname. Measure both advances from the ordinary given name.
+function spacedCommaRow(row: OcrWord[], width: number, right: number, text: string, raw: string) {
+  const mark = row.find(w => w.text === ',')
+  if (!mark || mark.conf < 85)
+    return
+  const line = row.filter(w => w.top <= mark.top + mark.height)
+  const [a, b, comma, given] = line
+  if (!a || !b || comma !== mark || !given || line.length !== 4 || given.left + given.width > right
+    || line.some(w => w.top !== mark.top || w.height !== mark.height || (w !== mark && w.conf < 95))
+    || !/^\p{Lu}\p{Ll}{3,}$/u.test(a.text) || !/^\p{Ll}$/u.test(b.text) || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(given.text)
+    || raw.trim() !== line.map(w => w.text).join(' ') || text !== [a.text, b.text, given.text].join(' '))
+    return
+  const pitch = given.width / given.text.length
+  if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(a.width / pitch - (2 * a.text.length - 1)) < 1
+    && Math.abs((b.left - a.left) / pitch - 2 * a.text.length) < 0.75 && Math.abs((comma.left - b.left) / pitch - 2) < 0.55
+    && Math.abs((given.left - comma.left) / pitch - 2) < 0.55 && b.width < pitch * 1.2 && comma.width < pitch)
+    return [...a.text, b.text, ',', given.text].join(' ')
+}
+
 /** Typewritten emphasis doubles the pitch of one word. Preserve
  * those spaces only when the page and close-up agree on the letters.
  * Keep punctuation and additional words available for review. */
@@ -573,6 +593,8 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
     && raw?.trim().replace(/^(?:[ıa]me|me)[):]? /u, '') === text && text === leading.text.slice(1) + ' ' + b.text
   const literal = dottedGiven ? leading.text.slice(1) : leading.text.replace(/^(?:\.{2,}|[„‚])(?=\p{Lu}\p{Ll})/u, '')
   const a = { ...leading, text: literal, width: leading.width * literal.length / leading.text.length }
+  if (confidence >= 95 && raw?.includes(' , ') && !text.includes(','))
+    return spacedCommaRow(row, width, field.x + field.w, text, raw)
   if (confidence >= 90 && text.includes(',') && row.every(w => w.left + w.width <= field.x + field.w || /^wohnung/i.test(w.text)))
     return spacedBeforeComma(row, width, text)
   // A leading rule may widen a given name. A speck between letters
@@ -616,7 +638,7 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
   // typewriter position, measured against the given name.
   if (b && !c && confidence >= 95 && a.conf >= 95 && b.conf >= 95 && a.left + a.width < b.left
     && HISTORICAL_GERMAN_GIVEN_NAMES.includes(a.text) && /^\p{Lu}\p{Ll}{3,},$/u.test(b.text)
-    && text + ',' === a.text + ' ' + b.text && raw?.trim().replace(/^\.\s+/, '') === text + ',') {
+    && text + ',' === a.text + ' ' + b.text && raw?.trim().replace(/^(?:[ıa]?me: )?\.\s+/, '') === text + ',') {
     const pitch = a.width / a.text.length
     const family = b.text.slice(0, -1)
     if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(b.width / pitch - 2 * family.length) < 0.5)

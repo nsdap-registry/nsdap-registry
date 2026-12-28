@@ -2227,6 +2227,7 @@ test('a printed rule and final comma require the same letters in the close-up', 
   const last = { ...box('Bauer,', 329, 625), width: 120, conf: 99 }
   const read = (raw: string, family = last, first = given, confidence = 96) =>
     printedNameSpacing([first, family], size, field, 'Karl Bauer', confidence, 'Karl Bauer', raw)
+  expect(read('me: . Karl Bauer,')).toBe('Karl B a u e r ,')
   expect(read('. Karl Bauer,')).toBe('Karl B a u e r ,')
   expect(read('Karl Bauer')).toBeUndefined()
   expect(read('Dr. Karl Bauer,')).toBeUndefined()
@@ -2300,4 +2301,22 @@ test('tall cursive pairs need a complete portrait grid below the name', () => {
     expect(find(...pair, ...grid.slice(1))).toEqual([])
     expect(find(...pair, ...grid.slice(0, -1))).toEqual([])
   }
+})
+
+test('a separate comma follows the same double pitch as a split surname', () => {
+  const field = { x: 200, y: 590, w: 420, h: 100 }
+  const word = (text: string, left: number, width: number) => ({ ...box(text, left, 618), width, conf: 97 })
+  const start = word('Baue', 260, 83)
+  const last = word('r', 356, 9)
+  const comma = word(',', 380, 6)
+  const given = word('Karl', 404, 48)
+  const raw = 'Baue r , Karl'
+  const read = (line: string, ...words: typeof start[]) =>
+    printedNameSpacing(words, size, field, 'Baue r Karl', 98, 'Baue r Karl', line)
+  expect(read(raw, start, last, comma, given, box('Beruf', 237, 656))).toBe('B a u e r , Karl')
+  expect(read(raw, start, last, given)).toBeUndefined()
+  expect(read(raw, start, last, { ...comma, left: 368 }, given)).toBeUndefined()
+  expect(read(raw, start, last, comma, { ...given, left: 429 })).toBeUndefined()
+  expect(read('Baue r Karl', start, last, comma, given)).toBeUndefined()
+  expect(read(raw, start, last, comma, given, word('Dr', 488, 24))).toBeUndefined()
 })
