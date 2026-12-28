@@ -147,7 +147,10 @@ const addressHeading = /^(?:wohnu(?:n[gz]?|[rt])?[.:,]*|w(?:[mn]?ohn[umn]n?[gez]
  * umlauts, `ß`, honorifics (`Dr,`), and particles.
  */
 export function cleanHtrNameReading(raw: string): string {
+  // Dotted rules can stick to a word at either end of the field.
+  // Keep initials, abbreviations and gaps within a word intact.
   const base = cleanFormName(String(raw ?? ''))
+    .replace(/(^|\s)[._]{3,}(?=\p{L})|(\p{L}{3,})[._]{3,}(?=\s|$)/gu, '$1$2')
   const tokens = base
     .split(/\s+/)
     .filter(tok => tok && !/^vor?[mnar]{2,5}e[:.;,]?$/i.test(tok))
@@ -1726,6 +1729,17 @@ export async function readSingleRollWithContext(
           const p1Given = p1Tokens.length >= 2 ? p1Tokens[1]! : toks[1]!
           const rawGiven = rawTokens.length >= 2 ? rawTokens[1]! : toks[1]!
           const rawIsExact = knownGivenNames.has(p1Given) && knownGivenNames.has(rawGiven)
+          // The decoder and raw line can agree on a lowercase given name
+          // even when the family spelling differs. Check it before using
+          // filing order to choose a different name.
+          if (rawTokens[1] === toks[1]) {
+            const capitalized = rawGiven.replace(/^[a-zäöü]/, c => c.toUpperCase())
+            if (capitalized !== rawGiven && isKnownGivenName(capitalized)) {
+              toks[1] = capitalized
+              res.text = toks.join(' ')
+              continue
+            }
+          }
           const curIsExact = knownGivenNames.has(toks[1]!)
           const outOfOrder = curKey < loKey || curKey > hiKey
           // Compare a dictionary suffix with the preceding name when the

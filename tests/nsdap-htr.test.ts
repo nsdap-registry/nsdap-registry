@@ -201,6 +201,8 @@ describe('HTR training safeguards', () => {
     expect(cleanHtrNameReading('_ Ahlers Grete Wohnne‘ G.. Schulstr.')).toBe('Ahlers Grete')
     expect(cleanHtrNameReading('Huber Karl | Hans')).toBe('Huber Karl Hans')
     expect(cleanHtrNameReading('Wohnunger Ernst')).toBe('Wohnunger Ernst')
+    expect(cleanHtrNameReading('Ahlers _.....Heino _. — Wohnung‘ Qa Zu')).toBe('Ahlers Heino')
+    expect(cleanHtrNameReading('Ahlberg..... .. Leopold ... Wohnun')).toBe('Ahlberg Leopold')
     expect(cleanHtrNameReading('Albert Ernst E')).toBe('Albert Ernst')
     expect(cleanHtrNameReading('Albert Ernst i')).toBe('Albert Ernst')
   })
@@ -238,6 +240,7 @@ describe('HTR training safeguards', () => {
       ['Adler Artur', 'Adler Artar', 'Adler', 'Adler Artur'],
       ['Adler Artur', 'Adler Ernst', 'Adler', 'Adler'],
       ['Adler Artur', 'Adeler Artar', 'Adler', 'Adler'],
+      ['Adler Bard.', 'Adler_ gerhard..... Wohnmg: .', 'Adler gerhard.....', 'Adler Gerhard'],
       ['Adler Frich', 'Adler Frich', 'Adler Erich', 'Adler Erich'],
       ['Adler Gertraud', 'Adler Gertraud Wohnun', 'Adler Gertrud', 'Adler Gertraud'],
       ['Adler Joseph', 'Adler Joseph', 'Adler Josef', 'Adler Joseph'],
