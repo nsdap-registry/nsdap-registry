@@ -653,6 +653,43 @@ test('optional surname sampling preserves located fields while protecting unloca
   expect(married.accepts(73, 2)).toBe(true)
 })
 
+test('only an explicit retry can replace a rejected optional surname in the same field', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'surname-repair-'))
+  try {
+    expect(() => samplePlan(db, 1, 'profession', false, true)).toThrow()
+    const staged = join(directory, 'stage.png')
+    writeFileSync(join(directory, '1-p73-geborene.png'), 'clipped')
+    writeFileSync(join(directory, '1-p73-c1-geborene.png'), 'upper')
+    db.run(`INSERT INTO htr_samples(nara_page_id,crop_key,field,status,card_position) VALUES
+      (8,'crops/1-p73-geborene.png','geborene','bad_crop',NULL),
+      (8,'crops/1-p73-c1-geborene.png','geborene','absent',1),
+      (8,'crops/1-p73-c2-verehelichte.png','verehelichte','done',2)`)
+    const repair = samplePlan(db, 1, 'geborene', false, true)
+    expect(samplePlan(db, 1, 'geborene', false).accepts(73)).toBe(false)
+    expect(samplePlan(db, 1, 'verehelichte', false, true).accepts(73)).toBe(false)
+    expect(repair.accepts(73, null)).toBe(false)
+    expect(repair.accepts(73, 1)).toBe(false)
+    expect(repair.accepts(73, 2)).toBe(true)
+    const input = { page: 73, position: 2, staged, directory } as const
+    writeFileSync(staged, 'clipped')
+    expect(repair.publish(input)).toBe(false)
+    writeFileSync(staged, 'complete row')
+    db.run("UPDATE htr_samples SET claimed_by='reader' WHERE status='bad_crop'")
+    expect(repair.publish(input)).toBe(false)
+    db.run("UPDATE htr_samples SET claimed_by=NULL WHERE status='bad_crop'")
+    expect(repair.publish(input)).toBe(true)
+    expect(repair.accepts(73)).toBe(false)
+    expect(db.query('SELECT status, card_position, crop_key FROM htr_samples WHERE field=? ORDER BY id').all('geborene')).toEqual([
+      { status: 'bad_crop', card_position: null, crop_key: 'crops/1-p73-geborene.png' },
+      { status: 'absent', card_position: 1, crop_key: 'crops/1-p73-c1-geborene.png' },
+      { status: 'pending', card_position: 2, crop_key: expect.stringMatching(/^crops\/1-p73-c2-geborene-r[a-f0-9]{64}\.png$/) },
+    ])
+  }
+  finally {
+    rmSync(directory, { recursive: true })
+  }
+})
+
 test('sampling keeps publishing to shared storage after its release is pruned', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sample-deploy-'))
   try {

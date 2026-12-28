@@ -88,17 +88,17 @@ export default function (cli: CLI) {
     .option('--batch <n>', 'Pages per parallel in-memory detection batch (default 4)', { default: 4 })
     .option('--threads <n>', 'Worker threads for parallel detection (0 = auto)', { default: 0 })
     .option('--fast-labels', 'Use deu-only model for faster printed label detection', { default: false })
-    .option('--repair-rejected', 'Retry rejected name crops on one asset, including legacy strips', { default: false })
+    .option('--repair-rejected', 'Retry rejected name or surname crops on one asset', { default: false })
     .option('--only-candidates', 'Only sample already-extracted unparsed pages that carry a printed membership number', { default: false })
     .option('--cleanup', 'Remove cached local PDF from tmpdir after finishing this roll', { default: false })
-    .option('--field <name>', 'name | birth_place | profession', { default: 'name' })
+    .option('--field <name>', 'name | geborene | verehelichte | birth_place | profession', { default: 'name' })
     .option('--max-confidence <n>', 'Only queue strips OCR reads below this confidence', { default: 65 })
     .option('--allow-empty', 'Do not fail when a corpus batch has no new crops', { default: false })
     .example('buddy nsdap:htr:samples --pages 40')
     .example('buddy nsdap:htr:samples --all')
     .action(async (options: SampleOptions) => {
-      if (options.repairRejected && (options.all || options.field !== 'name' || !options.asset))
-        throw new Error('Use --repair-rejected with one --asset and --field name')
+      if (options.repairRejected && (options.all || !['name', 'geborene', 'verehelichte'].includes(options.field) || !options.asset))
+        throw new Error('Use --repair-rejected with one --asset and --field name, geborene or verehelichte')
       if (options.all) {
         const assets = (await NaraAsset.all()).filter((candidate: any) =>
           Boolean(candidate.storage_key) && Number(candidate.bytes) > 0)

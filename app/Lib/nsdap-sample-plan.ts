@@ -31,9 +31,9 @@ interface ExistingCrop {
 
 /** Recheck a single frame using indexed lookups, including uncited imports. */
 export function samplePlan(db: Database, assetId: number, field: string, onlyCandidates: boolean, repairRejected = false) {
-  if (repairRejected && field !== 'name')
-    throw new Error('Only name strips can be repaired')
   const optionalSurname = field === 'geborene' || field === 'verehelichte'
+  if (repairRejected && field !== 'name' && !optionalSurname)
+    throw new Error('Only name and surname strips can be repaired')
   const frames = db.query<SampleFrame, [number, number]>(`
     SELECT p.id, p.page_number, p.extracted_at, p.card_count, p.raw_text,
       CASE WHEN p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL
@@ -41,8 +41,8 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
     FROM nara_pages p LEFT JOIN nara_card_readings c ON c.nara_page_id = p.id
     WHERE p.nara_asset_id = ? AND p.page_number = ?
   `)
-  const samples = db.query<ExistingCrop, [string, string, string, number, number, string]>(`
-    SELECT nara_page_id, crop_key, card_position, (status = 'bad_crop' AND field = 'name'
+  const samples = db.query<ExistingCrop, [string, string, string, string, number, number, string]>(`
+    SELECT nara_page_id, crop_key, card_position, (status = 'bad_crop' AND field = ?
       AND claimed_by IS NULL AND claimed_by_name IS NULL AND claim_expires_at IS NULL AND deferred_until IS NULL
       AND derived_from_membership IS NULL
       AND transcription IS NULL) AS replaceable
@@ -56,7 +56,7 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
   }
 
   function cropsFor(page: number) {
-    return samples.all(keyFor(page, null), keyFor(page, 1), keyFor(page, 2), assetId, page, field)
+    return samples.all(field, keyFor(page, null), keyFor(page, 1), keyFor(page, 2), assetId, page, field)
   }
 
   // Undefined asks whether to render the frame. Null is an unlocated crop.
@@ -92,7 +92,7 @@ export function samplePlan(db: Database, assetId: number, field: string, onlyCan
       if (slot === null) {
         // A volunteer's unlocated work may belong to either card. Only a
         // rejected legacy strip can be superseded, under a new key.
-        if (field !== 'name' || crop.crop_key !== legacy || !crop.replaceable)
+        if ((field !== 'name' && !repairRejected) || crop.crop_key !== legacy || !crop.replaceable)
           return false
         if (repairRejected) {
           if (crop.nara_page_id !== frame?.id)

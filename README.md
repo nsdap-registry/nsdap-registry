@@ -89,13 +89,15 @@ both cards on the verified frame. Omit any strip whose position is unclear.
 
 To retry rejected name strips after a layout change, run
 `./buddy nsdap:htr:samples --asset <id> --repair-rejected --pages 0 --max-confidence 101 --allow-empty`.
-This checks the PDF digest and retries each rejected card position. When
+Add `--field geborene` or `--field verehelichte` to retry only that surname
+field. A recorded absence, an active claim or an existing reading keeps
+its position. The command checks the PDF digest before any repair. When
 a rejected legacy strip identifies only a frame, the detector can recover
 both names. On wide forms, the sampler checks the printed divider on the
 original page and extends the name strip when a low rule or a descending
 stroke crosses the estimated bottom edge. Existing readings and active
 crops keep their positions.
-Each replacement must differ from every earlier name crop on that frame.
+Each replacement must differ from every earlier crop of that field on the frame.
 The original images and notes remain available.
 Use the blind review command to check the new strips before labeling them.
 
