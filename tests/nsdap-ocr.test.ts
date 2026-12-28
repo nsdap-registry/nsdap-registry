@@ -1287,3 +1287,16 @@ test('aligned high confidence print preserves names outside the roll vocabulary'
   for (const ink of [0, 100])
     expect(alignedPrintPair([heading, surname, first, word('2', 480, 30)], field, size, line, () => ink)).toBeNull()
 })
+
+test('a lost final stroke before a hyphen needs a unique compound reading at both scales', () => {
+  const read = (whole: string, close = whole) => supportedFrameName(whole, close)
+  expect(read('Meyer Erns‘-August')).toBe('Meyer Ernst-August')
+  expect(read('Meyer Erns‘-Karl')).toBe('Meyer Ernst-Karl')
+  expect(read('Meyer Erns‘-Karl', 'Meyer Erns‘-Kurt')).toBeNull()
+  expect(read('Meyer Erns‘ Karl')).toBeNull()
+  expect(read('Meyer Erns‘-Beruf')).toBeNull()
+  expect(read('Meyer Erns‘-August Jr.')).toBeNull()
+  expect(read('Meyer Reinhar‘-Karl')).toBeNull()
+  expect(read('Meyer Erns-August')).toBeNull()
+  expect(read('Meyer Hans‘-Georg')).toBeNull()
+})

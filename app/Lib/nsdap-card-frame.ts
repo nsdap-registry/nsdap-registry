@@ -114,8 +114,20 @@ const typedLabel = /^(?:[a-zı]?ame[.:-]+|[a-zı]me[ı.:]|[ıil]m[ec]:|me[ı.:-]
 
 /** Recover an intact given name when the focused line has corrupted letters. */
 export function supportedFrameName(whole: string | null, focused: string | null): string | null {
-  if (!whole || !focused || whole === focused)
+  if (!whole || !focused)
     return null
+  if (whole === focused) {
+    // The crossbar of a faded t can survive as a high tick. Keep the
+    // hyphen and require an intact second name and a unique first name.
+    const match = /^(\p{Lu}\p{Ll}{3,}) (\p{Lu}\p{Ll}{3,})‘-(\p{Lu}\p{Ll}{2,})$/u.exec(whole)
+    if (!match)
+      return null
+    const stem = match[2]!
+    if (HISTORICAL_GERMAN_GIVEN_NAMES.includes(stem) || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(match[3]!))
+      return null
+    const names = HISTORICAL_GERMAN_GIVEN_NAMES.filter(n => n.length === stem.length + 1 && n.startsWith(stem))
+    return names.length === 1 && names[0] === stem + 't' ? whole.replace('‘-', 't-') : null
+  }
   const [family, given, extra] = whole.split(/\s+/)
   // The initial can lose its capital and a final I in a Roman
   // numeral can pick up the baseline. Preserve the page spelling
