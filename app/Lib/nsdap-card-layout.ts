@@ -1,5 +1,6 @@
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
+import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
 import { isPrintedOccupation } from './nsdap-occupations'
 import { hasSlipHeadings } from './nsdap-reference-slips'
@@ -348,6 +349,15 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
   })
 }
 
+// Dotted rules can join both names into one OCR word or leave marks
+// after a full given name. Keep initials and unfinished compounds intact.
+function withoutPrintedRule(line: string): string {
+  if (!/[.—-]/.test(line))
+    return line
+  const pair = /^(?:\.+ )?(\p{Lu}\p{Ll}{2,})(?:\.{2,}| [.—]+ | )(\p{Lu}\p{Ll}{3,})(?:\.+|-{2,})?$/u.exec(line)
+  return pair && HISTORICAL_GERMAN_GIVEN_NAMES.includes(pair[2]!) ? pair[1] + ' ' + pair[2] : line
+}
+
 // The typewriter can start directly against the printed colon. Only split
 // a complete mixed-case word. Dots on the rule often read as digits or TTTT.
 const joinedSurname = /^[NM]ame[.:,‘’“”-]*(\p{Lu}\p{Ll}+(?:[-'’]\p{Lu}\p{Ll}+)*)$/u
@@ -461,7 +471,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         while (text.length > 2 && /^\*+$/.test(text[text.length - 1]!))
           text.pop()
       }
-      fieldOcr = text.join(' ').slice(0, 500)
+      const reading = text.join(' ')
+      fieldOcr = (wide ? reading : withoutPrintedRule(reading)).slice(0, 500)
     }
     found.set(slot, {
       rank,

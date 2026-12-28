@@ -133,6 +133,28 @@ test('typed name suggestions exclude stray marks at the edges and preserve raw w
   }
 })
 
+test('dotted rules separate a typed surname and full given name without changing the OCR words', () => {
+  for (const [line, expected] of [
+    ['Adamek Klaus--', 'Adamek Klaus'],
+    ['. Adametz..Susanne', 'Adametz Susanne'],
+    ['Adamietz Berthold.', 'Adamietz Berthold'],
+    ['Ahlborn . Rudolf', 'Ahlborn Rudolf'],
+    ['Allers — Anneliese', 'Allers Anneliese'],
+    ['Adams W.', 'Adams W.'],
+    ['Adams Wilh.', 'Adams Wilh.'],
+    ['Adams Karl-', 'Adams Karl-'],
+    ['Adams Karl-Heinz', 'Adams Karl-Heinz'],
+    ['Adams Karl I.', 'Adams Karl I.'],
+    ['Dr. Anna', 'Dr. Anna'],
+    ['Adams.Karl', 'Adams.Karl'],
+  ] as const) {
+    const words = [box('Name:', 220, 200), ...line.split(' ').map((w, i) => box(w, 295 + i * 75, 200))]
+    const evidence = frameOcrEvidence(words, size)
+    expect(evidence.names[0]?.text).toBe(expected)
+    expect(evidence.words.slice(1).map(w => w.text).join(' ')).toBe(line)
+  }
+})
+
 test('full pages keep typed occupations beside their own card without expanding abbreviations', () => {
   const top = [box('Name:', 220, 200), box('Hahn', 334, 200), box('Anna', 442, 200)]
   const bottom = [box('Name:Weiß', 220, 850), box('Max', 410, 850)]
