@@ -1651,3 +1651,22 @@ test('a printed Kartei berichtigt notice above Name stays out of the name readin
     expect(region.bounds!.y).toBeLessThan(612)
   }
 })
+
+test('long names on single cards need room beyond the standard right margin', () => {
+  const label = box('Name:', 220, 677)
+  const joined = { ...box('KarlBaumann', 308, 672), width: 310 }
+  const again = box('Wiedereingetreten', 223, 1130)
+  const find = (...more: typeof label[]) => locateNameRegions([label, ...more], size, nameHeading)[0]!.bounds!
+  const plain = find(joined)
+  const full = find(joined, again)
+  expect(full.x + full.w).toBeGreaterThan(628)
+  expect(find(joined, { ...again, left: 310 })).toEqual(plain)
+  expect(find({ ...joined, text: 'Wohnanschrift' }, again)).toEqual(plain)
+  const row = [box('Bauer', 303, 646), { ...box('Matthias', 540, 646), width: 84 }]
+  const later = [box('Wohnung', 670, 773), box('Wohnung', 670, 894)]
+  const raised = find(...row, ...later)
+  expect(raised.x + raised.w).toBeGreaterThan(633)
+  expect(raised.x + raised.w).toBeLessThan(670)
+  expect(raised.y).toBeLessThan(642)
+  expect(find(...row, later[0]!)).toEqual(find(...row))
+})

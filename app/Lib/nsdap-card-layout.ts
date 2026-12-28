@@ -1040,11 +1040,39 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
     const fusedAddress = !wide && words.find(w => Math.abs(w.top / height - y) < 0.012
       && w.left / width > x + 0.275 && w.left / width < x + 0.33 && /^\p{L}{2,}[.:-]wohnung/iu.test(w.text))
+    let raisedBy = 0
+    let lastStroke = 0
     let end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
     // A centered single card has another column on the same line beyond the
     // normal crop. Follow a late capitalized word up to that gutter,
     // keeping page evidence fixed even if the word is only a fragment.
     if (!wide && !divider && slot === 'center') {
+      // Single-column cards have no adjoining address. The re-entry
+      // row confirms that even a fused name can use the whole line.
+      const reentry = words.some(w => /^wiedereingetre/i.test(w.text) && Math.abs(w.left / width - x) < 0.016
+        && Math.abs(w.top / height - y - 0.285) < 0.034)
+      for (const w of words) {
+        const right = (w.left + w.width) / width
+        const above = y - w.top / height
+        if (right < end - 0.01 || right > x + 0.365 || above < -0.001 || above > 0.023 || !/^\p{Lu}\p{Ll}{2}/u.test(w.text))
+          continue
+        if (reentry && above < 0.014 && w.left / width > x + 0.045 && w.left / width < x + 0.26
+          && (/^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{3,}$/u.test(w.text) || w.width > width * 0.12 && w.left / width > x + 0.15)) {
+          end = Math.max(end, right + 0.019)
+          lastStroke = Math.max(lastStroke, w.top + w.height + height * 0.014)
+          continue
+        }
+        // On two-column cards a raised pair needs two address
+        // headings to establish how far the last word can extend.
+        if (above < 0.014 || w.left / width < x + 0.23 || !words.some(v => v.top === w.top && v.height === w.height
+          && v.left / width > x + 0.04 && v.left + v.width < w.left && /\p{L}{3}/u.test(v.text)))
+          continue
+        const column = addressDivider(words.filter(v => /^[mw]ohnung/i.test(v.text)), word.left, w.top, size, true)
+        if (column && w.left + w.width < column) {
+          end = Math.max(end, column / width - 0.014)
+          raisedBy = Math.max(raisedBy, above + 0.005)
+        }
+      }
       const edge = end - (projected ? 0.012 : 0.006)
       // A projected row can lose the final letters entirely. Use the
       // measured address column when two later rows confirm its position.
@@ -1088,6 +1116,13 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       y: Math.round((y - (wide ? 0.026 : 0.019) - extraTop) * height),
       w: Math.round((end - start) * width),
       h: Math.round(((wide ? 0.056 : 0.043) + margin + extraTop) * height),
+    }
+    if (lastStroke)
+      bounds.h = Math.max(bounds.h, Math.round(lastStroke) - bounds.y)
+    if (raisedBy) {
+      const trim = Math.max(0, bounds.y - Math.round((y - raisedBy) * height))
+      bounds.y -= trim
+      bounds.h += trim
     }
     if (notice) {
       const bottom = Math.max(...notice.map(w => w.top + w.height))
