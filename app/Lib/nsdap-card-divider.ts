@@ -98,3 +98,32 @@ export function locateNameDivider(field: Bounds, row: Bounds, page: PngDimension
   const lower = last >= bottom ? Math.min(page.height, last + px(0.007)) : Math.min(bottom, last + px(0.008))
   return { initialBounds: row, bounds: { ...row, y: top, h: lower - top }, first, last, bands: hits.length }
 }
+
+// A corrected surname may start above "Vor- und Zuname" and run into
+// the line. Inspect only the space above the printed heading. A number
+// in the previous column or an isolated flourish is insufficient.
+export function includeHeadingNote(field: Bounds, check: NonNullable<ReturnType<typeof locateNameDivider>>, page: PngDimensions, project: (area: PngDimensions & { x: number, y: number }) => Uint32Array) {
+  const { bounds } = check
+  const width = bounds.x - field.x
+  const height = check.first - bounds.y - Math.round(page.height * 0.022)
+  if (bounds.y >= check.initialBounds.y || field.x < 0 || width < page.width * 0.08 || height < page.height * 0.01)
+    return check
+  const ink = project({ x: field.x, y: bounds.y, width, height })
+  const threshold = page.height * 0.02
+  let count = 0
+  let last = -1
+  for (const [i, value] of ink.entries()) {
+    if (value >= threshold) {
+      count++
+      last = i
+    }
+  }
+  if (count < width * 0.32 || last < width - page.width * 0.005)
+    return check
+  const pad = Math.min(bounds.y - field.y, Math.round(page.height * 0.004))
+  return {
+    ...check,
+    overHeading: true,
+    bounds: { x: field.x, y: bounds.y - pad, w: bounds.w + width, h: bounds.h + pad },
+  }
+}

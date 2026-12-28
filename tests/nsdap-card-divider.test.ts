@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { locateNameDivider } from '../app/Lib/nsdap-card-divider'
+import { includeHeadingNote, locateNameDivider } from '../app/Lib/nsdap-card-divider'
 
 const page = { width: 2100, height: 3000 }
 const row = { x: 1100, y: 300, w: 800, h: 140 }
@@ -63,4 +63,22 @@ test('stay inside the film and skip narrow or truncated forms before decoding', 
   expect(locateNameDivider({ ...field, x: 100 }, row, page, unexpected)).toBeUndefined()
   expect(locateNameDivider(field, { ...row, w: 200 }, page, unexpected)).toBeUndefined()
   expect(locateNameDivider(field, { ...row, x: 1400 }, page, unexpected)).toBeUndefined()
+})
+
+test('keep a handwritten addition that extends over the printed heading', () => {
+  const wide = { ...field, x: 860, w: 1040 }
+  const old = measure(flat, 30, wide)!
+  function compare(left: number, right: number) {
+    return includeHeadingNote(wide, old, page, ({ width }) => {
+      expect(width).toBe(240)
+      return new Uint32Array(width).fill(150, left, right)
+    })
+  }
+  expect(compare(30, 240)).toMatchObject({
+    bounds: { x: 860, y: old.bounds.y - 12, w: 1040, h: old.bounds.h + 12 },
+    overHeading: true,
+  })
+  expect(compare(0, 180)).toBe(old)
+  expect(compare(209, 240)).toBe(old)
+  expect(includeHeadingNote(field, old, page, () => { throw new Error('unexpected projection') })).toBe(old)
 })
