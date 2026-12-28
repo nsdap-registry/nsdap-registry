@@ -91,3 +91,20 @@ test('a printed J needs a left hook, a top bar and no lower right serif', () => 
   expect(hasPrintedHook(20, top, new Uint32Array(42))).toBe(false)
   expect(hasPrintedHook(20, top.slice(0, 20), bottom.slice(0, 20))).toBe(false)
 })
+
+test('a verified split can recover one faint interior letter next to a dense heading', () => {
+  const votes = [7, 8, 9, 11, 12, 14].map(page => ({ page, surname: 'Schneider' }))
+  const line = { text: 'SchneiEr Frant', rawText: 'SchneiEr Frant', confidence: 96 }
+  const ink = profile(92, 9)
+  ink.fill(1400, 0, 60)
+  ink.fill(280, 244, 260)
+  ink.fill(1100, 490, 580)
+  const check = (profile: Uint32Array, selected = true) =>
+    measureNameSpacing('Schneider Franz', line, 'Schneicer Frant', 10, votes, 2000, () => profile, selected)
+  expect(check(ink)?.text).toBe('S c h n e i d e r Franz')
+  expect(check(ink, false)).toBeUndefined()
+  expect(check(ink.slice().fill(100, 244, 260))).toBeUndefined()
+  expect(check(ink.slice().fill(280, 324, 340))).toBeUndefined()
+  expect(check(ink.slice().fill(100, 0, 43))).toBeUndefined()
+  expect(check(ink.slice().fill(900, 444, 460))).toBeUndefined()
+})

@@ -1394,7 +1394,9 @@ function compareInkSpacing(bytes: Uint8Array, size: { width: number, height: num
   for (const reading of [name, name.handwriting]) {
     if (!reading?.contextText || !reading.line || reading.spacingCheck)
       continue
-    const result = measureNameSpacing(reading.contextText, reading.line, name.text, page, entries, size.width, project)
+    const retry = reading.surnameCheck
+    const split = retry?.selected && retry.initialContextText.split(' ').length === 3
+    const result = measureNameSpacing(reading.contextText, reading.line, name.text, page, entries, size.width, project, split)
     if (result) {
       const { center, pitch, contrast, cutoff, text } = result
       reading.spacingCheck = { initialContextText: reading.contextText, text, ink: { x: x + center, pitch, contrast, cutoff } }

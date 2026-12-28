@@ -10,7 +10,7 @@ interface Reading {
 // On these forms a typewriter advances twice between emphasized letters.
 // Compare the faintest letter to the darkest gap, including the edges.
 // A dotted line through the word contributes to both measurements.
-function measureRun(ink: Uint32Array, width: number, count: number, first: boolean, givenLength: number) {
+function measureRun(ink: Uint32Array, width: number, count: number, first: boolean, givenLength: number, verifiedSplit = false) {
   const sum = new Float64Array(ink.length + 1)
   for (const [i, value] of ink.entries())
     sum[i + 1] = sum[i]! + value
@@ -33,25 +33,47 @@ function measureRun(ink: Uint32Array, width: number, count: number, first: boole
         continue
       let gap = average(x - pitch / 2, pitch * 0.15)
       let faintest = Infinity
+      let weakest = 0
+      let second = Infinity
       let total = 0
       for (let i = 0; i < count; i++) {
         const center = x + i * pitch
         const letter = average(center, pitch * 0.21)
         total += letter
-        faintest = Math.min(faintest, letter)
+        second = Math.min(second, Math.max(faintest, letter))
+        if (letter < faintest) {
+          weakest = center
+          faintest = letter
+        }
         gap = Math.max(gap, average(center + pitch / 2, pitch * 0.15))
         if (faintest <= gap)
           break
       }
       const mean = total / count
-      if (mean < 140 || faintest - gap < 65)
+      if (mean < 140 || faintest <= gap)
         continue
-      const contrast = (faintest - gap) / mean
-      if (contrast < 0.30 || (best && contrast <= best.contrast))
-        continue
+      let contrast = (faintest - gap) / mean
       // An extra letter on either side would make this a substring.
       const outer = Math.max(average(x - pitch, pitch * 0.32), average(x + span + pitch, pitch * 0.32))
-      if (outer > gap + (mean - gap) * 0.32)
+      const limit = gap + (mean - gap) * 0.32
+      if (faintest - gap < 65 || contrast < 0.30 || outer > limit) {
+        // In a raised, letter-spaced row the printed heading can reach
+        // into the previous cell. Require continuous heading ink from
+        // the left edge, a clear gap and all but one strong letter.
+        if (!verifiedSplit || !first || count < 8 || x - pitch > width * 0.03
+          || average(x + span + pitch, pitch * 0.32) > limit
+          || average(x, pitch * 0.21) <= limit || average(x + span, pitch * 0.21) <= limit
+          || second <= limit || faintest - gap < 30)
+          continue
+        const adjacent = Math.max(average(weakest - pitch / 2, pitch * 0.15), average(weakest + pitch / 2, pitch * 0.15))
+        contrast = (faintest - adjacent) / mean
+        if (faintest - adjacent < 80 || contrast < 0.10)
+          continue
+        const heading = ink.subarray(0, x - pitch)
+        if (!heading.length || heading.filter(v => v > limit).length < heading.length * 0.8)
+          continue
+      }
+      if (best && contrast <= best.contrast)
         continue
       // Expect ordinary type on the opposite side of the gap. Exclude
       // the printed heading so a lone surname cannot support a pair.
@@ -71,7 +93,7 @@ function measureRun(ink: Uint32Array, width: number, count: number, first: boole
 
 /** Add spaces to an existing suggestion. Measure the original page only
  * when the same surname is visible at two scales or recurs on the roll. */
-export function measureNameSpacing(text: string, line: Reading, whole: string | null, page: number, entries: readonly RollPageSurnameEntry[], width: number, project: (cutoff: 225 | 155) => Uint32Array) {
+export function measureNameSpacing(text: string, line: Reading, whole: string | null, page: number, entries: readonly RollPageSurnameEntry[], width: number, project: (cutoff: 225 | 155) => Uint32Array, verifiedSplit = false) {
   if (!line.text || line.confidence < 80 || /[,;:!?-]$/.test(line.rawText.trim()) || /[,;]/.test(line.text) || (whole && /[,;]/.test(whole)))
     return
   const parts = text.split(' ')
@@ -104,7 +126,7 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
     }
     let cutoff: 155 | 225 = 225
     const ink = project(cutoff)
-    let run = measureRun(ink, width, family.length, first, given.length)
+    let run = measureRun(ink, width, family.length, first, given.length, verifiedSplit)
     // On gray film the paper can dominate the profile. Isolate the
     // darker strokes only on long runs with visible surname evidence.
     if (!run && family.length >= 6 && line.text.includes(family)
