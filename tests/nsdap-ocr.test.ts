@@ -289,6 +289,23 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
   }
 })
 
+test('checks an attached form fragment against both complete words on the page', () => {
+  expect(supportedFrameName('Berger Doris', 'ımc: Berger. Doris')).toBe('Berger Doris')
+  expect(supportedFrameName('Berger Doris', 'me- Berger Doris')).toBe('Berger Doris')
+  for (const text of ['Dr. Berger Doris', 'von Berger Doris', 'ımc: Berger, Doris', 'ımc: Berger Dora', 'ımc: Berger Doris Else'])
+    expect(supportedFrameName('Berger Doris', text)).toBeNull()
+  expect(supportedFrameName('Berger Dxris', 'ımc: Berger Dxris')).toBeNull()
+})
+
+test('requires the full focused spelling before disregarding a final comma on a typed row', () => {
+  const read = (printed: string, focused: string) => preferTypedRow('Ade Gabricle', printed,
+    { text: focused, rawText: focused, confidence: 90, dpi: 600 }, 'Ade Gabriele')
+  expect(read('Ade Gabriele,', 'Ade Gabriele')).toBe(true)
+  expect(read('Ade Gabriele,', 'Ade Gabricle')).toBe(false)
+  expect(read('Ade Gabricle,', 'Ade Gabriele')).toBe(false)
+  expect(read('Ade, Gabriele', 'Ade Gabriele')).toBe(false)
+})
+
 test('checks duplicate surname initials before using the whole-page given name', () => {
   expect(supportedFrameName('AÄckermann Marie', 'Ackermann Karie')).toBe('Ackermann Marie')
   expect(supportedFrameName('SSchmidt Marie', 'Schmidt Karie')).toBe('Schmidt Marie')

@@ -51,11 +51,19 @@ function substitutions(a: string, b: string): number {
   return [...a].filter((letter, i) => letter !== b[i]).length
 }
 
+const typedLabel = /^(?:[a-zı]?ame[.:-]+|[ıil]m[ec]:|me[ı.:-]|m\d['’]) /u
+
 /** Recover an intact given name when the focused line has corrupted letters. */
 export function supportedFrameName(whole: string | null, focused: string | null): string | null {
   if (!whole || !focused || whole === focused)
     return null
   const [family, given, extra] = whole.split(/\s+/)
+  if (typedLabel.test(focused) && family && given && !extra
+    && /^\p{Lu}\p{Ll}{3,}$/u.test(family) && literalGivenNames(family, whole) === given) {
+    const rest = focused.replace(typedLabel, '')
+    if (rest === whole || rest === family + '. ' + given)
+      return whole
+  }
   const [surname, reading, more] = focused.split(/\s+/)
   if (!family || !given || !reading || !surname || extra || more
     || !/^[A-ZÄÖÜ][a-zA-ZäöüÄÖÜßé-]{2,}$/.test(family)
@@ -267,8 +275,6 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
 
 // A typed row can lose a title, an initial or another given name.
 // Retry only a damaged pair or an unmistakable piece of a form label.
-const typedLabel = /^(?:[a-zı]?ame[.:-]+|me[ı.:-]|m\d['’]) /u
-
 function needsTypedRow(text: string | null | undefined): boolean {
   if (!text)
     return false
@@ -306,6 +312,8 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
     if (previous !== given && !editDistance1(previous, given))
       return false
   }
+  if (first === given + ',')
+    return sameFamily && line.text === candidate
   const visible = first.replace(/[-.]+$/, '')
   if (given === reading)
     return visible === given || (substitutions(visible, given) === 1 && !literalGivenNames(ink, ink + ' ' + visible))
