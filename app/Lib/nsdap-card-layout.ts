@@ -595,6 +595,39 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// When Name is lost, two later address rows independently establish
+// the spacing back to re-entry. Check an intervening printed heading
+// and require a single pair on the predicted line.
+function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { width, height }: PngDimensions): FieldRegion | undefined {
+  const addresses = column.filter(w => /^wohnung/i.test(w.text) && w.top > reentry.top)
+  const matches: FieldRegion[] = []
+  for (const last of addresses) {
+    const pitch = (last.top - reentry.top) / 5
+    if (pitch < height * 0.028 || pitch > height * 0.033
+      || !addresses.some(w => Math.abs(w.top - reentry.top - 3 * pitch) < pitch * 0.18))
+      continue
+    const top = reentry.top - 5 * pitch
+    if (!column.some(w => (/^stand?[.:]?$/i.test(w.text) && Math.abs(w.top - top - 2 * pitch) < pitch * 0.22)
+      || (/^mitgl/i.test(w.text) && Math.abs(w.top - top - 3 * pitch) < pitch * 0.22)))
+      continue
+    const row = words.filter(w => w.left > reentry.left + width * 0.045 && w.left < reentry.left + width * 0.33
+      && w.height <= height * 0.045 && w.top >= top - height * 0.02 && w.top <= top + height * 0.009 && /\p{L}{2}/u.test(w.text))
+    for (const first of row) {
+      if (first.left > reentry.left + width * 0.115 || !row.some(w => w.top === first.top
+        && w.height === first.height && w.left >= first.left + first.width))
+        continue
+      const x = reentry.left + Math.round(width * 0.02)
+      const y = first.top - Math.round(height * 0.013)
+      const bottom = Math.max(first.top + first.height + height * 0.006, top + height * 0.034)
+      matches.push({
+        label: reentry, position: 1,
+        bounds: { x, y, w: Math.min(width - x, Math.round(width * 0.365)), h: Math.round(bottom) - y },
+      })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // On the small single-column form, the exit and re-entry lines sit
 // below the occupation, with all addresses farther down the same edge.
 // Use this only when the ordinary name and number headings failed.
@@ -603,7 +636,7 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
     const x = reentry.left / width
     const y = reentry.top / height
     const shifted = x >= 0.67 && x <= 0.76
-    if ((!shifted && (x < 0.25 || x > 0.335)) || !/^\p{L}?[wb]ied?erein[gd]et[rt]/iu.test(reentry.text))
+    if ((!shifted && (x < 0.23 || x > 0.335)) || !/^\p{L}?[wb]ied?erein[gd]et[rt]/iu.test(reentry.text))
       continue
     const extended = /getre[tf]en/i.test(reentry.text)
     const droppedLetter = /ieerein/i.test(reentry.text)
@@ -626,7 +659,8 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         && words.some(v => v.top === w.top && v.left > w.left + w.width && /^\d{1,2}\.\d{1,2}\.\d{2}$/.test(v.text)))
       confirmed = repeated || entry
     }
-    for (const label of column) {
+    const labels = x >= 0.25 ? column : []
+    for (const label of labels) {
       const top = label.top / height
       const gap = y - top
       const birth = column.find(w => (w.top - label.top) / height >= 0.017 && (w.top - label.top) / height <= 0.035)
@@ -688,6 +722,11 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         ? line.sort((a, b) => a.left - b.left).map(w => w.text).join(' ')
         : undefined
       return { label, position: 1, bounds, fieldOcr }
+    }
+    if (!extended && exit && y > 0.52 && !droppedLetter) {
+      const pair = shortFormPair(words, column, reentry, { width, height })
+      if (pair)
+        return pair
     }
   }
 }

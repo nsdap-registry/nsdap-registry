@@ -328,6 +328,27 @@ test('uses the printed row spacing on enlarged single-column forms', () => {
   expect(read(stand, exit, { ...reentry, top: 1130 })).toEqual([])
 })
 
+test('two later addresses recover an unlabelled short form using the measured row pitch', () => {
+  const pair = [box('Bauer', 388, 640), box('Anna', 605, 640)]
+  const stand = box('Stan', 292, 736)
+  const exit = box('Yusgetr.', 294, 839)
+  const again = box('Wiedereingetr.', 293, 880)
+  const address = box('Wohnung', 295, 1024)
+  const last = box('Wohnung:', 296, 1120)
+  const find = (...more: typeof stand[]) => locateNameRegions([...pair, exit, again, ...more], size, nameHeading)
+  const [region] = find(stand, address, last)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(region?.bounds?.x).toBeLessThan(388)
+  expect(region?.bounds?.y).toBeLessThan(640)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(665)
+  expect(find(stand, address, address)).toEqual([])
+  expect(find(address, last)).toEqual([])
+  expect(find(stand, address, { ...last, left: 355 })).toEqual([])
+  expect(find(stand, address, { ...last, top: 1159 })).toEqual([])
+  expect(find(stand, address, last, box('Meier', 383, 644), box('Josef', 656, 644))).toEqual([])
+})
+
 test('short forms can have two or three rows between address headings', () => {
   const line = [box('zum', 356, 595), box('Schmidt', 456, 595), box('Otto', 685, 595)]
   const rows = [box('GD', 355, 640), box('St', 354, 677), box('Nr', 355, 721), box('Ausgetr.', 350, 777)]
