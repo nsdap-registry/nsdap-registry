@@ -480,6 +480,44 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   }
 }
 
+/** Typewritten emphasis doubles the pitch of one word. Preserve
+ * those spaces only when the page and close-up agree on the letters.
+ * Keep punctuation and additional words available for review. */
+export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string) {
+  const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
+  if (!pair || field.x > width * 0.3 || field.w > width * 0.37)
+    return
+  const first = pair[1]!
+  const last = pair[2]!
+  const row = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.71
+    && w.left >= field.x + width * 0.022 && w.left < field.x + field.w
+    && /[\p{L},]/u.test(w.text)).sort((a, b) => a.left - b.left)
+  const [a, b] = row
+  if (!a || row.length > 2 || row.some(w => w.conf < 90 || w.top !== a.top || w.height !== a.height
+    || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
+    return
+  if (!b) {
+    // A joined box has no second word to measure. On single-column
+    // cards the given name precedes the spaced family name.
+    const pitch = a.width / (first.length + last.length * 2)
+    if (a.text === first + last && last.length >= 5 && a.conf >= 98 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first)
+      && pitch > width * 0.009 && pitch < width * 0.0106)
+      return first + ' ' + [...last].join(' ')
+    return
+  }
+  if (a.text !== first || b.text !== last || a.left + a.width >= b.left)
+    return
+  const spaced = (family: OcrWord, given: OcrWord) => {
+    const pitch = family.width / (family.text.length * 2 - 1)
+    return family.text.length >= 4 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(given.text)
+      && pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(given.width / given.text.length / pitch - 1) < 0.30
+  }
+  if (spaced(a, b))
+    return [...first].join(' ') + ' ' + last
+  if (spaced(b, a))
+    return first + ' ' + [...last].join(' ')
+}
+
 /** Isolate an already aligned word without clipping its neighbours. */
 export function typedGivenBounds(words: OcrWord[], row: NonNullable<ReturnType<typeof typedNameRow>>, size: PngDimensions) {
   const { x, y, w, h } = row.bounds

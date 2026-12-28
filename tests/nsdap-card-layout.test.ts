@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, typedGivenBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, printedNameSpacing, typedGivenBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -1672,4 +1672,25 @@ test('long names on single cards need room beyond the standard right margin', ()
   expect(raised.x + raised.w).toBeLessThan(670)
   expect(raised.y).toBeLessThan(642)
   expect(find(...row, later[0]!)).toEqual(find(...row))
+})
+
+test('letter spacing follows the typewriter pitch and the close-up spelling', () => {
+  const field = { x: 200, y: 596, w: 425, h: 88 }
+  const given = { ...box('Karl', 235, 625), width: 48, conf: 97 }
+  const family = { ...box('Bauer', 325, 625), width: 108, conf: 99 }
+  const line = (text: string, ...words: typeof given[]) => printedNameSpacing(words, size, field, text)
+  expect(line('Karl Bauer', given, family)).toBe('Karl B a u e r')
+  expect(line('Bauer Karl', family, { ...given, left: 488 })).toBe('B a u e r Karl')
+  const joined = { ...given, width: 168, text: 'KarlBauer', conf: 99 }
+  expect(line('Karl Bauer', joined)).toBe('Karl B a u e r')
+  expect(line('Karl Bauer', { ...joined, width: 120 })).toBeUndefined()
+  expect(line('Karl Bauer', given, { ...family, width: 60 })).toBeUndefined()
+  expect(line('Karl Bauer', given, { ...family, top: 651 })).toBeUndefined()
+  expect(line('Karl Bauer', given, { ...family, conf: 54 })).toBeUndefined()
+  expect(line('Karl Bader', given, family)).toBeUndefined()
+  expect(line('Karl Bauer', given, family, box('Dr.', 480, 625))).toBeUndefined()
+  expect(line('Karl Bauer', given, family, box('Dr.', 480, 760))).toBe('Karl B a u e r')
+  expect(line('Karl Bauer', given, { ...family, text: 'Bauer,' })).toBeUndefined()
+  expect(line('Karl Bauer,', given, family)).toBeUndefined()
+  expect(line('Karl Bauer', given, { ...family, left: 550 })).toBeUndefined()
 })

@@ -1,5 +1,5 @@
 import { type OcrModel, recognizeBytesWithModels } from 'zig-ocr'
-import { frameOcrEvidence, handwritingRow, membershipDigits, typedGivenBounds, typedNameRow } from './nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow } from './nsdap-card-layout'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
@@ -20,6 +20,10 @@ type ComparedName = FrameName & NameSuggestion & {
   handwriting?: NameSuggestion & {
     bounds: FrameName['bounds']
     line: NameReading | null
+  }
+  spacingCheck?: {
+    initialContextText: string
+    text: string
   }
   typedCheck?: {
     part: 'given' | 'pair' | 'label'
@@ -1044,6 +1048,15 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   if (options.pageSurnames?.length) {
     await compareTypedRows(pdf, page, dpi, names, ocr, options.pageSurnames)
     await verifyTypedNames(pdf, page, dpi, names, ocr, options.pageSurnames)
+    for (const name of names) {
+      if (!name.contextText || !name.line?.text || name.line.confidence < 85 || name.typedRow?.selected || name.typedCheck?.selected)
+        continue
+      const text = printedNameSpacing(ocr.words, size, name.bounds, name.line.text)
+      if (text) {
+        name.spacingCheck = { initialContextText: name.contextText, text }
+        name.contextText = text
+      }
+    }
   }
   if (options.handwriting) {
     // Never feed printed text into the handwriting pass or let either
