@@ -229,6 +229,20 @@ function nearbySurname(entries: readonly RollPageSurnameEntry[], page: number, t
   return support[0]![1]
 }
 
+/** Preserve a typed space inside a surname when the two unaltered
+ * fragments together match a family on both sides of this page. */
+export function hasSplitFrameSurname(line: NameReading, page: number, entries: readonly RollPageSurnameEntry[]): boolean {
+  if (!line.text || line.confidence < 90 || line.rawText.trim().replace(/\s+/g, ' ') !== line.text)
+    return false
+  const parts = line.text.match(/^(\p{Lu}\p{Ll}{3,}) (\p{Ll}{4,}) (\p{Lu}\p{Ll}{2,})$/u)
+  if (!parts)
+    return false
+  const family = parts[1]! + parts[2]!
+  const given = parts[3]!
+  return literalGivenNames(family, family + ' ' + given) === given
+    && nearbySurname(otherPages(entries, page), page, family.toLowerCase(), 6) === family
+}
+
 /** A roll can identify a damaged surname without providing evidence
  * for a different given name on the handwritten line. */
 export function supportedHandwritingName(line: NameReading, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
@@ -466,7 +480,7 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
     // independent evidence, even when both cards have the same family.
     if (field.line && pageSurnames?.length) {
       const supported = supportedFrameName(name.text, field.line.text)
-      if (supported || hasLiteralFrameName(name.text, field.line)) {
+      if (supported || hasLiteralFrameName(name.text, field.line) || hasSplitFrameSurname(field.line, page, pageSurnames)) {
         field.contextText = supported ?? field.line.text
         fields.push(field)
         continue

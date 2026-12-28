@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { compareNumberReadings, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { compareNumberReadings, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -556,6 +556,23 @@ test('repairs separated surname letters only with independent pages on both side
   expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors.slice(0, 3), anchors[0]!, { page: 20, surname: 'Koch' }])).toBeNull()
   expect(read('Ko ch Paul', 'Ko ch Paul', null, anchors.map(a => ({ ...a, page: a.page + 10 })))).toBeNull()
   expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors, ...[16, 22].map(page => ({ page, surname: 'Kohl' }))])).toBeNull()
+})
+
+test('preserves a visible gap inside a long surname corroborated across the roll', () => {
+  const entries = [4, 6, 8, 12, 14, 16].map(page => ({ page, surname: 'Steinberger' }))
+  const text = 'Stein berger Josef'
+  const line = { text, rawText: 'Stein berger  Josef ', confidence: 94, dpi: 600 }
+  expect(hasSplitFrameSurname(line, 10, entries)).toBe(true)
+  expect(hasSplitFrameSurname({ ...line, confidence: 89 }, 10, entries)).toBe(false)
+  expect(hasSplitFrameSurname({ ...line, rawText: text + ' H.' }, 10, entries)).toBe(false)
+  expect(hasSplitFrameSurname({ ...line, rawText: text + ' a' }, 10, entries)).toBe(false)
+  for (const other of ['Stein Berger Josef', 'Stein berger Zmil', 'Stein berge Josef', 'Stein berger Josef Paul', 'Ste inberger Josef']) {
+    expect(hasSplitFrameSurname({ ...line, text: other, rawText: other }, 10, entries)).toBe(false)
+  }
+  const fewer = entries.slice(1)
+  expect(hasSplitFrameSurname(line, 10, [...fewer, entries[1]!, { page: 10, surname: 'Steinberger' }])).toBe(false)
+  expect(hasSplitFrameSurname(line, 10, [...entries, { page: 4, surname: 'Stein' }])).toBe(false)
+  expect(hasSplitFrameSurname(line, 2, entries)).toBe(false)
 })
 
 test('preserves historical spellings under a trailing rule dot', () => {
