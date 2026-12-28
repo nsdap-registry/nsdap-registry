@@ -303,6 +303,20 @@ with at least two on each side. The retry must read the expected surname
 in its raw output, preserve the raw given name and score at least 95.
 Compare `handwriting.surnameCheck.line.rawText` with the earlier reading.
 
+If the dictionary splits a surname and adds a second given name,
+`handwriting.surnameCheck` can compare that reading with a local
+surname list. A selected retry must preserve the original two raw
+words. When `handwriting.spacingCheck` is present, check the spaces
+against the ink on the original page, including any faded letters.
+
+For a disputed four-letter given name, `handwriting.unfilteredCheck`
+shows two readings made without strip preprocessing. Compare `low`
+at 300 dpi without a dictionary and `high` at 600 dpi with local
+surnames and common given names. Both raw readings must agree on
+the given name, and the last three letters must match the first
+handwriting pass. The earlier suggestion remains in
+`initialContextText`. Check `selected` before using the new reading.
+
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
    pages. Page OCR stays in the review queue. The indexer only publishes
    identities with a located card reading.
