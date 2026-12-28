@@ -8,6 +8,7 @@ import {
   clearResidentOcrModels,
   decide,
   extractBatchWithOcrBytes,
+  findRenderer,
   frakturLanguage,
   ocrLanguages,
   parseTesseractTsv,
@@ -17,6 +18,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
+import { readOriginalFrame } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -242,4 +244,44 @@ describe('zig-ocr integration in nsdap-ocr', () => {
     expect(summary.cer).toBe(0)
     expect(summary.wer).toBe(0)
   }, 15_000)
+})
+
+test('original page rendering rejects invalid dpi before opening a roll', async () => {
+  for (const dpi of [0, -1, 0.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])
+    await expect(readOriginalFrame('absent.pdf', 1, null, dpi)).rejects.toThrow('Expected a positive integer dpi')
+})
+
+test('original page rendering keeps the full frame at the requested resolution', async () => {
+  const renderer = await findRenderer()
+  if (!renderer || renderer.kind === 'gs')
+    return
+  const dir = mkdtempSync(join(tmpdir(), 'nsdap-frame-'))
+  try {
+    // A one-inch by two-inch page gives exact pixel dimensions at each dpi.
+    const pdf = join(dir, 'page.pdf')
+    const objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 144] /Resources << >> >>',
+    ]
+    let body = '%PDF-1.4\n'
+    const offsets = objects.map((value, i) => {
+      const offset = body.length
+      body += `${i + 1} 0 obj\n${value}\nendobj\n`
+      return String(offset).padStart(10, '0') + ' 00000 n \n'
+    })
+    writeFileSync(pdf, body + 'xref\n0 4\n0000000000 65535 f \n' + offsets.join('')
+      + `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${body.length}\n%%EOF\n`)
+    for (const dpi of [undefined, 300, 400]) {
+      const frame = await readOriginalFrame(pdf, 1, null, dpi)
+      const width = dpi ?? 200
+      expect(readPngDimensionsFromBytes(frame.bytes)).toEqual({ width, height: width * 2 })
+      expect(frame.dpi).toBe(width)
+      expect(frame.ocr).toBeUndefined()
+    }
+    expect(readdirSync(dir)).toEqual(['page.pdf'])
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

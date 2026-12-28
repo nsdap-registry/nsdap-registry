@@ -16,6 +16,7 @@ export default defineCommand({
     '--pdf <file>': { description: 'Local copy of the original PDF' },
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
+    '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
     '--ocr': { description: 'Include whole-page OCR with located names, occupations and membership numbers', default: false },
   },
@@ -35,12 +36,12 @@ export default defineCommand({
       const source = pathToFileURL(pdf)
       source.hash = 'page=' + frame.page_number
       let image: string | undefined
-      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages) : undefined
+      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages, Number(options.dpi)) : undefined
       if (output && rendered) {
         image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
         await writeFile(image, rendered.bytes, { flag: 'wx', mode: 0o600 })
       }
-      await printAsync(JSON.stringify({ ...frame, source: source.href, image, ocr: rendered?.ocr }))
+      await printAsync(JSON.stringify({ ...frame, source: source.href, image, dpi: rendered?.dpi, ocr: rendered?.ocr }))
     }
   },
 })
