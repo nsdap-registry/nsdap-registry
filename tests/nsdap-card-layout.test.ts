@@ -2821,3 +2821,29 @@ test('a damaged heading near the left film edge needs the adjacent address and t
   for (const omitted of [...line, ...addresses])
     expect(find(...[...line, ...addresses].filter(w => w !== omitted))).toEqual([])
 })
+
+test('birth and membership labels confirm an offset application grid with faded addresses', () => {
+  const line = [box('Trame', 194, 568), box('Weber', 290, 568), box('Charlotte', 440, 568)].map(w => ({ ...w, height: 55 }))
+  const grid = [box('GebeDam', 200, 645), box('Mitgl.', 199, 674), box('Aufnahme', 199, 709),
+    box('Gelöscht:23', 196, 798), box('Aussehluße.TMRvom', 196, 827), box('Gestrichen', 194, 885), box('wegen:', 266, 885),
+    box('Zurückgenommen', 196, 968)]
+  const find = (...words: typeof line) => locateNameRegions(words, size, nameHeading)
+  const [field] = find(...line, ...grid)
+  expect(field?.position).toBe(1)
+  expect(field!.bounds!.y).toBeLessThan(568)
+  expect(field!.bounds!.y + field!.bounds!.h).toBeGreaterThan(623)
+  expect(field!.bounds!.y + field!.bounds!.h).toBeLessThan(645)
+  for (const missed of grid)
+    expect(find(...line, ...grid.filter(w => w !== missed))).toEqual([])
+})
+
+test('a missing vowel in the cancellation reason needs five independent row labels', () => {
+  const line = [box('stome', 112, 600), box('Klein', 193, 600), box('Elise', 459, 600)]
+  const labels = [box('Wiederaufn.', 112, 773), box('Mustritt', 114, 797), box('Selöfcht', 112, 824),
+    box('Ausſchtuß', 112, 854), box('Mufgehoben', 112, 880)]
+  const grid = [box('Geſtrihen', 112, 912), box('wegn', 184, 912), box('Zurüdgenommen', 114, 989)]
+  const find = (...words: typeof line) => locateNameRegions([...line, ...grid, ...words], size, nameHeading)
+  expect(find(...labels)[0]?.position).toBe(1)
+  for (const missed of labels)
+    expect(find(...labels.filter(w => w !== missed))).toEqual([])
+})

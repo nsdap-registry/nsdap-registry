@@ -1135,14 +1135,20 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
   for (const strike of words) {
     const x = strike.left / width
     const y = strike.top / height
-    if (x < 0.06 || x > 0.21 || y < 0.52 || y > 0.63 || !/[sſf]tr\p{L}{1,5}en/iu.test(strike.text)
-      || !words.some(w => /^wegen\b/i.test(w.text) && w.top === strike.top
-        && Math.abs((w.left - strike.left) / width - 0.063) < 0.011))
+    if (x < 0.06 || x > 0.21 || y < 0.52 || y > 0.63 || !/[sſf]tr\p{L}{1,5}en/iu.test(strike.text))
       continue
+    const reason = words.find(w => /^wege?n\b/i.test(w.text) && w.top === strike.top
+      && Math.abs((w.left - strike.left) / width - 0.063) < 0.011)
+    if (!reason)
+      continue
+    const column = words.filter(w => Math.abs(w.left - strike.left) < width * 0.012)
+    const at = (offset: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
+      && Math.abs((strike.top - w.top) / height - offset) < 0.008)
+    const admission = at(0.15, /^geb/i) && at(0.132, /^mitgl/i) && at(0.11, /^aufnahme/i)
     // On a shifted card the earlier projection may point at the
     // birth row. Check the address grid against both cancellation
     // rows before replacing an existing field.
-    if (x > 0.16 || projected) {
+    if (projected || (x > 0.16 && !admission)) {
       const addresses = words.filter(w => /^w[oa]hnung/i.test(w.text)
         && Math.abs((w.left - strike.left) / width - 0.39) < 0.012)
       if (!addresses.some(w => Math.abs(w.top - strike.top + height * 0.029) < height * 0.008
@@ -1150,9 +1156,6 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
           && Math.abs(v.top - strike.top - height * 0.049) < height * 0.008)))
         continue
     }
-    const column = words.filter(w => Math.abs(w.left - strike.left) < width * 0.012)
-    const at = (offset: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
-      && Math.abs((strike.top - w.top) / height - offset) < 0.008)
     const restored = at(-0.049, /^[ze]ur[üä](?:ck|d)ge[nu]ommen/i)
     if (!restored && !at(-0.049, /^zurü(?:ck|d)genommer\b/i))
       continue
@@ -1166,7 +1169,8 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
     ]
     // Require an extra heading when the grid sits high on the film
     // or the end of Zurückgenommen is damaged.
-    if (lines.filter(Boolean).length < (y < 0.54 || !restored ? 4 : 3))
+    const minimum = /^wegn/i.test(reason.text) ? 5 : y < 0.54 || !restored ? 4 : 3
+    if (lines.filter(Boolean).length < minimum)
       continue
     const row = words.filter(w => Math.abs(y - w.top / height - 0.19) < 0.016
       && w.left / width >= x - 0.018 && w.left / width < x + 0.36 && /\p{L}{2}/u.test(w.text))
@@ -1179,7 +1183,10 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
     const divider = addressDivider(words.filter(w => /^wohnung/i.test(w.text)), label.left, label.top, { width, height }, true)
     const raised = row.find(w => label.top - w.top > height * (divider ? 0.008 : 0.012)
       && w.left > label.left + width * 0.04 && row.some(v => v.top === w.top && v.left >= w.left + w.width))
-    const top = raised ? raised.top - Math.round(height * 0.016)
+    const tall = admission && x > 0.16 && label.height > height * 0.028 && label.height < height * 0.04
+      && row.filter(w => w.top === label.top && w.height === label.height && w.left > label.left + label.width).length >= 2
+    const top = tall ? label.top - Math.round(height * 0.007)
+      : raised ? raised.top - Math.round(height * 0.016)
       : strike.top - Math.round(height * (projected && label.top < strike.top - height * 0.19 ? 0.22 : 0.214))
     const end = raised && divider ? divider - Math.round(width * 0.012) : Math.round((x + 0.394) * width)
     matches.push({ label, position: 1, bounds: {
