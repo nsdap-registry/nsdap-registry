@@ -515,6 +515,8 @@ export interface HtrResult {
 }
 
 export interface HtrBatchItem {
+  /** One-based PDF page when the reading comes directly from a roll. */
+  pageNumber?: number
   id?: string | number
   path: string
   field?: string
@@ -1119,6 +1121,15 @@ export async function readSingleRollWithContext(
   if (items.length === 0)
     return []
 
+  const pages = items.map((item) => {
+    if (item.pageNumber !== undefined) {
+      if (!Number.isSafeInteger(item.pageNumber) || item.pageNumber < 1)
+        throw new Error('Expected a positive integer PDF page')
+      return item.pageNumber
+    }
+    const page = String(item.path || item.id || '').match(/-p(\d+)-/i)?.[1]
+    return page ? Number(page) : null
+  })
   const firstPass = options.precomputedFirstPass
     ? [...options.precomputedFirstPass]
     : await decode(items, {
@@ -1138,19 +1149,19 @@ export async function readSingleRollWithContext(
   const strongSurnamePages = new Map<string, Set<number>>()
   const rawSurnameHits = new Map<string, number>()
   const highConfSurnameSet = new Set<string>()
-  for (const res of firstPass) {
+  for (const [idx, res] of firstPass.entries()) {
     if (!res.ok || res.confidence < 84)
       continue
     const firstTok = (res.text.trim().split(/[\s,]+/)[0] ?? '').replace(/^[.,;:]+|[.,;:]+$/g, '')
     if (firstTok.length >= 3 && /^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(firstTok)) {
-      const page = res.path.match(/-p(\d+)-/i)?.[1]
+      const page = pages[idx]
       if (page) {
-        const pages = surnamePages.get(firstTok) ?? new Set<number>()
-        pages.add(Number(page))
-        surnamePages.set(firstTok, pages)
+        const seen = surnamePages.get(firstTok) ?? new Set<number>()
+        seen.add(page)
+        surnamePages.set(firstTok, seen)
         if (res.confidence >= 92) {
           const strong = strongSurnamePages.get(firstTok) ?? new Set<number>()
-          strong.add(Number(page))
+          strong.add(page)
           strongSurnamePages.set(firstTok, strong)
         }
       }
@@ -1488,11 +1499,6 @@ export async function readSingleRollWithContext(
     // Position-aware & NARA alphabetical roll-order monotonicity resolution for `Name` fields:
     const foldGermanSortKey = foldGermanSortKeyGlobal
 
-    const parsePageNumber = (pathOrId: string): number | null => {
-      const m = pathOrId.match(/-p(\d+)-/i)
-      return m?.[1] ? Number(m[1]) : null
-    }
-
     const ocrGivenDist = (raw: string, cand: string): number => {
       const a = [...raw.toLowerCase()]
       const b = [...cand.toLowerCase()]
@@ -1534,7 +1540,7 @@ export async function readSingleRollWithContext(
         idx,
         res,
         item: items[idx]!,
-        page: parsePageNumber(String(items[idx]!.path || items[idx]!.id || '')),
+        page: pages[idx] ?? null,
       }))
       .sort((a, b) => (a.page ?? a.idx) - (b.page ?? b.idx))
 

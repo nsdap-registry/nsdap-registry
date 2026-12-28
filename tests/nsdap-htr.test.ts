@@ -412,6 +412,22 @@ describe('HTR training safeguards', () => {
     expect(pageSurnames.every(row => row.surname === 'Wlnter')).toBe(true)
   })
 
+  test('uses the explicit PDF page for filing order and independent surname evidence', async () => {
+    const pageSurnames = [9, 10, 12].map(page => ({ page, surname: 'Schulke' }))
+    async function read(secondPage: number) {
+      const items = [10, secondPage].map((pageNumber, id) => ({ id, pageNumber, path: 'roll-p90-copy.pdf' }))
+      const results = await readSingleRollWithContext(items, { pageSurnames }, async batch => batch.map((item) => {
+        const text = item.id === 0 ? 'Schulze Karl' : 'Schulze Peter'
+        return { ...item, text, rawText: text, ok: true, model: 'fixture', confidence: 96 }
+      }))
+      return results[0]?.text
+    }
+    expect(await read(11)).toBe('Schulze Karl')
+    expect(await read(10)).toBe('Schulke Karl')
+    expect(await read(100)).toBe('Schulke Karl')
+    await expect(read(0)).rejects.toThrow('Expected a positive integer PDF page')
+  })
+
   test('keeps a surname ending corroborated on a distinct nearby page', async () => {
     async function run(page: number, confidence: number, text = 'Schulze Karl') {
       const items = [{ id: 1, path: '9-p10-c1-name.png' }, { id: 2, path: `9-p${page}-c2-name.png` }]
