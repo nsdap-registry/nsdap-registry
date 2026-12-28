@@ -285,6 +285,24 @@ A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.
 
+For a typewritten name with a single extra character on the page,
+`ocr.names[].markCheck` records the bounds of a visible cross after the
+given name. Compare the strokes with the scan. The print suggestion
+keeps the literal `+`. The earlier suggestion remains in
+`markCheck.initialContextText`. The reader assigns no meaning to the mark.
+
+If a shared suggestion changes the given name substantially, look for
+`ocr.names[].givenCheck`. This alternative preserves the given name
+from an unaltered handwriting reading when both print readings are
+close to it and nearby pages support the surname. Neither suggestion
+changes. The agreement flag still calls for visual review.
+
+Near a change of surname on the roll, a handwriting retry can check
+a single extra letter. This requires six uninterrupted supporting pages
+with at least two on each side. The retry must read the expected surname
+in its raw output, preserve the raw given name and score at least 95.
+Compare `handwriting.surnameCheck.line.rawText` with the earlier reading.
+
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
    pages. Page OCR stays in the review queue. The indexer only publishes
    identities with a located card reading.
