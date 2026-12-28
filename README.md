@@ -181,6 +181,15 @@ on both sides. At least three quarters of the nearby pages with a
 single surname must agree. Neither the current page nor pages with
 competing spellings count toward this vote.
 
+On typed forms, a heading or occupation can obscure the name in the
+first close-up. When a damaged reading has an aligned row of words,
+the reader checks that row separately in memory. If present,
+`ocr.names[].typedRow` records the row's bounds, printed OCR, close-up
+and roll suggestion. Its `initialContextText` keeps the earlier
+suggestion. `selected` tells you whether the narrower reading supplied
+`contextText`. Check both against the scan, especially when a name
+has a handwritten correction.
+
 The whole page and the close-up share the same pixels, so the same
 error can appear in both.
 A common family spelling can displace a rarer one. The suggestion is

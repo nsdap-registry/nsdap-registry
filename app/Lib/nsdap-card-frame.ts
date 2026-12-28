@@ -1,11 +1,23 @@
 import { recognizeBytesWithModels } from 'zig-ocr'
-import { frameOcrEvidence } from './nsdap-card-layout'
+import { frameOcrEvidence, typedNameRow } from './nsdap-card-layout'
+import { editDistance1 } from './nsdap-card-parse'
 import { cleanHtrNameReading, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes } from './nsdap-ocr'
 
 type FrameName = ReturnType<typeof frameOcrEvidence>['names'][number]
-type ComparedName = FrameName & { line?: NameReading | null, contextText?: string | null }
+type ComparedName = FrameName & {
+  line?: NameReading | null
+  contextText?: string | null
+  typedRow?: {
+    bounds: FrameName['bounds']
+    text: string
+    line: NameReading
+    initialContextText?: string | null
+    contextText?: string | null
+    selected: boolean
+  }
+}
 interface NameReading {
   text: string | null
   rawText: string
@@ -239,6 +251,76 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
   return fields
 }
 
+// A typed row can lose a title, an initial or another given name.
+// Retry only a damaged pair or an unmistakable piece of a form label.
+const typedLabel = /^(?:[a-zı]?ame[.:-]+|me[ı.:-]|m\d['’]) /u
+
+function needsTypedRow(text: string | null | undefined): boolean {
+  if (!text)
+    return false
+  if (typedLabel.test(text))
+    return true
+  const [family, given, more] = text.split(/\s+/)
+  if (!family || !given || more || !/^[\p{L}\d]{3,}$/u.test(family) || !/^\p{L}{3,}$/u.test(given))
+    return false
+  return /\d/.test(family) || !literalGivenNames(family, text)
+}
+
+/** Compare a tighter PDF reading with the aligned words and the first
+ * suggestion. Never let confidence alone settle a conflict. */
+export function preferTypedRow(initial: string | null | undefined, printed: string, line: NameReading | null | undefined, candidate: string | null | undefined): boolean {
+  if (!initial || !needsTypedRow(initial) || !line?.text || line.confidence < 90 || !candidate || candidate === initial)
+    return false
+  const [family, given, extra] = candidate.split(' ')
+  const [ink, first, other] = printed.split(' ')
+  const [focused, reading, rest] = line.text.split(' ')
+  if (!family || !given || extra || !ink || !first || other || !focused || !reading || rest
+    || !/^\p{Lu}\p{Ll}{2,}$/u.test(family) || literalGivenNames(family, candidate) !== given)
+    return false
+
+  // Preserve the first surname when both literal rows misread the same
+  // stem or dot and the roll decoder restored it on both passes.
+  const sameFamily = family === focused && family === ink
+  const repaired = initial.startsWith(family + ' ') && ink === focused && substitutions(ink, family) === 1
+    && (ink.replaceAll('n', 'm') === family.replaceAll('n', 'm') || ink.replaceAll('l', 'i') === family.replaceAll('l', 'i'))
+  if (!sameFamily && !repaired)
+    return false
+  if (!typedLabel.test(initial)) {
+    const [original, previous] = initial.split(' ')
+    if (!original || !previous || (original !== family && !/\d/.test(original)))
+      return false
+    if (previous !== given && !editDistance1(previous, given))
+      return false
+  }
+  const visible = first.replace(/[-.]+$/, '')
+  if (given === reading)
+    return visible === given || (substitutions(visible, given) === 1 && !literalGivenNames(ink, ink + ' ' + visible))
+
+  // With a clipped initial require the complete name after the label
+  // and the same legible ending in both readings.
+  return given.length >= 5 && initial.endsWith(' ' + candidate)
+    && reading.slice(1) === given.slice(1) && visible === given.slice(1)
+}
+
+/** Preserve the original field, including crossed-out text, even if a
+ * second pass on an aligned row supplies a better context suggestion. */
+async function compareTypedRows(pdf: string, page: number, dpi: number, names: ComparedName[], evidence: ReturnType<typeof frameOcrEvidence>, entries: readonly RollPageSurnameEntry[]) {
+  for (const name of names) {
+    if (!needsTypedRow(name.contextText))
+      continue
+    const row = typedNameRow(evidence.words, name.bounds, evidence.size)
+    if (!row)
+      continue
+    const [alternate] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: name.text, bounds: row.bounds }], entries)
+    if (!alternate?.line)
+      continue
+    const selected = preferTypedRow(name.contextText, row.text, alternate.line, alternate.contextText)
+    name.typedRow = { ...row, line: alternate.line, contextText: alternate.contextText, initialContextText: name.contextText, selected }
+    if (selected)
+      name.contextText = alternate.contextText
+  }
+}
+
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
 export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, pageSurnames?: readonly RollPageSurnameEntry[] } = {}) {
@@ -259,5 +341,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   const names: ComparedName[] = options.readNames || options.pageSurnames
     ? await readFrameNames(pdf, page, dpi, ocr.names, options.pageSurnames)
     : ocr.names
+  if (options.pageSurnames?.length)
+    await compareTypedRows(pdf, page, dpi, names, ocr, options.pageSurnames)
   return { bytes, dpi, ocr: { ...ocr, names } }
 }

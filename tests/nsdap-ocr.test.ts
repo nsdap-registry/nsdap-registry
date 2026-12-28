@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { hasLiteralFrameName, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedRollName } from '../app/Lib/nsdap-card-frame'
+import { hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedRollName } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -475,3 +475,44 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     rmSync(dir, { recursive: true, force: true })
   }
 }, 30000)
+
+test('rescues a typed row after the first close-up picked up a heading or occupation', () => {
+  const line = (text: string, confidence = 96) => ({ text, rawText: text, confidence, dpi: 600 })
+  const read = (prior: string, printed: string, focused: string, candidate: string, confidence = 96) =>
+    preferTypedRow(prior, printed, line(focused, confidence), candidate)
+  expect(read('ame. Schneidermstr', 'Schmidt Oustav', 'Schmidt Gustav', 'Schmidt Gustav')).toBe(true)
+  expect(read('tame- Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl')).toBe(true)
+  expect(read('m6\' Schmidt Peter', 'Schmidt eter', 'Schmidt keter', 'Schmidt Peter')).toBe(true)
+  expect(read('Schmidt Alexzander', 'Schmldt Alezander-', 'Schmldt Alexander', 'Schmidt Alexander')).toBe(true)
+  expect(read('Schmidt Alexzander', 'Schmldt Alezander-', 'Schmldt Alexander', 'Schmidt Alexander', 74)).toBe(false)
+})
+
+test('preserves credible readings and refuses uncorroborated narrow interpretations', () => {
+  const read = (prior: string, printed: string, focused: string, candidate: string) =>
+    preferTypedRow(prior, printed, { text: focused, rawText: focused, confidence: 99, dpi: 600 }, candidate)
+  expect(read('Schmidt Gustav', 'Schmidt Gustaf', 'Schmidt Gustaf', 'Schmidt Gustaf')).toBe(false)
+  expect(read('Schmidt Karl Heinz', 'Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl')).toBe(false)
+  expect(read('Schmidt, Karl', 'Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl')).toBe(false)
+  expect(read('Dr. Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl')).toBe(false)
+  expect(read('Schmidt Ernst', 'Schmidt Ernst', 'Schmidt Ernst', 'Schmidt Ernst')).toBe(false)
+  expect(read('ame. Schneider', 'Schmidt Albert', 'Schmidt Gustav', 'Schmidt Gustav')).toBe(false)
+  expect(read('ame. Schneider', 'Schmidt Oustav', 'Schmidt Herta', 'Schmidt Gustav')).toBe(false)
+  expect(read('ame. Schneider', 'Schmidt Oustav', 'Müller Gustav', 'Müller Gustav')).toBe(false)
+  expect(read('Schmidt Hxyz', 'Schmidt Hxyz', 'Schmidt Hxyz', 'Schmidt Hxyz')).toBe(false)
+  expect(read('ame. Schneider', 'Schmidt Gustav Marie', 'Schmidt Gustav', 'Schmidt Gustav')).toBe(false)
+  expect(read('ame. Schneider', 'Schmidt, Gustav', 'Schmidt Gustav', 'Schmidt Gustav')).toBe(false)
+})
+
+test('keeps a literal given name, family variants and additional name tokens on a disputed line', () => {
+  const retry = (old: string, printed: string, reading: string, candidate = reading) =>
+    preferTypedRow(old, printed, { text: reading, rawText: reading, confidence: 98, dpi: 600 }, candidate)
+  expect(retry('ame. Maurer', 'Schmidt Erna', 'Schmidt Erma')).toBe(false)
+  expect(retry('ame. Maurer', 'Schmidt Emil', 'Schmidt Emir')).toBe(false)
+  expect(retry('von Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl')).toBe(false)
+  expect(retry('L. Schmidt Karl', 'Schmidt Karl', 'Schmidt Karl')).toBe(false)
+  expect(retry('Schmidt-Mann Josef', 'Schmidt Josef', 'Schmidt Josef')).toBe(false)
+  expect(retry('Schmidt, Erxc', 'Schmidt Erich', 'Schmidt Erich')).toBe(false)
+  expect(retry('Ackermann Albreht', 'Akkermann Albrecht', 'Akkermann Albrecht', 'Ackermann Albrecht')).toBe(false)
+  expect(retry('Schmidt Xaver', 'Schmidt Gustav', 'Schmidt Gustav')).toBe(false)
+  expect(retry('Schmidt Errch', 'Schmidt Ernst', 'Schmidt Ernst')).toBe(false)
+})
