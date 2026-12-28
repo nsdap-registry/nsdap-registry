@@ -121,6 +121,16 @@ function headingNumbers(words: OcrWord[], { width, height }: PngDimensions): Num
   return found
 }
 
+/** Keep only complete, plausibly grouped digits. Never map letters to digits. */
+export function membershipDigits(text: string): string | null {
+  const grouped = text.trim().replace(/\.$/, '')
+  if (!/^[1-9](?:\d{4,7}|\d{0,2}(?:[. ]\d{3}){1,2})$/.test(grouped))
+    return null
+  const digits = grouped.replace(/[. ]/g, '')
+  // A dotted rule can appear as a single repeated character.
+  return digits.length < 5 || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits) ? null : digits
+}
+
 // Typewriters often leave a space between thousands. Read the complete
 // field to the left of Aufn. on one OCR line, keeping it independent of
 // the fixed-pitch stamp classifier and any previously recorded number.
@@ -157,12 +167,8 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
       || last.left + last.width > label.left || field.some((w, i) => w.conf < 90 || w.width <= 0
         || (i > 0 && field[i - 1]!.left + field[i - 1]!.width > w.left)))
       continue
-    const grouped = field.map(w => w.text).join(' ').replace(/\.$/, '')
-    if (!/^[1-9](?:\d{4,7}|\d{0,2}(?:[. ]\d{3}){1,2})$/.test(grouped))
-      continue
-    const digits = grouped.replace(/[. ]/g, '')
-    // A dotted rule can appear as a single repeated character.
-    if (digits.length < 5 || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits))
+    const digits = membershipDigits(field.map(w => w.text).join(' '))
+    if (!digits)
       continue
     found.push({
       position, digits, confidence: Math.min(...field.map(w => w.conf)),

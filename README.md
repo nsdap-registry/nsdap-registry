@@ -152,6 +152,21 @@ its `dpi`. With `--images`, the saved image is the one OCR read.
 Possible reference slips retain their page text and omit field
 suggestions. An empty list leaves the field open for visual review.
 
+Use `--read-numbers` to compare each located number against close-ups
+from the original PDF at 300 and 600 dpi. It includes `--ocr` and uses
+`pdftoppm` and the German `deu` model. It works alongside `--read-names`.
+
+```sh
+./buddy nsdap:cards:frames --asset 22 --pdf /private/rolls/22.pdf --start 32 --limit 10 --read-numbers
+```
+
+Each `ocr.numbers[].check` keeps both readings with raw text, dpi,
+confidence and parsed digits. The comparison is `conflict` if either
+usable reading differs from the page, `agree` if both match, and
+`inconclusive` otherwise. A reading below 90 confidence or without a
+complete plausible number contributes no digits. Check the scan even
+when both readings agree. The original page digits remain unchanged.
+
 To compare a second reading without saving crops, use `--read-names`.
 It includes `--ocr` and requires `pdftoppm` and the German `deu` model.
 

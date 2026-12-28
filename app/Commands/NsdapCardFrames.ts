@@ -21,6 +21,7 @@ export default defineCommand({
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
+    '--read-numbers': { description: 'Check each located number against two close-ups from the original PDF', default: false },
     '--read-names': { description: 'Include whole-page OCR and a second reading of each name from the PDF', default: false },
     '--handwriting <model>': { description: 'Include an independent handwriting reading with this local zig-ocr model' },
     '--roll-context': { description: 'Include --read-names and a separate suggestion using printed surnames from this roll', default: false },
@@ -40,14 +41,15 @@ export default defineCommand({
     const pageSurnames = options.rollContext ? extractRollSurnamesFromPages(readRollPages(asset, db)) : undefined
     using handwriting = options.handwriting ? OcrModel.load(resolve(String(options.handwriting))) : undefined
     const readNames = Boolean(options.readNames || options.rollContext)
-    const languages = options.ocr || readNames || handwriting ? ocrLanguages(await availableLanguages()) : null
+    const readNumbers = Boolean(options.readNumbers)
+    const languages = options.ocr || readNames || readNumbers || handwriting ? ocrLanguages(await availableLanguages()) : null
     if (output)
       await mkdir(output, { mode: 0o700 })
     for (const frame of frames) {
       const source = pathToFileURL(pdf)
       source.hash = 'page=' + frame.page_number
       let image: string | undefined
-      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages, Number(options.dpi), { readNames, pageSurnames, handwriting }) : undefined
+      const rendered = output || languages ? await readOriginalFrame(pdf, frame.page_number, languages, Number(options.dpi), { readNames, readNumbers, pageSurnames, handwriting }) : undefined
       if (output && rendered) {
         image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
         await writeFile(image, rendered.bytes, { flag: 'wx', mode: 0o600 })

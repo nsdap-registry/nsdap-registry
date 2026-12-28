@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { compareNumberReadings, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -657,6 +657,51 @@ test('prefers a literal name supported by both scales of the same card', () => {
   expect(hasLiteralFrameName(line.text, { ...line, confidence: 85 })).toBe(false)
   const typo = 'Schulze Zmil'
   expect(hasLiteralFrameName(typo, { ...line, text: typo, rawText: typo })).toBe(false)
+})
+
+test('number checks preserve disagreement across both close-ups', () => {
+  const read = (text: string, confidence = 98) => ({ rawText: text, confidence })
+  const compare = (a: string, b: string, confidence = 98) =>
+    compareNumberReadings('5916572', read(a), read(b, confidence))
+  expect(compare('5.916.572', '5 916 572.').comparison).toBe('agree')
+  const difference = compare('5516572', '5516572')
+  expect(difference.comparison).toBe('conflict')
+  expect(difference.readings.map(r => r.digits)).toEqual(['5516572', '5516572'])
+  expect(compare('5916572', '5516572').comparison).toBe('conflict')
+  expect(compare('5916572', '5916572', 89).comparison).toBe('inconclusive')
+  for (const invalid of ['5 91 65 72', '5916572 X', '59I6572', '5916', '05916572', '59165720', '1111111', '5.9.16.572']) {
+    const result = compare(invalid, '5916572')
+    expect(result.comparison).toBe('inconclusive')
+    expect(result.readings[0]!.digits).toBeNull()
+    expect(result.readings[0]!.rawText).toBe(invalid)
+  }
+})
+
+test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('number checks read the original PDF without changing page evidence or saving strips', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nsdap-numbers-'))
+  try {
+    const pdf = join(dir, 'numbers.pdf')
+    const text = 'BT /F 12 Tf 100 650 Td (Nr.) Tj 45 0 Td (5916572) Tj 65 0 Td (Aufn.) Tj ET'
+    writePdf(pdf, [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    ])
+    const original = await readOriginalFrame(pdf, 1, 'deu', 200)
+    const checked = await readOriginalFrame(pdf, 1, 'deu', 200, { readNumbers: true })
+    expect(original.ocr?.numbers).toHaveLength(1)
+    expect(original.ocr?.numbers[0]).not.toHaveProperty('check')
+    const { check, ...page } = checked.ocr!.numbers[0]!
+    expect(page).toEqual(original.ocr?.numbers[0])
+    expect(check?.readings.map(r => r.dpi)).toEqual([300, 600])
+    expect(check?.readings.map(r => r.digits)).toEqual(['5916572', '5916572'])
+    expect(readdirSync(dir)).toEqual(['numbers.pdf'])
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('flags agreement introduced by roll context on the same card', () => {

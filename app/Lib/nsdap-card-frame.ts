@@ -1,5 +1,5 @@
 import { type OcrModel, recognizeBytesWithModels } from 'zig-ocr'
-import { frameOcrEvidence, handwritingRow, typedGivenBounds, typedNameRow } from './nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, membershipDigits, typedGivenBounds, typedNameRow } from './nsdap-card-layout'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
@@ -784,6 +784,46 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
   }
 }
 
+type FrameNumber = ReturnType<typeof frameOcrEvidence>['numbers'][number]
+type NumberReading = { rawText: string, confidence: number, rejectedSliver?: boolean }
+
+/** A conflict at either scale warrants review, even if the other agrees.
+ * Keep every raw reading and never vote away a missing leading digit. */
+export function compareNumberReadings(pageDigits: string, first: NumberReading, second: NumberReading) {
+  const readings = [first, second].map(({ rawText, confidence, rejectedSliver }, i) => ({
+    dpi: i === 0 ? 300 : 600, rawText, confidence,
+    digits: rejectedSliver || confidence < 90 ? null : membershipDigits(rawText),
+  }))
+  const conflict = readings.some(r => r.digits && r.digits !== pageDigits)
+  const match = readings.every(r => r.digits === pageDigits)
+  return { readings, comparison: conflict ? 'conflict' : match ? 'agree' : 'inconclusive' }
+}
+
+export async function readFrameNumbers(pdf: string, page: number, dpi: number, numbers: FrameNumber[]) {
+  const results: (FrameNumber & { check: ReturnType<typeof compareNumberReadings> })[] = []
+  if (!numbers.length)
+    return results
+  const models = loadResidentModels('deu')
+  if (!models.length)
+    throw new Error('Focused number readings require the deu model')
+  for (const number of numbers) {
+    const { x, y, w, h } = number.bounds
+    const margin = Math.round(h / 4)
+    const bounds = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin }
+    async function read(resolution: number) {
+      const bytes = await renderFieldBytes(pdf, page, bounds, dpi, resolution)
+      if (!bytes)
+        throw new Error('Failed to render number on page ' + page + ' with pdftoppm')
+      return recognizeBytesWithModels(models, bytes, {
+        mode: 'line', preprocess: 'cardStrip', threads: 1, beamWidth: 5, tta: true,
+      })
+    }
+    const check = compareNumberReadings(number.digits, await read(300), await read(600))
+    results.push({ ...number, check })
+  }
+  return results
+}
+
 /** Both decoders share the roll vocabulary. Mark agreements with no
  * matching full name outside that vocabulary for a visual check. */
 export function contextOnlyAgreement(name: ComparedName): boolean {
@@ -798,7 +838,7 @@ export function contextOnlyAgreement(name: ComparedName): boolean {
 
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
-export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
+export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, readNumbers?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
   if (!Number.isSafeInteger(dpi) || dpi < 1)
     throw new Error('Expected a positive integer dpi')
   const bytes = await renderPageBytes(pdf, page, dpi)
@@ -833,5 +873,8 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         name.contextOnlyAgreement = contextOnlyAgreement(name)
     }
   }
-  return { bytes, dpi, ocr: { ...ocr, names } }
+  const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = options.readNumbers
+    ? await readFrameNumbers(pdf, page, dpi, ocr.numbers)
+    : ocr.numbers
+  return { bytes, dpi, ocr: { ...ocr, names, numbers } }
 }
