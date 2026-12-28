@@ -2749,3 +2749,20 @@ test('a broken name line needs a repeated address column before following a sing
   expect(read(...grid)).toEqual(read())
   expect(read(below, grid[0]!, { ...grid[1]!, left: 620 })).toEqual(read())
 })
+
+test('lowercase type at the gutter needs a matching address on the name line and two more below', () => {
+  const head = box('Name-', 120, 634)
+  const family = box('Meyer', 210, 634)
+  const last = { ...box('walter', 470, 634), width: 75 }
+  const address = box('Wöohnung', 582, 634)
+  const later = [box('Wohnung', 584, 761), box('Wohnung', 586, 885)]
+  const end = (...words: typeof later) => {
+    const area = locateNameRegions([head, family, last, ...words], size, nameHeading)[0]!.bounds!
+    return area.x + area.w
+  }
+  expect(end(address, ...later)).toBeGreaterThan(558)
+  expect(end(address, ...later)).toBeLessThan(582)
+  expect(end(...later)).toBeLessThan(558)
+  expect(end(address, later[0]!)).toBeLessThan(558)
+  expect(end({ ...address, top: 659 }, ...later)).toBeLessThan(558)
+})

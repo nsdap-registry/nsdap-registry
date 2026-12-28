@@ -998,10 +998,14 @@ function addressDivider(addresses: OcrWord[], left: number, top: number, { width
 // the gutter. Measure two later address rows, allowing for skew
 // and for the typist to start above the printed Name heading.
 function extendToAddress(words: OcrWord[], word: OcrWord, x: number, y: number, end: number, { width, height }: PngDimensions) {
+  // A faint initial or trailing particle can read as lowercase.
+  // Check the neighboring address as well as the repeated rows.
+  const lower = (w: OcrWord) => /^\p{Ll}{3,}$/u.test(w.text) && words.some(v => v.top === w.top && v.height === w.height
+    && v.left >= w.left + w.width && Math.abs(v.left / width - x - 0.38) < 0.015 && /^wö?ohnung/i.test(v.text))
   const tail = words.find(w => w.left / width > x + 0.24 && w.left / width < x + 0.35
     && w.top / height >= y - 0.027 && w.top / height <= y + 0.001
-    && (w.left + w.width) / width > end + (/^[vV]\.$/.test(w.text) ? -0.005 : 0.01)
-    && /^(?:\p{Lu}\p{Ll}{2}|[vV]\.$|\p{Lu}\p{Ll}?\p{Lu}\p{Ll}{3})/u.test(w.text) && !/^[mnw]ohnung/i.test(w.text)
+    && (w.left + w.width) / width > end + (/^[vV]\.$/.test(w.text) || lower(w) ? -0.005 : 0.01)
+    && (lower(w) || /^(?:\p{Lu}\p{Ll}{2}|[vV]\.$|\p{Lu}\p{Ll}?\p{Lu}\p{Ll}{3})/u.test(w.text)) && !/^[mnw]ohnung/i.test(w.text)
     && (w.top === word.top || words.some(v => v.top === w.top && v.height === w.height
       && v.left / width >= x + 0.038 && v.left + v.width < w.left && /\p{L}{3}/u.test(v.text))))
   if (!tail)
