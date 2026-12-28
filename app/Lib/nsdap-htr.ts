@@ -138,7 +138,7 @@ const PARTICLES = new Set(['von', 'zu', 'van', 'de', 'der', 'und'])
 
 // The vertical rule can become an extra letter and the colon can look
 // like a quote. Require punctuation for the less reliable OCR variants.
-const addressHeading = /^(?:(?:wohnu(?:n[gekz]?|[rt])?|mobnung)[.:,]*|(?:w(?:[mn]?ohn[umn]n?[gez]?|ebnung|opnung)|bohnung)[:'‘’”]+)$/i
+const addressHeading = /^(?:(?:wohnu(?:n[gekz]?|[rt])?|mobnung)[.:,]*|(?:w(?:[mn]?ohn[umn]n?[gez]?|ebnung|op[na]ung|ohmnz)|[wm][oe]ßnung|bohnung)[:'‘’”]+)$/i
 
 /**
  * Strip printed NSDAP form furniture (`Vorname:`, `First name`, trailing
@@ -166,7 +166,7 @@ export function cleanHtrNameReading(raw: string): string {
     if (PARTICLES.has(lower) || tail === 'I' || /^\p{L}\.$/u.test(tail))
       break
     const lettersOnly = tail.replace(/[^a-zäöüß]/gi, '')
-    const isColumnBleed = /^w+o[hlmnrug]*$|^[whm]+o[hlmnrug]{3,}$|^oh[n]?$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
+    const isColumnBleed = tail === 'wop' || /^m[eo]ßnung$|^w+o[hlmnrug]*$|^[whm]+o[hlmnrug]{3,}$|^oh[n]?$|^orts(?:gr|er|zer)?$/i.test(lettersOnly)
     const isTinyDebris = lettersOnly.length <= 1
     if (isColumnBleed || isTinyDebris) {
       tokens.pop()
