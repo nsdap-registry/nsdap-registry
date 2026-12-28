@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName } from '../app/Lib/nsdap-card-frame'
+import { confirmsTypedSurname, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -687,6 +687,41 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     rmSync(dir, { recursive: true, force: true })
   }
 }, 30000)
+
+test('a third scale can confirm a typed surname without dropping a competing name', () => {
+  const pages = [4, 7, 9, 12, 14, 15].map(page => ({ page, surname: 'Bauer' }))
+  const check = (whole: string, focused: string, candidate: string, entries = pages) =>
+    typedSurnameCheck(whole, focused, candidate, 10, entries)
+  expect(check('Bauer Anna', 'Bauer Anna', 'Bauer Anna')).toBeNull()
+  expect(check('Bauer Anna', 'Bader Anna', 'Bader Anna')).toEqual({ expected: 'Bauer Anna', minimum: 85 })
+  expect(check('Bauer Anna', 'Bader Anna', 'Bader Anna', pages.slice(0, 3))).toBeNull()
+  const few = pages.slice(1, 5)
+  expect(check('Bauer Anna', 'Bader Anna', 'Bader Anna', few)).toEqual({ expected: 'Bauer Anna', minimum: 90 })
+  expect(check('Bauer Anna', 'Bader Anna', 'Bader Anna', [...few, { page: 7, surname: 'Bader' }])).toBeNull()
+  expect(check('Bauer Anna', 'Bader Anna', 'Bader Anna', [...few, few[0]!, few[1]!])).toEqual({ expected: 'Bauer Anna', minimum: 90 })
+  expect(check('Bauer Anna', 'Bader Anne', 'Bader Anna')).toBeNull()
+  expect(check('Bauer Anna', 'Bader Anna', 'Bauer Anne')).toBeNull()
+  expect(check('Bauer Anna', 'Baden Anna', 'Baden Anna')).toBeNull()
+  expect(check('Bauer Anna', 'Bader Anna', 'Bader Anna II')).toBeNull()
+  expect(check('Bauer Anna', 'Bader Anna II', 'Bader Anna')).toBeNull()
+  expect(check('Bauer Anxa', 'Bader Anxa', 'Bader Anna')).toBeNull()
+  expect(check('Bauer Anna', 'Bader Anna', 'Bader Anna', [{ page: 10, surname: 'Bauer' }, pages[0]!])).toBeNull()
+  expect(check('rosenheim Paul', 'Rosenheinm Paul', 'Rosenheinm Paul', [])).toBeNull()
+  expect(check('Rosenheim Paul', 'Rosenhein Paul', 'Rosenhein Paul', [])).toEqual({ expected: 'Rosenheim Paul', minimum: 95 })
+  expect(check('Rosenheim Paul', 'Rosenhein Paul', 'Rosenhein Paul', [{ page: 12, surname: 'Rosenhein' }])).toBeNull()
+  expect(check('Bauer Hans', 'bauer Kans', 'bauer Hans')).toEqual({ expected: 'Bauer Hans', minimum: 85 })
+})
+
+test('confirmation requires a literal pair without other letters or suffixes', () => {
+  const expected = { expected: 'Meyer Franz', minimum: 90 }
+  const accept = (rawText: string, confidence = 98, text = 'Meyer Franz') =>
+    confirmsTypedSurname(expected, { text, rawText, confidence, dpi: 300 })
+  expect(accept('„Meyer Franz |')).toBe(true)
+  expect(accept('Meyer Franz II')).toBe(false)
+  expect(accept('Meier Franz')).toBe(false)
+  expect(accept('Meyer Franz', 89)).toBe(false)
+  expect(accept('Meyer Franz', 98, 'Meyer Fritz')).toBe(false)
+})
 
 test('requires two literal readings to resolve a disputed final m or n', () => {
   const read = (prior: string, printed: string, text = printed, confidence = 98, rawText = text) =>

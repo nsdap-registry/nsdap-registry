@@ -20,6 +20,12 @@ type ComparedName = FrameName & NameSuggestion & {
     bounds: FrameName['bounds']
     line: NameReading | null
   }
+  typedCheck?: {
+    bounds: FrameName['bounds']
+    initialContextText: string
+    line: NameReading
+    selected: boolean
+  }
   typedRow?: {
     bounds: FrameName['bounds']
     text: string
@@ -192,7 +198,7 @@ function otherPages(entries: readonly RollPageSurnameEntry[], page: number) {
   return entries.filter(e => e.page !== page && Math.abs(e.page - page) <= 60)
 }
 
-function nearbySurname(entries: readonly RollPageSurnameEntry[], page: number, target: string, minimum: number) {
+function nearbySurname(entries: readonly RollPageSurnameEntry[], page: number, target: string, minimum: number, fraction = 0.75) {
   const nearby = new Map<number, string | null>()
   for (const entry of entries) {
     const seen = nearby.get(entry.page)
@@ -201,11 +207,10 @@ function nearbySurname(entries: readonly RollPageSurnameEntry[], page: number, t
   // Mixed pages cannot establish which surname goes with either position.
   const votes = [...nearby].filter(([, word]) => word !== null)
   const support = votes.filter(([, word]) => word?.toLowerCase() === target)
-  if (support.length < minimum || support.length * 4 < votes.length * 3
+  if (support.length < minimum || support.length < votes.length * fraction
     || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
     return null
   return support[0]![1]
-
 }
 
 /** A roll can identify a damaged surname without providing evidence
@@ -406,7 +411,7 @@ export function supportedRollName(whole: string | null, line: string | null, can
 }
 
 /** Preserve both independent readings, including disagreements and blanks. */
-export async function readFrameNames(pdf: string, page: number, dpi: number, names: FrameName[], pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel) {
+export async function readFrameNames(pdf: string, page: number, dpi: number, names: FrameName[], pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel, readDpi: 300 | 600 = 600) {
   const fields: ComparedName[] = []
   if (!names.length)
     return fields
@@ -414,7 +419,6 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
   const models = handwriting ? [handwriting] : loadResidentModels('deu')
   if (!models.length)
     throw new Error('Focused name readings require the deu model')
-  const readDpi = 600
   for (const name of names) {
     const bytes = await renderFieldBytes(pdf, page, name.bounds, dpi, readDpi)
     const size = bytes && readPngDimensionsFromBytes(bytes)
@@ -506,6 +510,41 @@ function damagedField(text: string): boolean {
   const repeated = (word: string) => /^\p{Lu}{4,}$/u.test(word) && /(\p{Lu})\1/u.test(word)
     && new Set(word).size * 2 <= word.length
   return !!first && !extra && repeated(first) && (!second || repeated(second))
+}
+
+// A small gap in a typewritten surname can close at higher resolution.
+// Only seek another reading if the roll decoder left the disputed
+// surname untouched and the complete page supplies a plausible pair.
+export function typedSurnameCheck(whole: string, focused: string, candidate: string, page: number, entries: readonly RollPageSurnameEntry[]) {
+  const [family, given, extra] = whole.split(' ')
+  const [ink, first, rest] = focused.split(' ')
+  const [proposed, last, more] = candidate.split(' ')
+  if (!family || !given || extra || !ink || !first || rest || more || !last
+    || !/^\p{L}\p{Ll}{3,}$/u.test(family) || !/^\p{L}\p{Ll}{3,}$/u.test(ink)
+    || first.length < 4 || given !== last || proposed !== ink || literalGivenNames(family, whole) !== given)
+    return null
+  const surname = family[0]!.toUpperCase() + family.slice(1)
+  const expected = surname + ' ' + given
+  if (expected === candidate || (first !== given && (substitutions(first, given) !== 1 || literalGivenNames(ink, focused))))
+    return null
+  const ending = surname.endsWith('m') && ink.endsWith('n') && surname.length >= 8
+    && surname[0] === ink[0] && substitutions(surname, ink) <= 2
+  if (!ending && ink !== surname.toLowerCase() && !editDistance1(ink, surname))
+    return null
+  // With fewer independent pages, require a clearer third reading.
+  const close = otherPages(entries, page)
+  if (nearbySurname(close, page, surname.toLowerCase(), 6) === surname)
+    return { expected, minimum: 85 }
+  if (nearbySurname(close, page, surname.toLowerCase(), 4, 0.5) === surname)
+    return { expected, minimum: 90 }
+  if (ending && first === given && !close.some(e => e.surname === ink))
+    return { expected, minimum: 95 }
+  return null
+}
+
+export function confirmsTypedSurname(check: { expected: string, minimum: number }, line: NameReading) {
+  return line.confidence >= check.minimum && line.text === check.expected
+    && line.rawText.trim().replace(/^[„‚]| \|$/gu, '') === check.expected
 }
 
 function disputedFinalStroke(initial: string | null | undefined, printed: string | null | undefined): boolean {
@@ -618,6 +657,30 @@ async function compareTypedRows(pdf: string, page: number, dpi: number, names: C
   }
 }
 
+/** Read only a disputed, aligned pair at 300 dpi without a dictionary.
+ * Preserve every earlier suggestion and the literal third reading. */
+async function verifyTypedSurnames(pdf: string, page: number, dpi: number, names: ComparedName[], evidence: ReturnType<typeof frameOcrEvidence>, entries: readonly RollPageSurnameEntry[]) {
+  if (dpi === 300)
+    return
+  for (const name of names) {
+    if (!name.text || !name.line?.text || !name.contextText || name.typedRow?.selected)
+      continue
+    const check = typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries)
+    if (!check)
+      continue
+    const row = typedNameRow(evidence.words, name.bounds, evidence.size)
+    if (!row || row.text !== name.text)
+      continue
+    const [result] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: null, bounds: row.bounds }], undefined, undefined, 300)
+    if (!result?.line)
+      continue
+    const selected = confirmsTypedSurname(check, result.line)
+    name.typedCheck = { bounds: row.bounds, initialContextText: name.contextText, line: result.line, selected }
+    if (selected)
+      name.contextText = result.line.text
+  }
+}
+
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
 export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
@@ -638,8 +701,10 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   const names: ComparedName[] = options.readNames || options.pageSurnames
     ? await readFrameNames(pdf, page, dpi, ocr.names, options.pageSurnames)
     : ocr.names
-  if (options.pageSurnames?.length)
+  if (options.pageSurnames?.length) {
     await compareTypedRows(pdf, page, dpi, names, ocr, options.pageSurnames)
+    await verifyTypedSurnames(pdf, page, dpi, names, ocr, options.pageSurnames)
+  }
   if (options.handwriting) {
     // Never feed printed text into the handwriting pass or let either
     // decoder replace the other's suggestion.
