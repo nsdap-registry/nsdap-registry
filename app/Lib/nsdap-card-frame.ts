@@ -64,8 +64,12 @@ export function supportedRollName(whole: string | null, line: string | null, can
     return null
   const pieces = line.split(/\s+/)
   const last = pieces.pop()
-  if (!last || !/^\p{L}{3,}$/u.test(last) || !pieces.length)
+  if (!last || !pieces.length || !/^(?:\p{L}{3,}|\p{L}{3,}[@#?]\p{L}+)$/u.test(last))
     return null
+  // Dotted rules can fill every gap in a letter-spaced surname.
+  // Require the entire sequence, preserving isolated initials.
+  if (pieces.length === 1 && /^\p{Lu}(?:\.{1,3}\p{Ll}){3,}$/u.test(pieces[0]!))
+    pieces.splice(0, 1, ...pieces[0]!.split(/\.+/))
   const spaced = pieces.length > 1 && pieces.every(part => /^\p{L}{1,3}$/u.test(part) || /^\p{L}-$/u.test(part))
   let target = pieces.join('').replaceAll('-', '').toLowerCase()
   const [family, given, extra] = whole?.split(/\s+/) ?? []
