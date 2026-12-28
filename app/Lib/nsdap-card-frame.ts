@@ -1290,6 +1290,46 @@ export function confirmedLabelPair(whole: string | null, line: NameReading, retr
   return a.family === family || b.family === family ? pair : null
 }
 
+// A letter-spaced surname can leave the last l and comma in a
+// separate box read as "1,". Measure the typewriter pitch on the
+// given name and require a literal reading of the entire pair.
+export function splitFinalLetterCheck(words: OcrWord[], size: PngDimensions, field: FrameName['bounds'], whole: string, candidate: string) {
+  const parts = /^(\p{Lu}\p{Ll}{3,}) 1, (\p{Lu}\p{Ll}{3,})$/u.exec(whole)
+  if (!parts)
+    return
+  const family = parts[1]! + 'l'
+  const given = parts[2]!
+  const [proposed, first, more] = candidate.split(' ')
+  if (!proposed || more || first !== given || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(given)
+    || !proposed.endsWith('l') || proposed[0] !== family[0]
+    || (proposed !== family && (proposed.length !== family.length - 1 || !editDistance1(proposed, family))))
+    return
+  const row = words.filter(w => w.top >= field.y && w.top < field.y + field.h
+    && w.left >= field.x && w.left < field.x + field.w).sort((a, b) => a.left - b.left)
+  const [stem, stroke, last, extra] = row
+  if (!stem || !stroke || !last || extra || row.map(w => w.text).join(' ') !== whole
+    || row.some(w => w.top !== stem.top || w.height !== stem.height || w.conf < 90)
+    || stroke.left <= stem.left + stem.width || last.left <= stroke.left + stroke.width)
+    return
+  const pitch = last.width / given.length
+  const span = stroke.left + stroke.width - stem.left
+  if (pitch < size.width * 0.007 || pitch > size.width * 0.012 || Math.abs(stroke.width / pitch - 2) > 0.4
+    || Math.abs(stem.width / pitch - (family.length * 2 - 3)) > 0.75 || Math.abs(span / pitch - family.length * 2) > 0.8)
+    return
+  const pad = Math.round(stem.height * 0.75)
+  const x = stem.left - pad
+  // Keep the same clear space above and below the type.
+  const margin = Math.min(stem.top - field.y, field.y + field.h - stem.top - stem.height)
+  if (margin < pitch || margin > stem.height)
+    return
+  const y = stem.top - margin
+  const right = last.left + last.width + pad
+  const bottom = stem.top + stem.height + margin
+  if (x < field.x || right > field.x + field.w)
+    return
+  return { expected: family + ', ' + given, minimum: 90, bounds: { x, y, w: right - x, h: bottom - y } }
+}
+
 /** Recheck a disputed pair at a third scale or the given name alone,
  * without a dictionary. Preserve the earlier suggestion in both cases. */
 async function verifyTypedNames(pdf: string, page: number, dpi: number, names: ComparedName[], evidence: ReturnType<typeof frameOcrEvidence>, entries: readonly RollPageSurnameEntry[]) {
@@ -1312,14 +1352,15 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     }
     if (!name.text)
       continue
-    const row = typedNameRow(evidence.words, name.bounds, evidence.size)
+    const ending = dpi === 300 ? null : splitFinalLetterCheck(evidence.words, evidence.size, name.bounds, name.text, name.contextText)
+    const row = ending ? { bounds: ending.bounds, text: name.text } : typedNameRow(evidence.words, name.bounds, evidence.size)
     if (!row)
       continue
     const aligned = dpi === 300 ? null : typedPairCheck(name.text, row.text, name.line, name.contextText)
     if (!aligned && row.text !== name.text)
       continue
-    const literal = aligned ? null : typedLiteralCheck(name.text, name.line, name.contextText)
-    const pair = aligned ?? literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
+    const literal = aligned || ending ? null : typedLiteralCheck(name.text, name.line, name.contextText)
+    const pair = ending ?? aligned ?? literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
     const word = pair ? null : typedGivenCheck(name.text, name.line, name.contextText, page, entries)
     const strokes = pair || word || dpi === 300 ? null : typedStrokeCheck(name.text, name.line, name.contextText)
     if (!pair && !word && !strokes)

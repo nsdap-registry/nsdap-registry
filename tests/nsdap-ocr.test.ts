@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1513,4 +1513,28 @@ test('unfiltered handwriting needs two resolutions to overturn a short dictionar
   expect(confirmsUnfilteredGiven(request, { ...low, dpi: 600 }, high)).toBe(false)
   expect(confirmsUnfilteredGiven(request, { ...low, text: 'Albecdt Carl' }, high)).toBe(false)
   expect(confirmsUnfilteredGiven(request, line('Albecdt Bert', 98, 300), line('Albrecht Bert'))).toBe(false)
+})
+
+test('a split final stroke needs a full reading of the spaced surname and typed comma', () => {
+  const size = { width: 1952, height: 2747 }
+  const bounds = { x: 646, y: 1144, w: 372, h: 90 }
+  const box = (text: string, left: number, width: number) => ({ text, left, width, top: 1167, height: 39, conf: 97 })
+  const stem = box('Appe', 680, 115)
+  const stroke = box('1,', 829, 31)
+  const given = box('Maria', 894, 85)
+  const check = (words = [given, stem, stroke], candidate = 'Appl Maria') =>
+    splitFinalLetterCheck(words, size, bounds, 'Appe 1, Maria', candidate)
+  const result = check()!
+  expect(result.expected).toBe('Appel, Maria')
+  const line = (rawText: string, confidence = 90) => ({ text: result.expected, rawText, confidence, dpi: 300 })
+  expect(confirmsTypedSurname(result, line('Appel, Maria'))).toBe(true)
+  for (const raw of ['Appel Maria', 'Appel, Marla', 'Appe1, Maria', 'Appel, Maria H.'])
+    expect(confirmsTypedSurname(result, line(raw))).toBe(false)
+  expect(confirmsTypedSurname(result, line('Appel, Maria', 89))).toBe(false)
+  for (const change of [{ left: 804 }, { top: 1170 }, { conf: 65 }, { text: '1' }])
+    expect(check([stem, { ...stroke, ...change }, given])).toBeFalsy()
+  expect(check([stem, stroke, given, box('II', 985, 18)])).toBeFalsy()
+  expect(check([{ ...stem, width: 70 }, stroke, given])).toBeFalsy()
+  expect(check(undefined, 'Appen Maria')).toBeFalsy()
+  expect(check(undefined, 'Appl Marie')).toBeFalsy()
 })
