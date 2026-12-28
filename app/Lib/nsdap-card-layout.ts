@@ -428,15 +428,25 @@ export function typedNameRow(words: OcrWord[], field: NonNullable<FieldRegion['b
     return
   const row = candidates.filter(w => w.top === first.top && w.height === first.height)
   const last = row.at(-1)!
-  if (row.length < 2 || row.length > 3 || last.left < field.x + width * 0.10
-    || last.left - first.left < width * 0.045 || last.left < first.left + first.width)
+  if (row.length < 2 || row.length > 3 || last.left < first.left + first.width)
+    return
+
+  // Short names can sit close together near the heading. Require a
+  // clear space, the printed Name label on this exact baseline and no
+  // extra token such as an initial or suffix inside the field.
+  const compact = last.left - first.left < width * 0.045 || last.left < field.x + width * 0.10
+  if (compact && (row.length !== 2 || first.top !== label?.top || first.height !== label.height
+    || last.left - first.left - first.width < width * 0.01
+    || words.some(w => w !== first && w !== last && w !== label
+      && w.top === first.top && w.height === first.height && w.left >= field.x && w.left < right)))
     return
 
   // Keep room for a faint initial and the ends of long given names.
   const x = Math.max(field.x, Math.round(first.left - width * 0.016))
   const y = Math.max(field.y, Math.round(first.top - height * 0.005))
   const bottom = Math.round(first.top + first.height + height * 0.005)
-  const bounds = { x, y, w: Math.max(right, last.left + last.width) - x, h: bottom - y }
+  const end = compact ? Math.min(right, last.left + last.width + Math.round(width * 0.016)) : right
+  const bounds = { x, y, w: Math.max(end, last.left + last.width) - x, h: bottom - y }
   return { bounds, text: row.map(w => w.text).join(' ') }
 }
 

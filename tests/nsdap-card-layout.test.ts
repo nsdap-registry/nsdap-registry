@@ -853,6 +853,20 @@ test('locates the first aligned typewritten row above an occupation without losi
   expect(field).toEqual({ x: 205, y: 200, w: 380, h: 94 })
 })
 
+test('a short typewritten pair needs a clear gap and a matching heading on its baseline', () => {
+  const field = { x: 205, y: 200, w: 380, h: 94 }
+  const heading = box('Name:', 190, 232)
+  const family = { ...box('Böhm', 264, 232), width: 35 }
+  const given = box('Peter', 317, 232)
+  const read = (...words: typeof heading[]) => typedNameRow([family, given, ...words], field, size)
+  expect(read(heading)).toEqual({ text: 'Böhm Peter', bounds: { x: 245, y: 224, w: 136, h: 41 } })
+  expect(read()).toBeUndefined()
+  expect(read({ ...heading, top: 240 })).toBeUndefined()
+  expect(read(heading, box('II', 389, 232))?.text).toBe('Böhm Peter II')
+  expect(read(heading, box('I', 389, 232))).toBeUndefined()
+  expect(typedNameRow([heading, { ...family, width: 50 }, given], field, size)).toBeUndefined()
+})
+
 test('rejects misaligned words, single names, handwriting fields and unrelated columns', () => {
   const field = { x: 205, y: 200, w: 380, h: 94 }
   const surname = box('Schmidt', 269, 212)
