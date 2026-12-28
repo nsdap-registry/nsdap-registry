@@ -2220,3 +2220,23 @@ test('a mark fused to Name can shift its left edge away from the portrait column
   expect(find(...grid.slice(0, 2)).w).toBeLessThan(bounds.w)
   expect(find(grid[0]!, grid[2]!).w).toBeLessThan(bounds.w)
 })
+
+test('a printed rule and final comma require the same letters in the close-up', () => {
+  const field = { x: 200, y: 596, w: 425, h: 90 }
+  const given = { ...box('Karl', 255, 625), width: 48, conf: 98 }
+  const last = { ...box('Bauer,', 329, 625), width: 120, conf: 99 }
+  const read = (raw: string, family = last, first = given, confidence = 96) =>
+    printedNameSpacing([first, family], size, field, 'Karl Bauer', confidence, 'Karl Bauer', raw)
+  expect(read('. Karl Bauer,')).toBe('Karl B a u e r ,')
+  expect(read('Karl Bauer')).toBeUndefined()
+  expect(read('Dr. Karl Bauer,')).toBeUndefined()
+  expect(read('Karl Bader,')).toBeUndefined()
+  expect(read('Karl Bauer,', { ...last, width: 108 })).toBeUndefined()
+  expect(read('Karl Bauer,', last, given, 80)).toBeUndefined()
+  const marked = { ...given, text: '.Karl', width: 60 }
+  const word = { ...last, text: 'Bauer', width: 108 }
+  expect(read('Dr. Karl Bauer', word, marked)).toBeUndefined()
+  expect(read('Karl Bauer', word, marked, 90)).toBe('Karl B a u e r')
+  expect(read('Karl Bauer', word, { ...marked, conf: 66 })).toBeUndefined()
+  expect(read('Karl Bauer', word, marked, 75)).toBeUndefined()
+})

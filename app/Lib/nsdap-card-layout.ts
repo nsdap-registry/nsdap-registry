@@ -559,14 +559,19 @@ function spacedBeforeComma(row: OcrWord[], width: number, text: string) {
 /** Typewritten emphasis doubles the pitch of one word. Preserve
  * those spaces only when the page and close-up agree on the letters.
  * Keep punctuation and additional words available for review. */
-export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string, confidence = 0, context?: string) {
+export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string, confidence = 0, context?: string, raw?: string) {
   const row = typewriterWords(words, { width, height }, field)
   const [leading, b, c] = row
   if (!leading)
     return
   // A rule can merge into the first word. Discount only the
   // leading marks, including their share of the measured width.
-  const literal = leading.text.replace(/^(?:\.{2,}|[„‚])(?=\p{Lu}\p{Ll})/u, '')
+  // A single dot from the printed rule can cling to the first
+  // letter. Require both literal readings before removing it.
+  const dottedGiven = b && !c && confidence >= 90 && leading.conf >= 95 && b.conf >= 95
+    && /^\.\p{Lu}\p{Ll}{2,}$/u.test(leading.text)
+    && raw?.trim().replace(/^(?:[ıa]me|me)[):]? /u, '') === text && text === leading.text.slice(1) + ' ' + b.text
+  const literal = dottedGiven ? leading.text.slice(1) : leading.text.replace(/^(?:\.{2,}|[„‚])(?=\p{Lu}\p{Ll})/u, '')
   const a = { ...leading, text: literal, width: leading.width * literal.length / leading.text.length }
   if (confidence >= 90 && text.includes(',') && row.every(w => w.left + w.width <= field.x + field.w || /^wohnung/i.test(w.text)))
     return spacedBeforeComma(row, width, text)
@@ -606,6 +611,17 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
   if (row.some(w => w.top !== a.top || w.height !== a.height
     || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
     return
+  // The line normalizer trims trailing punctuation. Put a comma
+  // back only if both scans show it and it occupies the next spaced
+  // typewriter position, measured against the given name.
+  if (b && !c && confidence >= 95 && a.conf >= 95 && b.conf >= 95 && a.left + a.width < b.left
+    && HISTORICAL_GERMAN_GIVEN_NAMES.includes(a.text) && /^\p{Lu}\p{Ll}{3,},$/u.test(b.text)
+    && text + ',' === a.text + ' ' + b.text && raw?.trim().replace(/^\.\s+/, '') === text + ',') {
+    const pitch = a.width / a.text.length
+    const family = b.text.slice(0, -1)
+    if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(b.width / pitch - 2 * family.length) < 0.5)
+      return a.text + ' ' + [...b.text].join(' ')
+  }
   // Several letters may already be separate boxes. Check the
   // advance between them, even when the last box holds a group.
   if (b && c && row.length >= 4 && HISTORICAL_GERMAN_GIVEN_NAMES.includes(a.text)
