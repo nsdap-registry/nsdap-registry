@@ -111,6 +111,12 @@ export function supportedRollName(whole: string | null, line: string | null, can
   if (literalGivenNames(surname, surname + ' ' + name) !== name || name.length !== last.length
     || [...name.toLowerCase()].filter((c, i) => c !== last[i]!.toLowerCase()).length > 1)
     return null
+  // The decoder can expand the first fragment to the complete surname
+  // and leave the second fragment in place. Remove only that exact echo
+  // when both readings agree on the given name.
+  if (pieces.length === 2 && given === last && last === name && !extra
+    && candidate === [surname, pieces[1], name].join(' '))
+    return surname + ' ' + name
   if (family && whole && literalGivenNames(family, whole) && (given !== name || extra || (family !== surname && !/\d/.test(family))))
     return null
   return surname + ' ' + name
