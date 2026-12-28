@@ -2433,3 +2433,17 @@ test('a right-shifted name can use the re-entry row to measure portrait spacing'
   for (const missed of rest)
     expect(find(...rest.filter(w => w !== missed)).some(w => w.position === 1)).toBe(false)
 })
+
+test('the short service form has two address columns below a shared name row', () => {
+  const head = [box('vame', 285, 637), box('Meyer', 346, 637), box('Anton', 541, 632)]
+  const grid = [box('ausgeschieden', 283, 742), box('Wiederaufg', 282, 768),
+    box('Wohnung', 285, 914), box('Wohnung', 486, 912), box('Zur', 285, 1080),
+    box('Wehrmacht.', 320, 1080), box('Dienstzeit', 286, 1109)]
+  const find = (...words: typeof grid) => locateNameRegions(words, size, nameHeading)
+  const [field] = find(...head, ...grid)
+  expect(field?.position).toBe(1)
+  expect(field!.bounds!.x + field!.bounds!.w).toBeGreaterThan(586)
+  for (const missed of [...head, ...grid])
+    expect(find(...[...head, ...grid].filter(w => w !== missed))).toEqual([])
+  expect(find(...head, ...grid, box('Meyer', 830, 637))).toEqual([])
+})

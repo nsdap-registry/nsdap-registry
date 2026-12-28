@@ -1136,6 +1136,32 @@ function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { 
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// On the service form the name spans two narrow address columns.
+// Confirm both columns and the military service lines at the foot.
+function serviceCardName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const label of words) {
+    if (label.left < width * 0.16 || label.left > width * 0.31 || label.top < height * 0.35 || label.top > height * 0.45
+      || !/^\p{L}ame[.:]?$/iu.test(label.text))
+      continue
+    const near = (x: number, y: number, pattern: RegExp) => words.some(w => pattern.test(w.text)
+      && Math.abs(w.left - label.left - width * x) < width * 0.012
+      && Math.abs(w.top - label.top - height * y) < height * 0.009)
+    if (!near(0, 0.066, /^ausgeschieden/i) || !near(0, 0.082, /^wiederaufg/i)
+      || !near(0, 0.173, /^wohnung/i) || !near(0.168, 0.173, /^wohnung/i)
+      || !near(0, 0.277, /^zur\b/i) || !near(0.028, 0.277, /^wehrmacht/i) || !near(0, 0.295, /^dienstzeit/i))
+      continue
+    const name = words.filter(w => Math.abs(w.top - label.top) < height * 0.01 && /\p{L}{3}/u.test(w.text)
+      && w.left >= label.left + label.width && w.left + w.width < label.left + width * 0.35)
+    if (!name.some(w => w.left < label.left + width * 0.12) || !name.some(w => w.left > label.left + width * 0.17))
+      continue
+    const x = label.left + Math.round(width * 0.015)
+    const y = label.top - Math.round(height * 0.014)
+    matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.34), h: Math.round(height * 0.047) } })
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // On compact cards re-entry is the third row. The membership
 // number may be typed between the first two printed headings.
 function compactNames(words: OcrWord[], column: OcrWord[], again: OcrWord, { width, height }: PngDimensions): FieldRegion[] {
@@ -1448,7 +1474,8 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
     })
   }
   if (!matches.length)
-    return portraitGrid(words, { width, height }) ?? portraitPair(words, { width, height }) ?? transferCardName(words, { width, height })
+    return portraitGrid(words, { width, height }) ?? portraitPair(words, { width, height })
+      ?? transferCardName(words, { width, height }) ?? serviceCardName(words, { width, height })
   return matches.length === 1 ? matches[0] : undefined
 }
 
