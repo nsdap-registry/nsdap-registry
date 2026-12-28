@@ -951,6 +951,52 @@ function correctScatteredSurnames(
     correctBetweenAnchors(ordered, dominant, anchors, variants)
 }
 
+// Look for an OCR error repeated across different surnames with the
+// same prefix. A distinct family usually occupies its own page range.
+function correctMissingDots(
+  ordered: readonly { res: HtrBatchResult, page: number | null }[],
+  strips: ReadonlyMap<string, Set<number>>,
+  printed: ReadonlyMap<string, Set<number>>,
+  confirmed: ReadonlySet<string>,
+): void {
+  const groups = new Map<string, Array<{ family: string, variant: string, anchors: number[] }>>()
+  for (const [family, pages] of printed) {
+    if (pages.size < 3 || !strips.has(family))
+      continue
+    for (let i = 1; i + 2 < family.length; i++) {
+      if (family[i] !== 'i')
+        continue
+      const variant = family.slice(0, i) + 'l' + family.slice(i + 1)
+      const other = printed.get(variant)
+      if (!other || other.size < 2 || other.size > pages.size || confirmed.has(variant.toLowerCase()))
+        continue
+      const anchors = [...new Set([...pages, ...strips.get(family)!])].sort((a, b) => a - b)
+      const variants = new Set([...other, ...(strips.get(variant) ?? [])])
+      if (variants.size > anchors.length)
+        continue
+      // A block of consecutive l readings could be a separate family.
+      // Require two occurrences separated and surrounded by i readings.
+      const inside = [...variants].filter(p => p > anchors[0]! && p < anchors[anchors.length - 1]!)
+      if (inside.length < 2)
+        continue
+      const left = Math.min(...inside)
+      const right = Math.max(...inside)
+      if (!anchors.some(p => p > left && p < right))
+        continue
+      const prefix = family.slice(0, i + 3)
+      const group = groups.get(prefix) ?? []
+      group.push({ family, variant, anchors })
+      groups.set(prefix, group)
+    }
+  }
+  for (const group of groups.values()) {
+    if (group.length < 3)
+      continue
+    for (const { family, variant, anchors } of group)
+      correctBetweenAnchors(ordered, family, anchors, new Set([variant]))
+  }
+}
+
 function correctBetweenAnchors(
   ordered: readonly { res: HtrBatchResult, page: number | null }[],
   dominant: string,
@@ -1725,6 +1771,8 @@ export async function readSingleRollWithContext(
 
     if (dominantRollSurname)
       correctScatteredSurnames(ordered, dominantRollSurname, surnamePages, printedBySurname, options.confirmedTranscriptions ?? [])
+
+    correctMissingDots(ordered, surnamePages, printedBySurname, confirmedFamilies)
 
     // A comma or a restored capital on one card must not change the
     // alphabetical window or surname evidence used by another card.

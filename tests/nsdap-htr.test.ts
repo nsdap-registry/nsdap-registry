@@ -395,6 +395,33 @@ describe('HTR training safeguards', () => {
     expect((await run(true, false, false))[13]).toBe('Wlnter Karl')
   })
 
+  test('requires the same loss of a dot across multiple interleaved surname groups', async () => {
+    async function run(count: number, protect = false, differentRun = false, consecutive = false) {
+      const items: Array<{ id: number, path: string, text: string }> = []
+      const pageSurnames: Array<{ page: number, surname: string }> = []
+      for (const [i, surname] of ['Winter', 'Winterberg', 'Winterfeld'].slice(0, count).entries()) {
+        for (let j = 0; j < 8; j++) {
+          const page = i * 100 + j + 1
+          const name = j === 2 || j === (consecutive ? 3 : 5) ? surname.replace('i', 'l') : surname
+          pageSurnames.push({ page, surname: name })
+          const id = differentRun && j === 2 ? 500 + i : page
+          items.push({ id, path: `7-p${id}-name.png`, text: name + ' Karl' })
+        }
+      }
+      const results = await readSingleRollWithContext(items, {
+        pageSurnames, confirmedTranscriptions: protect ? ['WLNTER, Max'] : [],
+      }, async batch => batch.map(item => ({
+        ...item, text: items.find(i => i.id === item.id)!.text, ok: true, model: 'fixture', confidence: 97,
+      })))
+      return results[2]?.text
+    }
+    expect(await run(3)).toBe('Winter Karl')
+    expect(await run(2)).toBe('Wlnter Karl')
+    expect(await run(3, true)).toBe('Wlnter Karl')
+    expect(await run(3, false, true)).toBe('Wlnter Karl')
+    expect(await run(3, false, false, true)).toBe('Wlnter Karl')
+  })
+
   test('distinguishes recurring letter confusions from separate or confirmed surname runs', async () => {
     async function read(variant: string, positions: number[], evidence?: 'confirmed' | 'printed') {
       const items = Array.from({ length: 18 }, (_, id) => ({ id, path: `1-p${id + 1}-name.png` }))
