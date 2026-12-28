@@ -108,11 +108,43 @@ function expandedEnding(token: string, surname: string, inserted: string): boole
     && inserted.toLowerCase().startsWith(suffix) && inserted.length <= suffix.length + 1
 }
 
+// When the two scales lose different parts of the name, use the roll
+// suggestion only for the part that still agrees with the printed text.
+function corroboratedParts(whole: string, line: string, candidate: string): string | null {
+  const [family, given, second, extra] = whole.split(' ')
+  const [focused, first, last, more] = line.split(' ')
+  const [surname, proposed, other, fourth] = candidate.split(' ')
+  if (!family || !given || !focused || !first || !surname || !proposed || extra || more || fourth)
+    return null
+  if (!second && !last && !other && family === surname && /^\p{Lu}\p{Ll}{3,}$/u.test(surname)
+    && /^\p{Lu}\p{Ll}{3,}$/u.test(focused) && literalGivenNames(surname, candidate) === proposed
+    && /^\d\p{Ll}{5,}$/u.test(first) && focused[0] === family[0] && substitutions(family, focused) <= 1) {
+    const printed = given.replace(/,$/, '')
+    const name = family + ' ' + printed
+    if (first.slice(1) === printed.slice(1) && literalGivenNames(family, name) === printed)
+      return name
+  }
+  // A clipped family initial must be the only missing letter. Require the
+  // complete pair of given names on the page and in the roll suggestion.
+  if (second && last && given === proposed && second === other && first === given
+    && /^\p{Lu}\p{Ll}{5,}$/u.test(focused) && family === focused.slice(1)
+    && /^\p{Lu}\p{Ll}{5,}$/u.test(surname) && surname[0] === focused[0] && substitutions(surname, focused) === 1
+    && /^\p{Lu}\p{Ll}{3,}$/u.test(last) && substitutions(second, last) === 1
+    && literalGivenNames(surname, candidate) === given + ' ' + second && !literalGivenNames(focused, line))
+    return focused + ' ' + given + ' ' + second
+  return null
+}
+
 /** Reassemble letter-spaced surnames only when distinct nearby pages
  * on both sides corroborate the letters. Never use the other card as a vote. */
 export function supportedRollName(whole: string | null, line: string | null, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
   if (!line || !candidate)
     return null
+  if (whole) {
+    const restored = corroboratedParts(whole, line, candidate)
+    if (restored)
+      return restored
+  }
   const pieces = line.split(/\s+/)
   const last = pieces.pop()
   if (!last || !pieces.length || !/^(?:\p{L}{3,}|\p{L}{3,}[@#?]\p{L}+)$/u.test(last))

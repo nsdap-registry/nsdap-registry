@@ -347,6 +347,31 @@ test('keeps a trailing printed title when both readings show the given name and 
   expect(supportedFrameTitle('Becker Gxyz Frau', 'Becker Gxyz Frau', 'Becker Gxyz Franz')).toBeNull()
 })
 
+test('uses a printed given name when a digit replaced its capital in the focused line', () => {
+  const read = (whole: string, line: string, candidate = 'Bauer Katharina') => supportedRollName(whole, line, candidate, 10, [])
+  expect(read('Bauer Marianne,', 'Baues 4arianne')).toBe('Bauer Marianne')
+  expect(read('Bauer Marianne', 'Bauer 4arianne')).toBe('Bauer Marianne')
+  for (const line of ['Bauer 4arianne Anna', 'Bauer 4arienne', 'Bauer Karianne', 'Sauer 4arianne', 'Borst 4arianne'])
+    expect(read('Bauer Marianne', line)).toBeNull()
+  expect(read('Bauer Marianne', 'Bauer 4arianne', 'Mauer Katharina')).toBeNull()
+  expect(read('Bauer Marianne', 'Bauer 4arianne', 'Bauer Katharina Marie')).toBeNull()
+  expect(read('Bauer Marianne', 'Bauer 4arianne', 'Bauer Dr.')).toBeNull()
+  expect(read('Bauer Marianne', 'Baue, 4arianne')).toBeNull()
+  expect(read('Bauer Karl', 'Bauer 4arl')).toBeNull()
+  expect(read('Bauer Farianne', 'Bauer 4arianne')).toBeNull()
+})
+
+test('retains a clipped surname when the roll supplies two corroborated given names', () => {
+  const read = (whole: string, line: string, candidate = 'Schmitt Hermann Paul') => supportedRollName(whole, line, candidate, 10, [])
+  expect(read('chmidt Hermann Paul', 'Schmidt Hermann Poul')).toBe('Schmidt Hermann Paul')
+  expect(read('chmidt Hermann Paul', 'Schmidt Hermann Karl')).toBeNull()
+  expect(read('chmidt Hermann Marie', 'Schmidt Hermann Maria', 'Schmitt Hermann Marie')).toBeNull()
+  expect(read('chmidt Hermann Paul', 'Schmidt Hermann Poul', 'Schmidt Hermann Paula')).toBeNull()
+  expect(read('chmidt Hermann Paul', 'Schmidt Hermann Poul', 'Becker Hermann Paul')).toBeNull()
+  expect(read('chmidt Hermann Paul', 'Schmitt Hermann Poul')).toBeNull()
+  expect(read('chmidt Hermann Paul', 'Schmidt Hermann Poul', 'Schmidt Hermann Paul Dr.')).toBeNull()
+})
+
 test('restores a capital from the full card only when both line readings agree on the letters', () => {
   const read = (whole: string, line: string, guess: string) => supportedRollName(whole, line, guess, 10, [])
   expect(read('Meier Paul', 'Meier paul', 'Meier paul')).toBe('Meier Paul')
