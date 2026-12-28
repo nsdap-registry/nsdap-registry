@@ -63,6 +63,11 @@ guess and records `htr:auto:visual-audit` as the reader. These labels stay
 outside the human training and evaluation sets. Names alone never create
 a membership record.
 
+Before automatically confirming a name, `nsdap:htr:auto` checks the
+original strip for a surname typed with spaces between the letters.
+When it detects that pattern, the name stays pending with a spaced
+suggestion. Check the image for spelling and punctuation too.
+
 For birth and married surnames, use `--field geborene` or
 `--field verehelichte` throughout export, validation and apply. Check
 the whole card, including the birth place and occupation lines. Preserve

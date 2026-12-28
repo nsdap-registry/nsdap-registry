@@ -5,6 +5,7 @@ import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { canAutoPromoteZigOcr, givenNameRetryCandidate, hasNameSupport, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
+import { checkStripSpacing } from '../Lib/nsdap-card-spacing'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { confirmedSamples, importGroundTruth, type MachineSample, pendingMachineSamples, readRollPages, saveMachineReading } from '../Lib/nsdap-transcription'
@@ -329,16 +330,21 @@ export default function (cli: CLI) {
         ? buildFamilyLexicon(groundTruth.map(p => p.transcription), { includeGermanGivenNames: true })
         : undefined
       try {
+        const saveReading = (row: MachineSample, guess: string, promotion: string | null) => {
+          if (!options.dryRun && !saveMachineReading(row, guess, promotion))
+            skipped++
+          else if (promotion)
+            promoted++
+          else
+            guessed++
+        }
+        const confirmReading = async (row: MachineSample, text: string, cropPath: string, source: string) => {
+          const spacing = row.field === 'name' ? checkStripSpacing(text, await Bun.file(cropPath).bytes()) : undefined
+          saveReading(row, spacing?.text ?? text, spacing ? null : source)
+        }
+
         // Fast parallel native batch path when running `--provider zig-ocr` (8x faster than 1-by-1).
         if (isLocalHtr) {
-          const saveReading = (row: MachineSample, guess: string, promotion: string | null) => {
-            if (!options.dryRun && !saveMachineReading(row, guess, promotion))
-              skipped++
-            else if (promotion)
-              promoted++
-            else
-              guessed++
-          }
           const CHUNK = 64
           for (let start = 0; start < pending.length; start += CHUNK) {
             const slice = pending.slice(start, start + CHUNK)
@@ -405,20 +411,23 @@ export default function (cli: CLI) {
                 knownSurnames,
               }) && hasNameSupport(text, rawTrimmed, evidence, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [], knownSurnames)
 
-              const promotion = shouldPromote ? 'htr:auto:zig-ocr' : null
-              const guess = shouldPromote ? text : reconcileNameGuess(text, row, {
+              if (shouldPromote) {
+                await confirmReading(row, text, validRows[i]!.path, 'htr:auto:zig-ocr')
+                continue
+              }
+              const guess = reconcileNameGuess(text, row, {
                 rawText: res?.rawText,
                 rollCounts: meta && rollSurnameCounts.get(meta.assetId),
                 confirmedSurnames,
               })
               const counts = meta && rollSurnameCounts.get(meta.assetId)
-              const candidate = retryNames && !promotion && meta && counts
+              const candidate = retryNames && meta && counts
                 ? givenNameRetryCandidate(guess, row, counts, { pageNumber: meta.pageNumber, rollPages: rollPages.get(meta.assetId) })
                 : null
               if (candidate)
                 retries.push({ row, path: validRows[i]!.path, guess, candidate })
               else
-                saveReading(row, guess, promotion)
+                saveReading(row, guess, null)
             }
 
             // The second decoder must read the entire proposed name from the
@@ -472,13 +481,10 @@ export default function (cli: CLI) {
             const source = useLocalHtr
               ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
               : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`
-            if (!options.dryRun && !saveMachineReading(row, text, shouldPromote ? source : null)) {
-              skipped++
-              continue
-            }
-
-            if (shouldPromote) promoted++
-            else guessed++
+            if (shouldPromote)
+              await confirmReading(row, text, cropPath, source)
+            else
+              saveReading(row, text, null)
           }
         }
       }

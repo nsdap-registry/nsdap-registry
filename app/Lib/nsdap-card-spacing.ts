@@ -1,4 +1,6 @@
 import type { RollPageSurnameEntry } from './nsdap-htr'
+import { projectInkBytes } from 'zig-ocr'
+import { readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 
 interface Reading {
@@ -10,7 +12,14 @@ interface Reading {
 // On these forms a typewriter advances twice between emphasized letters.
 // Compare the faintest letter to the darkest gap, including the edges.
 // A dotted line through the word contributes to both measurements.
-function measureRun(ink: Uint32Array, width: number, count: number, first: boolean, givenLength: number, verifiedSplit = false) {
+function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: number, first: boolean, givenLength: number, verifiedSplit = false) {
+  // A saved strip spans just the name column.
+  // Its pitch and heading margins must be measured in strip coordinates.
+  const width = pageWidth ?? ink.length
+  const minPitch = Math.max(8, Math.round(width * (pageWidth ? 0.014 : 0.046)))
+  const maxPitch = width * (pageWidth ? 0.024 : 0.074)
+  const headingWidth = width * (pageWidth ? 0.026 : 0.06)
+  const firstLimit = width * (pageWidth ? 0.093 : 0.28)
   const sum = new Float64Array(ink.length + 1)
   for (const [i, value] of ink.entries())
     sum[i + 1] = sum[i]! + value
@@ -21,15 +30,15 @@ function measureRun(ink: Uint32Array, width: number, count: number, first: boole
   }
 
   let best: { center: number, pitch: number, contrast: number } | undefined
-  for (let pitch = Math.max(8, Math.round(width * 0.014)); pitch <= width * 0.024; pitch++) {
+  for (let pitch = minPitch; pitch <= maxPitch; pitch++) {
     const span = (count - 1) * pitch
     // Leave room for the heading, the ordinary name and the two margins.
-    const margin = Math.max(Math.round(width * 0.026), Math.ceil(1.35 * pitch))
+    const margin = Math.max(Math.round(headingWidth), Math.ceil(1.35 * pitch))
     const other = pitch * (givenLength * 0.38 + 1)
     const start = first ? margin : Math.ceil(margin + other)
     const end = ink.length - span - (first ? other : pitch * 1.35)
     for (let x = start; x <= end; x += 2) {
-      if (first ? x > width * 0.093 : x + span < ink.length * 0.46)
+      if (first ? x > firstLimit : x + span < ink.length * 0.46)
         continue
       let gap = average(x - pitch / 2, pitch * 0.15)
       let faintest = Infinity
@@ -89,6 +98,30 @@ function measureRun(ink: Uint32Array, width: number, count: number, first: boole
     }
   }
   return best
+}
+
+/** A strip can challenge the spacing of an otherwise supported reading.
+ * It cannot establish the spelling or authorize a promotion. */
+export function measureStripSpacing(text: string, ink: Uint32Array) {
+  const match = /^(\p{Lu}\p{Ll}{3,11}) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
+  if (!match)
+    return
+  const family = match[1]!
+  const given = match[2]!
+  const run = measureRun(ink, undefined, family.length, true, given.length)
+  if (run)
+    return { ...run, text: [...family].join(' ') + ' ' + given }
+}
+
+// Ignore neighboring rows at the upper and lower edges of the strip.
+export function checkStripSpacing(text: string, bytes: Uint8Array) {
+  const size = readPngDimensionsFromBytes(bytes)
+  if (!size || size.height < 4)
+    throw new Error('Cannot measure spacing on an invalid name strip')
+  const { width, height } = size
+  const y = Math.round(height * 0.25)
+  const ink = projectInkBytes(bytes, { x: 0, y, width, height: height - 2 * y }, 175)
+  return measureStripSpacing(text, ink)
 }
 
 // Page OCR sometimes drops isolated leading capitals. Require the

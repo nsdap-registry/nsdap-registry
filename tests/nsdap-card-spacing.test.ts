@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { hasPrintedHook, measureNameSpacing } from '../app/Lib/nsdap-card-spacing'
+import { hasPrintedHook, measureNameSpacing, measureStripSpacing } from '../app/Lib/nsdap-card-spacing'
 
 const entries = [9, 11].map(page => ({ page, surname: 'Bauer' }))
 function profile(start: number, count = 5, pitch = 40) {
@@ -124,4 +124,17 @@ test('recover visible letter spacing when page OCR skips the leading letters', (
   expect(check('bert Franz', 'Albert Franz Karl')).toBeUndefined()
   ink.fill(100, 140, 160)
   expect(check('bert Frans')).toBeUndefined()
+})
+
+test('check the ink before accepting a compact surname from a stored strip', () => {
+  const ink = profile(110)
+  ink.fill(1200, 345, 425)
+  expect(measureStripSpacing('Bauer Anna', ink)?.text).toBe('B a u e r Anna')
+  for (const other of [profile(110, 4), profile(110, 6), profile(110, 5, 20), new Uint32Array(660).fill(500)]) {
+    other.fill(1200, 345, 425)
+    expect(measureStripSpacing('Bauer Anna', other)).toBeUndefined()
+  }
+  expect(measureStripSpacing('Bauer Anna', profile(110))).toBeUndefined()
+  for (const text of ['Bauer', 'Bauer, Anna', 'Bauer Dr. Anna', 'B a u e r Anna', 'Bauer-Anna'])
+    expect(measureStripSpacing(text, ink)).toBeUndefined()
 })
