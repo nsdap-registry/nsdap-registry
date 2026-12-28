@@ -300,12 +300,18 @@ rejects the region. A null suggestion means the pass returned no name.
 A final comma can disappear during cleanup. When the whole page and
 the raw close-up agree on the given name and comma, check
 `ocr.names[].commaCheck` for the earlier and revised suggestions.
+When guide dots or a printed heading interfere, the reader also checks
+for a narrow tail bending left below the comma in the last typewriter
+cell. Compare it with the dots on the rest of the line.
 
 For a typewritten name with a single extra character on the page,
 `ocr.names[].markCheck` records the bounds of a visible cross after the
 surname or given name. Compare the strokes with the scan. The print suggestion
 keeps the literal `+`. The earlier suggestion remains in
-`markCheck.initialContextText`. The reader assigns no meaning to the mark.
+`markCheck.initialContextText`. For a tilted row, the page can read a plus
+while the close-up reads a final e. The reader checks the shape of the
+mark when the two word boxes overlap vertically and their character
+widths agree. The reader assigns no meaning to the mark.
 
 If a shared suggestion changes the given name substantially, look for
 `ocr.names[].givenCheck`. This alternative preserves the given name

@@ -1,3 +1,4 @@
+import { cleanHtrNameReading } from './nsdap-htr'
 import { editDistance1 } from './nsdap-card-parse'
 import type { OcrWord } from './nsdap-ocr'
 
@@ -156,18 +157,73 @@ export function printedCross(words: readonly OcrWord[], field: { x: number, y: n
     return { text: suggestion + '+', bounds }
 }
 
+// A comma touching the guide has a broad head and a narrow descending
+// stroke that bends left. Inspect the final typewriter cell in isolation.
+function hasCommaTail(ink: Uint32Array, width: number, height: number) {
+  if (ink.length !== width * height)
+    return false
+  const rows = Array.from({ length: height }, (_, i) => ink.subarray(i * width, (i + 1) * width))
+  const bottom = rows.findLastIndex(row => row.some(Boolean))
+  if (bottom < height * 0.6 || bottom >= height - 1)
+    return false
+  let top = bottom
+  while (top && rows[top - 1]!.some(Boolean))
+    top--
+  const h = bottom - top + 1
+  if (h < width * 0.4 || h > width * 0.72)
+    return false
+  const spans = rows.slice(top, bottom + 1).map(row => ({
+    left: row.findIndex(Boolean),
+    right: row.findLastIndex(Boolean),
+    count: row.filter(Boolean).length,
+  }))
+  const middle = Math.ceil(h * 0.6)
+  const head = Math.max(...spans.slice(0, middle).map(s => s.count))
+  const tail = spans.slice(middle)
+  if (head < width * 0.22 || head > width * 0.55
+    || tail.some(s => s.count > head * 0.65 || s.right - s.left + 1 !== s.count))
+    return false
+  const base = tail.at(-1)!
+  return base.right <= tail[0]!.right - width * 0.07 && base.left > 0
+    && spans.every((s, i) => !i || (s.left <= spans[i - 1]!.right + 1 && s.right >= spans[i - 1]!.left - 1))
+}
+
 /** A final comma is normally removed with noise around the strip.
  * Keep it in the suggestion when both scales agree on the given name
  * and its punctuation, even if the heading swallowed the surname. */
 export function finalNameComma(words: readonly OcrWord[], field: { x: number, y: number, w: number, h: number },
-  whole: string | null, line: { text: string | null, rawText: string, confidence: number }, suggestion: string) {
-  if (line.confidence < 90 || line.text !== suggestion || line.rawText !== suggestion + ',')
+  whole: string | null, line: { text: string | null, rawText: string, confidence: number }, suggestion: string,
+  project?: (area: Area) => Uint32Array) {
+  if (line.confidence < 90 || line.text !== suggestion || !whole)
     return
-  const given = /^\p{Lu}\p{Ll}{2,} (\p{Lu}\p{Ll}{2,})$/u.exec(suggestion)?.[1]
-  if (!given || (whole !== given + ',' && whole !== line.rawText))
+  const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})$/u.exec(suggestion)
+  if (!pair)
     return
-  if (words.some(word => word.conf >= 90 && word.text === given + ','
-    && word.left >= field.x && word.left + word.width <= field.x + field.w
-    && word.top >= field.y && word.top + word.height <= field.y + field.h))
+  const family = pair[1]!
+  const given = pair[2]!
+  const inside = (word: OcrWord) => word.conf >= 90 && word.left >= field.x && word.left + word.width <= field.x + field.w
+    && word.top >= field.y && word.top + word.height <= field.y + field.h
+  if (line.rawText === suggestion + ',' && (whole === given + ',' || whole === line.rawText)
+    && words.some(word => inside(word) && word.text === given + ','))
     return line.rawText
+
+  if (!project || !line.rawText.trimEnd().endsWith(given + ',') || cleanHtrNameReading(line.rawText) !== suggestion)
+    return
+  const page = whole.replace(/^(?:zu)?name[:®]?\s+/i, '')
+  const last = page.split(' ').at(-1)!
+  if (!last.startsWith(given) || !/^\.*,\.*$/.test(last.slice(given.length))
+    || page !== family + ' ' + last)
+    return
+  const candidates = words.filter(word => inside(word) && word.text === last)
+  const word = candidates[0]
+  if (!word || candidates.length !== 1)
+    return
+  const pitch = Math.round(word.width / (given.length + 1))
+  if (pitch < 12 || word.height < pitch * 1.5 || word.height > pitch * 3.5
+    || !words.some(w => inside(w) && w.top === word.top && w.height === word.height && w.left + w.width <= word.left
+      && w.text === family && Math.abs(w.width / family.length - pitch) <= pitch * 0.16))
+    return
+  const area = { x: word.left + word.width - pitch, y: word.top, width: pitch, height: word.height }
+  if (hasCommaTail(project(area), pitch, word.height))
+    return suggestion + ','
 }

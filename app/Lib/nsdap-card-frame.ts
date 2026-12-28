@@ -1616,13 +1616,14 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         await compareUnfilteredGiven(pdf, page, dpi, name.handwriting, options.handwriting, options.pageSurnames)
       compareInkSpacing(bytes, size, name, page, options.pageSurnames)
       if (!name.atFilmEdge && name.line && name.contextText) {
-        const comma = finalNameComma(ocr.words, name.bounds, name.text, name.line, name.contextText)
+        const project = (area: { x: number, y: number, width: number, height: number }) =>
+          projectInkRowsBytes(bytes, area, 160, area.width)
+        const comma = finalNameComma(ocr.words, name.bounds, name.text, name.line, name.contextText, project)
         if (comma) {
           name.commaCheck = { initialContextText: name.contextText, text: comma }
           name.contextText = comma
         }
-        const mark = printedCross(ocr.words, name.bounds, size, name.text, name.line, name.contextText,
-          area => projectInkRowsBytes(bytes, area, 160, area.width))
+        const mark = printedCross(ocr.words, name.bounds, size, name.text, name.line, name.contextText, project)
         if (mark) {
           name.markCheck = { initialContextText: name.contextText, ...mark }
           name.contextText = mark.text

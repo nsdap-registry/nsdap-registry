@@ -104,6 +104,32 @@ test('retain a trailing comma when the page and raw close-up both show it', () =
   expect(check('Bauer, Otto,')).toBeUndefined()
 })
 
+test('use a descending tail to distinguish commas from guide dots in noisy fields', () => {
+  const boxes = [
+    { left: 500, top: 310, width: 140, height: 44, text: 'Arntzen', conf: 99 },
+    { left: 710, top: 310, width: 140, height: 44, text: 'Arnold.,.', conf: 97 },
+  ]
+  const check = (shape = 'hook', text = 'ıme: ‚Arntzen ‚Arnold, ', items = boxes, page = 'Name® Arntzen Arnold.,.') =>
+    finalNameComma(items, field, page, { text: 'Arntzen Arnold', rawText: text, confidence: 94 },
+      'Arntzen Arnold', ({ width, height }) => {
+        const ink = new Uint32Array(width * height)
+        const fill = (y: number, x: number, w: number) => ink.fill(60, y * width + x, y * width + x + w)
+        for (let y = 30; y < 35; y++) fill(y, 6, 5)
+        if (shape !== 'dot') {
+          for (let y = 35; y < 38; y++) fill(y, 9, 2)
+          for (let y = 38; y < 40; y++) fill(y, shape === 'hook' ? 7 : 9, 2)
+        }
+        return ink
+      })
+  expect(check()).toBe('Arntzen Arnold,')
+  expect(check('dot')).toBeUndefined()
+  expect(check('straight')).toBeUndefined()
+  expect(check('hook', 'Meier Arnold,')).toBeUndefined()
+  expect(check('hook', 'Arntzen Arnold,', boxes, 'Meier Arntzen Arnold.,.')).toBeUndefined()
+  expect(check('hook', 'Arntzen Arnold')).toBeUndefined()
+  expect(check('hook', 'Arntzen Arnold,', [{ ...boxes[0]!, top: 360 }, boxes[1]!])).toBeUndefined()
+})
+
 test('distinguish a printed cross after the surname from the dotted rule', () => {
   const check = (symbol = '«', kind = 'cross', proposed = 'Bauer Otto', family = 'Bauer', given = 'Otto') => {
     const boxes = [
