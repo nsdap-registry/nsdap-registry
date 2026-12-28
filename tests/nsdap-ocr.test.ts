@@ -290,6 +290,11 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
 })
 
 test('recovers the whole-page given name only with matching family and letter evidence', () => {
+  expect(supportedFrameName('Meyer Elise', 'Meyer. Elise')).toBe('Meyer Elise')
+  expect(supportedFrameName('Meyer Elise', 'Meyer. Else')).toBeNull()
+  expect(supportedFrameName('Meyer Elise', 'Meyer, Elise')).toBeNull()
+  expect(supportedFrameName('Meyer Elise', 'Meyer. Elise Anna')).toBeNull()
+  expect(supportedFrameName('Meyer Zmil', 'Meyer. Zmil')).toBeNull()
   expect(supportedFrameName('Becker Berthold', 'Becker Derthald')).toBe('Becker Berthold')
   expect(supportedFrameName('FISCHER Wolfgang', 'FISCHER wolfgang')).toBe('FISCHER Wolfgang')
   expect(supportedFrameName('Meyer Heini', 'Meyer zeini')).toBe('Meyer Heini')

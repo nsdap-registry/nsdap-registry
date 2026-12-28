@@ -28,16 +28,20 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   return family.length >= 6 && (whole === tail || (whole.endsWith(tail) && /:\s*[^\p{L}\p{N}]*$/u.test(whole.slice(0, -tail.length))))
 }
 
-/** Recover an intact given name when the focused line has corrupted letters. */
+/** Recover a name when the focused line picks up a rule dot or corrupts letters. */
 export function supportedFrameName(whole: string | null, focused: string | null): string | null {
   if (!whole || !focused || whole === focused)
     return null
   const [family, given, extra] = whole.split(/\s+/)
   const [surname, reading, more] = focused.split(/\s+/)
-  if (!family || !given || !reading || extra || more || surname !== family
+  if (!family || !given || !reading || extra || more
     || !/^[A-ZÄÖÜ][a-zA-ZäöüÄÖÜßé-]{2,}$/.test(family)
-    || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
-    || literalGivenNames(family, whole) !== given || literalGivenNames(family, focused))
+    || literalGivenNames(family, whole) !== given)
+    return null
+  if (surname === family + '.' && reading === given)
+    return whole
+  if (surname !== family || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
+    || literalGivenNames(family, focused))
     return null
   const letters = reading.toLowerCase()
   const differences = [...given.toLowerCase()].filter((letter, i) => letter !== letters[i])
