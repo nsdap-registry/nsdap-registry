@@ -553,6 +553,17 @@ test('preserves historical spellings under a trailing rule dot', () => {
   }
 })
 
+test('uses the page for case and Roman numerals only with the same name on the line', () => {
+  expect(supportedFrameName('Abele Hans', 'abele Hans')).toBe('Abele Hans')
+  expect(supportedFrameName('Schmidt II August', 'Schmidt IL August')).toBe('Schmidt II August')
+  expect(supportedFrameName('Schmidt III August', 'Schmidt IIL August')).toBe('Schmidt III August')
+  for (const other of ['abele Heinz', 'adele Hans', 'abele Hans Otto', 'aBele Hans'])
+    expect(supportedFrameName('Abele Hans', other)).toBeNull()
+  for (const other of ['Schmidt IV August', 'Schmidt IL Gustav', 'Schmid IL August', 'Schmidt I. August', 'Schmidt IL August Jr'])
+    expect(supportedFrameName('Schmidt II August', other)).toBeNull()
+  expect(supportedFrameName('Schmidt II Zmil', 'Schmidt IL Zmil')).toBeNull()
+})
+
 test('only accepts a doubled initial when the focused line preserves the full spelling', () => {
   const line = { text: 'Abert Wenzel', rawText: 'Abert Wenzel ', dpi: 600, confidence: 98 }
   expect(hasLiteralFrameName('Abert wWenzel', line)).toBe(true)

@@ -63,6 +63,17 @@ export function supportedFrameName(whole: string | null, focused: string | null)
   if (!whole || !focused || whole === focused)
     return null
   const [family, given, extra] = whole.split(/\s+/)
+  // The initial can lose its capital and a final I in a Roman
+  // numeral can pick up the baseline. Preserve the page spelling
+  // only when the two scales otherwise agree letter for letter.
+  if (family && given && /^\p{Lu}\p{Ll}{3,}$/u.test(family)) {
+    if (!extra && focused === family.toLowerCase() + ' ' + given && literalGivenNames(family, whole) === given)
+      return whole
+    if (extra && /^I{2,3}$/.test(given) && whole === [family, given, extra].join(' ')
+      && focused === [family, given.slice(0, -1) + 'L', extra].join(' ')
+      && literalGivenNames(family, family + ' ' + extra) === extra)
+      return whole
+  }
   if (typedLabel.test(focused) && family && given && !extra
     && /^\p{Lu}\p{Ll}{3,}$/u.test(family) && literalGivenNames(family, whole) === given) {
     const rest = focused.replace(typedLabel, '')
