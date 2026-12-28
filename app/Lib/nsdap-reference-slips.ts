@@ -4,6 +4,10 @@
 const headingPairs = [
   ['see under', 'birth'],
   ['see under', 'first name'],
+  // The destination is often faint. The two columns and either birth
+  // heading still distinguish these forms from German membership cards.
+  ['first name', 'date of birth'],
+  ['first name', 'place of birth'],
   ['date of birth', 'place of birth'],
   ['hinweis', 'siehe unter'],
   ['hinweis', 'siche unter'],
