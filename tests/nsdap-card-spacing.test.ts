@@ -139,6 +139,31 @@ test('check the ink before accepting a compact surname from a stored strip', () 
     expect(measureStripSpacing(text, ink)).toBeUndefined()
 })
 
+test('require a complete ordinary word beside a three-letter spaced surname', () => {
+  const ink = profile(110, 3)
+  const full = ink.slice().fill(1200, 345, 465)
+  expect(measureStripSpacing('Abe Günter', full, 'A')?.text).toBe('A b e Günter')
+  expect(read('Abe Günter', full, 'Abe Günter')?.text).toBe('A b e Günter')
+  const two = ink.slice().fill(1200, 345, 425).fill(1200, 445, 525)
+  expect(measureStripSpacing('Abe Hans Karl', two, 'A')?.text).toBe('A b e Hans Karl')
+  expect(measureStripSpacing('Abe Hans Karl', two.fill(1200, 425, 445), 'A')).toBeUndefined()
+  const votes = [9, 11].map(page => ({ page, surname: 'Abe' }))
+  expect(read('Abe Günter', full, null, 'Abe Günter', votes)).toBeUndefined()
+  expect(read('Abe Günter', full, 'Abe Hans')).toBeUndefined()
+  expect(read('Abe Günter', full, 'Abe Günter', 'Abe Hans')).toBeUndefined()
+  const last = profile(380, 3).fill(1200, 105, 225)
+  expect(measureStripSpacing('Günter Abe', last, 'A')?.text).toBe('Günter A b e')
+  // Loops with connecting strokes, a longer run, and fragments on
+  // the other side of the name field can all produce three peaks.
+  for (const other of [
+    full.slice().fill(360, 118, 142).fill(360, 158, 182),
+    profile(110, 4).fill(1200, 345, 465),
+    ink.slice().fill(1200, 345, 390).fill(1200, 440, 475),
+    ink,
+  ])
+    expect(measureStripSpacing('Abe Günter', other, 'A')).toBeUndefined()
+})
+
 test('use the roll initial to check a surname typed after a given name', () => {
   const ink = profile(300)
   ink.fill(1200, 105, 185)

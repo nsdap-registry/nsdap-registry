@@ -19,8 +19,9 @@ interface RunOptions {
 // On these forms a typewriter advances twice between emphasized letters.
 // Compare the faintest letter to the darkest gap, including the edges.
 // A dotted line through the word contributes to both measurements.
-function measureRun(ink: Uint32Array, pageWidth: number | undefined, letters: number, first: boolean, givenLength: number, options: RunOptions = {}) {
+function measureRun(ink: Uint32Array, pageWidth: number | undefined, letters: number, first: boolean, given: string, options: RunOptions = {}) {
   const { verifiedSplit, stripWidth = ink.length, comma = false } = options
+  const givenLength = given.length
   const count = letters + Number(comma)
   // Strip coordinates cover the name column up to the address divider.
   const width = pageWidth ?? ink.length
@@ -36,6 +37,22 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, letters: nu
     const a = Math.round(center - radius)
     const b = Math.round(center + radius)
     return (sum[b]! - sum[a]!) / (b - a)
+  }
+
+  // With only two gaps, cursive loops can resemble three spaced
+  // letters. Look for a separate word at normal typewriter pitch.
+  function ordinaryWord(left: number, right: number, cell: number, threshold: number) {
+    const printed = (pos: number) => average(pos, cell * 0.4) > threshold
+    for (let start = left + cell / 2; start + (givenLength + 0.4) * cell <= right; start += 2) {
+      if (printed(start - cell) || printed(start + givenLength * cell))
+        continue
+      let n = 0
+      while (n < givenLength && printed(start + n * cell) === (given[n] !== ' '))
+        n++
+      if (n === givenLength)
+        return true
+    }
+    return false
   }
 
   let best: { center: number, pitch: number, contrast: number } | undefined
@@ -129,6 +146,14 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, letters: nu
       // the printed heading so a lone surname cannot support a pair.
       const left = first ? Math.round(x + span + pitch) : margin
       const right = first ? ink.length : Math.round(x - pitch)
+      if (letters === 3) {
+        // A dotted rule raises all gaps. Connecting strokes raise
+        // only the interior gaps relative to the outer two.
+        const edges = Math.max(average(x - pitch / 2, pitch * 0.15), average(x + span + pitch / 2, pitch * 0.15))
+        if (gap > faintest * 0.35 || gap - edges > faintest * 0.2
+          || !ordinaryWord(left, right, pitch / 2, gap + (mean - gap) * 0.18))
+          continue
+      }
       let coverage = 0
       for (let i = left; i < right; i++) {
         if (ink[i]! > gap + (mean - gap) * 0.25)
@@ -153,7 +178,7 @@ function stripWords(text: string, rollInitial?: string) {
     return
   const family = match[first ? 1 : 3]!
   const given = first ? text.slice(text.indexOf(' ') + 1) : text.slice(0, text.lastIndexOf(' '))
-  if (family.length < 4 || family.length > 12)
+  if (family.length > 12)
     return
   return { family, given, first, comma }
 }
@@ -165,7 +190,7 @@ export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?
   if (!words)
     return
   const { family, given, first, comma } = words
-  const run = measureRun(ink, undefined, family.length, first, given.length, { stripWidth, comma })
+  const run = measureRun(ink, undefined, family.length, first, given, { stripWidth, comma })
   if (!run)
     return
   const spaced = [...family].join(' ') + (comma ? ' ,' : '')
@@ -227,7 +252,10 @@ function scanBands(text: string, size: PngDimensions, pixels: Uint32Array, bands
   const { height } = size
   const columns = new Uint32Array(width)
   const limit = Math.round(width * bands / size.width)
-  const step = Math.round(band * 0.42)
+  // A faint initial can disappear at the edges of a band. Sample
+  // short runs more closely and still require three aligned bands.
+  const short = stripWords(text, rollInitial)?.family.length === 3
+  const step = Math.round(band * (short ? 0.25 : 0.42))
   function project(top: number, bottom: number) {
     for (let j = 0; j < limit; j++) {
       let total = 0
@@ -281,13 +309,16 @@ export function checkStripSpacing(text: string, bytes: Uint8Array, rollInitial?:
   const size = readPngDimensionsFromBytes(bytes)
   if (!size || size.height < 4)
     throw new Error('Cannot measure spacing on an invalid name strip')
-  if (!stripWords(text, rollInitial))
+  const words = stripWords(text, rollInitial)
+  if (!words)
     return
+  // Include faint strokes when testing the short, double-pitch pattern.
+  const cutoff = words.family.length === 3 ? 225 : 175
   const { width, height } = size
   const bands = Math.ceil(width / 6)
-  const rows = projectInkRowsBytes(bytes, { x: 0, y: 0, width, height }, 175, bands)
+  const rows = projectInkRowsBytes(bytes, { x: 0, y: 0, width, height }, cutoff, bands)
   const y = Math.round(height * 0.25)
-  const ink = projectInkBytes(bytes, { x: 0, y, width, height: height - 2 * y }, 175)
+  const ink = projectInkBytes(bytes, { x: 0, y, width, height: height - 2 * y }, cutoff)
   return measureStripBands(text, size, rows, bands, rollInitial, ink)
 }
 
@@ -317,8 +348,12 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
     const given = first ? parts.at(-1) : parts[0]
     const tokens = first ? parts.slice(0, -1) : parts.slice(1)
     const family = tokens.join('')
-    if (!given || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(given) || !/^\p{Lu}\p{Ll}{3,11}$/u.test(family)
+    if (!given || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(given) || !/^\p{Lu}\p{Ll}{2,11}$/u.test(family)
       || tokens.length === family.length || tokens.slice(1).some(t => !/^\p{Ll}{1,3}$/u.test(t)))
+      continue
+    // A recurring three-letter word alone is weak evidence. Require
+    // both readings of this card to agree on the full name in order.
+    if (family.length === 3 && (tokens.length !== 1 || line.text !== text || whole !== text))
       continue
     const word = literal[first ? 0 : 1]
     if (literal.length === 2 && literal[first ? 1 : 0] === given && word && word.length > family.length && /^\p{Lu}\p{Ll}+$/u.test(word))
@@ -346,13 +381,13 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
     }
     let cutoff: 155 | 225 = 225
     const ink = project(cutoff)
-    let run = measureRun(ink, width, family.length, first, given.length, { verifiedSplit })
+    let run = measureRun(ink, width, family.length, first, given, { verifiedSplit })
     // On gray film the paper can dominate the profile. Isolate the
     // darker strokes only on long runs with visible surname evidence.
     if (!run && family.length >= 6 && line.text.includes(family)
       && ink.reduce((sum, value) => sum + Number(value >= 140), 0) >= ink.length * 0.8) {
       cutoff = 155
-      run = measureRun(project(cutoff), width, family.length, first, given.length)
+      run = measureRun(project(cutoff), width, family.length, first, given)
     }
     if (run && (!(requireContrast || cutoff === 155) || run.contrast >= 0.55)) {
       const spaced = [...family].join(' ')

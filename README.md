@@ -73,7 +73,13 @@ edit to the surname keeps the strip pending for review.
 Before automatically confirming a name, `nsdap:htr:auto` checks the
 original strip for a surname typed with spaces between the letters.
 When it detects that pattern, the name stays pending with a spaced
-suggestion. The check accepts one or two given names. If the first
+suggestion. For three-letter surnames, two gaps alone can also come
+from connected handwriting. The check compares the ink in those gaps
+with the space outside the word and verifies the given name at normal
+typewriter spacing. On original pages, the page and close-up readings
+must also agree on the full name in order.
+
+The strip check accepts one or two given names. If the first
 word does not match the roll initial, the check looks for a matching
 surname at the end and preserves the original name order.
 When OCR already includes a comma after the surname, the check
