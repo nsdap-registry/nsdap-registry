@@ -1571,3 +1571,26 @@ test('a damaged first heading needs a matching grid above the exit and re-entry 
   expect(find({ ...label, left: 70 }, ...form).some(r => r.position === 1)).toBe(false)
   expect(find(label, ...form.slice(0, 2), ...form.slice(-3)).some(r => r.position === 1)).toBe(false)
 })
+
+test('compact cards start with a name above membership and re-entry', () => {
+  const label = box('Rame:', 230, 660)
+  const row = [box('Meyer', 320, 660), box('Otto', 494, 660)]
+  const reentry = box('Wiedereingetreten:', 228, 780)
+  const membership = box('Mitgl-Nr.', 229, 719)
+  const find = (...context: typeof label[]) => locateNameRegions([label, ...row, ...context], size, nameHeading)
+  for (const evidence of [[membership], [box('aie', 228, 719), box('513642', 325, 719)],
+    [box('uwne', 231, 719), box('O.6.', 233, 1065), box('Mitgl-Karte', 236, 1170)]]) {
+    const [region] = find(reentry, ...evidence)
+    expect(region?.position).toBe(1)
+    expect(region?.bounds?.x).toBeLessThan(320)
+    expect(region?.bounds?.y).toBeLessThan(660)
+    expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(685)
+    expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(719)
+    expect(region?.fieldOcr).toBeUndefined()
+  }
+  expect(find(reentry)).toEqual([])
+  expect(find(reentry, box('Wohnung', 228, 719))).toEqual([])
+  expect(find(reentry, { ...membership, left: 324 })).toEqual([])
+  expect(find(reentry, membership, { ...label, top: 657 }, box('Hans', 320, 657))).toEqual([])
+  expect(find(reentry, membership, box('Wohnung', 825, 752))).toEqual([])
+})

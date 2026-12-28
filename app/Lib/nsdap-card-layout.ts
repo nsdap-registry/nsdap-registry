@@ -680,6 +680,31 @@ function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { 
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// On compact cards re-entry is the third row. The membership
+// number may be typed between the first two printed headings.
+function compactNames(words: OcrWord[], column: OcrWord[], again: OcrWord, { width, height }: PngDimensions): FieldRegion[] {
+  const matches: FieldRegion[] = []
+  const card = column.some(w => /-karte$/i.test(w.text) && w.top > height * 0.68)
+    && column.some(w => /^[o0]\.[g6]/i.test(w.text) && w.top > height * 0.59)
+  for (const member of column) {
+    if (Math.abs(again.top - member.top - height * 0.04) > height * 0.012
+      || (!card && !/^mitgl/i.test(member.text) && !words.some(w => w.top === member.top
+        && w.left > member.left + width * 0.045 && w.left < member.left + width * 0.15 && /^\d{5,8}$/.test(w.text))))
+      continue
+    for (const label of column) {
+      if (Math.abs(member.top - label.top - height * 0.035) > height * 0.008 || !/^\p{L}{3,5}[:.]?$/u.test(label.text)
+        || !words.some(w => w.top === label.top && w.left > label.left + width * 0.06
+          && w.left < label.left + width * 0.31 && /\p{L}{2}/u.test(w.text)))
+        continue
+      const x = label.left + Math.round(width * 0.019)
+      const y = label.top - Math.round(height * 0.015)
+      const bottom = Math.min(member.top + height * 0.01, label.top + Math.max(height * 0.035, label.height + height * 0.012))
+      matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.355), h: Math.round(bottom) - y } })
+    }
+  }
+  return matches
+}
+
 // A single portrait card can sit low on the left of otherwise blank
 // film. Exit and re-entry are the last two lines of the same form.
 // Check the intervening grid before overriding an apparent lower card.
@@ -689,11 +714,15 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
     return
   const matches: FieldRegion[] = []
   for (const again of words) {
-    if (again.left < width * 0.09 || again.left > width * 0.28 || again.top < height * 0.65
+    if (again.left < width * 0.09 || again.left > width * 0.28 || again.top < height * 0.45
       || again.top > height * 0.77 || !/^[wb]iedereingetre/i.test(again.text))
       continue
     const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.021)
-    if (!column.some(w => /^(?:m?au|mu)s+getr/i.test(w.text)
+    if (again.top <= height * 0.52) {
+      matches.push(...compactNames(words, column, again, { width, height }))
+      continue
+    }
+    if (again.top < height * 0.65 || !column.some(w => /^(?:m?au|mu)s+getr/i.test(w.text)
       && Math.abs((again.top - w.top) / height - 0.029) < 0.015))
       continue
     // The name can be raised above its heading. Use the printed
