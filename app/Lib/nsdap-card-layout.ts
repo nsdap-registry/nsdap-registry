@@ -858,36 +858,41 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
       continue
     const split = /^wieder\P{L}*$/iu.test(again.text) && words.some(w => w.top === again.top && w.height === again.height
       && Math.abs(w.left - again.left - width * 0.05) < width * 0.015 && /^eingetret/i.test(w.text))
-    if (!split && !/^[wbkm]?ieder[es]ingetre/i.test(again.text))
+    if (!split && !/^[wbkm]?ieder[es]ingetr[eo]/i.test(again.text))
       continue
     const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.021)
     if (again.top <= height * 0.52) {
       matches.push(...compactNames(words, column, again, { width, height }))
       continue
     }
-    if (again.top < height * 0.65 || !column.some(w => /^(?:m?au|mu)s+ge[ti]r/i.test(w.text)
+    if (again.top < height * 0.63 || !column.some(w => /^(?:m?au|mu)s+ge[ti]r/i.test(w.text)
       && Math.abs((again.top - w.top) / height - 0.029) < 0.015))
       continue
     // The name can be raised above its heading. Use the printed
     // column to measure row spacing, allowing for a skewed scan.
     const label = words.filter(w => w.top >= height * 0.35 && w.top < height * 0.495
       && (column.includes(w) || (/ame[.:]?$/i.test(w.text) && Math.abs(w.left - again.left) < width * 0.05))
-      && /\p{L}{2}/u.test(w.text) && !/^(?:\P{L}?kartei|berichtigt)/iu.test(w.text))
+      && (/\p{L}{2}/u.test(w.text) || w.text === 'N') && !/kartei|berichti/i.test(w.text))
       .sort((a, b) => a.top - b.top)[0]
     if (!label || /^(?:geb|stand|wohnung)/i.test(label.text))
       continue
-    const raised = /^name/i.test(label.text) && words.find(w => /\p{L}{3}/u.test(w.text)
+    const fragment = label.text === 'N'
+    const raised = (fragment || /^name/i.test(label.text)) && words.find(w => /\p{L}{3}/u.test(w.text)
       && w.left > label.left + width * 0.05 && w.left < label.left + width * 0.18
       && label.top - w.top > height * 0.008 && label.top - w.top < height * 0.022)
+    if (fragment && (!raised || !words.some(w => w.top === raised.top && w.height === raised.height
+      && w.left >= raised.left + raised.width && w.left + w.width < label.left + width * 0.37 && /\p{L}{3}/u.test(w.text))))
+      continue
     const line = raised || label
     const pitch = (again.top - line.top) / 10
     if (pitch < height * 0.023 || pitch > height * 0.033)
       continue
     const at = (slot: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
       && Math.abs(w.top - line.top - pitch * slot) < pitch * 0.48)
-    if (!at(6.5, /^(?:[gs]au?|gu)\b/i) && !at(7.4, /^m[iü]tg/i))
-      continue
-    if ([1, 2, 3].filter(slot => at(slot, /[\p{L}\d]/u)).length < 2)
+    const rows = [1, 2, 3].filter(slot => at(slot, /[\p{L}\d]/u)).length
+    const district = at(6.5, /^(?:[gs]au?|gu|gauleitung)\b/i)
+    const local = rows === 3 && at(5, /^[o0]\.[g60]\b/i)
+    if (rows < 2 || (fragment && !district) || (!district && !local && !at(7.4, /^m[iü]tg/i)))
       continue
     const left = label.left + Math.round(width * 0.013)
     const additions = words.filter(w => w.left > label.left + width * 0.17 && w.left + w.width < left + width * 0.36

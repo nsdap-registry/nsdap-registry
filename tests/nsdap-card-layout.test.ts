@@ -1781,3 +1781,31 @@ test('a compact name row can be confirmed by a damaged membership label and re-e
   expect(find(broad, given, broken, entry)).toEqual([])
   expect(find({ ...broad, width: 80 }, given, broken, entry, date)).toEqual([])
 })
+
+test('a local district row can confirm a portrait when both membership labels are lost', () => {
+  const row = [box('sam', 398, 658), box('Kurt', 480, 658), box('Schulz', 585, 658)]
+  const upper = [box('Geb', 399, 697), box('Stand', 401, 737), box('Wohnung', 405, 777)]
+  const district = box('0.6', 407, 856)
+  const exit = box('Musgetreten', 410, 1015)
+  const again = box('Kiedereingetroten', 411, 1054)
+  const find = (...more: typeof row) => locateNameRegions([...row, ...more], size, nameHeading)
+  expect(find(...upper, district, exit, again)[0]?.position).toBe(1)
+  expect(find(...upper, exit, again)).toEqual([])
+  expect(find(...upper.slice(1), district, exit, again)).toEqual([])
+  expect(find(...upper, { ...district, top: 934 }, exit, again)).toEqual([])
+})
+
+test('a raised pair over the first heading needs a district and the rest of the grid', () => {
+  const letter = box('N', 284, 706)
+  const pair = [box('Schulz', 364, 683), box('Paul', 494, 683)]
+  const column = [box('Gn', 287, 724), box('Stand', 287, 764), box('Wohnung', 290, 805),
+    box('Ausgetreten', 294, 1046), box('Wieder', 295, 1087), box('eingetreten', 357, 1087)]
+  const district = box('Gauleitung', 294, 949)
+  const find = (...more: typeof pair) => locateNameRegions([...column, letter, ...more], size, nameHeading)
+  const [region] = find(...pair, district)
+  expect(region?.position).toBe(1)
+  expect(region!.bounds!.y).toBeLessThan(683)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(708)
+  expect(find(pair[0]!, district)).toEqual([])
+  expect(find(...pair)).toEqual([])
+})
