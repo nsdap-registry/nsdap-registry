@@ -26,6 +26,17 @@ function fold(value: string) {
   return value.normalize('NFC').toLowerCase().replace(/[,\s]+/g, ' ').trim()
 }
 
+// Only expand a known, complete surname. Joining arbitrary tokens in the
+// transcription could hide an extra initial or a different word boundary.
+function surnameForms(surname: string, transcription: string) {
+  const family = fold(surname)
+  if (!/^\p{L}{3,}$/u.test(family))
+    return [family]
+  const spaced = [...family].join(' ')
+  const literal = transcription.normalize('NFC').toLowerCase().replace(/\s+/g, ' ')
+  return literal.includes(spaced) ? [family, spaced] : [family]
+}
+
 // Compare against every eligible card before assigning a category. A shared
 // surname on a frame cannot identify a position, even with an exact spelling.
 export function compareCardNames(db: Database, details = false) {
@@ -58,15 +69,19 @@ export function compareCardNames(db: Database, details = false) {
       const frame = [
         ...cards.map(card => ({ ...card, position: Number(JSON.parse(card.source_raw).position), partial: false })),
         ...incomplete.map(item => ({ ...item.reading, partial: true })),
-      ].map(card => ({
-        position: card.position,
-        partial: card.partial,
-        surname: card.surname,
-        full: `${card.surname} ${card.given_name}`,
-        reversed: `${card.given_name} ${card.surname}`,
-      }))
+      ].map((card) => {
+        const forms = surnameForms(card.surname, transcription ?? '')
+        const given = fold(card.given_name ?? '')
+        return {
+          position: card.position,
+          partial: card.partial,
+          full: `${card.surname} ${card.given_name}`,
+          surnameMatch: forms.includes(label),
+          fullMatch: forms.some(family => label === family + ' ' + given || label === given + ' ' + family),
+        }
+      })
       const eligible = frame.filter(card => position === null || position === card.position)
-      const matches = eligible.filter(card => label && [card.full, card.reversed, card.surname].some(name => fold(name) === label))
+      const matches = eligible.filter(card => label && (card.fullMatch || card.surnameMatch))
       const match = matches[0]
       let result: keyof ReturnType<typeof counts>
       if (sample.exception)
@@ -79,7 +94,7 @@ export function compareCardNames(db: Database, details = false) {
         result = 'ambiguous'
       else if (match.partial)
         result = 'partial'
-      else if (fold(match.surname) === label)
+      else if (match.surnameMatch)
         result = 'surname'
       else
         result = match.full === transcription ? 'exact' : 'formatted'
@@ -97,8 +112,7 @@ export function compareCardNames(db: Database, details = false) {
         // A full name on a neighboring card can explain a mismatch, but
         // never establishes a match for this crop or changes the totals.
         if (position !== null && (result === 'different' || result === 'missing')) {
-          const others = frame.filter(card => card.position !== position
-            && (fold(card.full) === label || fold(card.reversed) === label))
+          const others = frame.filter(card => card.position !== position && card.fullMatch)
           if (others.length)
             row.otherPositions = others.map(card => card.position)
         }

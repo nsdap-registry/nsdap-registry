@@ -1041,3 +1041,24 @@ test('a matching partial name cannot certify a member or be mistaken for a diffe
   expect(mismatch?.positions).toEqual([])
   expect(mismatch?.otherPositions).toEqual([1])
 })
+
+test('match a fully letterspaced surname without joining unrelated name parts', () => {
+  importCardReadings(db, [first, { ...second, given_name: 'Bärbel' }])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','a','done',1,'B e i s p i e l Anna'),
+      (8,'name','b','done',2,'Bärbel, B e i s p i e l ,'),
+      (8,'name','c','done',1,'B e i s p i e l'),
+      (8,'name','d','done',NULL,'B e i s p i e l'),
+      (8,'name','e','done',2,'B e i s p i e l Anna'),
+      (8,'name','f','done',1,'B e i s p i e l A nna'),
+      (8,'name','g','done',1,'Beis piel Anna'),
+      (8,'name','h','done',1,'B e i s p i e l Anna+'),
+      (8,'name','i','done',1,'B,e,i,s,p,i,e,l Anna');
+  `)
+  const report = compareCardNames(db, true)
+  expect(report.positioned).toMatchObject({ exact: 0, formatted: 2, surname: 1, different: 5 })
+  expect(report.unpositioned.ambiguous).toBe(1)
+  expect(report.details?.[4]).toMatchObject({ result: 'different', otherPositions: [1] })
+  expect(report.details?.[0]?.transcription).toBe('B e i s p i e l Anna')
+})
