@@ -543,6 +543,16 @@ test('repairs separated surname letters only with independent pages on both side
   expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors, ...[16, 22].map(page => ({ page, surname: 'Kohl' }))])).toBeNull()
 })
 
+test('preserves historical spellings under a trailing rule dot', () => {
+  for (const given of ['Abram', 'Antoine', 'Athanasius', 'Bärbl', 'Fridolin', 'Rösel', 'Toni']) {
+    const text = 'Schulze ' + given
+    const line = { text, rawText: text, confidence: 98, dpi: 600 }
+    expect(hasLiteralFrameName(text + '.', line)).toBe(true)
+    expect(hasLiteralFrameName(text + ' H.', line)).toBe(false)
+    expect(hasLiteralFrameName(text + '.', { ...line, rawText: text.slice(0, -1) })).toBe(false)
+  }
+})
+
 test('only accepts a doubled initial when the focused line preserves the full spelling', () => {
   const line = { text: 'Abert Wenzel', rawText: 'Abert Wenzel ', dpi: 600, confidence: 98 }
   expect(hasLiteralFrameName('Abert wWenzel', line)).toBe(true)

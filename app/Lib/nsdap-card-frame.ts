@@ -37,7 +37,7 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   const family = line.text.split(' ')[0]!
   if (!/^[A-ZÄÖÜ][a-zäöüßé-]{3,}$/.test(family) || !literalGivenNames(family, line.rawText))
     return false
-  if (whole === line.text)
+  if (whole === line.text || whole === line.text + '.')
     return true
   // A split capital can leave an extra lowercase stroke on the page.
   // Require one complete given name and the identical raw line above.
