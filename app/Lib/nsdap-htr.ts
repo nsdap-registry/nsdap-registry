@@ -1020,6 +1020,32 @@ export async function readSingleRollWithContext(
     }
     return dp[lb.length]!
   }
+  // A common-name dictionary can choose a more distant spelling than the
+  // historical list. Check both raw readings before overriding it.
+  function closerGivenName(first: HtrBatchResult, refined: HtrBatchResult, family: string, current: string): string | null {
+    if (!first.ok || first.confidence < 80 || !first.rawText || !refined.rawText)
+      return null
+    const a = cleanHtrNameReading(first.rawText).split(' ')
+    const b = cleanHtrNameReading(refined.rawText).split(' ')
+    if (a.length !== 2 || b.length !== 2 || a[0] !== family || b[0] !== family)
+      return null
+    const x = a[1]!
+    const y = b[1]!
+    if (knownGivenNames.has(x) || knownGivenNames.has(y) || Math.min(x.length, y.length) < 5
+      || editDist(x, current) <= 1 || editDist(y, current) <= 1)
+      return null
+    let candidate: string | null = null
+    for (const name of knownGivenNames) {
+      if (Math.abs(name.length - x.length) > 1 || Math.abs(name.length - y.length) > 1
+        || editDist(name, x) !== 1 || editDist(name, y) !== 1)
+        continue
+      if (candidate)
+        return null
+      candidate = name
+    }
+    // One uncertain letter in a short name can change its identity.
+    return candidate && candidate.length >= 5 ? candidate : null
+  }
   const isSameLenVisualSub = (a: string, b: string): boolean => {
     const la = [...a.toLowerCase()]
     const lb = [...b.toLowerCase()]
@@ -1305,6 +1331,7 @@ export async function readSingleRollWithContext(
       return dp[m]![n]!
     }
 
+    const decodedTwice = new Set(needPass2Indices)
     const ordered = secondPass
       .map((res, idx) => ({
         idx,
@@ -1545,6 +1572,11 @@ export async function readSingleRollWithContext(
             }
           }
         }
+      }
+      if (toks.length === 2 && !hasHonorific && decodedTwice.has(entry.idx)) {
+        const closer = closerGivenName(firstPass[entry.idx]!, res, toks[0]!, toks[1]!)
+        if (closer)
+          res.text = `${toks[0]} ${closer}`
       }
     }
 

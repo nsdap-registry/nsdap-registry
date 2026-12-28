@@ -232,6 +232,32 @@ describe('HTR training safeguards', () => {
     expect(results[1]?.rawText).toBe('Adler Frida')
   })
 
+  test('prefers a unique historical spelling supported by both raw readings', async () => {
+    const cases = [
+      ['Ciara', 'Ciara', 'Klara', 'Clara'],
+      ['Afons', 'Afons', 'Alois', 'Alfons'],
+      ['Zngelbert', 'Engelbort', 'Albert', 'Engelbert'],
+      ['Ciara', 'Klara', 'Klara', 'Klara'],
+      ['Ciara', 'Ciara', 'Ciara', 'Ciara'],
+      ['Ciara', 'Klara', 'Clara', 'Klara'],
+      ['Zngelbert', 'Adalbert', 'Albert', 'Adalbert'],
+      ['Zngelbert', 'Engelbort', 'Engelbert', 'Engelbert'],
+      ['Rudi', 'Rudi', 'Ruth', 'Ruth'],
+      ['Jort', 'Jort', 'Gert', 'Gert'],
+      ['Gerxa', 'Gerxa', 'Fritz', 'Fritz'],
+    ] as const
+    for (const [first, raw, refined, expected] of cases) {
+      const items = [{ id: 1, path: '1-p1-name.png' }]
+      const [result] = await readSingleRollWithContext(items, {}, async (batch, opts) => batch.map((item) => {
+        const text = `Huber ${opts?.tta ? refined : first}`
+        const rawText = `Huber ${opts?.tta ? raw : first}`
+        return { ...item, ok: true, model: 'fixture', text, rawText, confidence: 96 }
+      }))
+      expect(result?.text).toBe(`Huber ${expected}`)
+      expect(result?.rawText).toBe(`Huber ${raw}`)
+    }
+  })
+
   test('uses agreement between raw lines to discard spurious titles and address-column names', async () => {
     const cases = [
       ['Dr. Ernst Huber', 'Dr. Ernst Huber', 'u Dr. Ernst Huber', 'Dr. Ernst Huber'],
