@@ -464,27 +464,30 @@ describe('HTR training safeguards', () => {
   })
 
   test('uses a stronger flanking spelling only for an isolated weak reading', async () => {
-    async function run(confidence: number, protect = false, samePage = false, beforeOnly = false) {
+    async function run(confidence: number, { protect = false, samePage = false, beforeOnly = false, variant = 'Weoker', literal = true } = {}) {
       const items = [4, 6, 9, 12].map(id => ({ id, path: `3-p${id}-name.png` }))
       const pageSurnames = [
         ...[2, 5, 7, beforeOnly ? 8 : 13].map(page => ({ page, surname: 'Wecker' })),
-        ...[1, samePage ? 9 : 20].map(page => ({ page, surname: 'Weoker' })),
+        ...[1, samePage ? 9 : 20].map(page => ({ page, surname: variant })),
       ]
       const result = await readSingleRollWithContext(items, {
         pageSurnames,
-        confirmedTranscriptions: protect ? ['WEOKER, Ludwig'] : [],
+        confirmedTranscriptions: protect ? [`${variant.toUpperCase()}, Ludwig`] : [],
       }, async batch => batch.map((item) => {
         const weak = item.id === 9
-        const text = weak ? 'Weoker Franz' : 'Wecker Karl'
-        return { ...item, ok: true, model: 'fixture', text, rawText: text, confidence: weak ? confidence : 96 }
+        const text = weak ? `${variant} Franz` : 'Wecker Karl'
+        const rawText = weak && !literal ? 'Wehker Franz' : text
+        return { ...item, ok: true, model: 'fixture', text, rawText, confidence: weak ? confidence : 96 }
       }))
       return result[2]?.text
     }
+    expect(await run(85, { variant: 'Wekker' })).toBe('Wekker Franz')
+    expect(await run(85, { variant: 'Wekker', literal: false })).toBe('Wecker Franz')
     expect(await run(85)).toBe('Wecker Franz')
     expect(await run(95)).toBe('Weoker Franz')
-    expect(await run(85, true)).toBe('Weoker Franz')
-    expect(await run(85, false, true)).toBe('Weoker Franz')
-    expect(await run(85, false, false, true)).toBe('Weoker Franz')
+    expect(await run(85, { protect: true })).toBe('Weoker Franz')
+    expect(await run(85, { samePage: true })).toBe('Weoker Franz')
+    expect(await run(85, { beforeOnly: true })).toBe('Weoker Franz')
   })
 
   test('requires interleaved page and strip evidence before restoring a damaged i', async () => {

@@ -202,6 +202,14 @@ export function cleanHtrNameReading(raw: string): string {
   return deduped.join(' ')
 }
 
+// German k, ck and kk spellings can share a filing position. A more
+// common spelling on adjacent pages does not invalidate a rarer one.
+function isKVariant(a: string, b: string): boolean {
+  const left = a.toLowerCase()
+  const right = b.toLowerCase()
+  return left !== right && left.replace(/ck|kk/g, 'k') === right.replace(/ck|kk/g, 'k')
+}
+
 export interface RollPageSurnameEntry {
   page: number
   surname: string
@@ -378,8 +386,6 @@ export function extractRollSurnamesFromPages(
     // `Ablborn` -> `Ahlborn`, `Allrat` -> `Allram`) into a >= 5x stronger dominant printed surname!
     // Never absorb short <= 5-char surnames (`Abe`, `Adami`, `Ahls`), distinct German `k`/`ck`/`kk`
     // spellings (`Akkermann` vs `Ackermann`), or distinct surnames of similar frequency.
-    const isKVariant = (a: string, b: string) =>
-      a.toLowerCase().replace(/ck|kk/g, 'k') === b.toLowerCase().replace(/ck|kk/g, 'k') && a.toLowerCase() !== b.toLowerCase()
     const isSilentHVariant = (a: string, b: string) =>
       a.toLowerCase().replace(/^([aeiou])h/, '$1') === b.toLowerCase().replace(/^([aeiou])h/, '$1') && a.toLowerCase() !== b.toLowerCase()
     const parent = word.length >= 6
@@ -1612,11 +1618,13 @@ export async function readSingleRollWithContext(
           if (res.confidence < 90 && !exactPageEntry && curSur.length >= 6
             && !confirmedFamilies.has(curSurLow) && (surnamePages.get(curSur)?.size ?? 0) <= 1
             && pageCount >= 2) {
+            // A dictionary suggestion alone is not evidence of a spelling variant.
+            const literal = cleanHtrNameReading(res.rawText ?? '').split(/[ ,]/)[0] === curSur
             const candidates = new Set(nearby.filter(({ surname, page }) =>
               page < pagePos && surname.length === curSur.length && surname[0] === curSur[0]
               && (surnamePages.get(surname)?.size ?? 0) >= 3
               && (printedBySurname.get(surname)?.size ?? 0) >= 2 * pageCount
-              && editDist(surname, curSur) === 1
+              && editDist(surname, curSur) === 1 && !(literal && isKVariant(surname, curSur))
               && (ocrGivenDist(curSur, surname) < 1 || curSur.replaceAll('o', 'c') === surname.replaceAll('o', 'c'))
               && nearby.some(p => p.surname === surname && p.page > pagePos && p.page - page <= 25),
             ).map(p => p.surname))
