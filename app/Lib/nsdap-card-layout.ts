@@ -819,15 +819,18 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
     return
   const matches: FieldRegion[] = []
   for (const again of words) {
-    if (again.left < width * 0.09 || again.left > width * 0.28 || again.top < height * 0.45
-      || again.top > height * 0.77 || !/^[wb]iedereingetre/i.test(again.text))
+    if (again.left < width * 0.09 || again.left > width * 0.37 || again.top < height * 0.45 || again.top > height * 0.77)
+      continue
+    const split = /^wieder\P{L}*$/iu.test(again.text) && words.some(w => w.top === again.top && w.height === again.height
+      && Math.abs(w.left - again.left - width * 0.05) < width * 0.015 && /^eingetret/i.test(w.text))
+    if (!split && !/^[wbkm]?ieder[es]ingetre/i.test(again.text))
       continue
     const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.021)
     if (again.top <= height * 0.52) {
       matches.push(...compactNames(words, column, again, { width, height }))
       continue
     }
-    if (again.top < height * 0.65 || !column.some(w => /^(?:m?au|mu)s+getr/i.test(w.text)
+    if (again.top < height * 0.65 || !column.some(w => /^(?:m?au|mu)s+ge[ti]r/i.test(w.text)
       && Math.abs((again.top - w.top) / height - 0.029) < 0.015))
       continue
     // The name can be raised above its heading. Use the printed

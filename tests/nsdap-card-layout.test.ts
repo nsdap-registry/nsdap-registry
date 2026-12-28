@@ -1714,3 +1714,25 @@ test('typewriter spacing can span multiple OCR boxes or follow two given names',
   expect(line('Anna M e yer', given, ...parts.slice(0, 2), word('yer', 413, 74))).toBeUndefined()
   expect(line('Anna M e yer', given, ...parts, word('F', 510, 10))).toBeUndefined()
 })
+
+test('a portrait card near the middle can split the last heading across two boxes', () => {
+  const first = box('Name', 370, 709)
+  const above = [first, box('Frieda', 448, 709), box('Müller', 566, 709),
+    box('Geb', 371, 750), box('Stand', 373, 789), box('Wohnung', 374, 829),
+    box('Gau:', 377, 966), box('Ausgetreten', 379, 1056)]
+  const again = box('Wiedereingetreten', 380, 1096)
+  const parts = [box('Wieder‘', 380, 1096), box('eingetreten', 442, 1096)]
+  const find = (...more: typeof first[]) => locateNameRegions([...above, ...more], size, nameHeading)
+  for (const end of [[again], parts, [{ ...again, text: 'iedereingetreten' }], [{ ...again, text: 'Wiedersingetreten' }]]) {
+    const [region] = find(...end)
+    expect(region?.position).toBe(1)
+    expect(region?.bounds?.x).toBeLessThan(448)
+    expect(region!.bounds!.x + region!.bounds!.w).toBeGreaterThan(611)
+    expect(region?.fieldOcr).toBeUndefined()
+  }
+  expect(find(parts[0]!)).toEqual([])
+  expect(find(parts[0]!, { ...parts[1]!, top: 1136 })).toEqual([])
+  expect(find(parts[0]!, { ...parts[1]!, left: 580 })).toEqual([])
+  expect(find(again, box('Wohnung', 902, 708))).toEqual([])
+  expect(find({ ...again, left: 485 })).toEqual([])
+})
