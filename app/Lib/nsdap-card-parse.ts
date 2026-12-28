@@ -1502,13 +1502,36 @@ export function splitCards(rawText: string): string[] {
   return [rawText]
 }
 
+function withoutNameHeading(text: string): string {
+  return text.trim().replace(/^(?:vor-?\s*und\s*)?(?:zu)?name\b\s*[:.,;]?/i, '').trimStart()
+}
+
 // Keep word boundaries and all marks when checking a cleaned suggestion
 // against the raw crop and the separate field OCR. A dotted rule can look
 // like a comma, so disagreement calls for review, never an inferred mark.
-function supportsNameLayout(reading: string, evidence: string): boolean {
+function nameAgreement(
+  reading: string,
+  evidence: string,
+  knownSurnames?: ReadonlySet<string>,
+): 'exact' | 'typo' | null {
   const layout = (text: string) => text.trim().replace(/\s+/g, ' ').replace(/\p{L}+/gu, 'L')
-  const value = evidence.trim().replace(/^(?:vor-?\s*und\s*)?(?:zu)?name\b\s*[:.,;]?/i, '')
-  return layout(value) === layout(reading)
+  if (layout(evidence) !== layout(reading))
+    return null
+
+  // The decoder can substitute another name without changing the layout.
+  // Allow one possible surname typo, never a changed given name or a
+  // competing known spelling. The caller still checks neighboring cards.
+  const [family, ...given] = evidence.match(/\p{L}+(?:-\p{L}+)*/gu) ?? []
+  const [surname, ...proposed] = reading.trim().toLowerCase().split(/[\s,]+/)
+  if (!family || !surname || given.join(' ').toLowerCase() !== proposed.join(' '))
+    return null
+  const folded = family.toLowerCase()
+  if (folded === surname)
+    return 'exact'
+  const printed = folded.charAt(0).toUpperCase() + folded.slice(1)
+  if (knownSurnames?.has(family) || knownSurnames?.has(printed) || ALL_GERMAN_GIVEN_NAMES.has(printed))
+    return null
+  return editDistance1(folded, surname) ? 'typo' : null
 }
 
 /** Check confidence, the raw crop, form noise, roll initial and vocabulary
@@ -1529,10 +1552,10 @@ export function canAutoPromoteZigOcr(params: {
     return false
   // Reject bad crops whose raw OCR contains non-Name form furniture (`Geb.-Ort:`, `Monatsmeldg`, `Aufn.`, `Wohnung:`).
   if (rawText) {
-    if (!supportsNameLayout(text, rawText))
+    const rawName = withoutNameHeading(rawText)
+    if (!nameAgreement(text, rawName, knownSurnames))
       return false
-    const rawNoName = rawText.replace(/(?:vor-?\s*und\s*)?(?:zu)?name\s*[.:,;]?/gi, ' ')
-    if (/\b(?:geb[\s.-]*(?:ort|dat(?:um)?)|monatsmeldg|ortsgr(?:uppe)?|aufn(?:ahme)?|gestorben|eintritt|austritt|(?:wieder)?(?:ein|aus)getreten|gelöscht|bemerkungen|beruf|wohnung)\b/i.test(rawNoName))
+    if (/\b(?:geb[\s.-]*(?:ort|dat(?:um)?)|monatsmeldg|ortsgr(?:uppe)?|aufn(?:ahme)?|gestorben|eintritt|austritt|(?:wieder)?(?:ein|aus)getreten|gelöscht|bemerkungen|beruf|wohnung)\b/i.test(rawName))
       return false
   }
   const cleaned = cleanHtrNameReading(text)
@@ -1586,21 +1609,10 @@ export function hasNameSupport(
   knownSurnames?: ReadonlySet<string>,
 ): boolean {
   const [surname, ...given] = reading.trim().split(/[\s,]+/)
-  if (!surname || !given.length || !supportsNameLayout(reading, pageText))
+  const agreement = nameAgreement(reading, withoutNameHeading(pageText), knownSurnames)
+  if (!surname || !given.length || !agreement)
     return false
-  // A substring match can drop titles, initials and uncommon names
-  // outside the lexicon. Account for every word after the printed heading.
-  const words = pageText.toLowerCase().match(/\p{L}+(?:-\p{L}+)*/gu) ?? []
-  if (words[0] === 'name' || words[0] === 'zuname')
-    words.shift()
-  const family = words.shift()
-  if (!family || words.length !== given.length || given.some((name, i) => words[i] !== name.toLowerCase()))
-    return false
-  const printed = family.charAt(0).toUpperCase() + family.slice(1)
-  const fullName = family === surname.toLowerCase()
-  if (!fullName && (knownSurnames?.has(printed) || ALL_GERMAN_GIVEN_NAMES.has(printed)
-    || !editDistance1(family, surname.toLowerCase())))
-    return false
+  const fullName = agreement === 'exact'
   let previous: string | undefined
   let next: string | undefined
   for (const anchor of anchors) {

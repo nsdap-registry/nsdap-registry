@@ -885,6 +885,24 @@ describe('roll-letter consistency and German linguistic coherence', () => {
       expect(canAutoPromoteZigOcr({ ...config, text: 'Adler Otto', rawText })).toBe(false)
   })
 
+  it('holds decoder changes to known surnames and given names for review', () => {
+    const knownSurnames = new Set(['Aldag', 'Albrecht', 'Ahlbrecht'])
+    const accepts = (text: string, rawText: string) => canAutoPromoteZigOcr({
+      text, rawText, confidence: 99, field: 'name', promoteFloor: 90, knownSurnames,
+    })
+    expect(accepts('Aläag Hertha', 'Aldag Hertha')).toBe(false)
+    expect(accepts('Albrecht, Fritz', 'Vor- und Zuname: AHLBRECHT, Fritz')).toBe(false)
+    expect(accepts('Albrecht', 'AHLBRECHT')).toBe(false)
+    expect(accepts('Albrecht Peter Josef', 'Albrecht Peter Joseph')).toBe(false)
+    expect(accepts('Albrecht, Fritz', 'Zuname: ALBRECHT, Franz')).toBe(false)
+    expect(accepts('Albrecht, Fritz', 'Zuname: ALBRECHT,  FRITZ')).toBe(true)
+    expect(accepts('Albrecht Peter Josef', 'Albrecht Peter Josef')).toBe(true)
+    expect(accepts('Albrecht Fritz', 'Albreclt Fritz')).toBe(true)
+    expect(accepts('Albrecht Fritz', 'Alxxecht Fritz')).toBe(false)
+    expect(accepts('Albrecht Fritz', 'Olbrecht Fritz')).toBe(false)
+    expect(accepts('Frans Otto', 'Franz Otto')).toBe(false)
+  })
+
   it('leaves altered punctuation and missing marks for visual review', () => {
     const anchors = [{ page: 4, surname: 'Albrecht' }, { page: 6, surname: 'Albrecht' }]
     const config = { confidence: 99, field: 'name', promoteFloor: 94 }
@@ -900,6 +918,8 @@ describe('roll-letter consistency and German linguistic coherence', () => {
       expect(check('Albrecht, Helmut', 'Albrecht Helmut')).toBe(false)
       expect(check('Albrecht, Helmut', 'Zuname: ALBRECHT,  Helmut')).toBe(true)
       expect(check('Albrecht Helmut', 'Name, Albrecht   Helmut')).toBe(true)
+      expect(check('Albrecht Helmut', 'Vor- und Zuname: ALBRECHT Helmut')).toBe(true)
+      expect(check('Albrecht Helmut', 'Name: Zuname: ALBRECHT Helmut')).toBe(false)
     }
   })
 
@@ -1175,6 +1195,8 @@ describe('snapPerRollSurnameTypo', () => {
       expect(supported(field)).toBe(false)
     expect(supported('Zuname: ALBRECHT, Fritz.')).toBe(false)
     expect(supported('Zuname: ALBRECHT Fritz')).toBe(true)
+    for (const marked of ['Albrecht Carl Dr.', 'Albrecht Wilhelm+', 'Albrecht Hanna,'])
+      expect(hasNameSupport(marked, marked, marked, 5, anchors)).toBe(false)
   })
 
   it('keeps a distinct literal surname even if roll anchors favor another spelling', () => {
