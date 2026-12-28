@@ -589,6 +589,22 @@ test('holds a shared surname when the page and line confirm the proposed given n
   expect(read('Aben Q.Elfriede', 'Aben Elfriede', 'Aber Elfriede')).toBeNull()
 })
 
+test('holds a literal spelling after the close-up loses only the surname initial', () => {
+  const read = (line: string) => supportedRollName('Abel Rösel', line, 'Abel Rosa', 10, [])
+  expect(read('bel Rösel')).toBe('Abel Rösel')
+  for (const other of ['el Rösel', 'Bel Rösel', 'bel Rösl', 'bel Rösel Anna', 'ble Rösel'])
+    expect(read(other)).toBeNull()
+})
+
+test('restores case on a roll suggestion from complementary letter evidence', () => {
+  const read = (page: string, line: string) => supportedRollName(page, line, 'Abel walter', 10, [])
+  expect(read('Abel Welter .', 'Abel falter')).toBe('Abel Walter')
+  expect(read('Abel welter .', 'Abel falter')).toBeNull()
+  expect(read('Abel Welter .', 'Abel felter')).toBeNull()
+  expect(read('Abel Welter .', 'Abel falter Hans')).toBeNull()
+  expect(read('Adel Welter .', 'Abel falter')).toBeNull()
+})
+
 test('only accepts a doubled initial when the focused line preserves the full spelling', () => {
   const line = { text: 'Abert Wenzel', rawText: 'Abert Wenzel ', dpi: 600, confidence: 98 }
   expect(hasLiteralFrameName('Abert wWenzel', line)).toBe(true)

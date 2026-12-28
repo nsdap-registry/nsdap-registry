@@ -142,7 +142,7 @@ function sharedGivenName(whole: string, line: string, candidate: string): string
     return null
   // An opening quote can occupy the first letter of a longer surname.
   const clipped = family.length >= 6 && /^[“„"]/.test(focused) && focused.slice(1) === family.slice(1)
-  return clipped || focused === family ? whole : null
+  return clipped || focused === family || focused === family.slice(1) ? whole : null
 }
 
 // When the two scales lose different parts of the name, use the roll
@@ -239,9 +239,9 @@ export function supportedRollName(whole: string | null, line: string | null, can
     pieces.splice(0, 1, ...pieces[0]!.split(/\.+/))
   const spaced = pieces.length > 1 && pieces.every(part => /^\p{L}{1,3}$/u.test(part) || /^\p{L}-$/u.test(part))
   let target = pieces.join('').replaceAll('-', '').toLowerCase()
-  // Ignore an isolated mark between two complete words for comparison.
+  // Ignore a rule mark between two words or after the final word.
   // Keep hyphens within names and the original page reading intact.
-  const words = whole?.replace(/^(\p{L}+) [.-] (?=\p{L}+$)/u, '$1 ')
+  const words = whole?.replace(/ \.$/, '').replace(/^(\p{L}+) [.-] (?=\p{L}+$)/u, '$1 ')
   const [family, given, extra] = words?.split(/\s+/) ?? []
   const [proposedFamily, proposedGiven, more, fourth] = candidate.split(/\s+/)
   // Keep the proposed surname. Restore just the initial capital when
@@ -254,14 +254,18 @@ export function supportedRollName(whole: string | null, line: string | null, can
   // or replace. Require every letter of the proposed given name on
   // at least one scale, with no competing reading of a known name.
   if (words && family && given && pieces.length === 1 && family === pieces[0] && !extra && !more
-    && proposedFamily && proposedGiven && family !== proposedFamily && editDistance1(family, proposedFamily)
-    && /^\p{Lu}\p{Ll}{3,}$/u.test(family) && /^\p{Lu}\p{Ll}{5,}$/u.test(proposedGiven)
-    && literalGivenNames(proposedFamily, candidate) === proposedGiven) {
-    const stray = last === proposedGiven && /^\p{Ll}\p{Lu}/u.test(given) && given.slice(1) === last
-    const complementary = substitutions(given, proposedGiven) === 1 && substitutions(last, proposedGiven) === 1
-      && substitutions(given, last) === 2 && !literalGivenNames(family, line) && !literalGivenNames(family, words)
-    if (stray || complementary)
-      return family + ' ' + proposedGiven
+    && proposedFamily && proposedGiven && /^\p{Lu}\p{Ll}{3,}$/u.test(family)) {
+    const recase = family === proposedFamily && /^\p{Ll}{6,}$/u.test(proposedGiven)
+      && given[0] === proposedGiven[0]!.toUpperCase()
+    const name = recase ? given.charAt(0) + proposedGiven.slice(1) : proposedGiven
+    if ((recase || (family !== proposedFamily && editDistance1(family, proposedFamily)))
+      && /^\p{Lu}\p{Ll}{5,}$/u.test(name) && literalGivenNames(family, family + ' ' + name) === name) {
+      const stray = last === name && /^\p{Ll}\p{Lu}/u.test(given) && given.slice(1) === last
+      const complementary = substitutions(given, name) === 1 && substitutions(last, name) === 1
+        && substitutions(given, last) === 2 && !literalGivenNames(family, line) && !literalGivenNames(family, words)
+      if (stray || complementary)
+        return family + ' ' + name
+    }
   }
   // When both scales damaged the same surname, first verify that the
   // proposed spelling is close to each and supported on independent pages.
