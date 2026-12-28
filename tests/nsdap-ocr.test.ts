@@ -576,6 +576,19 @@ test('combines a long surname confirmed twice with a given name confirmed twice'
   expect(choose('Abbrederis Hexmine Marie', 'Abbredoxis Hermine')).toBe(false)
 })
 
+test('holds a shared surname when the page and line confirm the proposed given name', () => {
+  const read = (page: string, line: string, suggestion: string) => supportedRollName(page, line, suggestion, 15, [])
+  expect(read('Abelt . Eduarä', 'Abelt Kduard', 'Abel Eduard')).toBe('Abelt Eduard')
+  expect(read('Aben qElfriede', 'Aben Elfriede', 'Aber Elfriede')).toBe('Aben Elfriede')
+  expect(read('Abelt . Eduarä', 'Abels Kduard', 'Abel Eduard')).toBeNull()
+  expect(read('Abelt Eduarä', 'Abelt Eduarü', 'Abel Eduard')).toBeNull()
+  expect(read('Abelt Eduard', 'Abelt Edmund', 'Abel Eduard')).toBeNull()
+  expect(read('Abelt Eduarä', 'Abelt Kduard', 'Abel Eduard Karl')).toBeNull()
+  expect(read('Abelt . Eduarä', 'Abelt Kduard', 'Abel Emma')).toBeNull()
+  expect(read('Aben qElfriede', 'Aben Elfriede', 'Aber Elfrida')).toBeNull()
+  expect(read('Aben Q.Elfriede', 'Aben Elfriede', 'Aber Elfriede')).toBeNull()
+})
+
 test('only accepts a doubled initial when the focused line preserves the full spelling', () => {
   const line = { text: 'Abert Wenzel', rawText: 'Abert Wenzel ', dpi: 600, confidence: 98 }
   expect(hasLiteralFrameName('Abert wWenzel', line)).toBe(true)

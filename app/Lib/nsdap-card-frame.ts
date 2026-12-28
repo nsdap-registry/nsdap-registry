@@ -243,13 +243,26 @@ export function supportedRollName(whole: string | null, line: string | null, can
   // Keep hyphens within names and the original page reading intact.
   const words = whole?.replace(/^(\p{L}+) [.-] (?=\p{L}+$)/u, '$1 ')
   const [family, given, extra] = words?.split(/\s+/) ?? []
+  const [proposedFamily, proposedGiven, more, fourth] = candidate.split(/\s+/)
   // Keep the proposed surname. Restore just the initial capital when
   // both line readings retained every letter of the printed given name.
-  const [proposedFamily, proposedGiven, more, fourth] = candidate.split(/\s+/)
   if (pieces.length === 1 && family && given && proposedFamily && !extra && !more && proposedGiven === last
     && /^\p{Lu}\p{Ll}+$/u.test(proposedFamily) && /^\p{Ll}+$/u.test(last)
     && given === last[0]!.toUpperCase() + last.slice(1) && literalGivenNames(proposedFamily, proposedFamily + ' ' + given) === given)
     return proposedFamily + ' ' + given
+  // Both scales can agree on a surname the roll tries to shorten
+  // or replace. Require every letter of the proposed given name on
+  // at least one scale, with no competing reading of a known name.
+  if (words && family && given && pieces.length === 1 && family === pieces[0] && !extra && !more
+    && proposedFamily && proposedGiven && family !== proposedFamily && editDistance1(family, proposedFamily)
+    && /^\p{Lu}\p{Ll}{3,}$/u.test(family) && /^\p{Lu}\p{Ll}{5,}$/u.test(proposedGiven)
+    && literalGivenNames(proposedFamily, candidate) === proposedGiven) {
+    const stray = last === proposedGiven && /^\p{Ll}\p{Lu}/u.test(given) && given.slice(1) === last
+    const complementary = substitutions(given, proposedGiven) === 1 && substitutions(last, proposedGiven) === 1
+      && substitutions(given, last) === 2 && !literalGivenNames(family, line) && !literalGivenNames(family, words)
+    if (stray || complementary)
+      return family + ' ' + proposedGiven
+  }
   // When both scales damaged the same surname, first verify that the
   // proposed spelling is close to each and supported on independent pages.
   const recheck = pieces.length === 1 && family && given && proposedFamily && proposedGiven && !extra && !more
