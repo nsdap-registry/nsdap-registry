@@ -1,5 +1,5 @@
 import { type OcrModel, recognizeBytesWithModels } from 'zig-ocr'
-import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow } from './nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
@@ -21,6 +21,7 @@ type ComparedName = FrameName & NameSuggestion & {
     bounds: FrameName['bounds']
     line: NameReading | null
   }
+  spacingRetry?: { bounds: FrameName['bounds'], lines: NameReading[] }
   spacingCheck?: {
     initialContextText: string
     text: string
@@ -1052,13 +1053,33 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue
       // Already segmented letters must also match the individual page boxes.
-      if (name.line.confidence < 85 && !/ \p{L} \p{L} /u.test(name.line.text))
-        continue
-      const text = printedNameSpacing(ocr.words, size, name.bounds, name.line.text, name.line.confidence)
+      const confident = name.line.confidence >= 85 || / \p{L} \p{L} /u.test(name.line.text)
+      const text = confident && printedNameSpacing(ocr.words, size, name.bounds, name.line.text, name.line.confidence)
       if (text) {
         name.spacingCheck = { initialContextText: name.contextText, text }
         name.contextText = text
+        continue
       }
+      const retry = typewriterRetry(ocr.words, size, name.bounds)
+      if (!retry)
+        continue
+      const lines: NameReading[] = []
+      for (const scale of [600, 300] as const) {
+        const [result] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: null, bounds: retry.bounds }], undefined, undefined, scale)
+        const line = result?.line
+        if (!line?.text)
+          break
+        lines.push(line)
+        if (line.confidence < 95 || !retry.matchesRaw(line.text, line.rawText))
+          break
+        const spaced = retry.confirm(lines[0]!.text!, scale === 300 ? line.text : undefined)
+        if (spaced) {
+          name.spacingCheck = { initialContextText: name.contextText, text: spaced }
+          name.contextText = spaced
+          break
+        }
+      }
+      name.spacingRetry = { bounds: retry.bounds, lines }
     }
   }
   if (options.handwriting) {

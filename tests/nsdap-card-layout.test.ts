@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, printedNameSpacing, typedGivenBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -1943,4 +1943,30 @@ test('a focused reading can confirm split type or a printing rule inside a merge
   expect(read(family, short, heading)).toBe('B a u e r Ida')
   expect(read(family, short, { ...heading, text: 'Marie' })).toBeUndefined()
   expect(printedNameSpacing([family, short], size, field, 'Bauer Ida', 86)).toBeUndefined()
+})
+
+test('a tight reading of spaced type must corroborate the two printed words', () => {
+  const field = { x: 200, y: 596, w: 425, h: 88 }
+  const given = { ...box('‚Karl', 235, 625), width: 60, conf: 97 }
+  const family = { ...box('Bauer', 325, 625), width: 108, conf: 99 }
+  const retry = (...words: typeof given[]) => typewriterRetry(words, size, field)
+  const row = retry(given, family)!
+  expect(row.bounds.x).toBeLessThan(235)
+  expect(row.bounds.w).toBeLessThan(field.w)
+  expect(row.matchesRaw('Karl Bauer', '‚Karl Bauer')).toBe(true)
+  expect(row.matchesRaw('Karl Bauer', '‚Karl Bauer,')).toBe(false)
+  expect(row.matchesRaw('Karl Bauer', '„Karl Bauer')).toBe(false)
+  expect(row.confirm('Karl Bauer')).toBe('Karl B a u e r')
+  expect(row.confirm('Karl Bader', 'Karl Bader')).toBeUndefined()
+  expect(row.confirm('Carl Bauer', 'Carl Bauer')).toBeUndefined()
+  expect(row.confirm('Karl Bauer,')).toBeUndefined()
+  expect(retry(given, { ...family, width: 60 })).toBeUndefined()
+  expect(retry(given, family, box('Dr.', 480, 625))).toBeUndefined()
+  expect(retry(given, { ...family, top: 650 })).toBeUndefined()
+  const uncertain = retry({ ...given, text: 'Kärl', width: 48 }, family)!
+  expect(uncertain.confirm('Karl Bauer')).toBeUndefined()
+  expect(uncertain.confirm('Karl Bauer', 'Karl Bauer')).toBe('Karl B a u e r')
+  const damaged = retry(given, { ...family, text: 'Baue®' })!
+  expect(damaged.confirm('Karl Bauer')).toBeUndefined()
+  expect(damaged.confirm('Karl Bauer', 'Karl Bauer')).toBe('Karl B a u e r')
 })

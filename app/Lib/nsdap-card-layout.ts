@@ -592,6 +592,55 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
     return first + ' ' + [...second].join(' ')
 }
 
+/** Re-read only a pair with the measured pitch of emphasized type.
+ * The page remains the spelling check. A damaged character also
+ * needs matching literal readings at two different resolutions. */
+export function typewriterRetry(words: OcrWord[], size: PngDimensions, field: NonNullable<FieldRegion['bounds']>) {
+  const { width, height } = size
+  const [a, b, extra] = typewriterWords(words, size, field)
+  if (!a || !b || extra || a.conf < 90 || b.conf < 90 || a.top !== b.top || a.height !== b.height
+    || a.height < height * 0.009 || a.height > height * 0.026 || a.left + a.width >= b.left
+    || b.left + b.width > field.x + field.w || a.top + a.height > field.y + field.h)
+    return
+  const given = a.text.replace(/^[„‚]/u, '')
+  if (!/^\p{Lu}\p{Ll}{2,}$/u.test(given) || !/^\p{Lu}\p{Ll}{3,}[\p{So}]?$/u.test(b.text))
+    return
+  const pitch = b.width / (b.text.length * 2 - 1)
+  if (pitch <= width * 0.008 || pitch >= width * 0.012 || Math.abs(a.width / a.text.length / pitch - 1) >= 0.30)
+    return
+  const split = words.some(w => w.top === b.top && w.left > b.left && w.left < b.left + b.width)
+  const pad = Math.round(width * (split ? 0.004 : 0.009))
+  const margin = Math.round(height * (split ? 0.001 : 0.003))
+  const x = Math.max(field.x, a.left - pad)
+  const y = Math.max(field.y, a.top - margin)
+  const bounds = { x, y, w: Math.min(field.x + field.w, b.left + b.width + pad) - x, h: a.top + a.height + margin - y }
+  const confirm = (literal: string, other?: string) => {
+    const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{3,})$/u.exec(literal)
+    if (!pair)
+      return
+    const first = pair[1]!
+    const second = pair[2]!
+    if (!HISTORICAL_GERMAN_GIVEN_NAMES.includes(first))
+      return
+    if (given !== first || b.text !== second) {
+      if (other !== literal)
+        return
+      if (given !== first) {
+        if (b.text !== second || HISTORICAL_GERMAN_GIVEN_NAMES.includes(given) || given.length !== first.length
+          || [...given].filter((letter, i) => letter !== first[i]).length !== 1)
+          return
+      }
+      else if (!/\p{So}$/u.test(b.text) || b.text.slice(0, -1) !== second.slice(0, -1)) {
+        return
+      }
+    }
+    return first + ' ' + [...second].join(' ')
+  }
+  const matchesRaw = (text: string, raw: string) => raw.trim() === text
+    || (a.text !== given && raw.trim() === a.text[0] + text && text.startsWith(given + ' '))
+  return { bounds, confirm, matchesRaw }
+}
+
 /** Isolate an already aligned word without clipping its neighbours. */
 export function typedGivenBounds(words: OcrWord[], row: NonNullable<ReturnType<typeof typedNameRow>>, size: PngDimensions) {
   const { x, y, w, h } = row.bounds
