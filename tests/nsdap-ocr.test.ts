@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1242,4 +1242,21 @@ test('a typed J survives normalization to I only when both scales show the same 
   expect(check('Frau Ahlfeld Jrmgard', 'Ahlfeld Jrmgard')).toBe(false)
   expect(check('Meier Jrmgard', 'Meier Jrmgard', 'Meier Jrmgard', 70)).toBe(false)
   expect(check('Meier Jzzling', 'Meier Jzzling')).toBe(false)
+})
+
+test('two readings can preserve a given name ending lost to a common spelling', () => {
+  const size = { width: 1200, height: 1600 }
+  const field = { x: 122, y: 582, w: 450, h: 78 }
+  const word = (text: string, left: number, top = 612) => ({ text, left, top, width: 85, height: 25, conf: 90 })
+  const read = (page: string, close: string, suggestion: string, top = 612) =>
+    supportedGivenEnding([word('Meyer', 195), word(page, 401, top)], field, size, close, suggestion)
+  expect(read('Oünter', 'Meyer Tünter', 'Meyer Günther')).toBe('Meyer Günter')
+  expect(read('wöltraut', 'Meyer ltraut', 'Meyer Waltraud')).toBe('Meyer Waltraut')
+  expect(read('Oünter', 'Meyer Tünther', 'Meyer Günther')).toBeNull()
+  expect(read('Oünter', 'Meyer Tünter', 'Meyer Günther', 630)).toBeNull()
+  expect(read('Oünter', 'Meyer Tünter', 'Huber Günther')).toBeNull()
+  expect(read('Oünter', 'Meyer Tünter', 'Meyer Günther Karl')).toBeNull()
+  expect(read('Oünter', 'Meyer Tünter,', 'Meyer Günther')).toBeNull()
+  expect(read('Oünter', 'Meyer Tünter', 'Meyer Günter')).toBeNull()
+  expect(read('Martin', 'Meyer Martin', 'Meyer Martina')).toBeNull()
 })

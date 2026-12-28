@@ -1,10 +1,11 @@
 import { type OcrModel, projectInkBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
+import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { measureNameSpacing } from './nsdap-card-spacing'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
-import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
-import { findRenderer, loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes } from './nsdap-ocr'
+import { isSliverDimensions, type PngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
+import { findRenderer, loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes, type OcrWord } from './nsdap-ocr'
 
 type FrameName = ReturnType<typeof frameOcrEvidence>['names'][number]
 interface NameSuggestion {
@@ -191,6 +192,36 @@ function expandedEnding(token: string, surname: string, inserted: string): boole
 // An opening quote can occupy the first letter of a surname.
 function quotedInitial(word: string, surname: string) {
   return /^[“„"]/.test(word) && word.slice(1) === surname.slice(1)
+}
+
+// A more frequent spelling can add or replace a letter even though
+// both scans kept the same ending. Require a unique historical variant
+// and keep the proposed surname unchanged.
+export function supportedGivenEnding(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, line: string, candidate: string): string | null {
+  const [family, given, extra] = candidate.split(' ')
+  const [first, reading, other] = line.split(' ')
+  if (!family || family.length < 4 || !given || extra || !first || !reading || other
+    || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(given) || literalGivenNames(first, line)
+    || !/^\p{L}{5,}$/u.test(reading) || field.x > size.width * 0.30 || field.w > size.width * 0.4)
+    return null
+  const pair = words.filter(w => w.left >= field.x + size.width * 0.035 && w.left + w.width <= field.x + field.w
+    && w.top >= field.y && w.top < field.y + field.h * 0.6 && /\p{L}/u.test(w.text)).sort((a, b) => a.left - b.left)
+  const [surname, name] = pair
+  if (!surname || !name || pair.length !== 2 || surname.top !== name.top || surname.height !== name.height
+    || surname.left + surname.width >= name.left || name.conf < 80 || !/^\p{L}{6,}$/u.test(name.text)
+    || literalGivenNames(family, family + ' ' + name.text) || ![first, surname.text].every(s => s.startsWith(family.slice(0, 2))))
+    return null
+  // At most two initial letters may be unclear. With two, also
+  // require a fully legible surname at both resolutions.
+  let length = Math.min(name.text.length - 1, reading.length)
+  while (length >= 5 && name.text.slice(-length) !== reading.slice(-length))
+    length--
+  if (length < 5 || given.endsWith(name.text.slice(-length)) || reading.length > length + 2 || name.text.length > length + 2
+    || (name.text.length > length + 1 && (family !== first || family !== surname.text)))
+    return null
+  const variants = HISTORICAL_GERMAN_GIVEN_NAMES.filter(g => g.length === name.text.length
+    && g.endsWith(name.text.slice(-length)) && editDistance1(given, g))
+  return variants.length === 1 ? family + ' ' + variants[0] : null
 }
 
 // A dot on the rule can attach to the given name. Keep its literal
@@ -1099,6 +1130,13 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     for (const name of names) {
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue
+      if (name.line.confidence >= 80) {
+        const variant = supportedGivenEnding(ocr.words, name.bounds, size, name.line.text, name.contextText)
+        if (variant) {
+          name.contextText = variant
+          continue
+        }
+      }
       // Already segmented letters must also match the individual page boxes.
       const confident = name.line.confidence >= 85 || / \p{L} \p{L} /u.test(name.line.text)
       // An aligned close-up can confirm the same letters more
