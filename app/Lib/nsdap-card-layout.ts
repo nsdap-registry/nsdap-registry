@@ -16,6 +16,13 @@ export interface FieldRegion {
 
 type Band = 'upper' | 'center' | 'lower'
 
+// The border around the same form varies with the microfilm camera.
+// Tall scans can be as narrow as 0.624 of the frame height.
+function isCardFrame(width: number, height: number): boolean {
+  const ratio = width / height
+  return ratio >= 0.62 && ratio <= 0.93
+}
+
 /** Keep the complete page for inspection, including unplaced words and
  * reference slips. Only attach a reading to a physically located field. */
 export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
@@ -118,7 +125,7 @@ function headingNumbers(words: OcrWord[], { width, height }: PngDimensions): Num
 // field to the left of Aufn. on one OCR line, keeping it independent of
 // the fixed-pitch stamp classifier and any previously recorded number.
 function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[]) {
-  if (width / height < 0.65 || width / height > 0.93)
+  if (!isCardFrame(width, height))
     return []
   const numberLabel = /^(?:mitgl[. -]*)?[.-]*nr\W*/i
   const found = headingNumbers(words, { width, height })
@@ -305,7 +312,7 @@ function singleSurnameBounds(label: OcrWord, words: OcrWord[], widthFactor: numb
  * on one card says nothing about the presence of either label on its neighbor. */
 export function locateSurnameRegions(field: string, words: OcrWord[], size: PngDimensions, pattern: RegExp, widthFactor: number): FieldRegion[] {
   const { width, height } = size
-  if ((field !== 'geborene' && field !== 'verehelichte') || width / height < 0.65 || width / height > 0.93)
+  if ((field !== 'geborene' && field !== 'verehelichte') || !isCardFrame(width, height))
     return []
   const found = new Map<Band, FieldRegion>()
   const heading = field === 'geborene' ? birthHeading : marriedHeading
@@ -517,7 +524,7 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
  */
 export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern: RegExp): FieldRegion[] {
   const { width, height } = size
-  if (width / height < 0.65 || width / height > 0.93) {
+  if (!isCardFrame(width, height)) {
     const label = words.find(w => pattern.test(w.text))
     return label ? [{ label }] : []
   }

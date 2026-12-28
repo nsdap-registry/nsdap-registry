@@ -234,6 +234,28 @@ test('centered and handwritten forms use the correct column at different raster 
   expect(Math.abs(doubled[0]!.bounds!.w - region.bounds!.w * 2)).toBeLessThanOrEqual(1)
 })
 
+test('tall portrait scans retain name, number and birth surname positions', () => {
+  const words = [
+    box('Name-', 171, 714), box('Schmidt', 250, 714), box('Kurt', 410, 714),
+    box('Wohnung:', 582, 714), box('Geborene:', 342, 746),
+    box('Nr.', 171, 804), { ...box('9050798', 237, 804), width: 82, conf: 96 }, box('Aufn.', 420, 804),
+  ]
+  for (const height of [1850, 1920]) {
+    const portrait = { width: 1200, height }
+    const evidence = frameOcrEvidence(words, portrait)
+    expect(evidence.names).toMatchObject([{ position: 1, text: 'Schmidt Kurt' }])
+    expect(evidence.numbers).toMatchObject([{ position: 1, digits: '9050798' }])
+    expect(locateSurnameRegions('geborene', words, portrait, /^Geborene:/, 3)[0]?.position).toBe(1)
+  }
+  for (const height of [2000, 1200]) {
+    const unsupported = { width: 1200, height }
+    const evidence = frameOcrEvidence(words, unsupported)
+    expect(evidence.names).toEqual([])
+    expect(evidence.numbers).toEqual([])
+    expect(locateSurnameRegions('geborene', words, unsupported, /^Geborene:/, 3)).toEqual([])
+  }
+})
+
 test('a wide centered card uses its address column to locate a damaged name label', () => {
   const at = (label: string, y = 640) => box(label, 104, y)
   const pair = [box('Schneider', 185, 640), box('Robert', 481, 640)]
