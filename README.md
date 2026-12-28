@@ -163,6 +163,12 @@ need review. `--start` is the first eligible page number to consider and
 one. This read-only list does not reserve work. Check for new claims
 before saving a review.
 
+With `--pending-names`, the default field is `name`. Use `--field geborene`
+for birth surnames or `--field verehelichte` for married surnames. Add
+`--unlocated` to see only pages where a pending strip for that field
+still needs a card position. Compare the actual line with the original
+page before assigning a position. Both cards can carry the same name.
+
 For a second pass, add `--ocr` to the same command. It reads each full page
 in memory without creating strips or writing to the database. The private
 JSON includes `ocr.text`, all words with pixel coordinates and confidence,

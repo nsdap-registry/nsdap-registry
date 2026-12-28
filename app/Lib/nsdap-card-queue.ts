@@ -3,14 +3,22 @@ import { partialEvidence, repeatMatches, validateReference } from './nsdap-card-
 import { pendingNamePages } from './nsdap-htr-review'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
+interface FrameOptions {
+  pendingNames?: boolean
+  field?: string
+  unlocated?: boolean
+}
+
 /** Walk physical PDF pages, including gaps in extraction. Never expose guesses to a blind reader. */
-export function originalFrames(db: Database, asset: number, start: number, limit: number, options: { pendingNames?: boolean } = {}) {
+export function originalFrames(db: Database, asset: number, start: number, limit: number, options: FrameOptions = {}) {
   return originalFrameSelection(db, asset, start, limit, options).frames
 }
 
-export function originalFrameSelection(db: Database, asset: number, start: number, limit: number, options: { pendingNames?: boolean } = {}) {
+export function originalFrameSelection(db: Database, asset: number, start: number, limit: number, options: FrameOptions = {}) {
   if (![asset, start, limit].every(n => Number.isSafeInteger(n) && n > 0))
     throw new Error('Expected positive integer asset, start and limit')
+  if (!options.pendingNames && (options.field !== undefined || options.unlocated))
+    throw new Error('--field and --unlocated require --pending-names')
   return db.transaction(() => {
     const source = db.query<{ sha256: string, page_count: number }, [number]>(
       'SELECT sha256, page_count FROM nara_assets WHERE id = ?',
@@ -18,7 +26,7 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     if (!source || !/^[a-f0-9]{64}$/.test(source.sha256) || !Number.isSafeInteger(source.page_count) || source.page_count < 1)
       throw new Error('Expected a registered PDF with checksum and page count')
     const last = Math.min(source.page_count, start + limit - 1)
-    const pages = options.pendingNames ? pendingNamePages(db, asset, start, source.page_count, limit) : db.query<{ id: number, page_number: number }, [number, number, number]>(`
+    const pages = options.pendingNames ? pendingNamePages(db, asset, start, source.page_count, limit, options.field, options.unlocated) : db.query<{ id: number, page_number: number }, [number, number, number]>(`
       SELECT id, page_number FROM nara_pages WHERE nara_asset_id = ? AND page_number BETWEEN ? AND ?
     `).all(asset, start, last)
     const ids = new Map(pages.map(page => [page.page_number, page.id]))

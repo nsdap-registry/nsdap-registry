@@ -90,6 +90,32 @@ test('pending name review walks each available PDF page once without opening any
   expect(db.query('SELECT total_changes()').get()).toEqual(before)
 })
 
+test('pending originals can be restricted to one surname field or unknown card positions', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=77;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(11,1,74),(12,1,75),(13,1,76),(14,1,77);
+    INSERT INTO htr_samples(id,nara_page_id,field,status,crop_key,card_position) VALUES
+      (1,8,'geborene','pending','upper',1),(2,8,'geborene','pending','lower',2),
+      (3,11,'name','pending','name',NULL),(4,12,'verehelichte','pending','married',NULL),
+      (5,13,'geborene','pending','claimed',NULL),(6,14,'geborene','pending','unknown',NULL);
+    UPDATE htr_samples SET claimed_by='busy' WHERE id=5;
+    UPDATE htr_samples SET field_ocr='Hidden', machine_guess='Hidden';
+  `)
+  const before = db.query('SELECT total_changes()').get()
+  const pending = { pendingNames: true, field: 'geborene' }
+  const birth = originalFrames(db, 1, 73, 2, pending)
+  expect(birth).toEqual([73, 77].map((page_number, i) => ({
+    nara_page_id: i ? 14 : 8, page_number, asset_sha256: first.asset_sha256,
+  })))
+  expect(originalFrames(db, 1, 73, 1, { ...pending, unlocated: true })).toEqual(birth.slice(1))
+  expect(originalFrames(db, 1, 73, 1, { ...pending, field: 'verehelichte' })[0]?.page_number).toBe(75)
+  expect(originalFrames(db, 1, 73, 1, { pendingNames: true, unlocated: true })[0]?.page_number).toBe(74)
+  expect(() => originalFrames(db, 1, 73, 1, { ...pending, field: 'unknown' })).toThrow(/field|geborene/)
+  expect(() => originalFrames(db, 1, 73, 1, { field: 'geborene' })).toThrow(/pending-names/)
+  expect(() => originalFrames(db, 1, 73, 1, { unlocated: true })).toThrow(/pending-names/)
+  expect(db.query('SELECT total_changes()').get()).toEqual(before)
+})
+
 test('stamp scans use only training labels and include unregistered target frames', () => {
   db.run("INSERT INTO nara_rolls(id,na_id,collection,roll_label,pdf_url) VALUES(1,123,'MFOK','A1','https://example.org/roll.pdf'),(2,124,'MFOK','A2','https://example.org/next.pdf')")
   db.run('UPDATE nara_assets SET nara_roll_id=1')

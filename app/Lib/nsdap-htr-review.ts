@@ -54,11 +54,12 @@ function evidence(root: string, { previous, field, ...source }: Source) {
 
 // Use the same eligibility checks as blind review, including active
 // leases. Pagination counts physical pages even when both cards are open.
-export function pendingNamePages(db: Database, asset: number, start: number, last: number, limit: number) {
+export function pendingNamePages(db: Database, asset: number, start: number, last: number, limit: number, field = 'name', unlocated = false) {
   return db.query<{ id: number, page_number: number }, [string, number, number, number, number]>(`
-    SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources('pending', 'name', asset)})
-    WHERE page_number BETWEEN ?3 AND ?4 ORDER BY page_number LIMIT ?5
-  `).all('name', asset, start, last, limit)
+    SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources('pending', field, asset)})
+    WHERE page_number BETWEEN ?3 AND ?4 ${unlocated ? 'AND card_position IS NULL' : ''}
+    ORDER BY page_number LIMIT ?5
+  `).all(field, asset, start, last, limit)
 }
 
 // Expose the strip and its identity without priming the reader with OCR.

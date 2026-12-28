@@ -22,6 +22,8 @@ export default defineCommand({
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
+    '--field <field>': 'Select the pending field for --pending-names (name, geborene or verehelichte)',
+    '--unlocated': { description: 'Only include pending strips without a recorded card position', default: false },
     '--check-repeats': { description: 'Compare each frame with the two PDF pages on each side', default: false },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
@@ -36,7 +38,9 @@ export default defineCommand({
       throw new Error('Provide --asset and --pdf')
     const db = getReadDatabase()
     const asset = Number(options.asset)
-    const { frames, pageCount } = originalFrameSelection(db, asset, Number(options.start), Number(options.limit), { pendingNames: options.pendingNames })
+    const { frames, pageCount } = originalFrameSelection(db, asset, Number(options.start), Number(options.limit), {
+      pendingNames: options.pendingNames, field: options.field, unlocated: options.unlocated,
+    })
     if (!frames.length)
       return
     const pdf = resolve(String(options.pdf))
