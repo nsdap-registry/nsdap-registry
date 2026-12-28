@@ -2604,3 +2604,22 @@ test('a rule after a spaced comma cannot license extra words or a different spel
   expect(read('me: Otto Alter, _', { ...last, width: 68 })).toBeUndefined()
   expect(read('me: Otto Alter, _', { ...last, text: 'Walter,' })).toBeUndefined()
 })
+
+test('repeated address headings protect the end of a long name and a trailing particle', () => {
+  const heading = box('Name:', 120, 634)
+  const family = box('Meier', 210, 634)
+  const given = { ...box('Eberhard', 466, 634), width: 106 }
+  const addresses = [box('Wohnung', 591, 777), box('Wohnung', 590, 900)]
+  const find = (...words: typeof addresses) => locateNameRegions([heading, family, ...words], size, nameHeading)[0]!.bounds!
+  const end = (...words: typeof addresses) => {
+    const area = find(...words)
+    return area.x + area.w
+  }
+  expect(end(given, ...addresses)).toBeGreaterThan(572)
+  expect(end(given, ...addresses)).toBeLessThan(591)
+  expect(end(given, addresses[0]!)).toBeLessThan(572)
+  expect(end(given, addresses[0]!, box('Wohnung', 585, 794))).toBeLessThan(572)
+  const suffix = { ...box('v.', 528, 634), width: 20 }
+  expect(end(box('Otto', 451, 634), suffix, ...addresses)).toBeGreaterThan(550)
+  expect(end(box('Otto', 451, 634), { ...suffix, text: '3.' }, ...addresses)).toBeLessThan(550)
+})

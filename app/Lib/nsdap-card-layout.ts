@@ -928,6 +928,43 @@ function addressDivider(addresses: OcrWord[], left: number, top: number, { width
   return direct?.left ?? Math.min(...Array.from(rows.values(), a => a.left))
 }
 
+// An unusually long given name or final particle can reach
+// the gutter. Measure two later address rows, allowing for skew
+// and for the typist to start above the printed Name heading.
+function extendToAddress(words: OcrWord[], word: OcrWord, x: number, y: number, end: number, { width, height }: PngDimensions) {
+  const tail = words.find(w => w.left / width > x + 0.24 && w.left / width < x + 0.35
+    && w.top / height >= y - 0.027 && w.top / height <= y + 0.001
+    && (w.left + w.width) / width > end + (/^[vV]\.$/.test(w.text) ? -0.005 : 0.01)
+    && /^(?:\p{Lu}\p{Ll}{2}|[vV]\.$|\p{Lu}\p{Ll}?\p{Lu}\p{Ll}{3})/u.test(w.text) && !/^[mnw]ohnung/i.test(w.text)
+    && (w.top === word.top || words.some(v => v.top === w.top && v.height === w.height
+      && v.left / width >= x + 0.038 && v.left + v.width < w.left && /\p{L}{3}/u.test(v.text))))
+  if (!tail)
+    return end
+  const addresses = words.filter(w => /^m?w[oa]hnung/i.test(w.text)
+    && Math.abs(w.left / width - x - 0.388) < 0.018 && w.top > tail.top)
+  for (const first of addresses) {
+    const slot = Math.round((first.top - tail.top) / height / 0.078)
+    if (slot < 1 || slot > 3 || Math.abs((first.top - tail.top) / height - slot * 0.078) > 0.02)
+      continue
+    const next = addresses.find(w => Math.abs(w.left - first.left) < width * 0.009
+      && [1, 2, 3].some(n => slot + n <= 4 && Math.abs((w.top - first.top) / height - n * 0.078) < 0.011))
+    if (!next)
+      continue
+    const boundary = (first.left - (next.left - first.left) * (first.top - tail.top) / (next.top - first.top)) / width
+    const right = (tail.left + tail.width) / width
+    if (Math.abs(boundary - x - 0.39) >= 0.022)
+      continue
+    if (right < boundary - 0.004)
+      end = Math.max(end, Math.min(boundary - 0.005, right + 0.019))
+    // When the two columns touch, a single box can span
+    // them both. Require a third address and a fused Name.
+    if (right > boundary && right < boundary + 0.07 && tail.top === word.top
+      && /^name[:.]\p{Lu}\p{Ll}{3}/iu.test(word.text) && addresses.length >= 3)
+      end = Math.max(end, boundary + 0.013)
+  }
+  return end
+}
+
 // Some single-card frames have a wider left column. A damaged Name
 // heading is useful only if the address column establishes the divider.
 // Later addresses repeat at regular intervals down that same column.
@@ -1997,6 +2034,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         if (next && isAddressColumn(next, words, width, height))
           end = Math.max(end, Math.min(next.left / width - 0.008, right + 0.014))
       }
+      if (!projected && end <= x + 0.351)
+        end = extendToAddress(words, word, x, y, end, size)
     }
     // When the address and name touch, the combined word box extends
     // into the next column. Locate its edge from later address labels,
