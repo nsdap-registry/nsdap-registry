@@ -2023,3 +2023,24 @@ test('three cancellation labels confirm a missing two-column heading', () => {
     expect(find({ ...why, left: 326 }, withdrawn)).toEqual([])
   }
 })
+
+test('digit noise inside a spaced surname needs two matching spellings and measured pitch', () => {
+  const field = { x: 200, y: 596, w: 360, h: 70 }
+  const family = { ...box('B4u1er', 246, 625), width: 90, conf: 76 }
+  const given = { ...box('Josef', 365, 625), width: 50, conf: 98 }
+  const name = 'Bauer Josef'
+  const read = (first = family, second = given, text = name, context = name, confidence = 95, ...others: typeof family[]) =>
+    printedNameSpacing([first, second, ...others], size, field, text, confidence, context)
+  expect(read()).toBe('B a u e r Josef')
+  expect(read({ ...family, text: 'B4Bauer' })).toBe('B a u e r Josef')
+  expect(read({ ...family, text: 'Bader' })).toBeUndefined()
+  expect(read({ ...family, text: 'K4u1er' })).toBeUndefined()
+  expect(read({ ...family, text: 'B4u1er,' })).toBeUndefined()
+  expect(read({ ...family, width: 50 })).toBeUndefined()
+  expect(read(family, { ...given, text: 'Josep' })).toBeUndefined()
+  expect(read(family, { ...given, top: 645 })).toBeUndefined()
+  expect(read(family, given, 'Bader Josef')).toBeUndefined()
+  expect(read(family, given, name, 'Bader Josef')).toBeUndefined()
+  expect(read(family, given, name, name, 83)).toBeUndefined()
+  expect(read(family, given, name, name, 95, box('Dr.', 435, 625))).toBeUndefined()
+})

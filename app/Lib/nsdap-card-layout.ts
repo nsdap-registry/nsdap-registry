@@ -513,7 +513,7 @@ function typewriterWords(words: OcrWord[], { width, height }: PngDimensions, fie
 /** Typewritten emphasis doubles the pitch of one word. Preserve
  * those spaces only when the page and close-up agree on the letters.
  * Keep punctuation and additional words available for review. */
-export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string, confidence = 0) {
+export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimensions, field: NonNullable<FieldRegion['bounds']>, text: string, confidence = 0, context?: string) {
   const row = typewriterWords(words, { width, height }, field)
   const [leading, b, c] = row
   if (!leading)
@@ -522,6 +522,23 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
   // leading marks, including their share of the measured width.
   const literal = leading.text.replace(/^(?:\.{2,}|[„‚])(?=\p{Lu}\p{Ll})/u, '')
   const a = { ...leading, text: literal, width: leading.width * literal.length / leading.text.length }
+  // Spaced type is often read as digits at page resolution. Only
+  // restore spaces to a literal close-up already kept by the decoder.
+  // The surname must retain its ends and twice the given name's pitch.
+  if (b && confidence >= 92 && context === text && a.conf >= 60 && b.conf >= 90
+    && /^\p{Lu}[\p{L}&\d]*\d[\p{L}&\d]*\p{Ll}{2}$/u.test(a.text)
+    && a.left + a.width < b.left && a.height >= height * 0.01 && a.height <= height * 0.025
+    && a.top === b.top && a.height === b.height && b.left + b.width <= field.x + field.w
+    && row.slice(2).every(w => w.left > field.x + field.w - width * 0.01 && w.left + w.width > field.x + field.w + width * 0.02)) {
+    const [family, given, extra] = text.split(' ')
+    if (family && given && !extra && /^\p{Lu}\p{Ll}{4,}$/u.test(family) && b.text === given
+      && HISTORICAL_GERMAN_GIVEN_NAMES.includes(given) && a.text.startsWith(family[0]!) && a.text.endsWith(family.slice(-2))
+      && Math.abs(a.text.length - family.length) <= 2) {
+      const pitch = a.width / (family.length * 2 - 1)
+      if (pitch > width * 0.0075 && pitch < width * 0.010 && Math.abs(b.width / given.length / pitch - 1) < 0.21)
+        return [...family].join(' ') + ' ' + given
+    }
+  }
   if (row.some(w => w.top !== a.top || w.height !== a.height
     || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
     return
