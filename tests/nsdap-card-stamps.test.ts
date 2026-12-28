@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { compareNumberReadings } from '../app/Lib/nsdap-card-frame'
 import { buildStampReader, compareStampOcr, splitStampRuns, stampEvidence, stampEvidenceReport, stampGroups } from '../app/Lib/nsdap-card-stamps'
 
 function cell(digit?: number) {
@@ -417,18 +418,40 @@ test('only ambiguous stamp positions need full-frame line segmentation', () => {
 
 test('whole-page evaluation keeps the typed field tied to its physical position', () => {
   const lower = { position: 2 as const, digits: '1234567', confidence: 98, bounds: { x: 220, y: 570, w: 95, h: 24 } }
-  const page = { numbers: [lower], words: [], size: { width: 800, height: 1000 }, possible_reference: false }
+  const read = { rawText: lower.digits, confidence: 98 }
+  const checked = { ...lower, check: compareNumberReadings(lower.digits, read, read) }
+  const page = { numbers: [checked], words: [], size: { width: 800, height: 1000 }, possible_reference: false }
   expect(stampEvidence(1, null, page.size, page)).toEqual({ field: null, comparison: null, source: 'missing', digits: null })
-  expect(stampEvidence(2, null, page.size, page)).toEqual({ field: lower, comparison: null, source: 'field', digits: '1234567' })
+  expect(stampEvidence(2, null, page.size, { ...page, numbers: [lower] }).digits).toBeNull()
+  expect(stampEvidence(2, null, page.size, page)).toEqual({ field: checked, comparison: null, source: 'field', digits: '1234567' })
   expect(stampEvidence(2, null, page.size, { ...page, possible_reference: true }).digits).toBeNull()
   expect(stampEvidence(2, null, page.size, { ...page, numbers: [lower, lower] }).digits).toBeNull()
+})
+
+test('a stamp cannot overrule conflicting readings of the same number box', () => {
+  const size = { width: 2342, height: 3024 }
+  const stamp = { x: 659, y: 339, pitch: 27, start: 0, end: 7, digits: '4377512' }
+  const number = { position: 1 as const, digits: stamp.digits, confidence: 99, bounds: { x: 659, y: 339, w: 191, h: 67 } }
+  const read = (rawText: string) => ({ rawText, confidence: 98 })
+  const page = (low: string, high: string) => ({
+    words: [], size, possible_reference: false,
+    numbers: [{ ...number, check: compareNumberReadings(number.digits, read(low), read(high)) }],
+  })
+  const conflict = page('1377542', '1377542')
+  expect(stampEvidence(1, null, size, conflict)).toMatchObject({ source: 'conflict', digits: null })
+  expect(stampEvidence(1, stamp, size, conflict)).toMatchObject({ source: 'conflict', digits: null })
+  expect(stampEvidence(1, stamp, size, page(number.digits, '1377512')).digits).toBeNull()
+  expect(stampEvidence(1, null, size, page('?', number.digits))).toMatchObject({ source: 'missing', digits: null })
+  expect(stampEvidence(1, null, size, page(number.digits, number.digits))).toMatchObject({ source: 'field', digits: number.digits })
+  expect(stampEvidence(2, null, size, conflict).source).toBe('missing')
 })
 
 test('keep disagreements visible without choosing whichever reader matches a label', () => {
   const stamp = { x: 220, y: 580, pitch: 14, start: 0, end: 7, digits: '1234567' }
   const size = { width: 800, height: 1000 }
   const field = { position: 2 as const, digits: stamp.digits, confidence: 98, bounds: { x: 220, y: 570, w: 98, h: 24 } }
-  const page = { numbers: [field], words: [], size, possible_reference: false }
+  const read = { rawText: field.digits, confidence: 98 }
+  const page = { numbers: [{ ...field, check: compareNumberReadings(field.digits, read, read) }], words: [], size, possible_reference: false }
   expect(stampEvidence(2, stamp, size, page)).toMatchObject({ source: 'both', digits: stamp.digits })
   expect(stampEvidence(2, stamp, size, { ...page, numbers: [] })).toMatchObject({ source: 'stamp', digits: stamp.digits })
   const other = { ...field, digits: '1234561' }

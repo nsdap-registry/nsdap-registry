@@ -42,7 +42,7 @@ export default defineCommand({
     '--train <ids>': { description: 'Comma-separated training asset IDs' },
     '--evaluate <ids>': { description: 'Comma-separated evaluation asset IDs' },
     '--scan <id>': { description: 'Read original frames from a separate asset without consulting its labels' },
-    '--ocr': { description: 'Compare whole-page OCR with stamps during scanning or evaluation', default: false },
+    '--ocr': { description: 'Compare stamps with page and focused number readings (requires pdftoppm)', default: false },
     '--start <page>': { description: 'First PDF page for --scan (default 1)', type: [Number] },
     '--limit <n>': { description: 'Maximum frames for --scan (default 10)', type: [Number] },
     '--details': { description: 'Rank digits for review and emit individual cards during evaluation', default: false },
@@ -66,7 +66,7 @@ export default defineCommand({
         await checkRollChecksum(file, sources.get(asset)!.sha256)
         for (const { id, page } of frames.filter(f => f.asset === asset)) {
           const { slots, size, resample } = await readSlots(file, asset, page)
-          const ocr = readText && languages ? (await readOriginalFrame(file, page, languages)).ocr : undefined
+          const ocr = readText && languages ? (await readOriginalFrame(file, page, languages, 200, { readNumbers: true })).ocr : undefined
           for (const card of byPage.get(id)!) {
             const position = Number(JSON.parse(card.source_raw).position)
             yield { asset, page, position, size, ocr, resample, number: card.membership_number, runs: slots[position - 1] ?? [] }
@@ -87,7 +87,7 @@ export default defineCommand({
         const source = pathToFileURL(file)
         source.hash = 'page=' + frame.page_number
         const { slots, size, resample } = await readSlots(file, asset, frame.page_number)
-        const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages)).ocr : undefined
+        const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages, 200, { readNumbers: true })).ocr : undefined
         const stamps = slots.map((runs, index) => {
           const prediction = reader.read(runs, options.details, () => resample(index))
           const evidence = ocr ? stampEvidence(index + 1, prediction, size, ocr) : undefined

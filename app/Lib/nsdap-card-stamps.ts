@@ -1,4 +1,5 @@
 import type { SegmentationResult, StampRun } from 'zig-ocr'
+import type { compareNumberReadings } from './nsdap-card-frame'
 import type { frameOcrEvidence } from './nsdap-card-layout'
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
@@ -52,20 +53,27 @@ export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, oc
   }
 }
 
+type PageEvidence = ReturnType<typeof frameOcrEvidence>
+type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof compareNumberReadings> }
+
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
 export function stampEvidence(position: number, stamp: StampSpan | null, size: PngDimensions,
-  page: Pick<ReturnType<typeof frameOcrEvidence>, 'numbers' | 'words' | 'size' | 'possible_reference'>) {
+  page: Pick<PageEvidence, 'words' | 'size' | 'possible_reference'> & { numbers: NumberField[] }) {
   const comparison = compareStampOcr(stamp, size, page)
   const fields = page.numbers.filter(n => n.position === position)
   const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
   if (page.possible_reference)
     return { field, comparison, source: 'reference', digits: null } as const
-  if (fields.length > 1 || comparison?.result === 'different' || (stamp && field && stamp.digits !== field.digits))
+  if (fields.length > 1 || field?.check?.comparison === 'conflict'
+    || comparison?.result === 'different' || (stamp && field && stamp.digits !== field.digits))
     return { field, comparison, source: 'conflict', digits: null } as const
   if (stamp)
     return { field, comparison, source: field || comparison ? 'both' : 'stamp', digits: stamp.digits } as const
-  return { field, comparison, source: field ? 'field' : 'missing', digits: field?.digits ?? null } as const
+  // Without a stamp, require both focused readings to agree with the page.
+  if (field?.check?.comparison === 'agree')
+    return { field, comparison, source: 'field', digits: field.digits } as const
+  return { field, comparison, source: 'missing', digits: null } as const
 }
 
 export function stampEvidenceReport() {
