@@ -1071,7 +1071,13 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     const y = label.top / height
     const low = y > 0.45
     const shifted = x < 0.075
-    if (x < 0.065 || (shifted && !/^Name[.:]$/.test(label.text)) || x > 0.16 || y < 0.34 || y >= 0.475)
+    if (x < 0.065 || x > 0.16 || y < 0.34 || y >= 0.475)
+      continue
+    // Near the film edge, require the address beside a damaged Name
+    // heading in addition to the two later rows checked below.
+    if (shifted && !/^Name[.:]$/.test(label.text)
+      && !(/^Mame[.:]$/.test(label.text) && addresses.some(w => /^Wohnung[.:]?$/.test(w.text)
+        && Math.abs(w.top - label.top) < height * 0.012 && Math.abs((w.left - label.left) / width - 0.38) <= 0.018)))
       continue
     // A single card can sit just above the lower band. Require two
     // later address rows and rule out a second card above this one.

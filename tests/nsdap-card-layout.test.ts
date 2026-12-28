@@ -2808,3 +2808,16 @@ test('a surviving colon needs two later address labels to identify a cursive row
   expect(read(...later).y).toBeLessThan(617)
   expect(read(later[0]!)).toEqual(read())
 })
+
+test('a damaged heading near the left film edge needs the adjacent address and two later rows', () => {
+  const label = box('Mame:', 80, 598)
+  const line = [label, box('Weber', 163, 598), box('Hans', 326, 598)]
+  const addresses = [box('Wohnung:', 552, 593), box('Mohnung', 553, 857), box('Wohnung:', 552, 983)]
+  const find = (...words: typeof addresses) => locateNameRegions(words, size, nameHeading)
+  const [field] = find(...line, ...addresses)
+  expect(field?.position).toBe(1)
+  expect(field!.bounds!.x).toBeLessThan(163)
+  expect(field!.bounds!.x + field!.bounds!.w).toBeLessThan(552)
+  for (const omitted of [...line, ...addresses])
+    expect(find(...[...line, ...addresses].filter(w => w !== omitted))).toEqual([])
+})
