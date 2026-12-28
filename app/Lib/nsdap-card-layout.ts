@@ -464,6 +464,13 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
     if (projected?.bounds?.x === field.x && projected.bounds.y === field.y)
       bottom = Math.min(bottom, projected.label.top + projected.label.height + Math.round(height * 0.004))
   }
+  // A short-form projection may already start inside a fused first
+  // word. Removing another heading width would clip its initial.
+  if (field.w === Math.round(width * 0.365) && !wide) {
+    const card = singleColumnName(words, { width, height })
+    if (card?.bounds?.x === field.x && card.bounds.y === field.y && /^[mb]{1,2}iedereingett/i.test(card.label.text))
+      return field
+  }
   // The top of a tall name line on a sloping portrait can overlap
   // the correction notice. Anchor to the observed line and keep a
   // surname touching the heading when they share an OCR box.
@@ -973,6 +980,33 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
 function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { width, height }: PngDimensions): FieldRegion | undefined {
   const addresses = column.filter(w => /^m?wohnung/i.test(w.text) && w.top > reentry.top)
   const matches: FieldRegion[] = []
+  // Two address rows below a damaged short-form re-entry label
+  // establish the pitch. A merged first word also needs the member
+  // number heading and the entry date heading on the same line.
+  if (/^[mb]{1,2}iedereingett/i.test(reentry.text)) {
+    const addresses = words.filter(w => /^m?w[oe]hnung/i.test(w.text) && Math.abs(w.left - reentry.left) < width * 0.025)
+    const entry = column.some(w => /^mitgl/i.test(w.text) && Math.abs((reentry.top - w.top) / height - 0.062) < 0.009
+      && words.some(v => /^eingetr/i.test(v.text) && v.top === w.top && Math.abs((v.left - w.left) / width - 0.172) < 0.015))
+    for (const last of addresses) {
+      const pitch = (last.top - reentry.top) / 5
+      if (pitch < height * 0.029 || pitch > height * 0.033
+        || !addresses.some(w => Math.abs(w.top - reentry.top - 3 * pitch) < pitch * 0.2))
+        continue
+      for (const label of column) {
+        if (Math.abs(label.top - reentry.top + 5 * pitch) > pitch * 0.65)
+          continue
+        const row = words.filter(w => w !== label && w.top === label.top && w.height === label.height
+          && w.left > label.left + width * 0.04 && w.left + w.width < label.left + width * 0.36 && /\p{L}{2}/u.test(w.text))
+        const merged = entry && label.width > width * 0.1
+        if (merged ? row.length !== 1 : !/^[bn]ame/i.test(label.text) || row.length !== 2)
+          continue
+        const x = label.left + Math.round(width * (merged ? -0.008 : 0.012))
+        const y = Math.round(Math.min(label.top, reentry.top - 5 * pitch) - height * (merged ? 0.021 : 0.026))
+        const h = label.top + Math.round(height * 0.028) - y
+        matches.push({ label: reentry, position: 1, bounds: { x, y, w: Math.round(width * 0.365), h } })
+      }
+    }
+  }
   for (const last of addresses) {
     const pitch = (last.top - reentry.top) / 5
     if (pitch < height * 0.028 || pitch > height * 0.033
@@ -1296,7 +1330,7 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
     const x = reentry.left / width
     const y = reentry.top / height
     const shifted = x >= 0.67 && x <= 0.76
-    if ((!shifted && (x < 0.2 || x > 0.335)) || !/^\p{L}?[wb]ied?erein[gd]et[rt]/iu.test(reentry.text))
+    if ((!shifted && (x < 0.2 || x > 0.335)) || !/^\p{L}?[mwb]ied?erein[gd]et[rt]/iu.test(reentry.text))
       continue
     const extended = /getre[tf]en/i.test(reentry.text)
     const droppedLetter = /ieerein/i.test(reentry.text)

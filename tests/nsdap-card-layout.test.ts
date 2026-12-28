@@ -2176,3 +2176,24 @@ test('damaged portrait headings need the aligned occupation, address and members
   expect(find(occupation, { ...address, left: 300 }, stamp)).toEqual([])
   expect(find(occupation, address, { ...stamp, top: 916 })).toEqual([])
 })
+
+test('damaged short cards keep the name above exit when the lower addresses agree', () => {
+  const again = box('Miedereingett', 267, 922)
+  const exit = box('usgetr', 276, 880)
+  const entry = [box('Mitgl', 261, 820), box('Eingetr.', 468, 820)]
+  const name = [{ ...box('meHuber', 268, 672), width: 177 }, box('Otto', 510, 672)]
+  const addresses = [box('Wehnung', 274, 1072), box('Wehnung', 276, 1170)]
+  const find = (...words: typeof name) => locateNameRegions([again, ...words], size, nameHeading)
+  const [region] = find(exit, ...entry, ...name, ...addresses)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.y).toBeLessThan(672)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(handwritingRow([again, exit, ...entry, ...name, ...addresses], region!.bounds!, size)).toEqual(region!.bounds!)
+  expect(find(exit, ...name, ...addresses)).toEqual([])
+  expect(find(exit, ...entry, ...name, addresses[0]!)).toEqual([])
+  expect(find(exit, ...entry, ...name, addresses[0]!, { ...addresses[1]!, top: 1110 })).toEqual([])
+  expect(find(exit, ...entry, name[0]!, ...addresses)).toEqual([])
+  expect(find(...entry, ...name, ...addresses)).toEqual([])
+  const heading = [box('Bame', 269, 698), box('Klein', 340, 698), box('Anna', 540, 698)]
+  expect(find(exit, ...heading, ...addresses)[0]?.position).toBe(1)
+})
