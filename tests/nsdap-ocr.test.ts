@@ -1195,6 +1195,9 @@ test('a family comma seen at both scales survives a roll correction', () => {
   const read = (page: string, line: string, candidate = 'Schneider Christian') =>
     supportedRollName(page, line, candidate, 10, [])
   expect(read('S27neider, Christian', 'SCHneider, Christinn')).toBe('Schneider, Christian')
+  expect(read('S27neider, Christian', 'S8Hneider, Christian')).toBe('Schneider, Christian')
+  expect(read('S27neider, Christian', 'S88neider, Christian')).toBeNull()
+  expect(read('S27neider, Christian', 'S8Hneider, Christinn')).toBeNull()
   expect(read('Schneider, Christian', 'Schneider, Christian')).toBe('Schneider, Christian')
   expect(read('Schneider Christian', 'Schneider, Christian')).toBeNull()
   expect(read('Schneider, Christian', 'Schneider Christian')).toBeNull()
