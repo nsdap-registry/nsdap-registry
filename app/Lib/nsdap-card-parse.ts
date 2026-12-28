@@ -1654,7 +1654,7 @@ export function editDistance1(a: string, b: string): boolean {
 }
 
 /** Levenshtein edit distance (small strings <= 30 chars). */
-function levenshtein(a: string, b: string): number {
+export function levenshtein(a: string, b: string): number {
   const la = a.length
   const lb = b.length
   const dp = Array.from({ length: lb + 1 }, (_, j) => j)

@@ -210,6 +210,13 @@ function isKVariant(a: string, b: string): boolean {
   return left !== right && left.replace(/ck|kk/g, 'k') === right.replace(/ck|kk/g, 'k')
 }
 
+/** Surnames filed together can have distinct literal spellings. */
+export function isFilingVariant(a: string, b: string): boolean {
+  const left = a.toLowerCase()
+  const right = b.toLowerCase()
+  return isKVariant(a, b) || (left !== right && left.replace(/^([aeiou])h/, '$1') === right.replace(/^([aeiou])h/, '$1'))
+}
+
 export interface RollPageSurnameEntry {
   page: number
   surname: string
@@ -390,14 +397,11 @@ export function extractRollSurnamesFromPages(
     // `Ablborn` -> `Ahlborn`, `Allrat` -> `Allram`) into a >= 5x stronger dominant printed surname!
     // Never absorb short <= 5-char surnames (`Abe`, `Adami`, `Ahls`), distinct German `k`/`ck`/`kk`
     // spellings (`Akkermann` vs `Ackermann`), or distinct surnames of similar frequency.
-    const isSilentHVariant = (a: string, b: string) =>
-      a.toLowerCase().replace(/^([aeiou])h/, '$1') === b.toLowerCase().replace(/^([aeiou])h/, '$1') && a.toLowerCase() !== b.toLowerCase()
     const parent = word.length >= 6
       ? canonicalEntries.find(c =>
           c.count >= cnt * 5
           && c.word[0] === word[0]
-          && !isKVariant(c.word, word)
-          && !isSilentHVariant(c.word, word)
+          && !isFilingVariant(c.word, word)
           && ((ed(c.word, word) <= 1) || (c.word.toLowerCase().startsWith(word.toLowerCase()) && c.word.length - word.length <= 2)),
         )
       : undefined

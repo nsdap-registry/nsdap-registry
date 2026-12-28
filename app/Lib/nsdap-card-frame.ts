@@ -1,18 +1,24 @@
 import { type OcrModel, recognizeBytesWithModels } from 'zig-ocr'
 import { frameOcrEvidence, handwritingRow, typedNameRow } from './nsdap-card-layout'
-import { editDistance1 } from './nsdap-card-parse'
-import { cleanHtrNameReading, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
+import { editDistance1, levenshtein } from './nsdap-card-parse'
+import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes } from './nsdap-ocr'
 
 type FrameName = ReturnType<typeof frameOcrEvidence>['names'][number]
-type ComparedName = FrameName & {
-  line?: NameReading | null
+interface NameSuggestion {
   contextText?: string | null
-  handwriting?: {
+  surnameCheck?: {
+    initialContextText: string
+    line: NameReading
+    selected: boolean
+  }
+}
+type ComparedName = FrameName & NameSuggestion & {
+  line?: NameReading | null
+  handwriting?: NameSuggestion & {
     bounds: FrameName['bounds']
     line: NameReading | null
-    contextText?: string | null
   }
   typedRow?: {
     bounds: FrameName['bounds']
@@ -219,6 +225,37 @@ export function supportedHandwritingName(line: NameReading, candidate: string | 
   return surname === proposed ? surname + ' ' + given : null
 }
 
+/** A local dictionary is only worth another decoding pass when the
+ * first two readings agree on an unattested spelling close to a strong
+ * local surname. Keep alternative spellings in the dictionary. */
+export function handwritingSurnameCheck(line: NameReading, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]) {
+  if (!line.text || !candidate || line.confidence < 85 || cleanHtrNameReading(line.rawText) !== line.text)
+    return null
+  const [family, given, extra] = candidate.split(' ')
+  const [first, reading, more] = line.text.split(' ')
+  if (!family || !given || extra || !reading || more || first !== family || !/^\p{Lu}\p{Ll}{3,}$/u.test(family)
+    || literalGivenNames(family, candidate) !== given || literalGivenNames(family, line.text))
+    return null
+
+  const close = otherPages(entries, page)
+  const pages = new Map<string, Set<number>>()
+  for (const entry of close) {
+    if (entry.surname === family)
+      return null
+    const set = pages.get(entry.surname) ?? new Set<number>()
+    set.add(entry.page)
+    pages.set(entry.surname, set)
+  }
+  const terms = [...pages.keys()].filter(word => pages.get(word)!.size >= 2)
+  for (const word of terms) {
+    if (word.length < 4 || word[0] !== family[0] || pages.get(word)!.size < 6 || isFilingVariant(word, family)
+      || levenshtein(family, word) > 2 || nearbySurname(close, page, word.toLowerCase(), 6) !== word)
+      continue
+    return { expected: word + ' ' + given, terms }
+  }
+  return null
+}
+
 /** Reassemble letter-spaced surnames only when distinct nearby pages
  * on both sides corroborate the letters. Never use the other card as a vote. */
 export function supportedRollName(whole: string | null, line: string | null, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
@@ -416,6 +453,24 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
         : supportedFrameTitle(name.text, field.line.text, suggestion)
           ?? supportedRollName(name.text, field.line.text, suggestion, page, pageSurnames)
           ?? suggestion
+      if (handwriting && field.contextText) {
+        const check = handwritingSurnameCheck(field.line, field.contextText, page, pageSurnames)
+        if (check) {
+          // Reuse the same pixels. Give the decoder nearby families with
+          // equal weights, never the expected pair or a forced surname.
+          using lexicon = buildFamilyLexicon(check.terms, { includeGermanGivenNames: true, commonGivenNamesOnly: true })
+          const retry = recognizeBytesWithModels(models, bytes, { ...settings, lexicon, beamWidth: 10, lexiconWeight: 0.65 })
+          const text = retry.rejectedSliver ? null : cleanHtrNameReading(retry.text) || null
+          const selected = text === check.expected && retry.confidence >= 85
+          field.surnameCheck = {
+            initialContextText: field.contextText,
+            line: { text, rawText: retry.rawText, confidence: retry.confidence, dpi: readDpi },
+            selected,
+          }
+          if (selected)
+            field.contextText = text
+        }
+      }
     }
     fields.push(field)
   }
@@ -551,8 +606,8 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     const rows = names.map(({ position, bounds }) =>
       ({ position, bounds: handwritingRow(ocr.words, bounds, size), text: null }))
     const readings = await readFrameNames(pdf, page, dpi, rows, options.pageSurnames, options.handwriting)
-    for (const [i, { bounds, line, contextText }] of readings.entries())
-      names[i]!.handwriting = { bounds, line: line ?? null, contextText }
+    for (const [i, { bounds, line, contextText, surnameCheck }] of readings.entries())
+      names[i]!.handwriting = { bounds, line: line ?? null, contextText, surnameCheck }
   }
   return { bytes, dpi, ocr: { ...ocr, names } }
 }

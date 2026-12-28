@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName } from '../app/Lib/nsdap-card-frame'
+import { handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -747,4 +747,27 @@ test('roll surname evidence cannot silently rewrite a legible handwritten given 
   expect(read('Schmeider Franz Karl', 'Schneider Friedrich')).toBeNull()
   expect(read('Schmeider Friqa', 'Schneider Frida')).toBeNull()
   expect(read('Schulte Frida', 'Schneider Erich')).toBeNull()
+})
+
+test('only retries a damaged handwritten surname with independent support on both sides', () => {
+  const anchors = [8, 11, 14, 21, 22, 23].map(page => ({ page, surname: 'Schneider' }))
+  const read = (text: string, candidate: string, entries = anchors, confidence = 92, rawText = text) =>
+    handwritingSurnameCheck({ text, rawText, confidence, dpi: 600 }, candidate, 15, entries)
+  expect(read('Schneidr Frauz', 'Schneidr Franz')).toEqual({ expected: 'Schneider Franz', terms: ['Schneider'] })
+  expect(read('Schneidr Frauz', 'Schneidr Franz', [...anchors, { page: 15, surname: 'Schneidr' }])?.expected).toBe('Schneider Franz')
+  expect(read('Schneidr Frauz', 'Schneidr Franz', [...anchors, { page: 16, surname: 'Schneidr' }])).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneidr Franz', anchors.map(e => ({ ...e, page: e.page + 20 })))).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneidr Franz', [...anchors.slice(0, 5), anchors[0]!, { page: 15, surname: 'Schneider' }])).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneidr Franz', [...anchors, { page: 8, surname: 'Schmidt' }])).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneidr Franz', anchors, 70)).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneidr Franz', anchors, 95, 'Schneidr Frauz Anna')).toBeNull()
+  expect(read('Schneidr Fritz', 'Schneidr Franz')).toBeNull()
+  expect(read('Schneidr Franz', 'Schneidr Franz')).toBeNull()
+  expect(read('Arens Frauz', 'Arens Franz', anchors.map(e => ({ ...e, surname: 'Ahrens' })))).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneidr Franz', [...anchors, { page: 16, surname: 'Schneidt' }, { page: 17, surname: 'Schneidt' }])?.terms).toEqual(['Schneider', 'Schneidt'])
+  expect(read('Schneidr Frauz', 'Schneidr Franz Josef')).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneidr Fronz')).toBeNull()
+  expect(read('Schneidr Frauz', 'Schneid Franz')).toBeNull()
+  expect(read('Schulze Frauz', 'Schulze Franz')).toBeNull()
+  expect(read('Akkermann Frauz', 'Akkermann Franz', anchors.map(e => ({ ...e, surname: 'Ackermann' })))).toBeNull()
 })
