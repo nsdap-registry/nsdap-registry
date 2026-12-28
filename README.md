@@ -235,6 +235,12 @@ before comparing the text.
   given name or dropped the final letter of a surname, the reader can
   also check the tighter row at 300 or 600 dpi. This requires a literal
   match for the complete pair and a confidence score of at least 95.
+  For digit-like initials, the 300 dpi reading must preserve the family
+  and the ending of the given name and reach at least 90 confidence.
+- `label` checks a printed heading attached to the surname. Compare the
+  two `rawText` values at 600 and 300 dpi. Both must retain every letter
+  after the heading. If a page reading exists it must match the pair
+  exactly. Otherwise one close-up must supply the mixed-case spelling.
 - `given` reads an isolated given name at 600 dpi to check its initial.
   If selected, the suggestion keeps the surname and replaces only the
   given name. The check's `line.text` contains just the word it read.

@@ -22,7 +22,7 @@ type ComparedName = FrameName & NameSuggestion & {
     line: NameReading | null
   }
   typedCheck?: {
-    part: 'given' | 'pair'
+    part: 'given' | 'pair' | 'label'
     bounds: FrameName['bounds']
     initialContextText: string
     line: NameReading
@@ -831,11 +831,48 @@ async function compareTypedRows(pdf: string, page: number, dpi: number, names: C
   }
 }
 
+// The printed Name label sometimes touches the first letter. Compare
+// the raw tokens before cleanup can split internal capitals into words.
+function attachedLabelPair(line: NameReading) {
+  if (line.confidence < 70)
+    return null
+  const match = /^(?:[a-zı]a?me:[.‚]*|[a-zı]ame)(\p{Lu}\p{L}{4,}) +(\p{Lu}\p{Ll}{3,})$/u.exec(line.rawText.trim())
+  if (!match || literalGivenNames(match[1]!, match[1] + ' ' + match[2]) !== match[2])
+    return null
+  return { family: match[1]!, given: match[2]! }
+}
+
+export function confirmedLabelPair(whole: string | null, line: NameReading, retry: NameReading): string | null {
+  const a = attachedLabelPair(line)
+  const b = attachedLabelPair(retry)
+  if (!a || !b || line.dpi === retry.dpi || a.given !== b.given || a.family.toLowerCase() !== b.family.toLowerCase())
+    return null
+  // Keep a spelling actually present in a reading. Neither scale can
+  // resolve case on its own when both have stray capitals.
+  const family = a.family[0]! + a.family.slice(1).toLowerCase()
+  const pair = family + ' ' + a.given
+  if (whole)
+    return whole === pair ? whole : null
+  return a.family === family || b.family === family ? pair : null
+}
+
 /** Recheck a disputed pair at a third scale or the given name alone,
  * without a dictionary. Preserve the earlier suggestion in both cases. */
 async function verifyTypedNames(pdf: string, page: number, dpi: number, names: ComparedName[], evidence: ReturnType<typeof frameOcrEvidence>, entries: readonly RollPageSurnameEntry[]) {
   for (const name of names) {
-    if (!name.text || !name.line?.text || !name.contextText || name.typedRow?.selected)
+    if (!name.line?.text || !name.contextText || name.typedRow?.selected)
+      continue
+    if (name.line.text === name.contextText && attachedLabelPair(name.line)) {
+      const [result] = await readFrameNames(pdf, page, dpi, [name], undefined, undefined, 300)
+      if (result?.line) {
+        const pair = confirmedLabelPair(name.text, name.line, result.line)
+        name.typedCheck = { part: 'label', bounds: name.bounds, initialContextText: name.contextText, line: result.line, selected: !!pair }
+        if (pair)
+          name.contextText = pair
+      }
+      continue
+    }
+    if (!name.text)
       continue
     const row = typedNameRow(evidence.words, name.bounds, evidence.size)
     if (!row)

@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { compareNumberReadings, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -903,6 +903,23 @@ test('a third scale resolves ambiguous upright strokes only with the complete ty
   expect(probe('TIisa.', 'Iisa', 96, 'Elsa')).toBeNull()
   for (const page of ['Lisa I', 'T1ise', 'Lise', 'TIisa Rose', 'isa', 'Anna', 'Tisa', 'LLLIsa'])
     expect(probe(page, 'Iisa')).toBeNull()
+})
+
+test('separates a fused form heading only when both scales preserve every letter', () => {
+  const line = (rawText: string, confidence = 79, dpi = 300) => ({ rawText, text: rawText, confidence, dpi })
+  const first = line('tame:SCHeuer  Maria ', 79, 600)
+  const read = (raw: string, page: string | null = null, confidence = 78) =>
+    confirmedLabelPair(page, first, line(raw, confidence))
+  expect(confirmedLabelPair(null, first, first)).toBeNull()
+  expect(read('iameScheuer Maria')).toBe('Scheuer Maria')
+  expect(read('ume:..‚ScHeuer Maria', 'Scheuer Maria')).toBe('Scheuer Maria')
+  expect(read('ume:..‚ScHeuer Maria')).toBeNull()
+  expect(read('iameScheuer Maria', 'Scheuer Marie')).toBeNull()
+  expect(read('iameScheuer Maria', null, 69)).toBeNull()
+  for (const raw of ['iameSchaeur Maria', 'iameScheuer Marie', 'iameScheuer Maria II', 'Scheuer Maria', 'Frau:Scheuer Maria'])
+    expect(read(raw)).toBeNull()
+  expect(confirmedLabelPair(null, line('tame:Scheuer Mnrxa', 79, 600), line('iameScheuer Mnrxa'))).toBeNull()
+  expect(confirmedLabelPair(null, line('tame:Scheuer Maria II', 79, 600), line('iameScheuer Maria'))).toBeNull()
 })
 
 test('a third scale can confirm a typed surname without dropping a competing name', () => {
