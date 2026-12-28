@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -762,6 +762,29 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('preserve the stronger handwriting reading and keep both sets of evidence', () => {
+  const initialBounds = { x: 800, y: 100, w: 620, h: 95 }
+  const bounds = { ...initialBounds, h: 125 }
+  const check = { bounds, initialBounds, first: 193, last: 200, bands: 7 }
+  const read = (text: string, contextText: string) => ({
+    bounds, line: { text, rawText: text, confidence: 90, dpi: 600 }, contextText,
+  })
+  const initial = { ...read('Adolph Hrinrich', 'Adolph Heinrich'), bounds: initialBounds }
+  const aligned = read('Adolph Gainerih', 'Adolph Gainerih')
+  const kept = compareHandwritingRows(initial, aligned, check)
+  expect(kept.contextText).toBe('Adolph Heinrich')
+  expect(kept.bounds).toBe(initialBounds)
+  expect(kept.dividerCheck.alternate).toBe(aligned)
+  expect(kept.dividerCheck.selected).toBe(false)
+  const improved = read('Adolph Heinrich', 'Adolph Heinrich')
+  const selected = compareHandwritingRows(initial, improved, check)
+  expect(selected.bounds).toBe(bounds)
+  expect(selected.dividerCheck.selected).toBe(true)
+  expect(selected.dividerCheck.alternate).toBe(initial)
+  expect(compareHandwritingRows(initial, { ...aligned, line: null }, check).dividerCheck.selected).toBe(false)
+  expect(compareHandwritingRows({ ...initial, line: null }, aligned, check).dividerCheck.selected).toBe(true)
 })
 
 test('flags agreement introduced by roll context on the same card', () => {

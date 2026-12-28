@@ -1,4 +1,5 @@
 import { type OcrModel, projectInkBytes, recognizeBytesWithModels } from 'zig-ocr'
+import type { includeHeadingNote } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { hasPrintedHook, measureNameSpacing } from './nsdap-card-spacing'
@@ -21,12 +22,15 @@ interface NameSuggestion {
     selected: boolean
   }
 }
+interface HandwritingReading extends NameSuggestion {
+  bounds: FrameName['bounds']
+  line: NameReading | null
+}
 type ComparedName = FrameName & NameSuggestion & {
   line?: NameReading | null
   contextOnlyAgreement?: boolean
-  handwriting?: NameSuggestion & {
-    bounds: FrameName['bounds']
-    line: NameReading | null
+  handwriting?: HandwritingReading & {
+    dividerCheck?: ReturnType<typeof compareHandwritingRows>['dividerCheck']
   }
   spacingRetry?: { bounds: FrameName['bounds'], lines: NameReading[] }
   initialCheck?: { initialContextText: string, text: string }
@@ -1264,6 +1268,30 @@ export async function readFrameNumbers(pdf: string, page: number, dpi: number, n
     results.push({ ...number, check })
   }
   return results
+}
+
+// Restoring a missing stroke can also expose a label or a second line.
+// Keep a legible pair when the new window returns weaker evidence.
+function handwritingSupport(reading: HandwritingReading) {
+  const { line, contextText } = reading
+  if (!line?.text)
+    return 0
+  if (!contextText || line.confidence < 85 || line.text !== line.rawText.trim())
+    return 1
+  if (line.text === contextText && line.confidence >= 95)
+    return 3
+  const [family, given, extra] = contextText.split(' ')
+  if (family && given && !extra && literalGivenNames(family, contextText) === given && levenshtein(line.text, contextText) <= 1)
+    return line.text === contextText ? 3 : 2
+  return 1
+}
+
+export function compareHandwritingRows(initial: HandwritingReading, aligned: HandwritingReading, check: ReturnType<typeof includeHeadingNote>) {
+  const selected = handwritingSupport(aligned) >= handwritingSupport(initial)
+  return {
+    ...(selected ? aligned : initial),
+    dividerCheck: { ...check, selected, alternate: selected ? initial : aligned },
+  }
 }
 
 /** Both decoders share the roll vocabulary. Mark agreements with no
