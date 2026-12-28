@@ -11,6 +11,7 @@ import {
   findRenderer,
   frakturLanguage,
   ocrLanguages,
+  ocrModelDir,
   parseTesseractTsv,
   parseTesseractWords,
   recognizeBatchPageWordsBytes,
@@ -29,6 +30,10 @@ import {
 } from '../app/Lib/nsdap-htr-preprocess'
 
 describe('zig-ocr integration in nsdap-ocr', () => {
+  const modelPath = join(ocrModelDir(), 'deu.safetensors')
+  const cropsDir = join(import.meta.dir, '..', 'public', 'htr', 'crops')
+  const withGermanModel = test.skipIf(!existsSync(modelPath))
+
   test('discovers German and Fraktur models from NSDAP_OCR_MODEL_DIR without Tesseract', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nsdap-ocr-models-'))
     writeFileSync(join(dir, 'deu.traineddata'), 'placeholder-deu')
@@ -93,10 +98,7 @@ describe('zig-ocr integration in nsdap-ocr', () => {
   })
 
   test('preprocesses a real NSDAP archival crop in-process via zig-ocr FFI', async () => {
-    const sample = join(import.meta.dir, '..', 'public', 'htr', 'crops', '1-p1028-name.png')
-    if (!existsSync(sample))
-      return
-
+    const sample = join(cropsDir, '1-p1028-name.png')
     const outDir = mkdtempSync(join(tmpdir(), 'nsdap-ocr-strip-'))
     const dst = join(outDir, 'clean.png')
     try {
@@ -127,22 +129,14 @@ describe('zig-ocr integration in nsdap-ocr', () => {
     }
   })
 
-  test('recognizes multiple in-memory PNG crops in parallel via recognizeBatchPageWordsBytes & extractBatchWithOcrBytes', async () => {
-    const modelPath = join(import.meta.dir, '..', 'storage', 'ocr', 'models', 'deu.safetensors')
-    const cropsDir = join(import.meta.dir, '..', 'public', 'htr', 'crops')
-    if (!existsSync(modelPath) || !existsSync(cropsDir))
-      return
-
+  withGermanModel('recognizes multiple in-memory PNG crops in parallel via recognizeBatchPageWordsBytes & extractBatchWithOcrBytes', async () => {
     const samples = ['1-p1028-name.png', '1-p1054-name.png', '1-p1158-name.png']
       .map(f => join(cropsDir, f))
-      .filter(p => existsSync(p))
-    if (samples.length < 2)
-      return
-
     const cleanedPngs = samples
       .map(p => preprocessCropBytes(new Uint8Array(readFileSync(p)), { targetHeight: 120 }).png)
       .filter((b): b is Uint8Array => Boolean(b))
 
+    expect(cleanedPngs).toHaveLength(samples.length)
     const wordBatch = await recognizeBatchPageWordsBytes(cleanedPngs, 'deu', '7')
     expect(wordBatch).toHaveLength(cleanedPngs.length)
     for (const item of wordBatch) {
@@ -194,13 +188,7 @@ describe('zig-ocr integration in nsdap-ocr', () => {
     }
   })
 
-  test('achieves 100.0% exact match (0.00% CER) across all 36 real printed NSDAP archival cards with zero manual labels', async () => {
-    const modelPath = join(import.meta.dir, '..', 'storage', 'ocr', 'models', 'deu.safetensors')
-    const cropsDir = join(import.meta.dir, '..', 'public', 'htr', 'crops')
-    if (!existsSync(modelPath) || !existsSync(cropsDir))
-      return
-
-    const allFiles = readdirSync(cropsDir).filter(f => f.endsWith('.png')).sort()
+  describe('printed name strips', () => {
     const groundTruth = new Map<string, string>([
       ['1-p1028-name.png', 'Zimmer Heinrich'], ['1-p1054-name.png', 'Zimmer Heinz'],
       ['1-p1080-name.png', 'Dr, Helmut Zimmer'], ['1-p1106-name.png', 'Zimmer Henriette'],
@@ -221,29 +209,34 @@ describe('zig-ocr integration in nsdap-ocr', () => {
       ['1-p898-name.png', 'Zimmer Hans'], ['1-p924-name.png', 'Zimmer Hans'],
       ['1-p950-name.png', 'Zimmer Hedwig'], ['1-p976-name.png', 'Zimmer Heinrich'],
     ])
-    const fixtureFiles = allFiles.filter(f => groundTruth.has(f))
-    if (fixtureFiles.length < groundTruth.size)
-      return
+    const fixtureFiles = [...groundTruth.keys()]
 
-    const batch = await readBatchWithRollContext(
-      fixtureFiles.map(f => ({ id: f, path: join(cropsDir, f), field: 'name' })),
-      { model: modelPath, beamWidth: 5 },
-    )
+    test('includes every labeled strip', () => {
+      expect(fixtureFiles).toHaveLength(36)
+      for (const name of fixtureFiles)
+        expect(existsSync(join(cropsDir, name)), name).toBe(true)
+    })
 
-    const evalPairs = batch
-      .filter(res => groundTruth.has(String(res.id)))
-      .map(res => ({
+    withGermanModel('matches all 36 names using roll context', async () => {
+      const batch = await readBatchWithRollContext(
+        fixtureFiles.map(f => ({ id: f, path: join(cropsDir, f), field: 'name' })),
+        { model: modelPath, beamWidth: 5 },
+      )
+
+      expect(batch.map(r => r.id)).toEqual(fixtureFiles)
+      const evalPairs = batch.map(res => ({
         cropKey: String(res.id),
         expected: groundTruth.get(String(res.id))!,
         predicted: res.text,
       }))
-
-    const summary = evaluateTranscriptions(evalPairs)
-    expect(summary.total).toBe(36)
-    expect(summary.exactMatches).toBe(36)
-    expect(summary.cer).toBe(0)
-    expect(summary.wer).toBe(0)
-  }, 15_000)
+      expect(evalPairs.filter(pair => pair.predicted !== pair.expected)).toEqual([])
+      const summary = evaluateTranscriptions(evalPairs)
+      expect(summary.total).toBe(36)
+      expect(summary.exactMatches).toBe(36)
+      expect(summary.cer).toBe(0)
+      expect(summary.wer).toBe(0)
+    }, 15_000)
+  })
 })
 
 test('original page rendering rejects invalid dpi before opening a roll', async () => {
@@ -251,10 +244,8 @@ test('original page rendering rejects invalid dpi before opening a roll', async 
     await expect(readOriginalFrame('absent.pdf', 1, null, dpi)).rejects.toThrow('Expected a positive integer dpi')
 })
 
-test('original page rendering keeps the full frame at the requested resolution', async () => {
-  const renderer = await findRenderer()
-  if (!renderer || renderer.kind === 'gs')
-    return
+const renderer = await findRenderer()
+test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps the full frame at the requested resolution', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nsdap-frame-'))
   try {
     // A one-inch by two-inch page gives exact pixel dimensions at each dpi.
