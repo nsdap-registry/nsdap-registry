@@ -569,14 +569,29 @@ export function handwritingSurnameCheck(line: NameReading, candidate: string | n
   const terms = [...pages.keys()].filter(word => pages.get(word)!.size >= 2)
   for (const word of terms) {
     if (word.length < 4 || word[0] !== family[0] || pages.get(word)!.size < 6 || isFilingVariant(word, family)
-      || levenshtein(family, word) > 2 || nearbySurname(close, page, word.toLowerCase(), 6) !== word)
+      || levenshtein(family, word) > 2)
       continue
     // A repeated handwritten stroke can be misread twice (kk as hh).
     // A common spelling with two different letters cannot resolve that.
     if (word.length === family.length && [...family].some((letter, i) =>
       i > 0 && letter === family[i - 1] && word[i] !== word[i - 1]))
       continue
-    return { expected: word + ' ' + given, terms }
+    const expected = word + ' ' + given
+    if (nearbySurname(close, page, word.toLowerCase(), 6) === word)
+      return { expected, terms }
+
+    // At a filing boundary the wider window also includes the next
+    // family. Require an uninterrupted run across this card, with at
+    // least two distinct pages on each side and just one extra letter.
+    if (line.confidence < 90 || word.length < 6 || family.length !== word.length + 1
+      || !editDistance1(family, word) || substitutions(reading, given) !== 1)
+      continue
+    const support = [...pages.get(word)!]
+    const firstPage = Math.min(...support)
+    const lastPage = Math.max(...support)
+    if (support.filter(p => p < page).length >= 2 && support.filter(p => p > page).length >= 2
+      && !close.some(e => e.surname !== word && e.page >= firstPage && e.page <= lastPage))
+      return { expected, terms, expectedRaw: word + ' ' + reading }
   }
   return null
 }
@@ -803,7 +818,9 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
           using lexicon = buildFamilyLexicon(check.terms, { includeGermanGivenNames: true, commonGivenNamesOnly: true })
           const retry = recognizeBytesWithModels(models, bytes, { ...settings, lexicon, beamWidth: 10, lexiconWeight: 0.65 })
           const text = retry.rejectedSliver ? null : cleanHtrNameReading(retry.text) || null
-          const selected = text === check.expected && retry.confidence >= 85
+          const selected = text === check.expected && (check.expectedRaw
+            ? retry.confidence >= 95 && retry.rawText === check.expectedRaw
+            : retry.confidence >= 85)
           field.surnameCheck = {
             initialContextText: field.contextText,
             line: { text, pngSha256: field.line.pngSha256, rawText: retry.rawText, confidence: retry.confidence, dpi: readDpi },

@@ -1458,3 +1458,19 @@ test('compare the unaltered given names when the dictionary changes both to a di
   expect(read(name, entries.slice(0, 5))).toBeNull()
   expect(read(name, [...entries, { page: 19, surname: 'Schneidr' }])).toBeNull()
 })
+
+test('retry a single inserted letter within an uninterrupted run of nearby surnames', () => {
+  const run = [7, 9, 11, 13, 16, 18].map(page => ({ page, surname: 'Schneider' }))
+  const mixed = [1, 2, 30, 35, 42].map(page => ({ page, surname: 'Schneiter' }))
+  const read = (votes = run, family = 'Schrneider', confidence = 94) => {
+    const text = family + ' Hilli'
+    return handwritingSurnameCheck({ text, rawText: text, confidence, dpi: 600 }, family + ' Willi', 15, [...mixed, ...votes])
+  }
+  expect(read()).toEqual({ expected: 'Schneider Willi', terms: ['Schneiter', 'Schneider'], expectedRaw: 'Schneider Hilli' })
+  expect(read(run.slice(1))).toBeNull()
+  expect(read([...run, { page: 13, surname: 'Schneiter' }])).toBeNull()
+  expect(read([...run, { page: 14, surname: 'Schneiter' }])).toBeNull()
+  expect(read(run, 'Schmeider')).toBeNull()
+  expect(read(run, 'Schrneider', 89)).toBeNull()
+  expect(read(run.map(e => ({ ...e, page: e.page + 10 })))).toBeNull()
+})
