@@ -2785,3 +2785,26 @@ test('a wide merged heading below the surname can hide the entire final word', (
   expect(line.y).toBeLessThan(589)
   expect(read(addresses[0]!).field.w).toBeLessThan(field.w)
 })
+
+test('a raised fragment and given name can sit just above a merged occupation line', () => {
+  const field = { x: 149, y: 608, w: 372, h: 94 }
+  const pair = [box('er', 269, 611), box('Paul', 358, 611)]
+  const lower = [{ ...box('Namer777', 138, 630), width: 145 }, box('Lagerist', 382, 630)]
+  const read = (...words: typeof pair) => handwritingRow(words, field, size)
+  const row = read(...pair, ...lower)
+  expect(row.x).toBeLessThan(215)
+  expect(row.y).toBeLessThan(604)
+  expect(row.y + row.h).toBeGreaterThan(636)
+  expect(row.y + row.h).toBeLessThan(655)
+  for (const word of [...pair, ...lower])
+    expect(read(...[...pair, ...lower].filter(w => w !== word))).toEqual(read())
+})
+
+test('a surviving colon needs two later address labels to identify a cursive row', () => {
+  const field = { x: 170, y: 605, w: 372, h: 94 }
+  const pair = [box(':', 216, 617), box('Abc', 264, 617), box('Kp', 440, 617)].map(w => ({ ...w, height: 45 }))
+  const later = [box('Wohnung', 610, 758), box('Wohnung', 610, 880)]
+  const read = (...words: typeof later) => handwritingRow([...pair, box('Beruf', 320, 650), ...words], field, size)
+  expect(read(...later).y).toBeLessThan(617)
+  expect(read(later[0]!)).toEqual(read())
+})

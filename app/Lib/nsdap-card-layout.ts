@@ -458,6 +458,30 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
         return { ...row, w: Math.min(row.w, address.left - row.x - Math.round(width * 0.005)) }
       return row
     }
+    // In a shorter projection only a fragment of the surname may
+    // survive above the occupation. Keep the full width and require
+    // a nearby Name heading or a colon with a repeated address grid.
+    if (field.h < height * 0.063) {
+      const raised = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.22
+        && w.left > field.x + width * 0.04 && w.left + w.width < right
+        && w.height > height * 0.012 && /\p{L}{2}/u.test(w.text))
+      const first = raised.find(w => w.left < field.x + width * 0.12 && raised.some(v => v.top === w.top
+        && v.height === w.height && v.left >= w.left + w.width && v.left > field.x + width * 0.15))
+      if (first) {
+        const below = words.filter(w => w.top > first.top + first.height * 0.60 && w.top < first.top + height * 0.034
+          && w.left >= field.x - width * 0.02 && w.left + w.width <= right)
+        const label = below.some(w => /^name/i.test(w.text) && w.left < field.x + width * 0.02)
+        const colon = words.some(w => w.text === ':' && w.top === first.top && w.height === first.height
+          && w.left > field.x && w.left + w.width <= first.left)
+        if (below.some(w => w.left > field.x + width * 0.06 && /\p{L}{3}/u.test(w.text))
+          && (label || (colon && addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)),
+            field.x, first.top + height * 0.006, { width, height }, true)))) {
+          const x = Math.round(start)
+          const y = first.top - Math.round(height * 0.009)
+          return { x, y, w: right - x - Math.round(width * 0.011), h: first.top + first.height + Math.round(height * 0.006) - y }
+        }
+      }
+    }
     // The projected heading can be a row too low. A damaged Name
     // label and two aligned words above a separate line of text
     // locate the handwriting without discarding the review margin.
