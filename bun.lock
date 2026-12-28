@@ -6,7 +6,7 @@
       "name": "nsdap-registry",
       "dependencies": {
         "stacks": "^0.76.8",
-        "zig-ocr": "https://pantry.dev/packages/zig-ocr/0.8.22/tarball",
+        "zig-ocr": "https://pantry.dev/packages/zig-ocr/0.8.23/tarball",
       },
       "devDependencies": {
         "better-dx": "^0.2.25",
@@ -479,7 +479,7 @@
 
     "very-happy-dom": ["very-happy-dom@0.4.2", "", {}, "sha512-omcT09qEpfaAkbth4MpTzaGatHT9YALF6gG4qA8kSTlvtvTsLvCzODm7f8ZLuoigKuLbsb5dA04jLHWyh5ypFw=="],
 
-    "zig-ocr": ["zig-ocr@https://pantry.dev/packages/zig-ocr/0.8.22/tarball", { "bin": { "ocr": "./bin/ocr.ts" } }, "sha512-cq14j+Dp+U2Bytz1ZgBsiOK2T0P0Ui6XsF2jUbUeBj650AHGpnkzr9NqQSj/XeMhGgPu1R8Skpw0UC+72ehDQg=="],
+    "zig-ocr": ["zig-ocr@https://pantry.dev/packages/zig-ocr/0.8.23/tarball", { "bin": { "ocr": "./bin/ocr.ts" } }, "sha512-e2bFZninf/DyJPuawsomfb34YPn2yRQGACbe2LxBGGca8I5thOj4k/QckDNd+J+GwD2md+CCkAXL0DxP3+VIBQ=="],
 
     "@stacksjs/actions/@stacksjs/bunpress": ["@stacksjs/bunpress@0.2.43", "", { "dependencies": { "@cwcss/crosswind": "^0.2.16", "@stacksjs/clapp": "^0.2.0", "@stacksjs/stx": "^0.2.550", "@stacksjs/ts-i18n": "^0.1.11", "bunfig": "^0.15.17", "ts-syntax-highlighter": "^0.2.14" }, "peerDependencies": { "@stacksjs/ts-cloud": ">=0.7.51" }, "optionalPeers": ["@stacksjs/ts-cloud"], "bin": { "bunpress": "./dist/bin/cli.js" } }, "sha512-RW2xqMi/H1/NWFSRaBFEodBLoVjC+/0bOPx4IvZoJ3mvpypXh2NvKOPnuHskUpagI9wWK+bWVHvhNK0fadaPBg=="],
 
