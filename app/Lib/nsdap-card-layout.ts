@@ -407,7 +407,8 @@ function correctionNotice(words: OcrWord[], label: OcrWord, { width, height }: P
     || Math.abs(above[1].left - first.left - width * 0.063) > width * 0.025)))
     return
   const text = above.map(w => w.text).join('').replace(/\P{L}/gu, '')
-  if (/^ka[rp][tfl]?ei[bh]erich[tf]?igt$/i.test(text))
+  if (/^ka[rp][tfl]?ei[bh]erich[tf]?igt$/i.test(text)
+    || (above.length === 2 && /^karteiberi\p{L}{2,4}gt$/iu.test(text) && /^name[.:]?$/i.test(label.text)))
     return above
 }
 
@@ -1224,9 +1225,21 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       // row confirms that even a fused name can use the whole line.
       const reentry = words.some(w => /^wiedereingetre/i.test(w.text) && Math.abs(w.left / width - x) < 0.016
         && Math.abs(w.top / height - y - 0.285) < 0.034)
+      const birth = words.find(w => /^geb/i.test(w.text) && Math.abs(w.left / width - x) < 0.036
+        && Math.abs(w.top / height - y - 0.033) < 0.01)
+      const portrait = birth && (reentry || words.some(w => /^ausgetreten/i.test(w.text)
+        && Math.abs(w.left - birth.left) < width * 0.015 && Math.abs(w.top / height - y - 0.246) < 0.022
+        && words.some(v => /^wieder/i.test(v.text) && Math.abs(v.left - w.left) < width * 0.015
+          && Math.abs(v.top - w.top - height * 0.026) < height * 0.01)))
+      if (portrait && word.height > height * 0.028 && /^name\p{L}{3}/iu.test(word.text))
+        lastStroke = Math.min(birth.top, word.top + word.height + height * 0.005)
       for (const w of words) {
         const right = (w.left + w.width) / width
         const above = y - w.top / height
+        if (portrait && w.top === word.top && w.left > word.left + width * 0.06
+          && w.width > width * 0.12 && right > end && right < x + 0.36 && /^\p{Lu}\p{L}{5}/u.test(w.text)
+          && !/^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{3,}$/u.test(w.text))
+          end = right + 0.024
         if (right < end - 0.01 || right > x + 0.365 || above < -0.001 || above > 0.023 || !/^\p{Lu}\p{Ll}{2}/u.test(w.text))
           continue
         if (reentry && above < 0.014 && w.left / width > x + 0.045 && w.left / width < x + 0.26

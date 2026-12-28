@@ -1638,7 +1638,7 @@ test('a printed Kartei berichtigt notice above Name stays out of the name readin
   const stamp = [box('„Kartei', 224, 612), box('berichtigt:', 302, 612)]
   const find = (...more: typeof row) => locateNameRegions([...row, ...more], size, nameHeading)[0]!
   const plain = find()
-  for (const header of [stamp, [box('Karteiberichtigt', 231, 616)], stamp.map(w => ({ ...w, top: 639 }))]) {
+  for (const header of [stamp, [stamp[0]!, box('berivugt:.', 302, 612)], [box('Karteiberichtigt', 231, 616)], stamp.map(w => ({ ...w, top: 639 }))]) {
     const region = find(...header)
     expect(region.fieldOcr).toBe('Karl Meyer')
     expect(region.bounds!.y).toBeGreaterThan(630)
@@ -1854,4 +1854,21 @@ test('overlapping cursive needs aligned district and membership evidence without
   expect(region!.bounds!.y).toBeLessThanOrEqual(row[1]!.top)
   expect(find(number)).toEqual([])
   expect(find(district)).toEqual([])
+})
+
+test('a portrait grid protects the final strokes even with a shifted re-entry heading', () => {
+  const label = box('Name', 302, 650)
+  const long = { ...box('Baumann', 415, 650), width: 295 }
+  const birth = box('Geb:', 339, 698)
+  const exit = box('Ausgetreten', 342, 1019)
+  const again = [box('Wieder', 345, 1056), box('eingetreten', 405, 1056)]
+  const find = (...words: typeof again) => locateNameRegions(words, size, nameHeading)[0]!.bounds!
+  const plain = find(label, long)
+  const full = find(label, long, birth, exit, ...again)
+  expect(full.x + full.w).toBeGreaterThan(long.left + long.width)
+  expect(find(label, long, birth, ...again)).toEqual(plain)
+  const fused = { ...label, text: 'namerhler,', height: 52, width: 185 }
+  const tall = find(fused, box('Meyer', 532, 650), { ...birth, left: 302, top: 714 },
+    box('Wiedereingetreten', 304, 1118))
+  expect(tall.y + tall.h).toBeGreaterThan(702)
 })
