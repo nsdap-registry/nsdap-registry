@@ -494,6 +494,23 @@ export function typedNameRow(words: OcrWord[], field: NonNullable<FieldRegion['b
   return { bounds, text: row.map(w => w.text).join(' ') }
 }
 
+function addressDivider(addresses: OcrWord[], left: number, top: number, { width, height }: PngDimensions, requireRepeats = false) {
+  const column = addresses.filter(a => Math.abs((a.left - left) / width - 0.38) <= 0.018)
+  if (column.some(a => a.top < top - height * 0.02))
+    return
+  const direct = column.find(a => Math.abs(a.top - top) <= height * 0.012)
+  const rows = new Map<number, OcrWord>()
+  for (const address of column) {
+    const offset = (address.top - top) / height
+    const slot = Math.round(offset / 0.077)
+    if (slot >= 1 && slot <= 4 && Math.abs(offset - slot * 0.077) < 0.015)
+      rows.set(slot, address)
+  }
+  if ((!direct || requireRepeats) && rows.size < 2)
+    return
+  return direct?.left ?? Math.min(...Array.from(rows.values(), a => a.left))
+}
+
 // Some single-card frames have a wider left column. A damaged Name
 // heading is useful only if the address column establishes the divider.
 // Later addresses repeat at regular intervals down that same column.
@@ -511,20 +528,9 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     if (!fused && !damaged && !/^\p{L}[aäü](?:m|ne)[.:-]$/iu.test(label.text))
       continue
 
-    const column = addresses.filter(a => Math.abs((a.left - label.left) / width - 0.38) <= 0.018)
-    if (column.some(a => a.top < label.top - height * 0.02))
+    const divider = addressDivider(addresses, label.left, label.top, { width, height }, !damaged && !fused)
+    if (!divider)
       continue
-    const direct = column.find(a => Math.abs(a.top - label.top) <= height * 0.012)
-    const rows = new Map<number, OcrWord>()
-    for (const address of column) {
-      const offset = (address.top - label.top) / height
-      const slot = Math.round(offset / 0.077)
-      if (slot >= 1 && slot <= 4 && Math.abs(offset - slot * 0.077) < 0.015)
-        rows.set(slot, address)
-    }
-    if ((!direct || (!damaged && !fused)) && rows.size < 2)
-      continue
-    const divider = direct?.left ?? Math.min(...Array.from(rows.values(), a => a.left))
     const line = words.filter(w => w.left > label.left + width * 0.035 && w.left + w.width < divider
       && w.top >= label.top - height * 0.018 && w.top <= label.top + height * 0.006 && /\p{L}/u.test(w.text))
     const first = line.sort((a, b) => a.left - b.left).find(w => /\p{L}{2}/u.test(w.text) && (fused || /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(w.text)
@@ -560,12 +566,14 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
         || Math.abs(label.left / width - x) > 0.026 || !/\p{L}/u.test(label.text))
         continue
       const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width)
-      const divider = row.find(w => Math.abs(w.left / width - x - 0.375) < 0.022)
+      const divider = row.find(w => Math.abs(w.left / width - x - 0.375) < 0.022)?.left
+        ?? addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)), repeat.left, label.top, { width, height })
       if (!divider)
         continue
-      const line = row.filter(w => w.left >= repeat.left + 0.035 * width && w.left + w.width < divider.left && /\p{L}{2}/u.test(w.text))
+      const line = row.filter(w => w.left >= repeat.left + 0.035 * width && w.left + w.width < divider && /\p{L}{2}/u.test(w.text))
       const fused = label.width > width * 0.12 && /\p{L}{5}/u.test(label.text)
-      if (!line.length || (!fused && !line.some(a => line.some(b => b.left >= a.left + a.width))))
+      const joined = line.length === 1 && /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(line[0]!.text)
+      if (!line.length || (!fused && !joined && !line.some(a => line.some(b => b.left >= a.left + a.width))))
         continue
       const left = Math.min(label.left, repeat.left) + Math.round(width * (fused ? -0.01 : 0.008))
       const start = label.top - Math.round(height * 0.022)
@@ -574,7 +582,7 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
       const bottom = label.top + Math.round(Math.min(height * 0.045, Math.max(height * 0.032, label.height + height * padding)))
       matches.push({
         label, position: 1,
-        bounds: { x: left, y: start, w: divider.left - Math.round(width * 0.007) - left, h: bottom - start },
+        bounds: { x: left, y: start, w: divider - Math.round(width * 0.007) - left, h: bottom - start },
       })
     }
   }

@@ -418,6 +418,25 @@ test('overlapping ascenders and a fused address stay visible on the original fie
   expect(duplicate?.bounds).toEqual(fused?.bounds)
 })
 
+test('independently segmented address lines can confirm a reapplication form', () => {
+  const header = box('wm', 143, 670)
+  const words = [header, box('Bauer', 210, 670), box('Otto', 430, 670)]
+  const admission = [box('A.', 144, 801), box('Wiederaufn.', 145, 835), box('beantragt', 204, 835)]
+  const find = (...extra: typeof header[]) => locateNameRegions([...words, ...admission, ...extra], size, nameHeading)
+  const direct = box('Mohnung:', 598, 681)
+  const later = [box('Wohnung:', 596, 795), box('Wohnung', 598, 916)]
+  expect(find(direct)).toMatchObject([{ position: 1 }])
+  expect(find(...later)[0]?.position).toBe(1)
+  expect(find(...later)[0]?.fieldOcr).toBeUndefined()
+  expect(find({ ...direct, text: 'Ortsgr.' })).toEqual([])
+  expect(find({ ...direct, top: 706 })).toEqual([])
+  expect(find(later[0]!, later[0]!)).toEqual([])
+  expect(find(later[0]!, { ...later[1]!, left: 716 })).toEqual([])
+  const joined = [header, { ...box('BauerOtto', 212, 670), width: 195 }]
+  expect(locateNameRegions([...joined, ...admission, ...later], size, nameHeading)[0]?.position).toBe(1)
+  expect(locateNameRegions([...joined, ...admission], size, nameHeading)).toEqual([])
+})
+
 test('the reapplication and number rows can confirm a damaged centered name', () => {
   const label = box('wm', 152, 650)
   const pair = [box('Meier', 221, 650), box('Maria', 442, 650)]
