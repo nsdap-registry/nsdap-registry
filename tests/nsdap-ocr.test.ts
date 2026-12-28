@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { hasLiteralFrameName, readOriginalFrame, supportedFrameName, supportedRollName } from '../app/Lib/nsdap-card-frame'
+import { hasLiteralFrameName, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedRollName } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -305,6 +305,18 @@ test('recovers the whole-page given name only with matching family and letter ev
   expect(supportedFrameName('Meyer Heini', 'Meyer Heini')).toBeNull()
   expect(supportedFrameName('Meyer Zmil', 'Meyer emil')).toBeNull()
   expect(supportedFrameName(null, 'Meyer emil')).toBeNull()
+})
+
+test('keeps a trailing printed title when both readings show the given name and title', () => {
+  const line = 'Becker Else Frau'
+  expect(supportedFrameTitle('Necker Else Frau', line, 'Becker Else Franz')).toBe(line)
+  expect(supportedFrameTitle('Becker Else Frau', line, 'Becker Else Franz')).toBe(line)
+  expect(supportedFrameTitle('Becker Else', line, 'Becker Else Franz')).toBeNull()
+  expect(supportedFrameTitle('Becker Elise Frau', line, 'Becker Else Franz')).toBeNull()
+  expect(supportedFrameTitle('Becker Else Frau', line, 'Becker Elise Franz')).toBeNull()
+  expect(supportedFrameTitle('Becker Else Frau', line, 'Bäcker Else Franz')).toBeNull()
+  expect(supportedFrameTitle('Becker Else Franz', 'Becker Else Franz', 'Becker Else Frau')).toBeNull()
+  expect(supportedFrameTitle('Becker Gxyz Frau', 'Becker Gxyz Frau', 'Becker Gxyz Franz')).toBeNull()
 })
 
 test('repairs separated surname letters only with independent pages on both sides', () => {

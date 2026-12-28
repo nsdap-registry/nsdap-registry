@@ -44,6 +44,19 @@ export function supportedFrameName(whole: string | null, focused: string | null)
   return differences.length <= 2 && differences.length * 4 <= given.length ? whole : null
 }
 
+/** A title after the given name can be mistaken for a second given name.
+ * Only restore it when the decoder retained every other word. */
+export function supportedFrameTitle(whole: string | null, line: string | null, candidate: string | null): string | null {
+  if (!whole || !line || !candidate)
+    return null
+  const [family, given, title, more] = line.split(/\s+/)
+  if (!family || !given || more || (title !== 'Frau' && title !== 'Herr')
+    || !whole.endsWith(' ' + given + ' ' + title) || literalGivenNames(family, family + ' ' + given) !== given)
+    return null
+  const [surname, first, second, extra] = candidate.split(/\s+/)
+  return surname === family && first === given && second && !extra && literalGivenNames(family, candidate) ? line : null
+}
+
 /** Reassemble letter-spaced surnames only when distinct nearby pages
  * on both sides corroborate the letters. Never use the other card as a vote. */
 export function supportedRollName(whole: string | null, line: string | null, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
@@ -155,7 +168,9 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
         }
       }))
       const suggestion = candidate?.ok && candidate.text ? candidate.text : null
-      field.contextText = supportedRollName(name.text, field.line.text, suggestion, page, pageSurnames) ?? suggestion
+      field.contextText = supportedFrameTitle(name.text, field.line.text, suggestion)
+        ?? supportedRollName(name.text, field.line.text, suggestion, page, pageSurnames)
+        ?? suggestion
     }
     fields.push(field)
   }
