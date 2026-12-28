@@ -2405,3 +2405,31 @@ test('a damaged portrait label needs both district and member rows on the slope'
   for (const missed of [pair[1], district, member])
     expect(find(...[...pair, district, member].filter(w => w !== missed)).some(r => r.position === 1)).toBe(false)
 })
+
+test('a high typed pair above a damaged name heading stays clear of the date below', () => {
+  const pair = [box('Heinz', 372, 660), box('Weiss', 484, 660)]
+  const grid = [box('Geb', 318, 714), box('Stand', 318, 767), box('Wohnung', 319, 789),
+    box('Gau', 320, 917), box('Mitgl', 320, 950), box('Ausgetreten', 322, 1005), box('Wiedereingetreten', 323, 1043)]
+  const find = (heading: string, y: number, ...more: typeof pair) =>
+    locateNameRegions([box(heading, 310, y), ...more, ...grid], size, nameHeading)
+  for (const [heading, y] of [['Nae', 689], ['Namet', 697]] as const) {
+    const [field] = find(heading, y, ...pair)
+    expect(field?.position).toBe(1)
+    expect(field!.bounds!.y).toBeLessThan(660)
+    expect(field!.bounds!.y + field!.bounds!.h).toBeLessThan(714)
+  }
+  expect(find('Nae', 689, pair[0]!)).toEqual([])
+  expect(find('Nae', 689, pair[0]!, box('Weiss', 484, 640))).toEqual([])
+})
+
+test('a right-shifted name can use the re-entry row to measure portrait spacing', () => {
+  const heading = [box('Name-:', 335, 642), box('OttoWeber', 425, 642)]
+  const rest = [box('Geb:', 335, 683), box('Stand:', 336, 745), box('Wohnung', 343, 770),
+    box("'Gau:", 342, 925), box('Mitgl-Nr.', 347, 971), box('Wiedereingetreten', 352, 1069)]
+  const find = (...more: typeof rest) => locateNameRegions([...heading, ...more], size, nameHeading)
+  const [field] = find(...rest)
+  expect(field?.position).toBe(1)
+  expect(field!.bounds!.y + field!.bounds!.h).toBe(683)
+  for (const missed of rest)
+    expect(find(...rest.filter(w => w !== missed)).some(w => w.position === 1)).toBe(false)
+})

@@ -1206,10 +1206,18 @@ function portraitGrid(words: OcrWord[], { width, height }: PngDimensions): Field
       const pitch = birth.top - label.top
       if (pitch < height * 0.023 || pitch > height * 0.034 || !/^geb/i.test(birth.text))
         continue
-      const at = (slot: number, pattern: RegExp, tolerance: number) => column.some(w => pattern.test(w.text)
-        && Math.abs(w.top - label.top - pitch * slot) < pitch * tolerance)
-      if (!at(2, /^stand/i, 0.35) || !at(3, /^wohnung/i, 0.4)
-        || !at(6.2, /^gau\b/i, 0.6) || !at(7.2, /^mitgl/i, 0.6))
+      const at = (slot: number, pattern: RegExp, tolerance: number, step = pitch) => column.some(w => pattern.test(w.text)
+        && Math.abs(w.top - label.top - step * slot) < step * tolerance)
+      // A raised birth date can shorten the first interval. Measure
+      // across all nine rows when the lower headings confirm the grid.
+      const regular = at(2, /^stand/i, 0.35) && at(3, /^wohnung/i, 0.4)
+        && at(6.2, /^gau\b/i, 0.6) && at(7.2, /^mitgl/i, 0.6)
+      if (!regular && !column.some((again) => {
+        const step = (again.top - label.top) / 9
+        return /^wiedereingetreten/i.test(again.text) && step > pitch && step < pitch * 1.25 && step < height * 0.034
+          && at(2, /^stand/i, 0.3, step) && at(3, /^wohnung/i, 0.4, step)
+          && at(6, /^\P{L}?gau\b/iu, 0.35, step) && at(7, /^mitgl/i, 0.35, step)
+      }))
         continue
       const x = label.left + Math.round(width * 0.013)
       const y = label.top - Math.round(height * 0.012)
@@ -1401,12 +1409,18 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
       && words.some(v => v.top === w.top && v.height === w.height && v.left > w.left + width * 0.04
         && v.left + v.width < w.left + width * 0.38 && /\p{L}{2}/u.test(v.text))))
       continue
-    const fragment = label.text === 'N'
+    const fragment = label.text === 'N' || (/^nae$/i.test(label.text)
+      && !words.some(w => w.top === label.top && w.height === label.height && w.left > label.left + width * 0.04
+        && w.left + w.width < label.left + width * 0.37 && /\p{L}{3}/u.test(w.text)))
+    // A damaged heading or a larger offset needs two words sharing a
+    // baseline. A lone correction stamp above Name is insufficient.
     const raised = (fragment || /^name/i.test(label.text)) && words.find(w => /\p{L}{3}/u.test(w.text)
       && w.left > label.left + width * 0.05 && w.left < label.left + width * 0.18
-      && label.top - w.top > height * 0.008 && label.top - w.top < height * 0.022)
-    if (fragment && (!raised || !words.some(w => w.top === raised.top && w.height === raised.height
-      && w.left >= raised.left + raised.width && w.left + w.width < label.left + width * 0.37 && /\p{L}{3}/u.test(w.text))))
+      && label.top - w.top > height * 0.008 && label.top - w.top < height * 0.025
+      && ((!fragment && label.top - w.top < height * 0.022)
+        || words.some(v => v.top === w.top && v.height === w.height && v.left >= w.left + w.width
+          && v.left + v.width < label.left + width * 0.37 && /\p{L}{3}/u.test(v.text))))
+    if (fragment && !raised)
       continue
     const line = raised || label
     const pitch = (again.top - line.top) / 10
