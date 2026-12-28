@@ -1346,3 +1346,20 @@ test('a raised pair needs a heading below and agreement on the full name', () =>
   expect(read('Weber Josef', 'A.Weber Josef', label, surname, given)).toBeNull()
   expect(read('Weber Josel', '„Weber Josel', label, surname, word('Josel', 420))).toBeNull()
 })
+
+test('a raised pair with digits needs a unique upright spelling and a surviving letter', () => {
+  const size = { width: 1200, height: 1600 }
+  const field = { x: 140, y: 580, w: 404, h: 69 }
+  const label = { text: 'Name:', left: 126, top: 610, height: 16, width: 68, conf: 100 }
+  const surname = { ...label, text: 'Schulz', left: 204, top: 592, height: 25 }
+  const read = (word: string, focused: string, prefix = 'N... Schulz', conf = 86) => raisedPrintPair(
+    [label, surname, { ...surname, text: word, left: 420, conf }], field, size, prefix + ' ' + word,
+    { text: 'Schulz ' + focused, rawText: 'ıme: Schulz ' + focused, confidence: 95, dpi: 600 })
+  expect(read('E11i', 'E111')).toBe('Schulz Elli')
+  expect(read('Wi11i', 'Wi111', 'Schulz')).toBe('Schulz Willi')
+  expect(read('E111', 'E111')).toBeNull()
+  expect(read('E11i', 'E11y')).toBeNull()
+  expect(read('E11i', 'E111', 'Dr. Schulz')).toBeNull()
+  expect(read('E11i', 'E111', 'N... Schulz', 70)).toBeNull()
+  expect(read('X11i', 'X111')).toBeNull()
+})

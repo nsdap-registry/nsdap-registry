@@ -209,9 +209,8 @@ function quotedInitial(word: string, surname: string) {
 // Raised type can overlap the dotted rule at the beginning of the
 // close-up. Verify the complete pair above the printed Name heading.
 export function raisedPrintPair(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, whole: string | null, line: NameReading): string | null {
-  if (!line.text || whole !== line.text || line.confidence < 85 || field.x > size.width * 0.30 || field.w > size.width * 0.36
-    || !/^\p{Lu}\p{Ll}{3,} \p{Lu}\p{Ll}{3,}$/u.test(line.text)
-    || line.rawText.trim().replace(/^[„‚]/, '').replace(/\s+/g, ' ') !== line.text)
+  if (!whole || !line.text || line.confidence < 85 || field.x > size.width * 0.30 || field.w > size.width * 0.36
+    || !/^\p{Lu}\p{Ll}{3,} \p{Lu}[\p{Ll}1]{3,}$/u.test(line.text))
     return null
   const label = words.find(w => /^Name[.:r-]?$/.test(w.text) && w.conf >= 80
     && Math.abs(w.left - field.x) < size.width * 0.02 && w.top > field.y && w.top + w.height <= field.y + field.h)
@@ -223,9 +222,23 @@ export function raisedPrintPair(words: OcrWord[], field: FrameName['bounds'], si
   if (row.length !== 2 || !family || !given || family.top !== given.top || family.height !== given.height
     || family.top + family.height < label.top || family.left > field.x + size.width * 0.12
     || given.left < family.left + family.width + size.width * 0.01 || given.left + given.width > field.x + field.w
-    || family.conf < 95 || given.conf < 95 || family.text + ' ' + given.text !== line.text)
+    || family.conf < 95 || given.conf < 85 || !line.text.startsWith(family.text + ' '))
     return null
-  return literalGivenNames(family.text, line.text) === given.text ? line.text : null
+  const pair = family.text + ' ' + given.text
+  if (whole === pair && pair === line.text && given.conf >= 95
+    && line.rawText.trim().replace(/^[„‚]/, '').replace(/\s+/g, ' ') === pair)
+    return literalGivenNames(family.text, pair) === given.text ? pair : null
+
+  // Repeated vertical strokes can look like ones. Only substitute
+  // digits, preserving every surviving letter at both resolutions.
+  const focused = line.text.slice(family.text.length + 1)
+  if (line.confidence < 95 || cleanHtrNameReading(line.rawText) !== line.text
+    || whole.replace(/^N\.{2,} /, '') !== pair || !/11[il]$/.test(given.text) || !/111$/.test(focused))
+    return null
+  const matches = (name: string, text: string) => name.length === text.length
+    && [...name].every((c, i) => c === text[i] || (text[i] === '1' && (c === 'l' || c === 'i')))
+  const names = HISTORICAL_GERMAN_GIVEN_NAMES.filter(n => matches(n, given.text) && matches(n, focused))
+  return names.length === 1 ? family.text + ' ' + names[0] : null
 }
 
 // A roll dictionary can replace an uncommon given name even when
