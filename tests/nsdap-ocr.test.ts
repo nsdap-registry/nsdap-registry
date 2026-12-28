@@ -751,6 +751,22 @@ test('requires two literal readings to resolve a disputed final m or n', () => {
   expect(read('Böhn Pxter', 'Böhm Pxter')).toBe(false)
 })
 
+test('an opening quote can stand for a lost surname initial on the page', () => {
+  const read = (prior: string, printed: string, text = 'Beck Rita', confidence = 92, rawText = text) =>
+    preferTypedRow(prior, printed, { text, rawText, confidence, dpi: 600 }, 'Beck Rita')
+  expect(read('Beck Bita', '“eck Rita')).toBe(true)
+  expect(read('Beck Bita', '“eck Rita', 'Beck Rita', 89)).toBe(false)
+  expect(read('Beck Bita', '“eck Rita', 'Beck Rita', 98, 'Beck Rita II')).toBe(false)
+  expect(read('Beck Bita', '“eck Rita', 'Beck Rlta')).toBe(false)
+  expect(read('Beck Bita', '“ech Rita')).toBe(false)
+  expect(read('Beck Bita', 'Heck Rita')).toBe(false)
+  expect(read('Heck Bita', '“eck Rita')).toBe(false)
+  expect(read('Beck Bita', '“eck Reta')).toBe(false)
+  expect(read('Beck Reta', '“eck Rita')).toBe(false)
+  expect(read('Beck Peter', '“eck Rita')).toBe(false)
+  expect(read('Beck Bita II', '“eck Rita')).toBe(false)
+})
+
 test('rescues a typed row after the first close-up picked up a heading or occupation', () => {
   const line = (text: string, confidence = 96) => ({ text, rawText: text, confidence, dpi: 600 })
   const read = (prior: string, printed: string, focused: string, candidate: string, confidence = 96) =>

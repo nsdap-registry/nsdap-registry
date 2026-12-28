@@ -148,6 +148,11 @@ function expandedEnding(token: string, surname: string, inserted: string): boole
     && inserted.toLowerCase().startsWith(suffix) && inserted.length <= suffix.length + 1
 }
 
+// An opening quote can occupy the first letter of a surname.
+function quotedInitial(word: string, surname: string) {
+  return /^[“„"]/.test(word) && word.slice(1) === surname.slice(1)
+}
+
 // A dot on the rule can attach to the given name. Keep its literal
 // spelling when both scales agree and the decoder retained the surname.
 function sharedGivenName(whole: string, line: string, candidate: string): string | null {
@@ -158,8 +163,7 @@ function sharedGivenName(whole: string, line: string, candidate: string): string
     || family !== surname || proposed === given || first.replace(/\.$/, '') !== given
     || !/^\p{Lu}\p{Ll}{3,}$/u.test(family) || literalGivenNames(family, whole) !== given)
     return null
-  // An opening quote can occupy the first letter of a longer surname.
-  const clipped = family.length >= 6 && /^[“„"]/.test(focused) && focused.slice(1) === family.slice(1)
+  const clipped = family.length >= 6 && quotedInitial(focused, family)
   return clipped || focused === family || focused === family.slice(1) ? whole : null
 }
 
@@ -604,6 +608,12 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
     return true
   if (line.confidence < 90)
     return false
+
+  // Require an intact tight reading and matching surname on the wide
+  // pass. The page must confirm the given name and all remaining letters.
+  if (family.length >= 4 && given.length >= 4 && quotedInitial(ink, family) && first === given)
+    return original === family && !!previous && !tail && substitutions(previous, given) === 1
+      && line.text === candidate && line.rawText.trim() === candidate
 
   if (damagedField(initial)) {
     if (ink !== family || reading !== given || (focused !== family && focused !== family + '.'))
