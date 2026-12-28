@@ -1,0 +1,100 @@
+import type { PngDimensions } from './nsdap-htr-preprocess'
+
+interface Bounds {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+type Project = (area: PngDimensions & { x: number, y: number }, bands: number) => Uint32Array
+
+const bands = 8
+
+// A surname underline can be darker than the divider. Require a single
+// shallow line running through both ends and at least six sections.
+function fitDivider(peaks: number[], height: number) {
+  let best: number[] = []
+  for (const left of [0, 1]) {
+    for (const right of [7, 6]) {
+      const start = peaks[left]!
+      const end = peaks[right]!
+      const slope = (end - start) / (right - left)
+      if (start < 0 || end < 0 || Math.abs(slope) * (bands - 1) > height * 0.015)
+        continue
+      const hits = peaks.filter((y, i) => y >= 0 && Math.abs(y - start - slope * (i - left)) <= height * 0.002)
+      if (hits.length > best.length)
+        best = hits
+    }
+  }
+  return best.length >= 6 ? best : undefined
+}
+
+/** Locate the heavy rule between the wide name and address rows on the original page. */
+export function locateNameDivider(field: Bounds, row: Bounds, page: PngDimensions, project: Project) {
+  const { x, w: width } = row
+  const bottom = row.y + row.h
+  if (field.x <= page.width * 0.30 || width < page.width * 0.30 || x < 0 || x + width > page.width
+    || row.y < 0 || row.h <= 0 || width < bands || row.y < field.y || bottom > page.height || page.height < 500)
+    return
+  const px = (fraction: number) => Math.round(page.height * fraction)
+  const y = Math.max(0, field.y, row.y - px(0.04))
+  const end = Math.min(page.height, bottom + px(0.016))
+  const ink = project({ x, y, width, height: end - y }, bands)
+  const mean = (line: number, band: number) => ink[(line - y) * bands + band]! * bands / width
+  const peaks: number[] = []
+  for (let band = 0; band < bands; band++) {
+    let peak = -1
+    let darkness = 35
+    for (let line = row.y + px(0.016); line < end; line++) {
+      const value = mean(line, band)
+      if (value > darkness) {
+        peak = line
+        darkness = value
+      }
+    }
+    // Both sides of a printed rule must return to lighter paper.
+    const pad = px(0.004)
+    peaks.push(peak >= y + pad && peak + pad < end
+      && Math.max(mean(peak - pad, band), mean(peak + pad, band)) < darkness / 2 ? peak : -1)
+  }
+  const hits = fitDivider(peaks, page.height)
+  if (!hits)
+    return
+  const first = Math.min(...hits)
+  const last = Math.max(...hits)
+
+  // Follow strokes crossing the upper edge back to a clear margin.
+  // A distant speck or the film edge must not pull the row upward.
+  function dark(line: number, threshold: number) {
+    for (let band = 0; band < bands; band++) {
+      if (mean(line, band) >= threshold)
+        return true
+    }
+    return false
+  }
+  let touches = 0
+  for (let line = Math.max(y, row.y - px(0.003)); line < Math.min(end, row.y + px(0.003)); line++) {
+    if (dark(line, 1.5))
+      touches++
+  }
+  let top = row.y
+  if (touches >= px(0.001)) {
+    let gap = 0
+    const limit = Math.max(y, first - px(0.05))
+    for (let line = row.y - 1; line >= limit; line--) {
+      gap = dark(line, 1) ? 0 : gap + 1
+      if (gap >= px(0.004) || line === limit) {
+        top = line
+        break
+      }
+    }
+  }
+  if (top === row.y && last < bottom)
+    return
+
+  // A descending loop can cross the rule. Leave a small margin for it
+  // while excluding the next line of writing on a high name row.
+  const lower = last >= bottom ? Math.min(page.height, last + px(0.007)) : Math.min(bottom, last + px(0.008))
+  return { initialBounds: row, bounds: { ...row, y: top, h: lower - top }, first, last, bands: hits.length }
+}

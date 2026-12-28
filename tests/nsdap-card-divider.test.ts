@@ -1,0 +1,66 @@
+import { expect, test } from 'bun:test'
+import { locateNameDivider } from '../app/Lib/nsdap-card-divider'
+
+const page = { width: 2100, height: 3000 }
+const row = { x: 1100, y: 300, w: 800, h: 140 }
+const field = { x: 1000, y: 200, w: 900, h: 240 }
+const flat = Array.from({ length: 8 }, () => 100)
+
+function measure(offsets: number[], ascender = 0, above = field, bounds = row, size = page) {
+  return locateNameDivider(above, bounds, size, ({ y, height }, bands) => {
+    const profile = new Uint32Array(height * bands)
+    for (const [i, dy] of offsets.entries())
+      profile[(bounds.y + dy - y) * bands + i] = 9000
+    if (ascender) {
+      for (let j = -ascender; j < 12; j++)
+        profile[(bounds.y + j - y) * bands + 2] = 500
+    }
+    return profile
+  })
+}
+
+test('follow a sloped divider past two stronger underlines and recover the ascender', () => {
+  const check = measure([82, 55, 50, 70, 66, 62, 58, 54], 26)
+  expect(check).toEqual({
+    initialBounds: row,
+    bounds: { ...row, y: 262, h: 144 },
+    first: 354,
+    last: 382,
+    bands: 6,
+  })
+})
+
+test('scale the search with the page and ignore a stray dot near the top', () => {
+  const large = { x: 2200, y: 600, w: 1600, h: 280 }
+  const size = { width: 4200, height: 6000 }
+  const check = measure(flat.map(() => 200), 40, { x: 2000, y: 400, w: 1800, h: 480 }, large, size)
+  expect(check?.bounds.y).toBe(536)
+  expect(locateNameDivider(field, row, page, ({ height, y }, bands) => {
+    const ink = new Uint32Array(height * bands)
+    ink.fill(9500, (400 - y) * bands, (401 - y) * bands)
+    ink[(row.y - y) * bands] = 900
+    return ink
+  })).toBeUndefined()
+})
+
+test('a low divider leaves room for strokes that cross it', () => {
+  const check = measure([138, 141, 144, 147, 150, 153, 156, 159])
+  expect(check?.bounds).toEqual({ ...row, h: 180 })
+  expect(measure(flat)).toBeUndefined()
+  expect(measure(flat, 26, { ...field, y: 270 })?.bounds.y).toBe(270)
+})
+
+test('reject short underlines, scattered strokes, steep diagonals and solid film', () => {
+  for (const offsets of [flat.slice(0, 5), [100, 60, 120, 80, 100, 130, 110, 90], [50, 60, 70, 80, 90, 100, 110, 120]])
+    expect(measure(offsets, 20)).toBeUndefined()
+  expect(locateNameDivider(field, row, page, ({ height }, bands) => new Uint32Array(height * bands).fill(16000))).toBeUndefined()
+})
+
+test('stay inside the film and skip narrow or truncated forms before decoding', () => {
+  const low = { ...row, y: 2840 }
+  expect(measure(flat.map(() => 144), 0, field, low)?.bounds.h).toBe(160)
+  const unexpected = () => { throw new Error('unexpected projection') }
+  expect(locateNameDivider({ ...field, x: 100 }, row, page, unexpected)).toBeUndefined()
+  expect(locateNameDivider(field, { ...row, w: 200 }, page, unexpected)).toBeUndefined()
+  expect(locateNameDivider(field, { ...row, x: 1400 }, page, unexpected)).toBeUndefined()
+})
