@@ -69,6 +69,7 @@ export function supportedRollName(whole: string | null, line: string | null, can
   const spaced = pieces.length > 1 && pieces.every(part => /^\p{L}{1,3}$/u.test(part) || /^\p{L}-$/u.test(part))
   let target = pieces.join('').replaceAll('-', '').toLowerCase()
   const [family, given, extra] = whole?.split(/\s+/) ?? []
+  let splitFinal = false
   if (!spaced) {
     // A stray rule dot, clipped ending or digits are useful only
     // when the full frame has an intact name with the same given name.
@@ -78,7 +79,8 @@ export function supportedRollName(whole: string | null, line: string | null, can
     const numeric = /\d/.test(target) && /\p{L}/u.test(target) && family.length === target.length
       && [...target].every((c, i) => /\d/.test(c) || c === family[i]!.toLowerCase())
     const dotted = pieces[0] === family + '.'
-    if (!clipped && !numeric && !dotted)
+    splitFinal = family.endsWith('m') && pieces[0]!.replace(/nm?$/, 'm') === family && pieces[0] !== family
+    if (!clipped && !numeric && !dotted && !splitFinal)
       return null
     target = family.toLowerCase()
   }
@@ -86,13 +88,17 @@ export function supportedRollName(whole: string | null, line: string | null, can
   for (const entry of entries) {
     if (entry.page === page || Math.abs(entry.page - page) > 60)
       continue
+    // A final n may be genuine. Even a mixed page that shows this
+    // spelling prevents treating it as a broken final m.
+    if (splitFinal && entry.surname === pieces[0])
+      return null
     const seen = nearby.get(entry.page)
     nearby.set(entry.page, seen === undefined || seen === entry.surname ? entry.surname : null)
   }
   // Mixed pages cannot establish which surname goes with either position.
   const votes = [...nearby].filter(([, word]) => word !== null)
   const support = votes.filter(([, word]) => word?.toLowerCase() === target)
-  if (support.length < 4 || support.length * 4 < votes.length * 3
+  if (support.length < (splitFinal ? 6 : 4) || support.length * 4 < votes.length * 3
     || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
     return null
   const surname = support[0]![1]!
