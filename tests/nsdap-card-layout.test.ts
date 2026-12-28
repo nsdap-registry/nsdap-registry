@@ -107,6 +107,19 @@ test('whole-frame OCR preserves every word and orders names by physical position
   expect(slip.names).toEqual([])
 })
 
+test('typed name suggestions exclude stray marks at the edges and preserve raw words', () => {
+  for (const family of ['„Hahn', '‚Hahn', '"Hahn', '.Hahn', '_Hahn']) {
+    const words = [box('Name:', 220, 200), box(family, 305, 200), box('Anna', 400, 200), box('*', 482, 200), box('*', 510, 200)]
+    const evidence = frameOcrEvidence(words, size)
+    expect(evidence.names[0]?.text).toBe('Hahn Anna')
+    expect(evidence.words.map(w => w.text)).toEqual(['Name:', family, 'Anna', '*', '*'])
+  }
+  for (const family of ['D’Angelo', 'O\'Neill', 'Dr.', 'v.', 'Müller-Lüdenscheidt']) {
+    const row = [box('Name:', 220, 200), box(family, 300, 200), box('Anna', 418, 200), box('I.', 482, 200)]
+    expect(frameOcrEvidence(row, size).names[0]?.text).toBe(family + ' Anna I.')
+  }
+})
+
 test('full pages keep typed occupations beside their own card without expanding abbreviations', () => {
   const top = [box('Name:', 220, 200), box('Hahn', 334, 200), box('Anna', 442, 200)]
   const bottom = [box('Name:Weiß', 220, 850), box('Max', 410, 850)]

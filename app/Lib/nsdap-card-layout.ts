@@ -441,6 +441,13 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       const joined = !wide && rank >= 4 && word.text.match(joinedSurname)?.[1]
       if (joined)
         text.unshift(joined)
+      // Printed rules and marks along the edge can touch the surname.
+      // Retain literal words and punctuation within names and initials.
+      if (!wide && text.length >= 2) {
+        text[0] = text[0]!.replace(/^[„‚"._]+(?=\p{Lu}\p{Ll})/u, '')
+        while (text.length > 2 && /^\*+$/.test(text[text.length - 1]!))
+          text.pop()
+      }
       fieldOcr = text.join(' ').slice(0, 500)
     }
     found.set(slot, {
