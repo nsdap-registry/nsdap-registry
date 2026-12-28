@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { compareNumberReadings, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { compareNumberReadings, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -855,6 +855,34 @@ test('checks a long uncommon given name against uncorrected letters on the card'
   expect(check('Schneider Renata', 'Schneider Renata', 'Schneider Renata,')).toBeNull()
   expect(check('Schneider Tenate', 'Schneider Tenate', 'Schneider Tenate,')).toBeNull()
   expect(check('Schneider Holger', 'Schneider Holger', 'Schneider Holger,')).toBeNull()
+})
+
+test('checks a shortened surname against the same literal pair on the aligned row', () => {
+  const text = 'Steinberg Rosa'
+  const check = (page = '. Steinberg RoSa —', row = 'Steinberg RoSa', candidate = 'Stein Rosa', confidence = 86, rawText = text) =>
+    typedPairCheck(page, row, { text, rawText, confidence, dpi: 600 }, candidate)
+  expect(check()).toEqual({ expected: text, minimum: 95 })
+  expect(check('Steinberg Rosa', 'Steinberg Rosa')).toEqual(check())
+  expect(check(undefined, undefined, undefined, 84)).toBeNull()
+  expect(check(undefined, undefined, undefined, 99, 'Steinberger Rosa')).toBeNull()
+  for (const page of ['Dr. Steinberg RoSa', 'Steinberg RoSa II', 'Steinberg RoSa H.', 'Steinberg RoSa-', 'Steinberg RoSe'])
+    expect(check(page)).toBeNull()
+  for (const context of ['Steinber Rosa', 'Steiner Rosa', 'Stein Rose', 'Stein Rosa I'])
+    expect(check(undefined, undefined, context)).toBeNull()
+  expect(check(undefined, 'Steinber RoSa')).toBeNull()
+})
+
+test('checks a legible aligned pair when the close-up fused both names after a form label', () => {
+  const row = 'Steinberger Annemarie'
+  const check = (page = 'w.. ' + row, text = 'me Steinbermerannermie', confidence = 50, candidate = text) =>
+    typedPairCheck(page, row, { text, rawText: text, confidence, dpi: 600 }, candidate)
+  expect(check()).toEqual({ expected: row, minimum: 95 })
+  for (const page of ['Frau ' + row, 'H. ' + row, row + ' I', 'w.. Steinberger Marie'])
+    expect(check(page)).toBeNull()
+  for (const reading of ['von Steinbergerannemarie', 'me Steina', 'me Albertannemarie', 'me Steinberger Anna', 'me Steinbergerannemarie II'])
+    expect(check(undefined, reading)).toBeNull()
+  expect(check(undefined, undefined, 95)).toBeNull()
+  expect(check(undefined, undefined, 50, 'Steinberger Anna')).toBeNull()
 })
 
 test('a third scale can confirm a typed surname without dropping a competing name', () => {

@@ -604,6 +604,32 @@ export function typedLiteralCheck(whole: string, line: NameReading, candidate: s
   return null
 }
 
+// A form label or the rule at either edge can leave punctuation outside
+// the aligned pair. Require the full row and verify it again without a
+// dictionary before replacing a shortened surname or a fused line.
+export function typedPairCheck(whole: string, row: string, line: NameReading, candidate: string) {
+  if (!line.text || whole.replace(/^(?:\p{Ll}\.{2,}|[.]+) /u, '').replace(/ —$/, '') !== row
+    || cleanHtrNameReading(line.rawText) !== line.text)
+    return null
+  const [family, first, extra] = row.split(' ')
+  if (!family || !first || extra || !/^\p{Lu}\p{Ll}{5,}$/u.test(family) || !/^\p{Lu}\p{L}{3,}$/u.test(first))
+    return null
+  const [original, given, more] = candidate.split(' ')
+  if (line.confidence >= 85 && original && given && !more && /^\p{Lu}\p{Ll}{3,}$/u.test(original)
+    && family.startsWith(original) && family.length >= original.length + 2
+    && line.text === family + ' ' + given && first.toLowerCase() === given.toLowerCase()
+    && literalGivenNames(family, line.text) === given)
+    return { expected: line.text, minimum: 95 }
+
+  const fused = line.text.match(/^me (\p{Lu}\p{Ll}+)$/u)?.[1]
+  if (fused && candidate === line.text && line.confidence < 60 && family.length >= 8 && first.length >= 5
+    && fused.length > family.length && fused.length <= family.length + first.length
+    && fused[0] === family[0] && substitutions(fused.slice(0, 4), family.slice(0, 4)) <= 1
+    && literalGivenNames(family, row) === first)
+    return { expected: row, minimum: 95 }
+  return null
+}
+
 // A small gap in a typewritten surname can close at higher resolution.
 // Only seek another reading if the roll decoder left the disputed
 // surname untouched and the complete page supplies a plausible pair.
@@ -774,13 +800,16 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
   for (const name of names) {
     if (!name.text || !name.line?.text || !name.contextText || name.typedRow?.selected)
       continue
-    const literal = typedLiteralCheck(name.text, name.line, name.contextText)
-    const pair = literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
+    const row = typedNameRow(evidence.words, name.bounds, evidence.size)
+    if (!row)
+      continue
+    const aligned = dpi === 300 ? null : typedPairCheck(name.text, row.text, name.line, name.contextText)
+    if (!aligned && row.text !== name.text)
+      continue
+    const literal = aligned ? null : typedLiteralCheck(name.text, name.line, name.contextText)
+    const pair = aligned ?? literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
     const word = pair ? null : typedGivenCheck(name.text, name.line, name.contextText, page, entries)
     if (!pair && !word)
-      continue
-    const row = typedNameRow(evidence.words, name.bounds, evidence.size)
-    if (!row || row.text !== name.text)
       continue
     const bounds = word ? typedGivenBounds(evidence.words, row, evidence.size) : row.bounds
     if (!bounds)
