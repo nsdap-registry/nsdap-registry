@@ -575,6 +575,16 @@ test('preserves a visible gap inside a long surname corroborated across the roll
   expect(hasSplitFrameSurname(line, 2, entries)).toBe(false)
 })
 
+test('keeps less common given names as literal readings without completing fragments', () => {
+  for (const given of ['Erichheinz', 'Justin', 'Korbinian', 'Lisa', 'Mariedl', 'Vollrad', 'Wulff']) {
+    const text = 'Schulze ' + given
+    const line = { text, rawText: text, confidence: 97, dpi: 600 }
+    expect(hasLiteralFrameName(text, line)).toBe(true)
+    expect(hasLiteralFrameName(text.slice(0, -1), line)).toBe(false)
+    expect(hasLiteralFrameName(text, { ...line, rawText: text + ' II' })).toBe(false)
+  }
+})
+
 test('preserves historical spellings under a trailing rule dot', () => {
   for (const given of ['Abram', 'Antoine', 'Athanasius', 'Bärbl', 'Fridolin', 'Rösel', 'Toni', 'Wenzl']) {
     const text = 'Schulze ' + given

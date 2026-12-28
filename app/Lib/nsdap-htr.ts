@@ -461,8 +461,8 @@ const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GER
 const literalOnlyGivenNames = new Set([
   'Abram', 'Alex', 'Änne', 'Annemie', 'Antoine', 'Apke', 'Arnoldine', 'Athanasius', 'Bärbl', 'Barthel',
   'Blasius', 'Bonifatius', 'Carsten', 'Centa', 'Chriemhild', 'Cilly',
-  'Claus', 'Diedrich', 'Ehrhardt', 'Eldert', 'Erasmus', 'Ettje', 'Friedl', 'Fridolin', 'Hanns', 'Heino', 'Iwer', 'Jean', 'Jgnaz',
-  'Käthchen', 'Liddy', 'Ottmar', 'Reta', 'Rösel', 'Rudi', 'Salomon', 'Steffie', 'Süntke', 'Theo', 'Toni', 'Vitus', 'Wenzel', 'Wenzl', 'Wilfred',
+  'Claus', 'Diedrich', 'Ehrhardt', 'Eldert', 'Erasmus', 'Erichheinz', 'Ettje', 'Friedl', 'Fridolin', 'Hanns', 'Heino', 'Iwer', 'Jean', 'Jgnaz', 'Justin',
+  'Käthchen', 'Korbinian', 'Liddy', 'Lisa', 'Mariedl', 'Ottmar', 'Reta', 'Rösel', 'Rudi', 'Salomon', 'Steffie', 'Süntke', 'Theo', 'Toni', 'Vitus', 'Vollrad', 'Wenzel', 'Wenzl', 'Wilfred', 'Wulff',
 ])
 
 function isKnownGivenName(name: string): boolean {
