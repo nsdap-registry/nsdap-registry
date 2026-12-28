@@ -534,32 +534,34 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
     const x = reentry.left / width
     const y = reentry.top / height
     const shifted = x >= 0.67 && x <= 0.76
-    if ((!shifted && (x < 0.25 || x > 0.335)) || !/^\p{L}?[wb]iederein[gd]et[rt]/iu.test(reentry.text))
+    if ((!shifted && (x < 0.25 || x > 0.335)) || !/^\p{L}?[wb]ied?erein[gd]et[rt]/iu.test(reentry.text))
       continue
     const extended = /getre[tf]en/i.test(reentry.text)
-    const enlarged = shifted || y > (extended ? 0.66 : 0.52)
+    const droppedLetter = /ieerein/i.test(reentry.text)
+    if (droppedLetter && (shifted || extended))
+      continue
     if (extended ? y < 0.59 || y > 0.69 : y < 0.44 || y > 0.59)
       continue
     if (shifted && words.some(w => w.left < reentry.left - width * 0.04 && /\p{L}{2}/u.test(w.text)))
       continue
-    if (!enlarged && /eindet[rt]/i.test(reentry.text))
-      continue
     const column = words.filter(w => Math.abs(w.left - reentry.left) <= width * 0.017)
     const exit = column.some(w => /^(?:\P{L}?[ay]usge|usget)/iu.test(w.text)
       && (reentry.top - w.top) / height >= 0.016 && (reentry.top - w.top) / height <= 0.03)
-    if (!enlarged && !exit) {
+    const standard = !shifted && y <= (extended ? 0.66 : 0.52) && /iedereinget/i.test(reentry.text)
+    let confirmed = exit
+    if (standard && !exit) {
       const addresses = column.filter(w => /^m?wohnung/i.test(w.text) && w.top > reentry.top)
       const repeated = addresses.some(a => addresses.some(b => b.top - a.top > height * 0.038))
       const entry = words.some(w => /^[1-9]\d{4,7}$/.test(w.text)
         && Math.abs((reentry.top - w.top) / height - 0.06) < 0.008 && Math.abs(w.left / width - x - 0.065) < 0.015
         && words.some(v => v.top === w.top && v.left > w.left + w.width && /^\d{1,2}\.\d{1,2}\.\d{2}$/.test(v.text)))
-      if (!repeated && !entry)
-        continue
+      confirmed = repeated || entry
     }
     for (const label of column) {
       const top = label.top / height
       const gap = y - top
       const birth = column.find(w => (w.top - label.top) / height >= 0.017 && (w.top - label.top) / height <= 0.035)
+      const enlarged = !standard || (!extended && gap > 0.14)
       if (enlarged) {
         // At higher magnification, measure the pitch between Name and
         // re-entry. The long form has nine intervals and places addresses
@@ -576,12 +578,23 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
             || !at(extended ? 3 : 8, /^wohnung/i))
             continue
         }
-        else if (extended ? !at(2, /^stand/i) || !at(8, /^au/i)
-          : ![1, 2, 3, 4].every(slot => at(slot)) || !at(8, /^wohnung/i))
-          continue
+        else if (extended) {
+          if (!at(2, /^stand/i) || !at(8, /^au/i))
+            continue
+        }
+        else {
+          // Some short forms repeat the address heading every two
+          // lines. If re-entry lost a letter, require both headings.
+          const first = at(8, /^m?wob?hnung/i)
+          const second = at(10, /^wohnung/i)
+          const later = second && at(4, /^ausge/i)
+          if (![1, 2, 3, 4].every(slot => at(slot)) || (!first && !later)
+            || (droppedLetter && !(first && second)))
+            continue
+        }
       }
       else {
-        if (extended ? gap < 0.235 || gap > 0.26 : gap < 0.108 || gap > 0.14)
+        if (!confirmed || (extended ? gap < 0.235 || gap > 0.26 : gap < 0.108))
           continue
         if (!birth && !column.some(w => /^stand/i.test(w.text) && Math.abs((w.top - label.top) / height - 0.045) < 0.01))
           continue

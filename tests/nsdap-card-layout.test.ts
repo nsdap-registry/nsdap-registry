@@ -327,6 +327,21 @@ test('uses the printed row spacing on enlarged single-column forms', () => {
   expect(read(stand, exit, { ...reentry, top: 1130 })).toEqual([])
 })
 
+test('short forms can have two or three rows between address headings', () => {
+  const line = [box('zum', 356, 595), box('Schmidt', 456, 595), box('Otto', 685, 595)]
+  const rows = [box('GD', 355, 640), box('St', 354, 677), box('Nr', 355, 721), box('Ausgetr.', 350, 777)]
+  const reentry = box('Wieereingetr.', 348, 828)
+  const address = box('Wohnung', 340, 1061)
+  const find = (...more: typeof address[]) => locateNameRegions([...line, ...rows, ...more], size, nameHeading)
+  const earlier = box('MWobhnung.', 344, 969)
+  expect(find(reentry, earlier, address)[0]?.position).toBe(1)
+  expect(find(reentry, address)).toEqual([])
+  expect(find(reentry, earlier, earlier)).toEqual([])
+  expect(find(reentry, earlier, { ...address, left: 415 })).toEqual([])
+  expect(find({ ...reentry, text: 'Wiedereingetr.' }, address)[0]?.position).toBe(1)
+  expect(find({ ...reentry, text: 'Wiedereingetr.' }, { ...address, top: 1014 })).toEqual([])
+})
+
 test('a damaged short re-entry label needs the surrounding rows and a later address', () => {
   const pair = [box('sm', 322, 671), box('Schmidt', 425, 671), box('Paul', 609, 671)]
   const rows = [box('ers', 325, 715), box('oun', 322, 760), box('ite', 325, 806), box('w', 321, 850)]
