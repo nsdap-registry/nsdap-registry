@@ -9,6 +9,7 @@ export default defineCommand({
   name: 'nsdap:htr:review',
   description: 'List pending name crops without predictions or validate an AI visual review',
   options: {
+    '--asset <id>': 'Restrict listing and review files to one roll asset',
     '--field <field>': { description: 'name | geborene | verehelichte', default: 'name' },
     '--after <id>': { description: 'Continue after this sample ID', type: [Number], default: 0 },
     '--limit <n>': { description: 'Maximum crops to list', type: [Number], default: 50 },
@@ -20,11 +21,12 @@ export default defineCommand({
   async handle(options) {
     if (options.locate && options.recheck)
       throw new Error('Choose either --locate or --recheck')
+    const asset = options.asset === undefined ? undefined : Number(options.asset)
     const mode = options.locate ? 'locate' : options.recheck ? 'recheck' : 'pending'
     if (!options.file) {
       if (options.apply)
         throw new Error('Provide --file to apply reviews')
-      const rows = nameReviewSources(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit), mode, options.field)
+      const rows = nameReviewSources(getReadDatabase(), cropDir(), Number(options.after), Number(options.limit), mode, options.field, asset)
       await printAsync(JSON.stringify(rows, null, 2))
       return
     }
@@ -32,7 +34,7 @@ export default defineCommand({
     const db = new Database(resolveDatabasePath(), { readwrite: true, create: false })
     try {
       db.run('PRAGMA busy_timeout = 5000')
-      const counts = applyNameReviews(db, cropDir(), input, !options.apply, mode, options.field)
+      const counts = applyNameReviews(db, cropDir(), input, !options.apply, mode, options.field, asset)
       await printAsync(JSON.stringify({ applied: Boolean(options.apply), ...counts }))
     }
     finally {

@@ -50,6 +50,30 @@ test('blind review preserves OCR and excludes its decisions from human training 
   expect(() => applyNameReviews(db, root, input, false)).toThrow()
 })
 
+test('roll selection precedes pagination and rejects mixed review files atomically', () => {
+  db.run("INSERT INTO nara_assets(id,storage_key,sha256) VALUES(2,'second.pdf',?)", ['b'.repeat(64)])
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,2,73)')
+  db.run('UPDATE htr_samples SET nara_page_id=9 WHERE id=2')
+  const list = (asset: number, after = 0) => nameReviewSources(db, root, after, 1, 'pending', 'name', asset)
+  expect(list(2)).toEqual([nameReviewSources(db, root, 0, 2)[1]])
+  expect(list(2, 2)).toEqual([])
+  expect(list(1, 1)).toEqual([])
+  const input = [...list(2), ...list(1)].map(row => ({ ...row, transcription: 'Bär Anna' }))
+  const apply = (asset: number, dryRun: boolean) => applyNameReviews(db, root, input, dryRun, 'pending', 'name', asset)
+  for (const invalid of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    expect(() => list(invalid)).toThrow('asset')
+    expect(() => apply(invalid, false)).toThrow('asset')
+  }
+  for (const dryRun of [true, false]) {
+    expect(() => apply(2, dryRun)).toThrow('Unavailable name sample 1')
+    expect(nameReviewSources(db, root, 0, 2)).toHaveLength(2)
+  }
+  input.pop()
+  expect(apply(2, false)).toEqual({ done: 1, bad_crop: 0 })
+  expect(nameReviewSources(db, root, 0, 2, 'recheck', 'name', 1)).toEqual([])
+  expect(nameReviewSources(db, root, 0, 2, 'recheck', 'name', 2)).toMatchObject([{ id: 2 }])
+})
+
 test('a changed crop, source or lease rolls back the whole batch', () => {
   const rows = nameReviewSources(db, root, 0, 2).map(row => ({ ...row, transcription: 'Test Anna' }))
   for (const change of [
@@ -239,9 +263,11 @@ function reviewCli() {
 
 test('review CLI reads a single file path and requires explicit apply', () => {
   const { run, file } = reviewCli()
-  const rows = run('--after', '1', '--limit', '1')
+  expect(run('--asset', '2')).toEqual([])
+  const rows = run('--asset', '1', '--after', '1', '--limit', '1')
   expect(rows).toEqual(nameReviewSources(db, root, 1, 1))
   writeFileSync(file, JSON.stringify([{ ...rows[0], transcription: 'Bär Anna' }]))
+  expect(() => run('--asset', '2', '--file', file, '--apply')).toThrow()
   expect(run('--file', file)).toEqual({ applied: false, done: 1, bad_crop: 0 })
   expect(run('--file', file, '--apply')).toEqual({ applied: true, done: 1, bad_crop: 0 })
   expect(run('--after', '1')).toEqual([])

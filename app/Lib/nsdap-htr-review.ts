@@ -16,7 +16,9 @@ interface Source {
 
 type ReviewMode = 'pending' | 'recheck' | 'locate'
 
-function sources(mode: ReviewMode, field: string) {
+function sources(mode: ReviewMode, field: string, asset?: number) {
+  if (asset !== undefined && (!Number.isSafeInteger(asset) || asset < 1))
+    throw new Error('Expected a positive asset ID')
   if (!['name', 'geborene', 'verehelichte'].includes(field))
     throw new Error('Expected name, geborene or verehelichte')
   const completed = `h.status = 'done' AND h.transcribed_at IS NOT NULL AND length(trim(h.transcription)) BETWEEN 1 AND 500`
@@ -32,7 +34,7 @@ function sources(mode: ReviewMode, field: string) {
       'transcribed_at', h.transcribed_at, 'card_position', h.card_position) END AS previous
   FROM htr_samples h JOIN nara_pages p ON p.id = h.nara_page_id
   JOIN nara_assets a ON a.id = p.nara_asset_id
-  WHERE h.field = ? AND ${filter} AND h.derived_from_membership IS NULL
+  WHERE h.field = ? AND (?2 IS NULL OR p.nara_asset_id = ?2) AND ${filter} AND h.derived_from_membership IS NULL
     AND h.claimed_by IS NULL AND h.claimed_by_name IS NULL AND h.claim_expires_at IS NULL
     AND h.deferred_until IS NULL`
 }
@@ -51,16 +53,16 @@ function evidence(root: string, { previous, field, ...source }: Source) {
 }
 
 // Expose the strip and its identity without priming the reader with OCR.
-export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending', field = 'name') {
+export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending', field = 'name', asset?: number) {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
-  return db.query<Source, [string, number, number]>(sources(mode, field) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
-    .all(field, after, limit).map(row => evidence(root, row))
+  return db.query<Source, [string, number | null, number, number]>(sources(mode, field, asset) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
+    .all(field, asset ?? null, after, limit).map(row => evidence(root, row))
 }
 
 // AI readings stay separate from volunteer labels, even when they agree.
 // The write lock keeps claims and sample publication out of the validation gap.
-export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, mode: ReviewMode = 'pending', field = 'name') {
+export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, mode: ReviewMode = 'pending', field = 'name', asset?: number) {
   if (!Array.isArray(input) || !input.length)
     throw new Error('Expected a nonempty array of name reviews')
   const counts = { done: 0, bad_crop: 0 }
@@ -69,7 +71,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
     const now = new Date().toISOString()
-    const find = db.query<Source, [string, number]>(sources(mode, field) + ' AND h.id = ?')
+    const find = db.query<Source, [string, number | null, number]>(sources(mode, field, asset) + ' AND h.id = ?')
     // Only the original, unnumbered strip can be located during review.
     // Account for older imports keyed by filename without a page citation.
     const available = db.query(`
@@ -94,7 +96,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
     for (const row of input) {
       if (!Number.isSafeInteger(row?.id))
         throw new Error('Expected a numeric sample ID')
-      const sample = find.get(field, row.id)
+      const sample = find.get(field, asset ?? null, row.id)
       if (!sample)
         throw new Error('Unavailable name sample ' + row.id)
       const current = evidence(root, sample)
