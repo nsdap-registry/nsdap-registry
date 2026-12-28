@@ -66,8 +66,9 @@ a membership record.
 Before automatically confirming a name, `nsdap:htr:auto` checks the
 original strip for a surname typed with spaces between the letters.
 When it detects that pattern, the name stays pending with a spaced
-suggestion. If only the second word matches the roll initial, the
-check looks for spacing there and preserves the original name order.
+suggestion. The check accepts one or two given names. If the first
+word does not match the roll initial, the check looks for a matching
+surname at the end and preserves the original name order.
 When OCR already includes a comma after the surname, the check
 requires a separate, narrow mark on the same typewriter grid.
 It never adds punctuation. For strips that include an address,

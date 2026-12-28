@@ -142,17 +142,17 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, letters: nu
 }
 
 function stripWords(text: string, rollInitial?: string) {
-  const match = /^(\p{Lu}\p{Ll}{2,})(,?) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
+  const match = /^(\p{Lu}\p{Ll}{2,})(,?) (?:\p{Lu}\p{Ll}{2,} )?(\p{Lu}\p{Ll}{2,})$/u.exec(text)
   if (!match)
     return
-  // Keep the original order. Only switch the search to the second
+  // Keep the original order. Only switch the search to the last
   // word when the roll rules out the first one as a surname.
   const first = matchesRollInitial(match[1]!, rollInitial)
   const comma = match[2] === ','
   if (!first && (comma || !matchesRollInitial(match[3]!, rollInitial)))
     return
   const family = match[first ? 1 : 3]!
-  const given = match[first ? 3 : 1]!
+  const given = first ? text.slice(text.indexOf(' ') + 1) : text.slice(0, text.lastIndexOf(' '))
   if (family.length < 4 || family.length > 12)
     return
   return { family, given, first, comma }
