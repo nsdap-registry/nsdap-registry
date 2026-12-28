@@ -347,6 +347,21 @@ test('keeps a trailing printed title when both readings show the given name and 
   expect(supportedFrameTitle('Becker Gxyz Frau', 'Becker Gxyz Frau', 'Becker Gxyz Franz')).toBeNull()
 })
 
+test('retains a full given name read twice when the decoder changes its spelling', () => {
+  const read = (whole: string, line: string, guess: string) => supportedRollName(whole, line, guess, 10, [])
+  expect(read('Berger Friedl', 'Berger Friedl.', 'Berger Frieda')).toBe('Berger Friedl')
+  expect(read('Berger Günter', '“erger Günter', 'Berger Günther')).toBe('Berger Günter')
+  expect(read('Berger Apke', 'Berger Apke', 'Berger Abke')).toBe('Berger Apke')
+  expect(read('Bergor Salomon .', 'Bergor Salomon', 'Berger Werner')).toBeNull()
+  expect(read('Berger Günter', 'Berger Günther', 'Berger Günther')).toBeNull()
+  expect(read('Berger Günter', 'Bergen Günter', 'Berger Günther')).toBeNull()
+  expect(read('Berger Günter', '“erger Günter', 'Bergen Günther')).toBeNull()
+  expect(read('Berger Friedl', 'Berger Friedl.', 'Becker Frieda')).toBeNull()
+  expect(read('Berger Friedl', 'Berger Friedl.', 'Berger Frieda Anna')).toBeNull()
+  expect(read('Berger Friedl', 'Berger, Friedl', 'Berger Frieda')).toBeNull()
+  expect(read('Berger Gxntxr', 'Berger Gxntxr', 'Berger Günther')).toBeNull()
+})
+
 test('uses a printed given name when a digit replaced its capital in the focused line', () => {
   const read = (whole: string, line: string, candidate = 'Bauer Katharina') => supportedRollName(whole, line, candidate, 10, [])
   expect(read('Bauer Marianne,', 'Baues 4arianne')).toBe('Bauer Marianne')

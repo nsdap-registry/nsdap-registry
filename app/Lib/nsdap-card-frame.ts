@@ -108,6 +108,21 @@ function expandedEnding(token: string, surname: string, inserted: string): boole
     && inserted.toLowerCase().startsWith(suffix) && inserted.length <= suffix.length + 1
 }
 
+// A dot on the rule can attach to the given name. Keep its literal
+// spelling when both scales agree and the decoder retained the surname.
+function sharedGivenName(whole: string, line: string, candidate: string): string | null {
+  const [family, given, extra] = whole.split(' ')
+  const [focused, first, more] = line.split(' ')
+  const [surname, proposed, other] = candidate.split(' ')
+  if (!family || !given || !focused || !first || !proposed || extra || more || other
+    || family !== surname || proposed === given || first.replace(/\.$/, '') !== given
+    || !/^\p{Lu}\p{Ll}{3,}$/u.test(family) || literalGivenNames(family, whole) !== given)
+    return null
+  // An opening quote can occupy the first letter of a longer surname.
+  const clipped = family.length >= 6 && /^[“„"]/.test(focused) && focused.slice(1) === family.slice(1)
+  return clipped || focused === family ? whole : null
+}
+
 // When the two scales lose different parts of the name, use the roll
 // suggestion only for the part that still agrees with the printed text.
 function corroboratedParts(whole: string, line: string, candidate: string): string | null {
@@ -141,7 +156,7 @@ export function supportedRollName(whole: string | null, line: string | null, can
   if (!line || !candidate)
     return null
   if (whole) {
-    const restored = corroboratedParts(whole, line, candidate)
+    const restored = sharedGivenName(whole, line, candidate) ?? corroboratedParts(whole, line, candidate)
     if (restored)
       return restored
   }
