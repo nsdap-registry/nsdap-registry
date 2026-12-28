@@ -217,7 +217,7 @@ const headings = [
   { text: /^aus[fs][ci]hl/i, damaged: /^\p{L}us[fs]c?hlu(?:ß|ss)t?\P{L}*$/iu, dy: 0.135, wide: false },
   { text: /^[am]ufgehob/i, damaged: /^\p{L}{1,2}ufge[bh]oben\P{L}*$/iu, dy: 0.15, wide: false },
   { ...entryHeading, dy: 0.089, wide: true },
-  { text: /^ausgetr/i, damaged: /^ausgeti[ec]ten\P{L}*$/iu, dy: 0.114, wide: true },
+  { text: /^ausgetr/i, damaged: /^aus?geti[ec]ten\P{L}*$/iu, dy: 0.114, wide: true },
   { text: /^wiedereing/i, damaged: /^wicdereingetr\p{L}*\P{L}*$/iu, dy: 0.135, wide: true },
 ]
 
@@ -565,14 +565,15 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         continue
       }
     }
-    // When both entry headings are damaged, check the compact form's
-    // other two rows. The stamp shares a line with the name and the
-    // exclusion heading sits directly below the entry column.
+    // A damaged entry heading needs the exclusion row below it and
+    // either the stamp on the name line or a recognizable second column.
     if (typed && /^\p{L}{1,2}nget/iu.test(word.text)
       && words.some(w => /^ausgeschlossen/i.test(w.text) && Math.abs(w.left / width - left) < 0.01
         && Math.abs(w.top / height - top - 0.05) < 0.008)
-      && words.some(w => /^\p{L}{0,4}\d{5,8}$/u.test(w.text) && w.left / width > left && w.left / width < left + 0.15
-        && Math.abs(w.top / height - top + 0.05) < 0.008)) {
+      && words.some(w => (/^\p{L}{0,4}\d{5,8}$/u.test(w.text) && w.left / width > left && w.left / width < left + 0.15
+        && Math.abs(w.top / height - top + 0.05) < 0.008)
+      || (/^wi[ec]der[ec]ingetr/i.test(w.text) && Math.abs(w.top / height - top) < 0.008
+        && w.left / width > left + 0.16 && w.left / width < left + 0.24))) {
       register(word, left + 0.255, top - 0.05, true, 3, true)
       continue
     }
