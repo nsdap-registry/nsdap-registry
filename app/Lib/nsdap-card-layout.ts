@@ -613,6 +613,19 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
         return [...a.text].join(' ') + ' ' + given
     }
   }
+  // The page reader may join a given name to the next column.
+  // Confirm the column independently before using the close-up.
+  if (b && !c && confidence >= 92 && a.conf >= 95 && b.conf >= 95 && a.top === b.top && a.height === b.height
+    && a.left + a.width < b.left && /^\p{Lu}\p{Ll}{3,}$/u.test(a.text) && b.text.endsWith('Wohnung')
+    && context === text && raw?.trim().replace(/^(?:[ıa]me|me): /u, '') === text) {
+    const given = b.text.slice(0, -'Wohnung'.length)
+    const pitch = a.width / (2 * a.text.length - 1)
+    const divider = addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)), field.x - width * 0.012, a.top, { width, height }, true)
+    if (divider && divider > field.x + field.w && Math.abs((b.left + b.width - divider) / width - 0.056) < 0.015
+      && pitch > width * 0.008 && pitch < width * 0.012 && b.left + given.length * pitch < field.x + field.w
+      && text === a.text + ' ' + given && HISTORICAL_GERMAN_GIVEN_NAMES.includes(given))
+      return [...a.text].join(' ') + ' ' + given
+  }
   // When the close-up splits off the final surname letter it may
   // stick to the given name. Restore spacing only within a pair that
   // the decoder already kept, with an ordinary pitch on the second word.

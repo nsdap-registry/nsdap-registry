@@ -2338,3 +2338,17 @@ test('a split final letter can cling to the following given name', () => {
   expect(check('Bauer Karl', family, { ...given, text: 'Karl,' }, 'Bauer Karl', 97)).toBe('B a u e r Karl')
   expect(check('Bauer Karl,', family, { ...given, text: 'Karl,' }, 'Bauer Karl', 97)).toBeUndefined()
 })
+
+test('a given name joined to Wohnung needs the address column below it', () => {
+  const field = { x: 156, y: 650, w: 406, h: 78 }
+  const family = { ...box('Bauer', 220, 679), width: 108, conf: 98 }
+  const merged = { ...box('KarlWohnung', 411, 679), width: 248, conf: 97 }
+  const rows = [box('Wohnung', 588, 801), box('Wohnung:', 590, 925)]
+  const check = (...words: typeof family[]) =>
+    printedNameSpacing(words, size, field, 'Bauer Karl', 94, 'Bauer Karl', 'me: Bauer Karl')
+  expect(check(family, merged, ...rows)).toBe('B a u e r Karl')
+  expect(check(family, merged, rows[0]!)).toBeUndefined()
+  expect(check(family, { ...merged, text: 'CarlWohnung' }, ...rows)).toBeUndefined()
+  expect(check(family, { ...merged, width: 131 }, ...rows)).toBeUndefined()
+  expect(check({ ...family, width: 60 }, merged, ...rows)).toBeUndefined()
+})
