@@ -688,6 +688,21 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
   }
 }, 30000)
 
+test('requires two literal readings to resolve a disputed final m or n', () => {
+  const read = (prior: string, printed: string, text = printed, confidence = 98, rawText = text) =>
+    preferTypedRow(prior, printed, { text, rawText, confidence, dpi: 600 }, printed)
+  expect(read('Böhn Peter', 'Böhm Peter')).toBe(true)
+  expect(read('Böhm Peter', 'Böhn Peter')).toBe(true)
+  expect(read('Böhn Peter', 'Böhm Peter', 'Böhn Peter')).toBe(false)
+  expect(read('Böhn Peter', 'Böhm Peter', 'Böhm Peter', 80)).toBe(false)
+  expect(read('Böhn Peter', 'Böhm Peter', 'Böhm Peter', 99, 'Böhm Peter II')).toBe(false)
+  expect(read('Böhn Peter', 'Böhm Paul')).toBe(false)
+  expect(read('Böhn Peter', 'Bohm Peter')).toBe(false)
+  expect(read('Böhn Peter', 'Böhm Peter II')).toBe(false)
+  expect(read('Böhn Peter I', 'Böhm Peter')).toBe(false)
+  expect(read('Böhn Pxter', 'Böhm Pxter')).toBe(false)
+})
+
 test('rescues a typed row after the first close-up picked up a heading or occupation', () => {
   const line = (text: string, confidence = 96) => ({ text, rawText: text, confidence, dpi: 600 })
   const read = (prior: string, printed: string, focused: string, candidate: string, confidence = 96) =>

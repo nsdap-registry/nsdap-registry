@@ -508,6 +508,15 @@ function damagedField(text: string): boolean {
   return !!first && !extra && repeated(first) && (!second || repeated(second))
 }
 
+function disputedFinalStroke(initial: string | null | undefined, printed: string | null | undefined): boolean {
+  if (!initial || !printed || initial === printed)
+    return false
+  const pair = /^(\p{Lu}\p{Ll}{2,})[mn] (\p{Lu}\p{Ll}{3,})$/u
+  const page = printed.match(pair)
+  const field = initial.match(pair)
+  return !!page && !!field && page[1] === field[1] && page[2] === field[2]
+}
+
 // A typed row can lose a title, an initial or another given name.
 // Retry only a damaged pair or an unmistakable piece of a form label.
 function needsTypedRow(text: string | null | undefined): boolean {
@@ -524,13 +533,20 @@ function needsTypedRow(text: string | null | undefined): boolean {
 /** Compare a tighter PDF reading with the aligned words and the first
  * suggestion. Never let confidence alone settle a conflict. */
 export function preferTypedRow(initial: string | null | undefined, printed: string, line: NameReading | null | undefined, candidate: string | null | undefined): boolean {
-  if (!initial || !needsTypedRow(initial) || !line?.text || !candidate || candidate === initial)
+  if (!initial || !line?.text || !candidate || candidate === initial)
     return false
   const [family, given, extra] = candidate.split(' ')
   const [ink, first, other] = printed.split(' ')
   const [focused, reading, rest] = line.text.split(' ')
   if (!family || !given || extra || !ink || !first || other || !focused || !reading || rest
     || !/^\p{Lu}\p{Ll}{2,}$/u.test(family) || literalGivenNames(family, candidate) !== given)
+    return false
+
+  // A final arch on an underlined surname can disappear at one scale.
+  // Require both literal pairs, including the uncorrected tight reading.
+  if (disputedFinalStroke(initial, printed))
+    return line.confidence >= 95 && candidate === printed && line.text === printed && line.rawText.trim() === printed
+  if (!needsTypedRow(initial))
     return false
 
   // When the wide and tight readings agree on a long surname, the
@@ -583,7 +599,11 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
  * second pass on an aligned row supplies a better context suggestion. */
 async function compareTypedRows(pdf: string, page: number, dpi: number, names: ComparedName[], evidence: ReturnType<typeof frameOcrEvidence>, entries: readonly RollPageSurnameEntry[]) {
   for (const name of names) {
-    if (!needsTypedRow(name.contextText))
+    // A competing literal surname on the original close-up is evidence
+    // for that spelling. Recheck only a disputed dictionary correction.
+    const disputed = disputedFinalStroke(name.contextText, name.text)
+      && name.line?.text?.split(' ')[0] !== name.contextText?.split(' ')[0]
+    if (!needsTypedRow(name.contextText) && !disputed)
       continue
     const row = typedNameRow(evidence.words, name.bounds, evidence.size)
     if (!row)
