@@ -94,8 +94,27 @@ interface NumberRegion {
 }
 
 function reverseNameHeading(first: OcrWord, and: OcrWord, last: OcrWord, width: number) {
-  return /^zu[.-]?$/i.test(first.text) && /^und$/i.test(and.text) && /^vo(?:rn|m)ame[-.:]*$/i.test(last.text)
+  return /^zu[.-]?$/i.test(first.text) && /^und$/i.test(and.text) && /^vo(?:rn|m)ame[-.:,_]*$/i.test(last.text)
     && first.left < and.left && and.left < last.left && last.left - first.left < width * 0.08
+}
+
+function serialNameHeading(first: OcrWord, next: OcrWord, third: OcrWord | undefined, width: number) {
+  // A short hyphen can join the first two words on a sloping line.
+  const joined = /^vor[.-]?und$/i.test(first.text)
+  const last = joined ? next : third
+  if (!last || last.left < width * 0.34 || last.left > width * 0.51)
+    return false
+  if (joined) {
+    if (first.left + first.width > last.left || last.left - first.left >= width * 0.08)
+      return false
+  }
+  else if (reverseNameHeading(first, next, last, width)) {
+    return true
+  }
+  else if (!/^vor[.-]?$/i.test(first.text) || !/^und$/i.test(next.text)) {
+    return false
+  }
+  return /^zuname[-.:,_]*$/i.test(last.text)
 }
 
 // Early forms carry the number in the name heading. The heading can sit
@@ -107,12 +126,10 @@ function headingNumbers(words: OcrWord[], { width, height }: PngDimensions): Num
     const slot = band(label.top / height)
     if (!slot || label.left < width * 0.1 || label.left > width * 0.26 || !/^m[iü]tglieds[.-]?$/i.test(label.text))
       continue
-    const [nr, number, first, and, last] = words.filter(w => w.top === label.top && w.height === label.height
+    const [nr, number, first, next, third] = words.filter(w => w.top === label.top && w.height === label.height
       && w.left > label.left).sort((a, b) => a.left - b.left)
-    if (!nr || !number || !first || !and || !last || !/^nr[.:]*$/i.test(nr.text)
-      || (!reverseNameHeading(first, and, last, width)
-        && (!/^vor[.-]?$/i.test(first.text) || !/^und$/i.test(and.text) || !/^zuname[-.:]*$/i.test(last.text)))
-      || last.left < width * 0.34 || last.left > width * 0.51)
+    if (!nr || !number || !first || !next || !/^nr[.:]*$/i.test(nr.text)
+      || !serialNameHeading(first, next, third, width))
       continue
     // Faint end digits in these headers can vanish into the rule.
     // Require a high-confidence reading spanning the number box.

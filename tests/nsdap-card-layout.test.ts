@@ -1245,6 +1245,26 @@ test('a weak admission label cannot locate a number without a clear number headi
   }
 })
 
+test('early serials can precede a joined Vor-und heading and a dotted rule', () => {
+  const prefix = [box('Mitglieds', 194, 175), box('Nr.', 260, 175),
+    { ...box('3263402', 320, 175), width: 100, conf: 97 }]
+  const heading = (first: string, last: string, left = 508) => [
+    { ...box(first, 438, 175), width: 58 }, box(last, left, 175),
+  ]
+  const read = (words: typeof prefix) => frameOcrEvidence(words, size).numbers.map(n => n.digits)
+  const joined = heading('Vor-und', 'Zuname.')
+  expect(read([...prefix, ...joined].toReversed())).toEqual(['3263402'])
+  expect(read([...prefix, ...heading('Vorund', 'Zuname,')])).toEqual(['3263402'])
+  expect(read([...prefix, box('Vor-', 438, 175), box('und', 490, 175), box('Zuname_', 541, 175)])).toEqual(['3263402'])
+  expect(read([...prefix, box('Zu-', 438, 175), box('und', 490, 175), box('Vorname__', 525, 175)])).toEqual(['3263402'])
+  expect(read([...prefix, ...heading('Vor-und', 'Vorname')])).toEqual([])
+  expect(read([...prefix, ...heading('Vor-und', 'Zuname.Z')])).toEqual([])
+  expect(read([...prefix, ...heading('Vor-und', 'Zuname', 600)])).toEqual([])
+  expect(read([...prefix, ...heading('Vor-und', 'Zuname', 462)])).toEqual([])
+  expect(read([...prefix, ...joined.map(w => ({ ...w, top: 176 }))])).toEqual([])
+  expect(read([...prefix.map(w => ({ ...w, conf: 96 })), ...joined])).toEqual([])
+})
+
 test('older cards put the serial before the name on the same heading line', () => {
   const header = (digits: string, top: number) => [
     box('Mitglieds', 194, top), box('Nr.', 260, top),
