@@ -191,6 +191,7 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
 // introduce a birth date on a different form.
 const birthHeading = /^\P{L}*(?:[gs][ec]b[oe]rene|geberne)\P{L}*$/iu
 const marriedHeading = /^\P{L}*[vydb]e[rg]eh(?:e)?lichte\P{L}*$/iu
+const joinedHeadingValue = /[:;][\p{L}\p{N}]/u
 
 /** On typed cards the two small surname labels are a single row apart.
  * Split their overlapping OCR line boxes instead of applying the generous
@@ -199,14 +200,19 @@ export function pairedSurnameBounds(field: string, label: OcrWord, words: OcrWor
   if (field !== 'geborene' && field !== 'verehelichte')
     return
   const first = field === 'geborene'
+  // If OCR joins a value to its heading, the full box includes the
+  // value we want to keep. Use the adjacent printed label for scale.
+  const joined = joinedHeadingValue.test(label.text)
   const neighbor = first ? marriedHeading : birthHeading
   const adjacent = words.filter((word) => {
     if (!neighbor.test(word.text) && (first || !/^geboren\P{L}*$/iu.test(word.text)))
       return false
+    if (joinedHeadingValue.test(word.text))
+      return false
     const unit = Math.min(label.width, word.width)
     const step = (word.top - label.top) * (first ? 1 : -1)
     return unit > 0 && Math.abs(word.left - label.left) < unit / 4
-      && Math.max(label.width, word.width) < unit * 1.5
+      && (joined ? word.width <= label.width : Math.max(label.width, word.width) < unit * 1.5)
       && step >= unit * 0.18 && step <= unit * 0.6
       && Math.min(word.height, label.height) >= unit * 0.12
       && Math.max(word.height, label.height) <= unit * 0.65
@@ -219,11 +225,12 @@ export function pairedSurnameBounds(field: string, label: OcrWord, words: OcrWor
   if (boundary >= lower.top + lower.height / 2 || boundary <= upper.top + upper.height / 2)
     return
   const y = first ? upper.top : boundary
-  const x = Math.round(label.left + label.width * 0.93)
+  const width = joined ? other.width : label.width
+  const x = Math.round(label.left + width * 0.93)
   return {
     x,
     y,
-    w: Math.round(label.left + label.width * (1 + widthFactor)) - x,
+    w: Math.round(label.left + Math.max(width * (1 + widthFactor), label.width)) - x,
     h: (first ? boundary : lower.top + lower.height) - y,
   }
 }
@@ -340,7 +347,7 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
     if (!slot || x < 0.2 || x > 0.4)
       continue
     const bounds = pairedSurnameBounds(field, label, words, widthFactor)
-    if (!direct && !bounds)
+    if ((!direct || joinedHeadingValue.test(label.text)) && !bounds)
       continue
     const existing = found.get(slot)
     // Prefer a pair with a known boundary, then the clearer label.
@@ -360,7 +367,7 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
     // words already crossing the edge, stopping before the address column.
     const edge = bounds.x + bounds.w
     let end = edge
-    let limit = width / 2
+    let limit = width
     for (const word of words) {
       if (/^(?:m?[wmb]ohnun|ortsgr)/i.test(word.text)) {
         if (word.left > width * 0.42 && Math.abs(word.top - bounds.y) < height * 0.04)
@@ -372,7 +379,12 @@ export function locateSurnameRegions(field: string, words: OcrWord[], size: PngD
         && word.left + word.width > edge && /\p{L}{2}/u.test(word.text))
         end = Math.max(end, word.left + word.width + Math.round(bounds.h / 4))
     }
-    bounds.w = Math.max(edge, Math.min(end, Math.floor(limit))) - bounds.x
+    // The configured strip itself can cross the column, even without
+    // extending to finish a word. Respect a visible address heading.
+    const extended = Math.max(edge, Math.min(end, Math.floor(width / 2)))
+    bounds.w = Math.min(extended, Math.floor(limit)) - bounds.x
+    if (bounds.w <= 0)
+      return []
     return [{ ...region, bounds }]
   })
 }

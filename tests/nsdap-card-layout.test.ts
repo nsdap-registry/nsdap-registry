@@ -93,6 +93,42 @@ test('a short heading cannot cut a word in half or pull in the next column', () 
   expect(edge({ ...value, text: 'Wohnung:' })).toBe(956)
 })
 
+test('a value joined to a surname heading needs a separate aligned label for scale', () => {
+  const frame = { width: 2288, height: 3040 }
+  const joined = { ...box('"Geborene:O', 681, 1630), width: 187, height: 37 }
+  const lower = { ...box('Verehlichte', 685, 1663), width: 84, height: 23 }
+  const address = { ...box('Ortsgr:', 1215, 1610), width: 88, height: 48 }
+  const find = (words: typeof joined[]) => locateSurnameRegions('geborene', [joined, address, ...words], frame, /geborene/i, 3)
+  const region = find([lower])[0]!
+  expect(region.label).toBe(joined)
+  expect(region.bounds).toEqual({ x: 759, y: 1630, w: 258, h: 35 })
+  expect(region.position).toBe(2)
+  expect(find([])).toEqual([])
+  expect(find([{ ...lower, top: 463 }])).toEqual([])
+  expect(find([lower, { ...lower, left: 689 }])).toEqual([])
+  expect(find([{ ...lower, text: 'Verehlichte:Müller' }])).toEqual([])
+})
+
+test('keep a long value attached to the married heading without rewriting the label', () => {
+  const frame = { width: 2288, height: 3040 }
+  const birth = { ...box('Geborene:', 681, 1630), width: 84, height: 30 }
+  const lower = { ...box('Verehlichte:Müller', 685, 1663), width: 360, height: 23 }
+  const words = [lower, birth]
+  const [region] = locateSurnameRegions('verehelichte', words, frame, /verehlichte/i, 3)
+  expect(region!.label).toBe(lower)
+  expect(region!.bounds!.x).toBeLessThan(770)
+  expect(region!.bounds!.x + region!.bounds!.w).toBe(lower.left + lower.width)
+  expect(lower.width).toBe(360)
+})
+
+test('a broad configured surname strip still ends before the address heading', () => {
+  const frame = { width: 2288, height: 3040 }
+  const birth = { ...box('Geborene:', 681, 1630), width: 85, height: 37 }
+  const address = { ...box('Wohnung:', 1160, 1584), width: 94, height: 48 }
+  const [region] = locateSurnameRegions('geborene', [birth, address], frame, /geborene/i, 8)
+  expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(address.left)
+})
+
 test('whole-frame OCR preserves every word and orders names by physical position', () => {
   const bottom = [box('Name:Weiß', 220, 850), box('Max', 410, 850)]
   const top = [box('Name:', 220, 200), box('Hahn', 334, 200), box('Anna', 442, 200)]
