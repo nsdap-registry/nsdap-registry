@@ -683,6 +683,31 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
   if (row.some(w => w.top !== a.top || w.height !== a.height
     || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
     return
+  // On a given-name-first card, compare the widths of both words
+  // before accepting a close-up that differs by a single vertical
+  // stroke. Preserve the typed punctuation, including an attached title.
+  if (b && !c && a.conf >= 92 && b.conf >= 85 && confidence >= 85 && a.left + a.width < b.left) {
+    const first = a.text.replace(/^Dr\./, '')
+    const family = b.text.replace(/,$/, '').replace(/^(\p{Lu})1l/u, '$1l')
+    const comma = b.text.endsWith(',')
+    const pitch = b.width / (family.length * 2 - (comma ? 0 : 1))
+    const spelling = a.text + ' ' + family
+    const literal = raw?.trim().replace(/^(?:[aı]?me:|me)\s+/u, '')
+    if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(a.width / a.text.length / pitch - 1) < 0.15
+      && HISTORICAL_GERMAN_GIVEN_NAMES.includes(first) && /^\p{Lu}\p{Ll}{2,}$/u.test(family)) {
+      // A low-confidence digit beside l occupies no extra position.
+      if (comma && first === a.text && b.conf < 95 && confidence >= 90 && b.text.length === family.length + 2
+        && text === spelling && literal === spelling + ',')
+        return first + ' ' + [...family].join(' ') + ' ,'
+      if (b.conf >= 95 && family === b.text && family.length >= 5) {
+        if (first !== a.text && literal === spelling && text === 'Dr. ' + first + ' ' + family)
+          return a.text + ' ' + [...family].join(' ')
+        if (first === a.text && /^L\p{Ll}{4,}$/u.test(first) && text === 'I' + spelling.slice(1) && literal === text
+          && !HISTORICAL_GERMAN_GIVEN_NAMES.includes('I' + first.slice(1)))
+          return first + ' ' + [...family].join(' ')
+      }
+    }
+  }
   // Three letters give a short sample of the pitch. Require an
   // unabridged literal close-up as well as both page boxes.
   const literalPair = raw?.trim().replace(/^(?:[ıa]?me:\s+)?(?:\.\s+)?/, '')

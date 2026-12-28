@@ -2652,3 +2652,22 @@ test('a shifted projection needs the cancellation grid and two aligned address r
   expect(field.fieldOcr).toBeUndefined()
   expect(find(addresses[0]!)?.bounds).not.toEqual(field.bounds)
 })
+
+test('the close-up must resolve double-pitch type without losing the title or comma', () => {
+  const field = { x: 200, y: 600, w: 374, h: 80 }
+  const read = (given: string, surname: string, text: string, raw: string, surnameWidth: number, score = 98) => {
+    const first = { ...box(given, 234, 632), width: given.length * 12, conf: 97 }
+    const last = { ...box(surname, 379, 632), width: surnameWidth, conf: score }
+    return printedNameSpacing([first, last], size, field, text, 93, text, raw)
+  }
+  expect(read('Anna', 'A1lt,', 'Anna Alt', 'me: Anna Alt,', 72, 87)).toBe('Anna A l t ,')
+  expect(read('Anna', 'A1lt,', 'Anna Alt', 'me: Anna Alt', 72, 87)).toBeUndefined()
+  expect(read('Anna', 'A1lt,', 'Anna Alt', 'me: Anna Alt,', 48, 87)).toBeUndefined()
+  expect(read('Anna', 'A1lt,', 'Anna Alt', 'me: Anna Alt,', 72, 99)).toBeUndefined()
+  expect(read('Dr.Ursula', 'Bauer', 'Dr. Ursula Bauer', 'me Dr.Ursula Bauer', 108)).toBe('Dr.Ursula B a u e r')
+  expect(read('Dr.Ursula', 'Bauer', 'Dr. Ursula Bauer', 'Dr. Ursula Bauer', 108)).toBeUndefined()
+  expect(read('Dr.Ursula', 'Bauer', 'Dr. Ursula Bauer', 'Dr.Ursula Bauer', 60)).toBeUndefined()
+  expect(read('Ludwig', 'Bauer', 'Iudwig Bauer', 'ame: Iudwig Bauer', 108)).toBe('Ludwig B a u e r')
+  expect(read('Ludwig', 'Bauer', 'Iudwig Bader', 'ame: Iudwig Bader', 108)).toBeUndefined()
+  expect(read('Ludwig', 'Bauer', 'Iudwig Bauer', 'ame: Iudwig Bauer', 60)).toBeUndefined()
+})
