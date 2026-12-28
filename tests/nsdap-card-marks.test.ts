@@ -65,3 +65,37 @@ test('retain a trailing comma when the page and raw close-up both show it', () =
   expect(check('Meier Otto,')).toBeUndefined()
   expect(check('Bauer, Otto,')).toBeUndefined()
 })
+
+test('distinguish a printed cross after the surname from the dotted rule', () => {
+  const check = (symbol = '«', kind = 'cross', proposed = 'Bauer Otto', family = 'Bauer', given = 'Otto') => {
+    const boxes = [
+      { ...words[0]!, text: family + symbol, width: 120 },
+      { ...words[1]!, text: given + '-', width: 80 },
+    ]
+    return printedCross(boxes, field, size, boxes.map(word => word.text).join(' '),
+      { text: family + symbol + ' ' + given, confidence: 88 }, proposed, ({ width, height }) => {
+        const ink = new Uint32Array(width * height)
+        const fill = (x: number, y: number, w: number, h: number) => {
+          for (let row = y; row < y + h; row++)
+            ink.fill(75, row * width + x, row * width + x + w)
+        }
+        if (kind !== 'dash')
+          fill(10, 27, 4, 16)
+        if (kind !== 'stem')
+          fill(6, kind === 'tee' ? 27 : 34, 12, 3)
+        if (kind === 'joined')
+          fill(16, 31, 2, 3)
+        for (const x of [2, 10, 18])
+          fill(x, 29, 3, 2)
+        return ink
+      })
+  }
+  expect(check()?.text).toBe('Bauer+ Otto')
+  expect(check('«', 'joined')?.text).toBe('Bauer+ Otto')
+  expect(check('+')?.text).toBe('Bauer+ Otto')
+  for (const kind of ['dash', 'tee', 'stem'])
+    expect(check('«', kind)).toBeUndefined()
+  expect(check('s')).toBeUndefined()
+  expect(check('«', 'cross', 'Bayer Otto')).toBeUndefined()
+  expect(check('«', 'cross', 'Bauer Odo')).toBeUndefined()
+})

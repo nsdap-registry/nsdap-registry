@@ -298,7 +298,7 @@ the raw close-up agree on the given name and comma, check
 
 For a typewritten name with a single extra character on the page,
 `ocr.names[].markCheck` records the bounds of a visible cross after the
-given name. Compare the strokes with the scan. The print suggestion
+surname or given name. Compare the strokes with the scan. The print suggestion
 keeps the literal `+`. The earlier suggestion remains in
 `markCheck.initialContextText`. The reader assigns no meaning to the mark.
 

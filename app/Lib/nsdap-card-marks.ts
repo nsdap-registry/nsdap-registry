@@ -40,21 +40,70 @@ function crossBounds(ink: Uint32Array, area: Area, pitch: number) {
   }
 }
 
+// A dot on the form rule can touch the horizontal stroke from above.
+// Follow each possible upright and keep the continuous run through it
+// on each row. Only detached runs as small as a dot may be ignored.
+function surnameMarkBounds(ink: Uint32Array, area: Area, pitch: number) {
+  const { width, height } = area
+  if (ink.length !== width * height)
+    return
+  for (let x = 1; x < width - 1; x++) {
+    let run = 0
+    let longest = 0
+    for (let y = 0; y < height; y++) {
+      run = ink[y * width + x] ? run + 1 : 0
+      longest = Math.max(longest, run)
+    }
+    if (longest < pitch * 0.6 || longest > pitch * 0.92)
+      continue
+    const isolated = new Uint32Array(ink.length)
+    let clean = true
+    for (let y = 0; y < height && clean; y++) {
+      const offset = y * width
+      for (let col = 0; col < width; col++) {
+        if (!ink[offset + col])
+          continue
+        const start = col
+        while (col < width && ink[offset + col])
+          col++
+        if (start <= x && x < col)
+          isolated.fill(1, offset + start, offset + col)
+        else if (col - start > pitch * 0.2 || (start === x + 1 || col === x))
+          clean = false
+      }
+    }
+    if (clean) {
+      const bounds = crossBounds(isolated, area, pitch)
+      if (bounds)
+        return bounds
+    }
+  }
+}
+
 /** The line decoder may drop a cross which the page read as one extra
- * letter. Inspect just that final cell, above the dotted form rule. */
+ * character. Check that cell against the pitch of both words. */
 export function printedCross(words: readonly OcrWord[], field: { x: number, y: number, w: number, h: number },
   size: { width: number, height: number }, whole: string | null, line: { text: string | null, confidence: number },
   suggestion: string, project: (area: Area) => Uint32Array) {
-  if (!whole || field.x > size.width * 0.3 || line.confidence < 80 || (line.text !== whole && line.text !== suggestion))
+  if (!whole || field.x > size.width * 0.3 || line.confidence < 80)
     return
   const [family, raw, extra] = whole.split(' ')
   const [surname, given, more] = suggestion.split(' ')
-  if (!family || !raw || extra !== undefined || more !== undefined || family !== surname
-    || !given || !/^\p{Lu}\p{Ll}{3,}$/u.test(given) || raw.length !== given.length + 1)
+  if (!family || !raw || extra !== undefined || more !== undefined || !surname
+    || !given || !/^\p{Lu}\p{Ll}{3,}$/u.test(given))
     return
-  const stem = raw.slice(0, -1)
-  if (stem !== given && !editDistance1(stem, given))
-    return
+  const markedFamily = family !== surname
+  if (markedFamily) {
+    if (!/^\p{Lu}\p{Ll}{3,}$/u.test(surname) || family.slice(0, -1) !== surname || !/[«»†*+]$/.test(family)
+      || line.text !== family + ' ' + given || (raw !== given && raw !== given + '-'))
+      return
+  }
+  else {
+    const stem = raw.slice(0, -1)
+    if ((line.text !== whole && line.text !== suggestion) || raw.length !== given.length + 1
+      || (stem !== given && !editDistance1(stem, given)))
+      return
+  }
   const label = words.find(r => r.text === family && r.top >= field.y && r.top + r.height <= field.y + field.h
     && r.left >= field.x && r.left + r.width <= field.x + field.w)
   if (!label)
@@ -64,6 +113,21 @@ export function printedCross(words: readonly OcrWord[], field: { x: number, y: n
   const word = following[0]
   if (!word || following.length !== 1 || word.text !== raw || word.conf < 70)
     return
+  if (markedFamily) {
+    const pitch = label.width / family.length
+    if (label.conf < 70 || word.left + word.width > field.x + field.w || pitch < size.width * 0.006
+      || pitch > size.width * 0.0095 || Math.abs(word.width / given.length - pitch) > pitch * 0.16)
+      return
+    const width = Math.round(1.2 * pitch)
+    const x = label.left + label.width - Math.round(1.1 * pitch)
+    const area = { x, y: label.top, width, height: label.height }
+    if (x < 0 || x + width > Math.min(word.left, size.width) || area.y < 0 || area.y + area.height > size.height)
+      return
+    const bounds = surnameMarkBounds(project(area), area, pitch)
+    if (bounds)
+      return { text: surname + '+ ' + given, bounds }
+    return
+  }
   const pitch = word.width / raw.length
   if (pitch < size.width * 0.006 || pitch > size.width * 0.0095 || Math.abs(label.width / family.length - pitch) > pitch * 0.16)
     return
