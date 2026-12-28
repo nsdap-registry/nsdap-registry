@@ -169,6 +169,12 @@ describe('HTR training safeguards', () => {
     ])
   })
 
+  test('rejects Date from an adjacent English form while preserving a surname followed by a name', () => {
+    for (const rawText of ['Name: Date', 'Name Date [] |', 'Name: Date d En EEG', 'Name: Date of birth'])
+      expect(extractRollSurnamesFromPages([{ pageNumber: 8, rawText }])).toEqual([])
+    expect(extractRollSurnamesFromPages([{ pageNumber: 8, rawText: 'Name: Date, Gustav' }])).toEqual([{ page: 8, surname: 'Date' }])
+  })
+
   test('excludes clipped address headings before looking for repeated surnames', () => {
     const pages = ['Wohnu', 'Wohnur', 'Wohnun', 'Wohnung', 'Wohnunger', 'Wohnig']
       .flatMap((word, i) => [0, 1, 2].map(offset => ({

@@ -258,11 +258,16 @@ export function extractRollSurnamesFromPages(
       continue
     const seenOnPage = new Set<string>()
     for (const m of text.matchAll(re)) {
+      const following = text.slice(m.index + m[0].length)
       // Column order can put a postal district between two Name
       // labels. A number before Vorname can still follow a real surname.
-      if (/^\s+\d{1,3}[.\s|,;]*Name[:;.]/.test(text.slice(m.index + m[0].length)))
+      if (/^\s+\d{1,3}[.\s|,;]*Name[:;.]/.test(following))
         continue
       const cand = (m[1] ?? '').replace(/^-+|-+$/g, '')
+      // The edge of the adjacent English card can show only the
+      // headings Name and Date. Require a following name on this line.
+      if (cand === 'Date' && !/^[., \t]+\p{Lu}(?:\p{Ll}+|\.)/u.test(following))
+        continue
       if (cand.length < 3 || !/^[A-ZÄÖÜ][a-zäöüßé-]+$/.test(cand))
         continue
       const low = cand.toLowerCase()
