@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameOcrEvidence, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -908,4 +908,18 @@ test('a tall field can reach a lower typed pair only on the printed Name line', 
   expect(read({ ...heading, text: 'Beruf:' })).toBeUndefined()
   expect(read({ ...heading, top: 152 })).toBeUndefined()
   expect(read({ ...heading, left: 108 })).toBeUndefined()
+})
+
+test('handwriting follows the heading and keeps room for descenders at any dpi', () => {
+  const field = { x: 450, y: 97, w: 395, h: 112 }
+  const label = { ...box('Zuname:', 426, 150), width: 50 }
+  const frame = { width: 1000, height: 2000 }
+  const bounds = handwritingRow([box('Vorname:', 450, 912), label], field, frame)
+  expect(bounds).toEqual({ x: 474, y: 118, w: 336, h: 94 })
+  expect(handwritingRow([], field, frame)).toEqual({ x: 464, y: 117, w: 346, h: 94 })
+  expect(handwritingRow([{ ...label, left: 852, top: 300, width: 100 }],
+    { x: 900, y: 194, w: 790, h: 224 }, { width: 2000, height: 4000 }))
+    .toEqual({ x: 947, y: 236, w: 673, h: 188 })
+  expect(handwritingRow([], { x: 210, y: 120, w: 302, h: 86 }, frame))
+    .toEqual({ x: 236, y: 126, w: 265, h: 94 })
 })

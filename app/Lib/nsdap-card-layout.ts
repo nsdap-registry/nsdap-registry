@@ -380,6 +380,29 @@ function typedNameLine(words: OcrWord[], top: number, height: number): OcrWord[]
   return line ? words.filter(w => w.top <= line.top + height * 0.009) : words
 }
 
+/** A handwriting model needs the baseline and descenders, with as little
+ * printed furniture as possible. Use the right edge of wide fields as
+ * the fixed reference because a correction can extend the left edge.
+ * Keep the original field and all its words for review. */
+export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion['bounds']>, { width, height }: PngDimensions) {
+  const wide = field.x > width * 0.30
+  const right = field.x + field.w
+  const label = wide ? words.find(w => /^(?:z[uü]na|[bv]or[an])me[.:,-]*$/i.test(w.text)
+    && w.left >= field.x - width * 0.04 && w.left < field.x + width * 0.10
+    && w.top > field.y && w.top < field.y + field.h) : undefined
+  let start = field.x + width * 0.026
+  if (wide)
+    start = label ? Math.min(label.left + label.width - width * 0.0025, right - width * 0.37) : right - width * 0.381
+  const anchor = label?.top ?? field.y + field.h - height * (wide ? 0.030 : 0.024)
+  const x = Math.round(Math.max(field.x, start))
+  const y = Math.round(anchor - height * 0.016)
+  return {
+    x, y,
+    w: Math.round(right - x - width * (wide ? 0.035 : 0.011)),
+    h: Math.round(height * 0.047),
+  }
+}
+
 /** Locate an alternate reading within a typed name field. Word boxes
  * from one OCR line share both vertical coordinates. The first row
  * can sit above Name, with an occupation underneath. Preserve the
