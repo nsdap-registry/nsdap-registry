@@ -1,11 +1,11 @@
 import { recognizeBytesWithModels } from 'zig-ocr'
 import { frameOcrEvidence } from './nsdap-card-layout'
-import { cleanHtrNameReading } from './nsdap-htr'
+import { cleanHtrNameReading, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPageBytes } from './nsdap-ocr'
 
 type FrameName = ReturnType<typeof frameOcrEvidence>['names'][number]
-type ComparedName = FrameName & { line?: NameReading | null }
+type ComparedName = FrameName & { line?: NameReading | null, contextText?: string | null }
 interface NameReading {
   text: string | null
   rawText: string
@@ -14,7 +14,7 @@ interface NameReading {
 }
 
 /** Preserve both independent readings, including disagreements and blanks. */
-export async function readFrameNames(pdf: string, page: number, dpi: number, names: FrameName[]) {
+export async function readFrameNames(pdf: string, page: number, dpi: number, names: FrameName[], pageSurnames?: readonly RollPageSurnameEntry[]) {
   const fields: ComparedName[] = []
   if (!names.length)
     return fields
@@ -31,15 +31,16 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
       fields.push({ ...name, line: null })
       continue
     }
-    const reading = recognizeBytesWithModels(models, bytes, {
+    const settings = {
       mode: 'line',
       preprocess: 'cardStrip',
       cleanFormName: true,
       threads: 1,
       beamWidth: 5,
       tta: true,
-    })
-    fields.push({
+    } as const
+    const reading = recognizeBytesWithModels(models, bytes, settings)
+    const field: ComparedName = {
       ...name,
       line: reading.rejectedSliver ? null : {
         text: cleanHtrNameReading(reading.text) || null,
@@ -47,14 +48,36 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
         confidence: reading.confidence,
         dpi: readDpi,
       },
-    })
+    }
+    // Resolve one card at a time. The other name on this frame is not
+    // independent evidence, even when both cards have the same family.
+    if (field.line && pageSurnames?.length) {
+      const item = { path: pdf, pageNumber: page, id: name.position, field: 'name' }
+      const first = { ...item, ...field.line, ok: true, text: field.line.text ?? '', model: 'deu' }
+      const [candidate] = await readSingleRollWithContext([item], {
+        pageSurnames,
+        precomputedFirstPass: [first],
+      }, async (batch, options) => batch.map((input) => {
+        const result = recognizeBytesWithModels(models, bytes, { ...settings, lexicon: options?.lexicon })
+        return {
+          ...input,
+          model: 'deu',
+          ok: !result.rejectedSliver,
+          text: cleanHtrNameReading(result.text),
+          rawText: result.rawText,
+          confidence: result.confidence,
+        }
+      }))
+      field.contextText = candidate?.ok && candidate.text ? candidate.text : null
+    }
+    fields.push(field)
   }
   return fields
 }
 
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
-export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean } = {}) {
+export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, pageSurnames?: readonly RollPageSurnameEntry[] } = {}) {
   if (!Number.isSafeInteger(dpi) || dpi < 1)
     throw new Error('Expected a positive integer dpi')
   const bytes = await renderPageBytes(pdf, page, dpi)
@@ -69,6 +92,8 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   if (result.error)
     throw new Error('OCR failed on page ' + page + ' - ' + result.error)
   const ocr = { languages, text: result.text, ...frameOcrEvidence(result.words, size) }
-  const names: ComparedName[] = options.readNames ? await readFrameNames(pdf, page, dpi, ocr.names) : ocr.names
+  const names: ComparedName[] = options.readNames || options.pageSurnames
+    ? await readFrameNames(pdf, page, dpi, ocr.names, options.pageSurnames)
+    : ocr.names
   return { bytes, dpi, ocr: { ...ocr, names } }
 }

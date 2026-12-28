@@ -306,6 +306,13 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     expect(compared.ocr?.text).toContain('Keller Franz')
     expect(compared.ocr?.names.map(n => [n.position, n.text])).toEqual([[1, 'Bauer Heinrich'], [2, 'Keller Franz']])
     expect(compared.ocr?.names.map(n => [n.position, n.line?.text])).toEqual([[1, 'Bauer Heinrich'], [2, 'Keller Franz']])
+    expect(compared.ocr?.names.some(n => 'contextText' in n)).toBe(false)
+    const pageSurnames = [1, 2, 3].map(page => ({ page, surname: 'Bauer' }))
+    const roll = await readOriginalFrame(pdf, 1, 'deu', 200, { pageSurnames })
+    expect(roll.ocr?.names.map(n => n.contextText)).toEqual(['Bauer Heinrich', 'Keller Franz'])
+    expect(roll.ocr?.names.map(({ position, line }) => ({ position, line })))
+      .toEqual(compared.ocr?.names.map(({ position, line }) => ({ position, line })))
+    expect(roll.ocr?.text).toBe(compared.ocr?.text)
     expect(readdirSync(dir)).toEqual(['names.pdf'])
   }
   finally {
