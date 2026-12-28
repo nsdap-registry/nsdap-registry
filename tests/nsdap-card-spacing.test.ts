@@ -26,6 +26,23 @@ test('measure the spacing of a complete surname in either order', () => {
   expect(read('B a u e r Anna', first)).toBeUndefined()
 })
 
+test('retain a literal J at both scales when restoring surname spacing', () => {
+  const ink = profile(110)
+  ink.fill(1000, 345, 425)
+  const check = (whole = 'w.Bauer Jlse', rawText = '‚BauerJlse', text = 'Bauer Jlse', confidence = 90) =>
+    measureNameSpacing('Bauer Ilse', { text, rawText, confidence }, whole, 10, entries, 2000, () => ink)?.text
+  expect(check()).toBe('B a u e r Jlse')
+  expect(check('Bauer Jlse', 'Bauer Jlse')).toBe('B a u e r Jlse')
+  for (const whole of ['Bauer Ilse', 'Bauer Jlsa', 'Bauer Jlse Marie', 'von Bauer Jlse', 'F.Bauer Jlse', 'Brauer Jlse'])
+    expect(check(whole)).not.toBe('B a u e r Jlse')
+  expect(check(undefined, 'BauerIlse')).toBe('B a u e r Ilse')
+  expect(check(undefined, 'Bauer Jlse,')).toBeUndefined()
+  expect(check(undefined, undefined, 'Bauer Ilse')).toBe('B a u e r Ilse')
+  expect(check(undefined, undefined, undefined, 80)).toBe('B a u e r Ilse')
+  ink.fill(100, 142, 158)
+  expect(check()).toBeUndefined()
+})
+
 test('reject a missing glyph, an extra glyph, ordinary type and a continuous rule', () => {
   expect(read('Bauer Anna', profile(110))).toBeUndefined()
   for (const ink of [profile(110, 4), profile(110, 6), profile(110, 5, 20), new Uint32Array(660).fill(500)]) {

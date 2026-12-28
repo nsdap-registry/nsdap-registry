@@ -391,7 +391,17 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
     }
     if (run && (!(requireContrast || cutoff === 155) || run.contrast >= 0.55)) {
       const spaced = [...family].join(' ')
-      matches.push({ ...run, cutoff, text: first ? spaced + ' ' + given : given + ' ' + spaced })
+      // A dotted heading may attach to the surname on the page.
+      // Keep J when both readings and the raw close-up show it,
+      // even if the roll dictionary supplied the modern spelling.
+      const printedGiven = 'J' + given.slice(1)
+      const pair = family + ' ' + printedGiven
+      const raw = line.rawText.trim().replace(/^[‚„]/, '')
+      const keepInitial = first && given.startsWith('I') && line.confidence >= 90
+        && line.text === pair && whole?.replace(/^[a-z]\./, '') === pair
+        && (raw === pair || raw === family + printedGiven)
+      const name = keepInitial ? printedGiven : given
+      matches.push({ ...run, cutoff, text: first ? spaced + ' ' + name : name + ' ' + spaced })
     }
   }
   return matches.length === 1 ? matches[0] : undefined
