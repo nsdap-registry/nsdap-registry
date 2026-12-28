@@ -14,7 +14,7 @@ import {
   type RollPageSurnameEntry,
 } from '../Lib/nsdap-htr'
 import { resolveLanguageModelPath } from '../Lib/nsdap-ocr'
-import { confirmedSamples, type MachineSample, pendingMachineSamples, readRollPages, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, type MachineSample, pendingMachineSamples, readRollPages, saveMachineGuesses } from '../Lib/nsdap-transcription'
 
 interface ReadOptions {
   limit: number
@@ -156,7 +156,7 @@ export default function (cli: CLI) {
       }
 
       try {
-        // When roll-context is active, pass the full queue (up to 1000 crops) so each roll sees
+        // When roll-context is active, pass the full queue so each roll sees
         // all of its own frames together for alphabetical monotonicity and surname harvesting.
         const effectiveChunk = (options.rollContext && !lexicon) ? Math.max(chunkSize, queue.length) : chunkSize
         for (let i = 0; i < queue.length; i += effectiveChunk) {
@@ -181,6 +181,7 @@ export default function (cli: CLI) {
                 tta: Boolean(options.tta),
               })
 
+          const guesses: Array<{ sample: MachineSample, text: string | null }> = []
           for (let idx = 0; idx < chunk.length; idx++) {
             const item = chunk[idx]!
             const res = batchResults[idx]
@@ -190,16 +191,16 @@ export default function (cli: CLI) {
             if (!res?.ok || !text || alphaLen < 3) {
               const blank = res?.ok || res?.reason === 'sliver' || res?.reason === 'blank_field_bleed'
               if (blank && options.all && String(item.row.machine_guess ?? '').trim())
-                saveMachineReading(item.row, null, null)
+                guesses.push({ sample: item.row, text: null })
               if (res?.reason === 'sliver') slivers++
               else empty++
               continue
             }
 
-            if (saveMachineReading(item.row, reconcileNameGuess(text, item.row), null))
-              read++
+            guesses.push({ sample: item.row, text: reconcileNameGuess(text, item.row) })
           }
 
+          read += saveMachineGuesses(guesses)
           if (read > 0)
             log.info(`  progress: ${Math.min(i + chunk.length, queue.length)}/${queue.length} (${read} read)`)
         }

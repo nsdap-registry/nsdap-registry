@@ -14,6 +14,7 @@ import {
   readCookieFromHeader,
   readRollPages,
   readTranscriptionSession,
+  saveMachineGuesses,
   saveMachineReading,
   saveTranscription as saveWithInvite,
   transcriptionInviteToken,
@@ -327,17 +328,46 @@ describe('collaborative transcription leases', () => {
     expect(pendingMachineSamples({ ...options, limit: 10 }).map(row => row.id)).toEqual([6, 7])
   })
 
+  test('saves a decoded batch without overwriting changed rows or counting cleared guesses', () => {
+    seedSamples(8)
+    database.run("UPDATE htr_samples SET machine_guess = 'Old' WHERE id = 6")
+    const samples = pendingMachineSamples({ database, now, field: 'name', limit: 8, onlyUnguessed: false })
+    database.run("UPDATE htr_samples SET machine_guess = 'New' WHERE id = 2")
+    database.run("UPDATE htr_samples SET claim_expires_at = '2027-01-01' WHERE id = 3")
+    database.run("UPDATE htr_samples SET crop_key = 'replacement.png' WHERE id = 4")
+    database.run('UPDATE htr_samples SET card_position = 2 WHERE id = 5')
+    database.run("UPDATE htr_samples SET field_ocr = 'Adler Karl' WHERE id = 7")
+    database.run('UPDATE htr_samples SET nara_page_id = 8 WHERE id = 8')
+    const guesses = samples.map(sample => ({ sample, text: sample.id === 6 ? null : 'Adler Hans' }))
+    expect(saveMachineGuesses(guesses, { database, now })).toBe(1)
+    expect(database.query('SELECT machine_guess FROM htr_samples ORDER BY id').values())
+      .toEqual([['Adler Hans'], ['New'], [null], [null], [null], [null], [null], [null]])
+    expect(database.query("SELECT COUNT(*) FROM htr_samples WHERE status = 'pending' AND transcription IS NULL").values()).toEqual([[8]])
+  })
+
+  test('rolls back a whole batch if a write fails', () => {
+    const rows = pendingMachineSamples({ database, now, field: 'name', limit: 3, onlyUnguessed: true })
+    database.run("CREATE TEMP TRIGGER reject_guess BEFORE UPDATE ON htr_samples WHEN NEW.id = 2 BEGIN SELECT RAISE(ABORT, 'write failed'); END")
+    try {
+      expect(() => saveMachineGuesses(rows.map(sample => ({ sample, text: 'Adler Hans' })), { database, now })).toThrow('write failed')
+      expect(database.query('SELECT COUNT(machine_guess) FROM htr_samples').values()).toEqual([[0]])
+    }
+    finally {
+      database.run('DROP TRIGGER reject_guess')
+    }
+  })
+
   test('in-flight recognition cannot replace a live claim, a human decision or a newer guess', () => {
     const token = crypto.randomUUID()
-    const row = { id: 1, machine_guess: null }
-    const write = () => saveMachineReading(row, 'Albert Walter', 'htr:auto:zig-ocr', { database, now })
+    const samples = pendingMachineSamples({ database, now, field: 'name', limit: 2, onlyUnguessed: true })
+    const write = () => saveMachineReading(samples[0]!, 'Albert Walter', 'htr:auto:zig-ocr', { database, now })
     claimTranscription(token, 'Anna', { database, now })
     expect(write()).toBe(false)
     expect(saveTranscription({ database, id: 'sample-1', now, status: 'done', text: 'Albert Walther', workerToken: token }).ok).toBe(true)
     expect(write()).toBe(false)
     expect(confirmedSamples('name', database)[0]?.transcription).toBe('Albert Walther')
 
-    const other = { id: 2, machine_guess: null }
+    const other = samples[1]!
     expect(saveMachineReading(other, 'Arendt', null, { database, now })).toBe(true)
     expect(saveMachineReading(other, 'Arndt', 'htr:auto:zig-ocr', { database, now })).toBe(false)
     expect(saveMachineReading({ ...other, machine_guess: 'Arendt' }, 'Arendt', 'htr:auto:zig-ocr', { database, now })).toBe(true)

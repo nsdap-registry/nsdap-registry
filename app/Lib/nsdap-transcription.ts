@@ -373,7 +373,7 @@ export function pendingMachineSamples(options: DatabaseOptions & {
 
 /** Inference can take minutes. Recheck ownership and the original guess at write time. */
 export function saveMachineReading(
-  sample: { id: number, machine_guess?: string | null },
+  sample: MachineSample,
   text: string | null,
   promotion: string | null,
   options: DatabaseOptions = {},
@@ -391,9 +391,31 @@ export function saveMachineReading(
         updated_at = ?3
     WHERE id = ?4 AND status = 'pending' AND transcription IS NULL
       AND machine_guess IS ?5
+      AND crop_key = ?6 AND field = ?7 AND card_position IS ?8
+      AND nara_page_id IS ?9 AND field_ocr IS ?10
       AND (claim_expires_at IS NULL OR claim_expires_at <= ?3)
       AND (deferred_until IS NULL OR deferred_until <= ?3)
-  `).run(text, promotion, now, sample.id, sample.machine_guess ?? null).changes === 1)
+  `).run(
+    text, promotion, now, sample.id, sample.machine_guess, sample.crop_key,
+    sample.field, sample.card_position, sample.nara_page_id, sample.field_ocr,
+  ).changes === 1)
+}
+
+/** Finish inference before taking the write lock. A stale row skips only its own guess. */
+export function saveMachineGuesses(
+  guesses: readonly { sample: MachineSample, text: string | null }[],
+  options: DatabaseOptions = {},
+): number {
+  if (!guesses.length)
+    return 0
+  return useDatabase(options.database, database => database.transaction(() => {
+    let saved = 0
+    for (const { sample, text } of guesses) {
+      if (saveMachineReading(sample, text, null, { database, now: options.now }) && text)
+        saved++
+    }
+    return saved
+  }).immediate())
 }
 
 /** An exported label file may predate an active lease or a newer decision. */
