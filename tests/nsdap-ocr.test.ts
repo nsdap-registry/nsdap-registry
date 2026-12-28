@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { hasLiteralFrameName, readOriginalFrame } from '../app/Lib/nsdap-card-frame'
+import { hasLiteralFrameName, readOriginalFrame, supportedFrameName } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -287,6 +287,19 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('recovers the whole-page given name only with matching family and letter evidence', () => {
+  expect(supportedFrameName('Becker Berthold', 'Becker Derthald')).toBe('Becker Berthold')
+  expect(supportedFrameName('FISCHER Wolfgang', 'FISCHER wolfgang')).toBe('FISCHER Wolfgang')
+  expect(supportedFrameName('Meyer Heini', 'Meyer zeini')).toBe('Meyer Heini')
+  expect(supportedFrameName('Meyer Heini', 'Meyer Heinz')).toBeNull()
+  expect(supportedFrameName('Meyer Heini', 'Mayer zeini')).toBeNull()
+  expect(supportedFrameName('Meyer Heini', 'Meyer Uuwel')).toBeNull()
+  expect(supportedFrameName('Meyer Heini', 'Meyer Heini Karl')).toBeNull()
+  expect(supportedFrameName('Meyer Heini', 'Meyer Heini')).toBeNull()
+  expect(supportedFrameName('Meyer Zmil', 'Meyer emil')).toBeNull()
+  expect(supportedFrameName(null, 'Meyer emil')).toBeNull()
 })
 
 test('prefers a literal name supported by both scales of the same card', () => {

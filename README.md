@@ -170,8 +170,12 @@ pages' OCR once per command. Each card keeps its own page and position.
 ./buddy nsdap:cards:frames --asset 11 --pdf /private/rolls/11.pdf --start 233 --limit 1 --roll-context
 ```
 
-Compare `ocr.names[].contextText` with the scan. It reuses the same
-name image, so agreement with `line.text` is not independent evidence.
+Compare `ocr.names[].contextText` with the scan. The reader first
+checks whether both scales support the literal name on the card.
+For example, when the family names match, the full page can supply
+a given name if the close-up lost a few letters to OCR substitutions.
+Otherwise the reader consults the roll. These readings reuse the
+same image, so agreement is not independent evidence.
 A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.

@@ -28,6 +28,22 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   return family.length >= 6 && whole.endsWith(tail) && /:\s*[^\p{L}\p{N}]*$/u.test(whole.slice(0, -tail.length))
 }
 
+/** Recover an intact given name when the focused line has corrupted letters. */
+export function supportedFrameName(whole: string | null, focused: string | null): string | null {
+  if (!whole || !focused || whole === focused)
+    return null
+  const [family, given, extra] = whole.split(/\s+/)
+  const [surname, reading, more] = focused.split(/\s+/)
+  if (!family || !given || !reading || extra || more || surname !== family
+    || !/^[A-ZÄÖÜ][a-zA-ZäöüÄÖÜßé-]{2,}$/.test(family)
+    || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
+    || literalGivenNames(family, whole) !== given || literalGivenNames(family, focused))
+    return null
+  const letters = reading.toLowerCase()
+  const differences = [...given.toLowerCase()].filter((letter, i) => letter !== letters[i])
+  return differences.length <= 2 && differences.length * 4 <= given.length ? whole : null
+}
+
 /** Preserve both independent readings, including disagreements and blanks. */
 export async function readFrameNames(pdf: string, page: number, dpi: number, names: FrameName[], pageSurnames?: readonly RollPageSurnameEntry[]) {
   const fields: ComparedName[] = []
@@ -67,8 +83,9 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
     // Resolve one card at a time. The other name on this frame is not
     // independent evidence, even when both cards have the same family.
     if (field.line && pageSurnames?.length) {
-      if (hasLiteralFrameName(name.text, field.line)) {
-        field.contextText = field.line.text
+      const supported = supportedFrameName(name.text, field.line.text)
+      if (supported || hasLiteralFrameName(name.text, field.line)) {
+        field.contextText = supported ?? field.line.text
         fields.push(field)
         continue
       }
