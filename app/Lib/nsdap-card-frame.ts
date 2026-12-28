@@ -15,7 +15,7 @@ interface NameReading {
 
 /** Check the same position at both scales before applying a roll lexicon. */
 export function hasLiteralFrameName(whole: string | null, line: NameReading): boolean {
-  if (!whole || !line.text || line.confidence < 92 || cleanHtrNameReading(line.rawText) !== line.text)
+  if (!whole || !line.text || line.confidence < 90 || cleanHtrNameReading(line.rawText) !== line.text)
     return false
   const family = line.text.split(' ')[0]!
   if (!/^[A-ZÄÖÜ][a-zäöüßé-]{3,}$/.test(family) || !literalGivenNames(family, line.rawText))
@@ -23,9 +23,9 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   if (whole === line.text)
     return true
   // The preprinted label can absorb the initial. Require the entire
-  // remaining name, a long stem and a non-letter at the join.
+  // remaining name and a long stem, with at most a label before them.
   const tail = line.text.slice(1)
-  return family.length >= 6 && whole.endsWith(tail) && /:\s*[^\p{L}\p{N}]*$/u.test(whole.slice(0, -tail.length))
+  return family.length >= 6 && (whole === tail || (whole.endsWith(tail) && /:\s*[^\p{L}\p{N}]*$/u.test(whole.slice(0, -tail.length))))
 }
 
 /** Recover an intact given name when the focused line has corrupted letters. */
