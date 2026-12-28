@@ -171,6 +171,43 @@ function corroboratedParts(whole: string, line: string, candidate: string): stri
   return null
 }
 
+function otherPages(entries: readonly RollPageSurnameEntry[], page: number) {
+  return entries.filter(e => e.page !== page && Math.abs(e.page - page) <= 60)
+}
+
+function nearbySurname(entries: readonly RollPageSurnameEntry[], page: number, target: string, minimum: number) {
+  const nearby = new Map<number, string | null>()
+  for (const entry of entries) {
+    const seen = nearby.get(entry.page)
+    nearby.set(entry.page, seen === undefined || seen === entry.surname ? entry.surname : null)
+  }
+  // Mixed pages cannot establish which surname goes with either position.
+  const votes = [...nearby].filter(([, word]) => word !== null)
+  const support = votes.filter(([, word]) => word?.toLowerCase() === target)
+  if (support.length < minimum || support.length * 4 < votes.length * 3
+    || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
+    return null
+  return support[0]![1]
+
+}
+
+/** A roll can identify a damaged surname without providing evidence
+ * for a different given name on the handwritten line. */
+export function supportedHandwritingName(line: NameReading, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
+  if (!line.text || !candidate || line.confidence < 95 || line.rawText !== line.text)
+    return null
+  const [family, given, extra] = line.text.split(' ')
+  const [proposed, first, more] = candidate.split(' ')
+  if (!family || !given || extra || !proposed || !first || more || first === given || given.length < 4
+    || literalGivenNames(family, line.text) !== given || !editDistance1(family, proposed))
+    return null
+  const close = otherPages(entries, page)
+  if (close.some(e => e.surname === family))
+    return null
+  const surname = nearbySurname(close, page, proposed.toLowerCase(), 6)
+  return surname === proposed ? surname + ' ' + given : null
+}
+
 /** Reassemble letter-spaced surnames only when distinct nearby pages
  * on both sides corroborate the letters. Never use the other card as a vote. */
 export function supportedRollName(whole: string | null, line: string | null, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): string | null {
@@ -246,10 +283,8 @@ export function supportedRollName(whole: string | null, line: string | null, can
       return null
     target = family.toLowerCase()
   }
-  const nearby = new Map<number, string | null>()
-  for (const entry of entries) {
-    if (entry.page === page || Math.abs(entry.page - page) > 60)
-      continue
+  const close = otherPages(entries, page)
+  for (const entry of close) {
     if (gap && entry.surname.length === family.length && entry.surname.startsWith(stems[1]!) && entry.surname.endsWith(stems[2]!)) {
       if (target && entry.surname.toLowerCase() !== target)
         return null
@@ -261,16 +296,10 @@ export function supportedRollName(whole: string | null, line: string | null, can
       return null
     if (recheck && entry.surname !== proposedFamily && (entry.surname === family || entry.surname === pieces[0]))
       return null
-    const seen = nearby.get(entry.page)
-    nearby.set(entry.page, seen === undefined || seen === entry.surname ? entry.surname : null)
   }
-  // Mixed pages cannot establish which surname goes with either position.
-  const votes = [...nearby].filter(([, word]) => word !== null)
-  const support = votes.filter(([, word]) => word?.toLowerCase() === target)
-  if (support.length < (gap || splitFinal || recheck || expanded ? 6 : 4) || support.length * 4 < votes.length * 3
-    || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
+  const surname = nearbySurname(close, page, target, gap || splitFinal || recheck || expanded ? 6 : 4)
+  if (!surname)
     return null
-  const surname = support[0]![1]!
   if (gap || doubled || expanded)
     return surname + ' ' + last
   if (recheck)
@@ -354,9 +383,11 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
         }
       }))
       const suggestion = candidate?.ok && candidate.text ? candidate.text : null
-      field.contextText = handwriting ? suggestion : supportedFrameTitle(name.text, field.line.text, suggestion)
-        ?? supportedRollName(name.text, field.line.text, suggestion, page, pageSurnames)
-        ?? suggestion
+      field.contextText = handwriting
+        ? supportedHandwritingName(field.line, suggestion, page, pageSurnames) ?? suggestion
+        : supportedFrameTitle(name.text, field.line.text, suggestion)
+          ?? supportedRollName(name.text, field.line.text, suggestion, page, pageSurnames)
+          ?? suggestion
     }
     fields.push(field)
   }

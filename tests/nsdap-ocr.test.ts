@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedRollName } from '../app/Lib/nsdap-card-frame'
+import { hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -669,4 +669,20 @@ test('a damaged field can use a legible typed pair when both scales corroborate 
   expect(read('von der Heide')).toBe(false)
   expect(read('H. Schmidt')).toBe(false)
   expect(read('maie an', 'Schmidt Gustav', 'Schmitt Gustav')).toBe(false)
+})
+
+test('roll surname evidence cannot silently rewrite a legible handwritten given name', () => {
+  const anchors = [8, 11, 14, 21, 22, 23].map(page => ({ page, surname: 'Schneider' }))
+  const read = (text: string, candidate: string, confidence = 98, rawText = text, entries = anchors) =>
+    supportedHandwritingName({ text, rawText, confidence, dpi: 600 }, candidate, 15, entries)
+  expect(read('Schneidr Willy', 'Schneider Willi')).toBe('Schneider Willy')
+  expect(read('Schmeider Frida', 'Schneider Erich')).toBe('Schneider Frida')
+  expect(read('Schmeider Frida', 'Schneider Erich', 82)).toBeNull()
+  expect(read('Schmeider Frida', 'Schneider Erich', 98, 'Schmeider Frida Frau')).toBeNull()
+  expect(read('Schmeider Frida', 'Schneider Erich', 98, 'Schmeider Frida', anchors.slice(3))).toBeNull()
+  expect(read('Schmeider Frida', 'Schneider Erich', 98, 'Schmeider Frida', [...anchors, { page: 18, surname: 'Schmeider' }])).toBeNull()
+  expect(read('Schmeider Frida', 'Schneider Erich Karl')).toBeNull()
+  expect(read('Schmeider Franz Karl', 'Schneider Friedrich')).toBeNull()
+  expect(read('Schmeider Friqa', 'Schneider Frida')).toBeNull()
+  expect(read('Schulte Frida', 'Schneider Erich')).toBeNull()
 })
