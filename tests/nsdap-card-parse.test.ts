@@ -885,6 +885,24 @@ describe('roll-letter consistency and German linguistic coherence', () => {
       expect(canAutoPromoteZigOcr({ ...config, text: 'Adler Otto', rawText })).toBe(false)
   })
 
+  it('leaves altered punctuation and missing marks for visual review', () => {
+    const anchors = [{ page: 4, surname: 'Albrecht' }, { page: 6, surname: 'Albrecht' }]
+    const config = { confidence: 99, field: 'name', promoteFloor: 94 }
+    const accepted = (text: string, rawText: string) => canAutoPromoteZigOcr({ ...config, text, rawText })
+    const supported = (text: string, field: string) => hasNameSupport(text, text, field, 5, anchors)
+    for (const evidence of ['Albrecht Helmut+', 'Albrecht + Helmut', 'Albrecht Helmut.,.', 'Albrecht Helmut,',
+      'Albrecht, Helmut', 'Albrecht Helmut.', 'Albrecht Helmut J.', 'Albrecht Helmut†']) {
+      expect(accepted('Albrecht Helmut', evidence)).toBe(false)
+      expect(supported('Albrecht Helmut', evidence)).toBe(false)
+    }
+    for (const check of [accepted, supported]) {
+      expect(check('Albrecht, Helmut', 'Albrecht,Helmut')).toBe(false)
+      expect(check('Albrecht, Helmut', 'Albrecht Helmut')).toBe(false)
+      expect(check('Albrecht, Helmut', 'Zuname: ALBRECHT,  Helmut')).toBe(true)
+      expect(check('Albrecht Helmut', 'Name, Albrecht   Helmut')).toBe(true)
+    }
+  })
+
   it('enforces all 5 German linguistic & roll-initial gates in canAutoPromoteZigOcr', () => {
     const known = new Set(['Adomeit', 'Ackermann', 'Albrecht'])
     expect(canAutoPromoteZigOcr({ text: 'Adomeit Helmut', confidence: 94, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
@@ -1155,7 +1173,8 @@ describe('snapPerRollSurnameTypo', () => {
     for (const field of ['Albrecht Dr. Fritz', 'Albrecht Fritz Dr.', 'Albrecht Fritz H.', 'Albrecht Fritz Xaverius',
       'Albrecht Fritz Albrecht Otto', 'von Albrecht Fritz', 'Beruf Fritz', 'Fritz'])
       expect(supported(field)).toBe(false)
-    expect(supported('Zuname: ALBRECHT, Fritz.')).toBe(true)
+    expect(supported('Zuname: ALBRECHT, Fritz.')).toBe(false)
+    expect(supported('Zuname: ALBRECHT Fritz')).toBe(true)
   })
 
   it('keeps a distinct literal surname even if roll anchors favor another spelling', () => {
@@ -1178,7 +1197,8 @@ describe('snapPerRollSurnameTypo', () => {
     expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Name: Adamek Johannes', 93, anchors)).toBe(false)
     expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Name: Adamex Johann', 93, anchors)).toBe(true)
     expect(hasNameSupport('Adamek', 'Adamek', 'Name: Adamek Johann', 93, anchors)).toBe(false)
-    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Adamek, Johann', 92, anchors)).toBe(true)
+    expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Adamek, Johann', 92, anchors)).toBe(false)
+    expect(hasNameSupport('Adamek, Johann', 'Adamek, Johann', 'Adamek, Johann', 92, anchors)).toBe(true)
     expect(hasNameSupport('Adamek Johann', 'Adamet Johann', 'Adamek Johann', 92, anchors)).toBe(false)
     expect(hasNameSupport('Adamek Johann', 'Adamet Johann', 'Adamek Johann', 93, anchors)).toBe(true)
     expect(hasNameSupport('Adamek Johann', 'Adamek Johann', 'Adamek Beruf Johann', 92, anchors)).toBe(false)

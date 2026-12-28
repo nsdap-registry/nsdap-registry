@@ -1502,18 +1502,17 @@ export function splitCards(rawText: string): string[] {
   return [rawText]
 }
 
-/**
- * Strict 5-gate German linguistic & alphabetical roll-initial verifier for
- * auto-promoting high-confidence local `zig-ocr` HTR crop readings (`--provider zig-ocr
- * --promote-min-confidence <floor>`):
- *   1. Confidence >= `promoteFloor` (and >= 96 for surname-only / >= 95 for married surnames)
- *   2. Clean text passing `looksLikeName` with zero form vocabulary or OCR hallucinations
- *   3. Surname matches the roll's alphabetical cabinet initial (`rollInitial`)
- *   4. Two-word `name` readings require `given_name` to be an exact `HISTORICAL_GERMAN_GIVEN_NAMES`
- *      hit (and surname >= 3 letters); single-word `name` readings require `surname.length >= 4`
- *      AND membership in the verified surname lexicon (`knownSurnames`)
- *   5. `geborene` / `verehelichte` readings require a single clean surname >= 3 letters
- */
+// Keep word boundaries and all marks when checking a cleaned suggestion
+// against the raw crop and the separate field OCR. A dotted rule can look
+// like a comma, so disagreement calls for review, never an inferred mark.
+function supportsNameLayout(reading: string, evidence: string): boolean {
+  const layout = (text: string) => text.trim().replace(/\s+/g, ' ').replace(/\p{L}+/gu, 'L')
+  const value = evidence.trim().replace(/^(?:vor-?\s*und\s*)?(?:zu)?name\b\s*[:.,;]?/i, '')
+  return layout(value) === layout(reading)
+}
+
+/** Check confidence, the raw crop, form noise, roll initial and vocabulary
+ * before evaluating the independent field reading and neighboring cards. */
 export function canAutoPromoteZigOcr(params: {
   text: string
   rawText?: string
@@ -1530,6 +1529,8 @@ export function canAutoPromoteZigOcr(params: {
     return false
   // Reject bad crops whose raw OCR contains non-Name form furniture (`Geb.-Ort:`, `Monatsmeldg`, `Aufn.`, `Wohnung:`).
   if (rawText) {
+    if (!supportsNameLayout(text, rawText))
+      return false
     const rawNoName = rawText.replace(/(?:vor-?\s*und\s*)?(?:zu)?name\s*[.:,;]?/gi, ' ')
     if (/\b(?:geb[\s.-]*(?:ort|dat(?:um)?)|monatsmeldg|ortsgr(?:uppe)?|aufn(?:ahme)?|gestorben|eintritt|austritt|(?:wieder)?(?:ein|aus)getreten|gelöscht|bemerkungen|beruf|wohnung)\b/i.test(rawNoName))
       return false
@@ -1585,7 +1586,7 @@ export function hasNameSupport(
   knownSurnames?: ReadonlySet<string>,
 ): boolean {
   const [surname, ...given] = reading.trim().split(/[\s,]+/)
-  if (!surname || !given.length)
+  if (!surname || !given.length || !supportsNameLayout(reading, pageText))
     return false
   // A substring match can drop titles, initials and uncommon names
   // outside the lexicon. Account for every word after the printed heading.
