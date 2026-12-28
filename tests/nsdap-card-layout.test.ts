@@ -310,6 +310,20 @@ test('a shifted single-column form needs the entire sequence of printed headings
   }
 })
 
+test('a long form below the usual band needs its district and membership headings', () => {
+  const line = [box('xne', 320, 700), box('Maria', 422, 700), box('Bauer', 577, 700)]
+  const district = box('Gau:', 320, 1008)
+  const membership = box('Mitgl.-Nr.', 320, 1059)
+  const exit = box('Ausgetreten', 319, 1115)
+  const again = box('Wiedereingetreten', 318, 1160)
+  const find = (...more: typeof district[]) => locateNameRegions([...line, exit, again, ...more], size, nameHeading)
+  expect(find(district, membership)[0]?.position).toBe(1)
+  expect(find(district)).toEqual([])
+  expect(find(membership)).toEqual([])
+  expect(find(district, { ...membership, top: 1006 })).toEqual([])
+  expect(find(box('Stand', 320, 806))).toEqual([])
+})
+
 test('uses the printed row spacing on enlarged single-column forms', () => {
   const line = [box('dam', 317, 601), box('Schulze', 423, 601), box('Anna', 672, 601)]
   const stand = box('Stand', 315, 709)

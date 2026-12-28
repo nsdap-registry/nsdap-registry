@@ -642,7 +642,7 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
     const droppedLetter = /ieerein/i.test(reentry.text)
     if (droppedLetter && (shifted || extended))
       continue
-    if (extended ? y < 0.59 || y > 0.69 : y < 0.44 || y > 0.59)
+    if (extended ? y < 0.59 || y > (shifted ? 0.69 : 0.74) : y < 0.44 || y > 0.59)
       continue
     if (shifted && words.some(w => w.left < reentry.left - width * 0.04 && /\p{L}{2}/u.test(w.text)))
       continue
@@ -682,7 +682,12 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
             continue
         }
         else if (extended) {
-          if (!at(2, /^stand/i) || !at(8, /^au/i))
+          // Low long forms have two consecutive headings just
+          // above exit. Keep the projected name in the center band.
+          const aligned = y > 0.69
+            ? top <= 0.45 && at(6, /^gau/i) && at(7, /^mitgl/i) && at(8, /^ausge/i)
+            : at(2, /^stand/i) && at(8, /^au/i)
+          if (!aligned)
             continue
         }
         else {
