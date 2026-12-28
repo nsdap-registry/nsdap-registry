@@ -635,8 +635,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     return label ? [{ label }] : []
   }
   const found = new Map<Band, { rank: number, region: FieldRegion }>()
-  function register(word: OcrWord, x: number, y: number, wide: boolean, rank: number, projected = false, divider?: number) {
-    const slot = band(y)
+  function register(word: OcrWord, x: number, y: number, wide: boolean, rank: number, projected = false, divider?: number, slot = band(y)) {
     if (!slot)
       return
     const previous = found.get(slot)
@@ -774,6 +773,23 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let y = top
     let x = left
     let rank = 0
+    // A raised typewritten pair and its printed heading can straddle
+    // the gap between bands. Use the address to confirm the baseline.
+    // Assign a card only when exactly one band has supporting evidence.
+    if (typed && top > 0.45 && top < 0.475 && /^Name[.:]?$/.test(word.text)) {
+      for (const address of words) {
+        if (!/^wohnun?g[.:]?$/i.test(address.text) || Math.abs((address.left - word.left) / width - 0.38) > 0.02
+          || address.top >= word.top || word.top - address.top > height * 0.02)
+          continue
+        const row = words.filter(w => w.top === address.top && w.height === address.height
+          && w.left >= word.left + width * 0.04 && w.left + w.width < address.left && /^\p{Lu}\p{Ll}{2}/u.test(w.text))
+        const center = band(address.top / height) === 'center'
+        const lower = band((word.top + word.height / 2) / height) === 'lower'
+        if (center !== lower && row.some(a => row.some(b => b.left >= a.left + a.width)))
+          register(word, left, address.top / height, false, 5, false, address.left / width, center ? 'center' : 'lower')
+      }
+      continue
+    }
     // Where the label itself is damaged, require both printed rows
     // below it in the same column before overriding a name fragment.
     if (typed && /^nams[ıil]?[.:]?$/iu.test(word.text)

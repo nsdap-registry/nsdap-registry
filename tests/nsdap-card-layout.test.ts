@@ -417,6 +417,26 @@ test('overlapping ascenders and a fused address stay visible on the original fie
   expect(duplicate?.bounds).toEqual(fused?.bounds)
 })
 
+test('a raised typed pair can straddle the gap between card positions', () => {
+  const find = (top: number, heading: number, includeAddress = true, includeGiven = true) => {
+    const words = [box('Name:', 150, heading), box('Bauer', 224, top)]
+    if (includeGiven)
+      words.push(box('Josef', 387, top))
+    if (includeAddress)
+      words.push(box('Wohnung:', 588, top))
+    return locateNameRegions(words, size, nameHeading)
+  }
+  expect(find(714, 730)).toMatchObject([{ position: 1, fieldOcr: 'Bauer Josef' }])
+  const [lower] = find(731, 757)
+  expect(lower?.position).toBe(2)
+  expect(lower?.fieldOcr).toBe('Bauer Josef')
+  expect(lower?.bounds?.y).toBeLessThan(731)
+  expect(find(731, 742)).toEqual([])
+  expect(find(731, 757, false)).toEqual([])
+  expect(find(731, 757, true, false)).toEqual([])
+  expect(find(719, 750)).toEqual([])
+})
+
 test('a wide centered card uses its address column to locate a damaged name label', () => {
   const at = (label: string, y = 640) => box(label, 104, y)
   const pair = [box('Schneider', 185, 640), box('Robert', 481, 640)]
