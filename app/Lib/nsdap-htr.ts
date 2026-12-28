@@ -138,7 +138,7 @@ const PARTICLES = new Set(['von', 'zu', 'van', 'de', 'der', 'und'])
 
 // The vertical rule can become an extra letter and the colon can look
 // like a quote. Require punctuation for the less reliable OCR variants.
-const addressHeading = /^(?:wohnu(?:n[gz]?|[rt])?[.:,]*|w(?:[mn]?ohn[umn]n?[gez]?|ebnung)[:'‘’”]+)$/i
+const addressHeading = /^(?:(?:wohnu(?:n[gekz]?|[rt])?|mobnung)[.:,]*|(?:w(?:[mn]?ohn[umn]n?[gez]?|ebnung|opnung)|bohnung)[:'‘’”]+)$/i
 
 /**
  * Strip printed NSDAP form furniture (`Vorname:`, `First name`, trailing
