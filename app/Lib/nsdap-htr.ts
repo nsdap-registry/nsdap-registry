@@ -1726,6 +1726,26 @@ export async function readSingleRollWithContext(
     if (dominantRollSurname)
       correctScatteredSurnames(ordered, dominantRollSurname, surnamePages, printedBySurname, options.confirmedTranscriptions ?? [])
 
+    // A comma or a restored capital on one card must not change the
+    // alphabetical window or surname evidence used by another card.
+    for (const { res, idx } of ordered) {
+      const first = firstPass[idx]!
+      if (!res.ok || res.confidence < 80 || first.confidence < 80 || !decodedTwice.has(idx))
+        continue
+      const [family, given, extra] = res.text.split(' ')
+      if (!family || !given || extra || !rollSurnameSet.has(family))
+        continue
+      const raw = cleanHtrNameReading(res.rawText ?? '')
+      if (raw !== cleanHtrNameReading(first.rawText ?? ''))
+        continue
+      const [surname, spelling, tail] = raw.split(' ')
+      if (!spelling || tail || (surname !== family && surname !== family + ','))
+        continue
+      const name = spelling.replace(/^[a-zäöü]/, c => c.toUpperCase())
+      if (isKnownGivenName(name))
+        res.text = `${surname} ${name}`
+    }
+
     return secondPass
   }
   finally {

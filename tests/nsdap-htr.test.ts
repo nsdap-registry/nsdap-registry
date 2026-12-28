@@ -239,6 +239,10 @@ describe('HTR training safeguards', () => {
       ['Adler Gertraud', 'Adler Gertraud Wohnun', 'Adler Gertrud', 'Adler Gertraud'],
       ['Adler Joseph', 'Adler Joseph', 'Adler Josef', 'Adler Joseph'],
       ['Adler Fritz', 'Adler Fritz', 'Adler Fritz', 'Adler Fritz'],
+      ['Adler willi', 'Adler willi', 'Adler Wilhelm', 'Adler Willi'],
+      ['Adler, Wilhelm', 'Adler, Wilhelm', 'Adler Wilhelm', 'Adler, Wilhelm'],
+      ['Adler, Franz', 'Adler Franz', 'Adler Franz', 'Adler Franz'],
+      ['Adler, Edgar', 'Adler, Edgar', 'Adler Edgar Josef', 'Adler Edgar Josef'],
     ] as const
     const items = cases.map((_, id) => ({ id, path: `1-p${id + 1}-name.png` }))
     const results = await readSingleRollWithContext(items, {}, async (batch, options) => batch.map((item) => {
