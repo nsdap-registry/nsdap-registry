@@ -210,6 +210,16 @@ It leaves the printed suggestions unchanged. A high confidence score
 can still accompany an incorrect name. Inspect overwritten surnames,
 the ends of long names and the row below before recording a reading.
 
+On wide forms, the printed divider can reveal a clipped name. When
+the reader finds the divider in at least six of eight sections and
+adjusts the window, inspect `handwriting.dividerCheck`. Compare
+`initialBounds` and `bounds` on the page. If `selected` is true,
+`handwriting.line` uses the adjusted window. Otherwise it keeps the
+first reading. In either case, `dividerCheck.alternate` holds the other
+reading. If `overHeading` is true, check for handwriting above the
+printed heading and for a crossed-out name below it. Neither reading
+establishes which name to transcribe.
+
 To check a spelling against printed surnames on the same roll, use
 `--roll-context`. It includes `--read-names` and reads the registered
 pages' OCR once per command. Each card keeps its own page and position.
