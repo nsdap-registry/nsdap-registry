@@ -227,7 +227,7 @@ const entryHeading = { text: /^eingetr/i, damaged: /^fingetreten\P{L}*$/iu }
 const headings = [
   { text: /^(?:[am]u|mhu)[fs]t[er]i/i, damaged: /^\p{L}{1,2}ustritt\P{L}*$/iu, dy: 0.103, wide: false },
   { text: /^gel[öo]sch/i, damaged: /^[gb]el[öo][fs]c?ht\P{L}*$/iu, dy: 0.117, wide: false },
-  { text: /^aus[fs][ci]hl/i, damaged: /^\p{L}us[fs]c?hlu(?:ß|ss)t?\P{L}*$/iu, dy: 0.135, wide: false },
+  { text: /^aus[fs][ci]hl/i, damaged: /^\p{L}us[fs](?:c?h|eb)lu(?:ß|ss)t?\P{L}*$/iu, dy: 0.135, wide: false },
   { text: /^[am]ufgehob/i, damaged: /^\p{L}{1,2}ufge[bh]oben\P{L}*$/iu, dy: 0.15, wide: false },
   { ...entryHeading, dy: 0.089, wide: true },
   { text: /^ausgetr/i, damaged: /^aus?geti[ec]ten\P{L}*$/iu, dy: 0.114, wide: true },
@@ -648,7 +648,13 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         return above > 0.008 && /\p{L}{2}/u.test(w.text)
       return above > (wide || divider ? 0.012 : 0.021) && /\p{L}{3}/u.test(w.text)
     })
-    const extraTop = correction ? 0.025 : projected ? 0.008 : 0
+    // OCR can split tall handwriting across overlapping boxes above
+    // the label. Include those strokes without adding a second reading.
+    const ascender = slot === 'center' && !wide && words.some(w => w.left / width >= x + 0.04 && w.left / width < x + 0.20
+      && y - w.top / height > 0.018 && y - w.top / height < 0.026
+      && words.some(v => v !== w && v.top > w.top && v.top < w.top + w.height
+        && v.left <= w.left && v.left + v.width > w.left && /\p{L}{3}/u.test(v.text)))
+    const extraTop = correction ? 0.025 : projected || ascender ? 0.008 : 0
     const correctionStart = overwrittenStart ?? (prefix ? prefix.left / width - 0.04 : x - 0.075)
     const start = correction && divider ? x - 0.04 : wide && correction ? correctionStart : x + (wide ? 0.023 : 0.012) - margin
     // Long given names sometimes straddle the divider. Keep their final
@@ -656,7 +662,9 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const reachesDivider = !wide && words.some(w => Math.abs(w.top / height - y) <= 0.014
       && w.left / width >= x + 0.15 && w.left / width < x + 0.3 && (w.left + w.width) / width >= x + 0.29
       && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
-    const end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
+    const fusedAddress = !wide && words.find(w => Math.abs(w.top / height - y) < 0.012
+      && w.left / width > x + 0.275 && w.left / width < x + 0.33 && /^\p{L}{2,}[.:-]wohnung/iu.test(w.text))
+    const end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : fusedAddress ? 0.37 : reachesDivider ? 0.35 : 0.314))
     const evidenceEnd = wide || divider ? end : x + 0.314
     const bounds = {
       x: Math.round(start * width),
@@ -679,7 +687,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     if (!projected && !correction) {
       const candidates = words.filter((w) => {
         const mid = (w.left + w.width / 2) / width
-        return w !== word && mid >= (divider ? x + 0.035 : start) && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
+        return w !== word && w !== fusedAddress && mid >= (divider ? x + 0.035 : start) && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
           && !(divider && w.text === '|') && !/^m?[wmb]ohnun/i.test(w.text)
       })
       const line = wide ? candidates : typedNameLine(candidates, y * height, height)
@@ -711,6 +719,16 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let y = top
     let x = left
     let rank = 0
+    // Where the label itself is damaged, require both printed rows
+    // below it in the same column before overriding a name fragment.
+    if (typed && /^nams[ıil]?[.:]?$/iu.test(word.text)
+      && words.some(w => /^geb[.-]{0,2}da[rt]um/i.test(w.text) && Math.abs(w.left - word.left) < width * 0.01
+        && Math.abs((w.top - word.top) / height - 0.032) < 0.006)
+      && words.some(w => /^mitg[lt][.-]*nr/i.test(w.text) && Math.abs(w.left - word.left) < width * 0.01
+        && Math.abs((w.top - word.top) / height - 0.048) < 0.006)) {
+      register(word, left, top, false, 5, true)
+      continue
+    }
     if (handwritten && /^vo(?:rn|m)ame-$/i.test(word.text)) {
       const [and, first] = words.filter(w => w.top === word.top && w.height === word.height
         && w.left < word.left).sort((a, b) => b.left - a.left)

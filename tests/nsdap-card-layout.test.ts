@@ -296,6 +296,48 @@ test('single-column name checks retain replacements and require distinct lines',
   expect(find(...pair, labels[0]!, labels[2]!, later[0]!, later[0]!)).toEqual([])
 })
 
+test('paired Fraktur status lines locate a fused heading without inventing text', () => {
+  const removed = box('Belöfcht‘', 192, 756)
+  const excluded = box('Ausfebluß*', 190, 780)
+  const find = (...words: typeof removed[]) => locateNameRegions(words, size, pattern)
+  expect(find(removed)).toEqual([])
+  expect(find(excluded)).toEqual([])
+  expect(find(removed, { ...excluded, left: 255 })).toEqual([])
+  const [region] = find(removed, excluded)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.y).toBeLessThan(564)
+  expect(region?.fieldOcr).toBeUndefined()
+})
+
+test('an aligned birth and number column beats an embedded name fragment', () => {
+  const label = box('Namsı', 203, 569)
+  const fragment = box('ZaM', 315, 553)
+  const birth = box('Geb-Darum:', 202, 620)
+  const number = box('Mitgt-Nre', 201, 645)
+  const words = [fragment, label, birth, number]
+  for (const order of [words, words.toReversed()]) {
+    const [region] = locateNameRegions(order, size, nameHeading)
+    expect(region?.label).toEqual(label)
+    expect(region?.bounds?.x).toBeLessThan(245)
+    expect(region?.fieldOcr).toBeUndefined()
+  }
+  expect(locateNameRegions([label, birth], size, nameHeading)).toEqual([])
+  expect(locateNameRegions([label, number], size, nameHeading)).toEqual([])
+  expect(locateNameRegions([label, birth, { ...number, left: 245 }], size, nameHeading)).toEqual([])
+})
+
+test('overlapping ascenders and a fused address stay visible on the original field', () => {
+  const name = box('Name:', 181, 610)
+  const family = box('Bauer', 255, 590)
+  const above = box('B4R', 261, 574)
+  const [tall] = locateNameRegions([name, family, above, box('Karl', 396, 590)], size, pattern)
+  expect(tall!.bounds!.y).toBeLessThan(574)
+  const merged = { ...box('ann.Wohnung-', 555, 610), width: 116 }
+  const [fused] = locateNameRegions([name, box('Bauer', 255, 610), merged], size, pattern)
+  expect(fused!.bounds!.x + fused!.bounds!.w).toBeGreaterThan(600)
+  expect(fused?.fieldOcr).not.toContain('Wohnung')
+})
+
 test('a wide centered card uses its address column to locate a damaged name label', () => {
   const at = (label: string, y = 640) => box(label, 104, y)
   const pair = [box('Schneider', 185, 640), box('Robert', 481, 640)]
