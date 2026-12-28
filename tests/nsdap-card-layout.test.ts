@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameOcrEvidence, locateNameRegions, locateSurnameRegions, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -664,4 +664,46 @@ test('older cards put the serial before the name on the same heading line', () =
   expect(read(header('?313930', 161))).toEqual([])
   expect(read([...top, ...header('310456', 490)])).toEqual([])
   expect(read([...top, box('Hinweis', 200, 410), box('siehe', 252, 410), box('unter', 310, 410)])).toEqual([])
+})
+
+test('a typed label fused to a surname can sit below the address baseline', () => {
+  const address = box('Mohnung:', 597, 161)
+  const merged = { ...box('same:Becker', 206, 174), width: 164 }
+  const given = box('Karl', 468, 174)
+  const [name] = locateNameRegions([address, merged, given], size, nameHeading)
+  expect(name!.bounds!.y + name!.bounds!.h).toBeGreaterThan(given.top + given.height)
+  expect(name!.bounds!.x).toBeLessThan(merged.left + 50)
+  expect(name!.fieldOcr).toBeUndefined()
+  expect(locateNameRegions([merged, given], size, nameHeading)).toEqual([])
+})
+
+test('a faint correction can overlap a fused Vor und heading', () => {
+  const prefix = box('yorund', 465, 852)
+  const label = box('Zuname,', 531, 852)
+  const overlap = box('UUIC', 480, 844)
+  const [name] = locateNameRegions([prefix, label, overlap], size, nameHeading)
+  expect(name!.bounds!.x).toBeLessThan(prefix.left)
+  expect(name!.bounds!.y).toBeLessThan(790)
+  expect(name!.fieldOcr).toBeUndefined()
+  expect(locateNameRegions([prefix, label], size, nameHeading)[0]!.bounds!.x).toBeGreaterThan(label.left)
+})
+
+test('a damaged name fragment inside the surname respects the typed heading column', () => {
+  const fragment = box('NAM', 295, 826)
+  const anchors = [box('Mustritt:', 218, 1014), box('Ausshluß', 217, 1064)]
+  const [name] = locateNameRegions([fragment, ...anchors], size, nameHeading)
+  expect(name!.bounds!.x).toBeLessThan(255)
+  expect(name!.bounds!.x + name!.bounds!.w).toBeLessThan(630)
+  expect(name!.fieldOcr).toBeUndefined()
+  expect(locateNameRegions([fragment, anchors[0]!], size, nameHeading)[0]!.label).toEqual(fragment)
+})
+
+test('a damaged Zuname next to the printed prefix resolves a compact card', () => {
+  const headings = [box('Eingetreten', 240, 946), box('Ausgetreten', 244, 982)]
+  const row = [{ ...box('45084G_vor', 431, 874), width: 72 }, box('und', 520, 874), box('Zmamg', 556, 874)]
+  const [name] = locateNameRegions([...headings, ...row], size, nameHeading)
+  expect(name!.bounds!.y + name!.bounds!.h).toBeGreaterThan(890)
+  expect(name!.bounds!.y + name!.bounds!.h).toBeLessThan(945)
+  expect(name!.fieldOcr).toBeUndefined()
+  expect(locateNameRegions(row.slice(1), size, nameHeading)).toEqual([])
 })

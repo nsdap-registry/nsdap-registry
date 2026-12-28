@@ -241,7 +241,7 @@ function inferNameLines(words: OcrWord[], { width, height }: PngDimensions) {
     if (pairedY === undefined && !name)
       return []
     const top = name ? name.top / height : (y + pairedY!) / 2
-    return [{ word, x, y: top, wide: heading.wide }]
+    return [{ word, x, y: top, wide: heading.wide, pairedY }]
   })
 }
 
@@ -384,7 +384,13 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const uncertain = prefix && (rank < 5 || words.some(w => w.left < x * width
       && w.left + w.width > prefix.left && y - w.top / height > 0.012 && y - w.top / height < 0.043
       && /\p{L}/u.test(w.text)))
-    const correction = uncertain || words.some((w) => {
+    // A second OCR line overlapping a merged Vor-und prefix can be
+    // the only trace of a handwritten replacement above the rule.
+    const overwritten = wide && words.find(w => /^[vy]or-?und$/i.test(w.text)
+      && Math.abs(w.top / height - y) < 0.008 && x - w.left / width > 0.04 && x - w.left / width < 0.08
+      && words.some(v => v.left >= w.left && v.left < w.left + w.width
+        && v.top < w.top && v.top + v.height > w.top && /\p{L}{2}/u.test(v.text)))
+    const correction = overwritten || uncertain || words.some((w) => {
       const offset = w.left / width - x
       const above = y - w.top / height
       if (offset < (wide ? -0.065 : 0) || offset >= 0.13 || above > 0.043)
@@ -396,9 +402,9 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       return above > (wide ? 0.012 : 0.021) && /\p{L}{3}/u.test(w.text)
     })
     const extraTop = correction ? 0.025 : projected ? 0.008 : 0
-    const start = wide && correction
-      ? prefix ? prefix.left / width - 0.04 : x - 0.075
-      : x + (wide ? 0.023 : 0.012) - margin
+    const correctionStart = overwritten ? overwritten.left / width - 0.01
+      : prefix ? prefix.left / width - 0.04 : x - 0.075
+    const start = wide && correction ? correctionStart : x + (wide ? 0.023 : 0.012) - margin
     // Long given names sometimes straddle the divider. Keep their final
     // letters in the image without including the address in the evidence.
     const reachesDivider = !wide && words.some(w => Math.abs(w.top / height - y) <= 0.014
@@ -442,6 +448,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       region: { position: slot === 'lower' ? 2 : 1, label: word, bounds, fieldOcr },
     })
   }
+  const inferred = inferNameLines(words, size)
   for (const word of words) {
     const left = word.left / width
     const top = word.top / height
@@ -475,14 +482,35 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(word, left, top, true, 3, true)
       continue
     }
-    const pairedName = typed && /^(?:n?r|s?t)ame[.:,;‘’“”*-]+$/i.test(word.text)
+    // When the last heading is illegible, the adjacent printed prefix
+    // can still identify the baseline on a compact membership card.
+    if (handwritten && /^z\p{L}{3,6}\P{L}*$/iu.test(word.text) && !pattern.test(word.text)
+      && words.some(w => /^und$/i.test(w.text) && w.top === word.top && w.left < word.left
+        && word.left - w.left < width * 0.045 && words.some(v => /vor-?$/i.test(v.text)
+          && v.top === w.top && v.left < w.left && Math.abs(v.left + v.width - w.left) < width * 0.02))) {
+      register(word, left, top, true, 3, true)
+      continue
+    }
+    // A fused heading can sit below the address line. Use the observed
+    // baseline but do not turn the merged token into name evidence.
+    const fused = /^(?:[Ss]|[Rr]|[Ss]?[Tt])ame[.:]\p{Lu}\p{Ll}{2,}/u.test(word.text)
+    const pairedName = typed && (fused || /^(?:n?r|s?t)ame[.:,;‘’“”*-]+$/i.test(word.text))
       && words.some(w => /^m?[wmb]ohnun/i.test(w.text) && Math.abs(w.top / height - top) < 0.014
         && Math.abs(w.left / width - left - 0.325) < 0.015)
+    if (pairedName && fused) {
+      register(word, left, top, false, 3, true)
+      continue
+    }
     if ((typed || handwritten) && (pairedName || (pattern.test(word.text) && !/^zum/i.test(word.text))
       || (typed && (/^(?:nme|wne|[gksnm]ame|nam|nm:|ame|nane|namo)[.:,?‘’“”*-]*$/i.test(word.text)
         || joinedSurname.test(word.text) || /^Name\p{Lu}\p{L}{2,}/u.test(word.text)))
       || (handwritten && /^[bv]o(?:r?n|m)ame[.:,]*$/i.test(word.text)))) {
       rank = /^(?:name|zuname)[.:,]*$/i.test(word.text) ? 5 : 4
+      // A short fragment inside the name is weaker than two independent
+      // printed rows agreeing on a heading column farther to the left.
+      if (typed && /^nam$/i.test(word.text) && inferred.some(a => !a.wide && a.pairedY !== undefined
+        && Math.abs(a.pairedY - top) < 0.018 && left - a.x > 0.04 && left - a.x < 0.1))
+        continue
       // A date fragment can resemble a damaged Zuname. Even a clipped
       // Geb.-Datum heading identifies values to its right as another row.
       if (typed && rank === 4 && words.some(w => /^[gb]?eb[.,-]{0,3}dat/i.test(w.text)
@@ -514,7 +542,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
 
     register(word, x, y, handwritten && rank >= 4, rank)
   }
-  for (const { word, x, y, wide } of inferNameLines(words, size))
+  for (const { word, x, y, wide } of inferred)
     register(word, x, y, wide, wide ? 2 : 0, true)
 
   const upper = found.get('upper')
