@@ -91,6 +91,20 @@ function measureRun(ink: Uint32Array, width: number, count: number, first: boole
   return best
 }
 
+// Page OCR sometimes drops isolated leading capitals. Require the
+// complete surname on the line and a matching suffix on the page.
+// Check the given name in both places to rule out an adjacent field.
+function missingPrefix(whole: string | null, literal: string[], family: string, given: string) {
+  const page = whole?.match(/^(\p{Ll}{4,}) (\p{Lu}\p{Ll}{3,})$/u)
+  if (!page || literal.length !== 2 || literal[0] !== family || !/^\p{Lu}\p{Ll}+$/u.test(literal[1]!))
+    return false
+  const suffix = page[1]!
+  const close = (word: string) => word.length === page[2]!.length
+    && [...word].filter((letter, i) => letter !== page[2]![i]).length <= 1
+  return family.endsWith(suffix) && family.length - suffix.length <= 2
+    && close(given) && close(literal[1]!)
+}
+
 /** Add spaces to an existing suggestion. Measure the original page only
  * when the same surname is visible at two scales or recurs on the roll. */
 export function measureNameSpacing(text: string, line: Reading, whole: string | null, page: number, entries: readonly RollPageSurnameEntry[], width: number, project: (cutoff: 225 | 155) => Uint32Array, verifiedSplit = false) {
@@ -119,10 +133,16 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
       && compact?.length === expected.length && /^\p{L}+\d\p{L}+$/u.test(compact)
       && [...compact].every((c, i) => c === expected[i] || (/\d/.test(c)
         && (first ? i < family.length : i >= given.length)))
+    const prefix = first && family.length >= 6 && line.confidence >= 85 && line.rawText === line.text
+      && missingPrefix(whole, literal, family, given)
+    let requireContrast = digit
     if (!printed && !digit) {
       const pages = new Set(entries.filter(e => e.surname === family && e.page !== page && Math.abs(e.page - page) <= 180).map(e => e.page))
-      if (pages.size < 2)
-        continue
+      if (pages.size < 2) {
+        if (!prefix)
+          continue
+        requireContrast = true
+      }
     }
     let cutoff: 155 | 225 = 225
     const ink = project(cutoff)
@@ -134,7 +154,7 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
       cutoff = 155
       run = measureRun(project(cutoff), width, family.length, first, given.length)
     }
-    if (run && (!(digit || cutoff === 155) || run.contrast >= 0.55)) {
+    if (run && (!(requireContrast || cutoff === 155) || run.contrast >= 0.55)) {
       const spaced = [...family].join(' ')
       matches.push({ ...run, cutoff, text: first ? spaced + ' ' + given : given + ' ' + spaced })
     }
