@@ -2281,3 +2281,23 @@ test('only a repeated address column can displace a weak second-card heading', (
   expect(find({ ...lower, text: 'Zuname:' }, ...addresses)).toEqual([2])
   expect(find({ ...lower, left: 530 }, ...addresses)).toEqual([2])
 })
+
+test('tall cursive pairs need a complete portrait grid below the name', () => {
+  const pair = [{ ...box('Bauer', 376, 650), height: 53 }, { ...box('Emil', 542, 650), height: 53 }]
+  const long = [box('Geb.', 310, 707), box('Stand', 310, 758), box('Gau', 310, 966), box('Ausgetreten', 310, 1065), box('MWiedereingetreten:', 310, 1114)]
+  const short = [box('as', 310, 695), box('eu', 310, 739), box('mm456789', 310, 783), box('usget!', 310, 863),
+    box('MWiedereingett', 310, 898), box('MWohnung', 310, 1130)]
+  const find = (...words: typeof pair[number][]) => locateNameRegions(words, size, nameHeading)
+  for (const grid of [long, short]) {
+    const result = find(...pair, ...grid)
+    expect(result).toHaveLength(1)
+    const bounds = result[0]!.bounds!
+    expect(bounds.x).toBeLessThan(376)
+    expect(bounds.y).toBeLessThan(650)
+    expect(bounds.y + bounds.h).toBeGreaterThan(703)
+    expect(result[0]!.position).toBe(1)
+    expect(find(pair[0]!, ...grid)).toEqual([])
+    expect(find(...pair, ...grid.slice(1))).toEqual([])
+    expect(find(...pair, ...grid.slice(0, -1))).toEqual([])
+  }
+})

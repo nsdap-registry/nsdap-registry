@@ -1201,6 +1201,45 @@ function cursivePortrait(words: OcrWord[], column: OcrWord[], again: OcrWord, { 
   return matches
 }
 
+// On portrait forms a tall handwritten pair can hide Name entirely.
+// Use exit and re-entry to distinguish the long and short row counts.
+function portraitPair(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const again of words) {
+    if (!/^m?wiedereinget/i.test(again.text) || again.left < width * 0.16 || again.left > width * 0.33)
+      continue
+    const short = again.top > height * 0.53 && again.top < height * 0.59
+    if (!short && (again.top < height * 0.66 || again.top > height * 0.75))
+      continue
+    const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.019)
+    for (const first of words) {
+      if (first.top < height * 0.36 || first.top > height * 0.45 || first.height < height * 0.028 || first.height > height * 0.045
+        || first.left < again.left + width * 0.05 || first.left > again.left + width * 0.14 || !/^\p{Lu}\p{L}{2,}$/u.test(first.text))
+        continue
+      const pitch = (again.top - first.top) / (short ? 5.5 : 9)
+      if (pitch < height * 0.026 || pitch > height * 0.035)
+        continue
+      const at = (slot: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
+        && Math.abs(w.top - first.top - pitch * slot) < pitch * 0.36)
+      if (!at(1, /[\p{L}\d]{2}/u) || !at(short ? 4.6 : 8, /^\P{L}?a?usge/iu))
+        continue
+      if (short ? !at(2, /\p{L}/u) || !at(3, /\d{5,}/) || !at(10.6, /^m?wohnung/i)
+        : !at(2, /^stand/i) || (!at(6, /^gau\b/i) && !at(5, /^[o0][.]?[g6]/i)))
+        continue
+      const last = words.find(w => w.top === first.top && w.height === first.height && w.left > first.left + first.width
+        && w.left + w.width < again.left + width * 0.36 && /^\p{Lu}\p{L}{2,}$/u.test(w.text))
+      if (!last)
+        continue
+      const x = again.left + Math.round(width * 0.012)
+      const y = first.top - Math.round(height * 0.012)
+      matches.push({ label: first, position: 1, bounds: {
+        x, y, w: Math.round(width * 0.36), h: first.top + first.height + Math.round(height * 0.011) - y,
+      } })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // A single portrait card can sit low on the left of otherwise blank
 // film. Exit and re-entry are the last two lines of the same form.
 // Check the intervening grid before overriding an apparent lower card.
@@ -1288,7 +1327,7 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
     })
   }
   if (!matches.length)
-    return portraitGrid(words, { width, height })
+    return portraitGrid(words, { width, height }) ?? portraitPair(words, { width, height })
   return matches.length === 1 ? matches[0] : undefined
 }
 
