@@ -479,6 +479,15 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let overwrittenStart: number | undefined
     if (wide) {
       for (const w of words) {
+        // A replacement can span the entire heading even when the
+        // printed prefix is lost. Follow the word back to its first
+        // stroke only if it crosses the projected heading column.
+        if (projected && w.left < (x - 0.065) * width && w.left >= (x - 0.11) * width
+          && w.left + w.width >= x * width && /^\p{Lu}\p{Ll}{3,}$/u.test(w.text)
+          && y - w.top / height > 0.008 && y - w.top / height < 0.043) {
+          const edge = w.left / width - 0.02
+          overwrittenStart = Math.min(overwrittenStart ?? edge, edge)
+        }
         if (!/^[vy]or-?und$/i.test(w.text) || Math.abs(w.top / height - y) >= 0.008
           || x - w.left / width <= 0.04 || x - w.left / width >= 0.08)
           continue

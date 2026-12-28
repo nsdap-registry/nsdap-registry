@@ -514,6 +514,25 @@ test('a correction can start left of a merged heading and overlap its first lett
   }
 })
 
+test('keeps the start of a replacement surname spanning a projected Zuname heading', () => {
+  const anchor = box('Wiedereingetr.', 234, 1080)
+  const name = box('Schmidt', 702, 864)
+  const replacement = { ...box('Hoffmann', 431, 829), width: 121 }
+  const read = (word: typeof replacement) => locateNameRegions([anchor, name, word], size, pattern)[0]!
+  const region = read(replacement)
+  expect(region.bounds!.x).toBeLessThan(replacement.left)
+  expect(region.bounds!.y).toBeLessThan(replacement.top)
+  expect(region.fieldOcr).toBeUndefined()
+  for (const noise of [
+    { ...replacement, text: '782315' }, { ...replacement, width: 82 },
+    { ...replacement, top: 777 }, { ...replacement, top: 864 },
+  ]) {
+    const ordinary = read(noise)
+    expect(ordinary.bounds!.x).toBeGreaterThan(replacement.left)
+    expect(ordinary.bounds!.x + ordinary.bounds!.w).toBeCloseTo(region.bounds!.x + region.bounds!.w, -1)
+  }
+})
+
 test('a short fragment above a projected heading can start a replacement surname', () => {
   const row = [box('Wiedereingetr.', 236, 384), box('Surname', 627, 163), box('km)', 491, 147)]
   const region = locateNameRegions(row, size, pattern)[0]!
