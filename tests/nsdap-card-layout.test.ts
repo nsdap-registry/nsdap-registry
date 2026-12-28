@@ -283,6 +283,36 @@ test('a single-column card can place a damaged name above its exit and re-entry 
   expect(find(...row, birth, exit, reentry, box('Name:', 210, 203)).map(r => r.label.top)).toEqual([203])
 })
 
+test('uses the printed row spacing on enlarged single-column forms', () => {
+  const line = [box('dam', 317, 601), box('Schulze', 423, 601), box('Anna', 672, 601)]
+  const stand = box('Stand', 315, 709)
+  const exit = box('aussen', 315, 1017)
+  const reentry = box('Wiedereingetreten', 317, 1069)
+  const read = (...other: typeof stand[]) => locateNameRegions([...line, ...other], size, nameHeading)
+  const [region] = read(stand, exit, reentry)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(region!.bounds!.x + region!.bounds!.w).toBeGreaterThan(745)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(stand.top)
+  expect(read(stand, reentry)).toEqual([])
+  expect(read(exit, reentry)).toEqual([])
+  expect(read(stand, { ...exit, left: 451 }, reentry)).toEqual([])
+  expect(read(stand, exit, { ...reentry, top: 1130 })).toEqual([])
+})
+
+test('a damaged short re-entry label needs the surrounding rows and a later address', () => {
+  const pair = [box('sm', 322, 671), box('Schmidt', 425, 671), box('Paul', 609, 671)]
+  const rows = [box('ers', 325, 715), box('oun', 322, 760), box('ite', 325, 806), box('w', 321, 850)]
+  const reentry = box('Wiedereindetr.', 325, 910)
+  const address = box('Wohnung', 326, 1060)
+  const find = (...other: typeof address[]) => locateNameRegions([...pair, ...other], size, nameHeading)
+  expect(find(...rows, reentry, address)[0]?.position).toBe(1)
+  expect(find(...rows, reentry)).toEqual([])
+  expect(find(...rows, { ...reentry, text: 'Wieder' }, address)).toEqual([])
+  expect(find(...rows, reentry, { ...address, top: 970 })).toEqual([])
+  expect(find(rows[0]!, rows[0]!, ...rows.slice(2), reentry, address)).toEqual([])
+})
+
 test('single-column name checks retain replacements and require distinct lines', () => {
   const labels = [box('Stand', 365, 665), box('Ausgetr.', 363, 740), box('MWiedereingetr', 367, 773)]
   const pair = [box('Name', 367, 580), box('Schneider', 435, 580), box('Emil', 612, 580)]

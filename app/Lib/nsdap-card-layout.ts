@@ -529,15 +529,18 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
   for (const reentry of words) {
     const x = reentry.left / width
     const y = reentry.top / height
-    if (x < 0.25 || x > 0.335 || !/^\p{L}?[wb]iedereinget[rt]/iu.test(reentry.text))
+    if (x < 0.25 || x > 0.335 || !/^\p{L}?[wb]iederein[gd]et[rt]/iu.test(reentry.text))
       continue
     const extended = /getre[tf]en/i.test(reentry.text)
-    if (extended ? y < 0.59 || y > 0.66 : y < 0.44 || y > 0.52)
+    const enlarged = y > (extended ? 0.66 : 0.52)
+    if (extended ? y < 0.59 || y > 0.69 : y < 0.44 || y > 0.59)
+      continue
+    if (!enlarged && /eindet[rt]/i.test(reentry.text))
       continue
     const column = words.filter(w => Math.abs(w.left - reentry.left) <= width * 0.017)
     const exit = column.some(w => /^(?:\P{L}?[ay]usge|usget)/iu.test(w.text)
       && (reentry.top - w.top) / height >= 0.016 && (reentry.top - w.top) / height <= 0.03)
-    if (!exit) {
+    if (!enlarged && !exit) {
       const addresses = column.filter(w => /^m?wohnung/i.test(w.text) && w.top > reentry.top)
       const repeated = addresses.some(a => addresses.some(b => b.top - a.top > height * 0.038))
       const entry = words.some(w => /^[1-9]\d{4,7}$/.test(w.text)
@@ -549,11 +552,26 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
     for (const label of column) {
       const top = label.top / height
       const gap = y - top
-      if (extended ? gap < 0.235 || gap > 0.26 : gap < 0.108 || gap > 0.14)
-        continue
       const birth = column.find(w => (w.top - label.top) / height >= 0.017 && (w.top - label.top) / height <= 0.035)
-      if (!birth && !column.some(w => /^stand/i.test(w.text) && Math.abs((w.top - label.top) / height - 0.045) < 0.01))
-        continue
+      if (enlarged) {
+        // At higher magnification, measure the pitch between Name and
+        // re-entry. The long form has nine intervals and places addresses
+        // above re-entry. The short form has five, then repeats addresses.
+        const pitch = gap / (extended ? 9 : 5)
+        if (pitch < 0.028 || pitch > 0.035)
+          continue
+        const at = (slot: number, heading?: RegExp) => column.some(w =>
+          Math.abs((w.top - label.top) / height / pitch - slot) < 0.43 && (!heading || heading.test(w.text)))
+        if (extended ? !at(2, /^stand/i) || !at(8, /^au/i)
+          : ![1, 2, 3, 4].every(slot => at(slot)) || !at(8, /^wohnung/i))
+          continue
+      }
+      else {
+        if (extended ? gap < 0.235 || gap > 0.26 : gap < 0.108 || gap > 0.14)
+          continue
+        if (!birth && !column.some(w => /^stand/i.test(w.text) && Math.abs((w.top - label.top) / height - 0.045) < 0.01))
+          continue
+      }
       const left = Math.min(label.left / width, x)
       const line = words.filter(w => w !== label && w.top === label.top && w.height === label.height
         && w.left / width > left + 0.035 && w.left / width < left + 0.33 && /\p{L}/u.test(w.text))
@@ -566,7 +584,7 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
       const bottom = birth ? Math.min(top + 0.034, birth.top / height + 0.008) : top + 0.033
       const bounds = {
         x: Math.round((left + 0.02) * width), y: Math.round(start * height),
-        w: Math.round(width * 0.325), h: Math.round((bottom - start) * height),
+        w: Math.round(width * (enlarged ? 0.365 : 0.325)), h: Math.round((bottom - start) * height),
       }
       const fieldOcr = !correction && /^Name[.:]?$/.test(label.text) && line.length >= 2 && line.every(w => /^\p{L}{2,}$/u.test(w.text))
         ? line.sort((a, b) => a.left - b.left).map(w => w.text).join(' ')
