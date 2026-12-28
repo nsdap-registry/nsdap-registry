@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameOcrEvidence, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -820,4 +820,31 @@ test('damaged and fused Zuname headings need a related prefix and a nearby stamp
     expect(locateNameRegions([{ ...stamp, top: 310 }, prefix, heading], size, nameHeading)).toEqual([])
     expect(locateNameRegions([stamp, { ...prefix, left: 355 }, heading], size, nameHeading)).toEqual([])
   }
+})
+
+test('locates the first aligned typewritten row above an occupation without losing the right edge', () => {
+  const field = { x: 205, y: 200, w: 380, h: 94 }
+  const surname = box('Schmidt', 269, 212)
+  const given = box('Gustav', 444, 212)
+  const occupation = box('Schneidermstr.', 432, 242)
+  const words = [occupation, given, box('Name:', 202, 230), surname]
+  const original = structuredClone(words)
+  expect(typedNameRow(words, field, size)).toEqual({ bounds: { x: 250, y: 204, w: 335, h: 41 }, text: 'Schmidt Gustav' })
+  expect(words).toEqual(original)
+  expect(field).toEqual({ x: 205, y: 200, w: 380, h: 94 })
+})
+
+test('rejects misaligned words, single names, handwriting fields and unrelated columns', () => {
+  const field = { x: 205, y: 200, w: 380, h: 94 }
+  const surname = box('Schmidt', 269, 212)
+  const given = box('Gustav', 444, 212)
+  for (const other of [
+    box('Schneider', 444, 246), box('Wohnung:', 444, 212), box('Karl', 311, 212),
+    box('Anna', 586, 212), { ...given, height: 50 }, { ...given, height: 23 },
+  ])
+    expect(typedNameRow([surname, other], field, size)).toBeUndefined()
+  expect(typedNameRow([surname], field, size)).toBeUndefined()
+  const wide = { x: 501, y: 200, w: 472, h: 94 }
+  expect(typedNameRow([box('Schmidt', 565, 212), box('Gustav', 712, 212)], wide, size)).toBeUndefined()
+  expect(typedNameRow([box('Schmidt', 269, 272), box('Gustav', 444, 272)], field, size)).toBeUndefined()
 })

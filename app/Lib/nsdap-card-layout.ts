@@ -373,6 +373,37 @@ function typedNameLine(words: OcrWord[], top: number, height: number): OcrWord[]
   return line ? words.filter(w => w.top <= line.top + height * 0.009) : words
 }
 
+/** Locate an alternate reading within a typed name field. Word boxes
+ * from one OCR line share both vertical coordinates. The first row
+ * can sit above Name, with an occupation underneath. Preserve the
+ * full field independently for corrections and handwritten additions. */
+export function typedNameRow(words: OcrWord[], field: NonNullable<FieldRegion['bounds']>, { width, height }: PngDimensions) {
+  // Wide handwriting fields start around the center divider.
+  if (field.x > width * 0.30 || field.w > width * 0.355)
+    return
+  const right = field.x + field.w
+  const candidates = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.60
+    && w.left > field.x + width * 0.03 && w.left + w.width <= right + width * 0.002
+    && w.height >= height * 0.007 && w.height <= height * 0.025
+    && /\p{L}{2}/u.test(w.text) && !/^m?[wmb]ohnun/i.test(w.text))
+  candidates.sort((a, b) => a.top - b.top || a.left - b.left)
+  const first = candidates[0]
+  if (!first || first.left > field.x + width * 0.12)
+    return
+  const row = candidates.filter(w => w.top === first.top && w.height === first.height)
+  const last = row.at(-1)!
+  if (row.length < 2 || row.length > 3 || last.left < field.x + width * 0.10
+    || last.left - first.left < width * 0.045 || last.left < first.left + first.width)
+    return
+
+  // Keep room for a faint initial and the ends of long given names.
+  const x = Math.max(field.x, Math.round(first.left - width * 0.016))
+  const y = Math.max(field.y, Math.round(first.top - height * 0.005))
+  const bottom = Math.round(first.top + first.height + height * 0.005)
+  const bounds = { x, y, w: Math.max(right, last.left + last.width) - x, h: bottom - y }
+  return { bounds, text: row.map(w => w.text).join(' ') }
+}
+
 /**
  * Portrait microfilm frames hold one centered card or two stacked cards.
  * Name on the typed form ends at the column divider. On the handwritten
