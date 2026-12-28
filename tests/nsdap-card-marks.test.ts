@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { printedCross } from '../app/Lib/nsdap-card-marks'
+import { finalNameComma, printedCross } from '../app/Lib/nsdap-card-marks'
 
 const field = { x: 400, y: 280, w: 660, h: 132 }
 const size = { width: 2300, height: 3000 }
@@ -48,4 +48,20 @@ test('skip a different family, conflicting given names, extra words and uneven t
   expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otto Emil')).toBeUndefined()
   expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otto', [words[0]!, { ...words[1]!, top: 315 }])).toBeUndefined()
   expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otto', [words[0]!, { ...words[1]!, width: 80 }])).toBeUndefined()
+})
+
+test('retain a trailing comma when the page and raw close-up both show it', () => {
+  const focused = { ...line, rawText: 'Bauer Otto,', confidence: 97 }
+  const given = { ...words[1]!, text: 'Otto,', conf: 95 }
+  const check = (page: string, row = focused, proposed = line.text, boxes = [given]) =>
+    finalNameComma(boxes, field, page, row, proposed)
+  expect(check('Otto,')).toBe('Bauer Otto,')
+  expect(check('Bauer Otto,')).toBe('Bauer Otto,')
+  expect(check('Otto')).toBeUndefined()
+  expect(check('Otto,', { ...focused, rawText: 'Bauer Otto' })).toBeUndefined()
+  expect(check('Otto,', focused, 'Bauer Odo')).toBeUndefined()
+  expect(check('Otto,', focused, line.text, [{ ...given, top: 450 }])).toBeUndefined()
+  expect(check('Otto,', focused, line.text, [{ ...given, conf: 40 }])).toBeUndefined()
+  expect(check('Meier Otto,')).toBeUndefined()
+  expect(check('Bauer, Otto,')).toBeUndefined()
 })

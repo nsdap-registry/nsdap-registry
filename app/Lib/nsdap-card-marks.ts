@@ -76,3 +76,19 @@ export function printedCross(words: readonly OcrWord[], field: { x: number, y: n
   if (bounds)
     return { text: suggestion + '+', bounds }
 }
+
+/** A final comma is normally removed with noise around the strip.
+ * Keep it in the suggestion when both scales agree on the given name
+ * and its punctuation, even if the heading swallowed the surname. */
+export function finalNameComma(words: readonly OcrWord[], field: { x: number, y: number, w: number, h: number },
+  whole: string | null, line: { text: string | null, rawText: string, confidence: number }, suggestion: string) {
+  if (line.confidence < 90 || line.text !== suggestion || line.rawText !== suggestion + ',')
+    return
+  const given = /^\p{Lu}\p{Ll}{2,} (\p{Lu}\p{Ll}{2,})$/u.exec(suggestion)?.[1]
+  if (!given || (whole !== given + ',' && whole !== line.rawText))
+    return
+  if (words.some(word => word.conf >= 90 && word.text === given + ','
+    && word.left >= field.x && word.left + word.width <= field.x + field.w
+    && word.top >= field.y && word.top + word.height <= field.y + field.h))
+    return line.rawText
+}

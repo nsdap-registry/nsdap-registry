@@ -1,7 +1,7 @@
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { includeHeadingNote, locateNameDivider } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
-import { printedCross } from './nsdap-card-marks'
+import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { hasPrintedHook, measureNameSpacing } from './nsdap-card-spacing'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
@@ -31,6 +31,7 @@ interface HandwritingReading extends NameSuggestion {
 type ComparedName = FrameName & NameSuggestion & {
   line?: NameReading | null
   givenCheck?: string
+  commaCheck?: { initialContextText: string, text: string }
   markCheck?: { initialContextText: string, text: string, bounds: FrameName['bounds'] }
   contextOnlyAgreement?: boolean
   handwriting?: HandwritingReading & {
@@ -1615,6 +1616,11 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         await compareUnfilteredGiven(pdf, page, dpi, name.handwriting, options.handwriting, options.pageSurnames)
       compareInkSpacing(bytes, size, name, page, options.pageSurnames)
       if (!name.atFilmEdge && name.line && name.contextText) {
+        const comma = finalNameComma(ocr.words, name.bounds, name.text, name.line, name.contextText)
+        if (comma) {
+          name.commaCheck = { initialContextText: name.contextText, text: comma }
+          name.contextText = comma
+        }
         const mark = printedCross(ocr.words, name.bounds, size, name.text, name.line, name.contextText,
           area => projectInkRowsBytes(bytes, area, 160, area.width))
         if (mark) {

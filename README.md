@@ -292,6 +292,10 @@ A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.
 
+A final comma can disappear during cleanup. When the whole page and
+the raw close-up agree on the given name and comma, check
+`ocr.names[].commaCheck` for the earlier and revised suggestions.
+
 For a typewritten name with a single extra character on the page,
 `ocr.names[].markCheck` records the bounds of a visible cross after the
 given name. Compare the strokes with the scan. The print suggestion
