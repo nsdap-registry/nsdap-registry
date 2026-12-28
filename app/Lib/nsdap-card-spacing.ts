@@ -1,0 +1,103 @@
+import type { RollPageSurnameEntry } from './nsdap-htr'
+import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
+
+interface Reading {
+  text: string | null
+  rawText: string
+  confidence: number
+}
+
+// On these forms a typewriter advances twice between emphasized letters.
+// Compare the faintest letter to the darkest gap, including the edges.
+// A dotted line through the word contributes to both measurements.
+function measureRun(ink: Uint32Array, width: number, count: number, first: boolean, givenLength: number) {
+  const sum = new Float64Array(ink.length + 1)
+  for (const [i, value] of ink.entries())
+    sum[i + 1] = sum[i]! + value
+  function average(center: number, radius: number) {
+    const a = Math.round(center - radius)
+    const b = Math.round(center + radius)
+    return (sum[b]! - sum[a]!) / (b - a)
+  }
+
+  let best: { center: number, pitch: number, contrast: number } | undefined
+  for (let pitch = Math.max(8, Math.round(width * 0.014)); pitch <= width * 0.024; pitch++) {
+    const span = (count - 1) * pitch
+    // Leave room for the heading, the ordinary name and the two margins.
+    const margin = Math.max(Math.round(width * 0.026), Math.ceil(1.35 * pitch))
+    const other = pitch * (givenLength * 0.38 + 1)
+    const start = first ? margin : Math.ceil(margin + other)
+    const end = ink.length - span - (first ? other : pitch * 1.35)
+    for (let x = start; x <= end; x += 2) {
+      if (first ? x > width * 0.093 : x + span < ink.length * 0.46)
+        continue
+      let gap = average(x - pitch / 2, pitch * 0.15)
+      let faintest = Infinity
+      let total = 0
+      for (let i = 0; i < count; i++) {
+        const center = x + i * pitch
+        const letter = average(center, pitch * 0.21)
+        total += letter
+        faintest = Math.min(faintest, letter)
+        gap = Math.max(gap, average(center + pitch / 2, pitch * 0.15))
+        if (faintest <= gap)
+          break
+      }
+      const mean = total / count
+      if (mean < 140 || faintest - gap < 65)
+        continue
+      const contrast = (faintest - gap) / mean
+      if (contrast < 0.30 || (best && contrast <= best.contrast))
+        continue
+      // An extra letter on either side would make this a substring.
+      const outer = Math.max(average(x - pitch, pitch * 0.32), average(x + span + pitch, pitch * 0.32))
+      if (outer > gap + (mean - gap) * 0.32)
+        continue
+      // Expect ordinary type on the opposite side of the gap. Exclude
+      // the printed heading so a lone surname cannot support a pair.
+      const left = first ? Math.round(x + span + pitch) : margin
+      const right = first ? ink.length : Math.round(x - pitch)
+      let coverage = 0
+      for (let i = left; i < right; i++) {
+        if (ink[i]! > gap + (mean - gap) * 0.25)
+          coverage++
+      }
+      if (coverage >= pitch * givenLength * 0.10)
+        best = { center: x, pitch, contrast }
+    }
+  }
+  return best
+}
+
+/** Add spaces to an existing suggestion. Measure the original page only
+ * when the same surname is visible at two scales or recurs on the roll. */
+export function measureNameSpacing(text: string, line: Reading, whole: string | null, page: number, entries: readonly RollPageSurnameEntry[], width: number, project: () => Uint32Array) {
+  if (!line.text || line.confidence < 80 || /[,;:!?-]$/.test(line.rawText.trim()) || /[,;]/.test(line.text) || (whole && /[,;]/.test(whole)))
+    return
+  const parts = text.split(' ')
+  const literal = line.text.split(' ')
+  const matches = []
+  for (const first of [true, false]) {
+    const given = first ? parts.at(-1) : parts[0]
+    const tokens = first ? parts.slice(0, -1) : parts.slice(1)
+    const family = tokens.join('')
+    if (!given || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(given) || !/^\p{Lu}\p{Ll}{3,11}$/u.test(family)
+      || tokens.length === family.length || tokens.slice(1).some(t => !/^\p{Ll}{1,3}$/u.test(t)))
+      continue
+    const word = literal[first ? 0 : 1]
+    if (literal.length === 2 && literal[first ? 1 : 0] === given && word && word.length > family.length && /^\p{Lu}\p{Ll}+$/u.test(word))
+      continue
+    const printed = whole?.split(' ').includes(family) && line.text.replaceAll(' ', '').includes(family)
+    if (!printed) {
+      const pages = new Set(entries.filter(e => e.surname === family && e.page !== page && Math.abs(e.page - page) <= 180).map(e => e.page))
+      if (pages.size < 2)
+        continue
+    }
+    const run = measureRun(project(), width, family.length, first, given.length)
+    if (run) {
+      const spaced = [...family].join(' ')
+      matches.push({ ...run, text: first ? spaced + ' ' + given : given + ' ' + spaced })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
