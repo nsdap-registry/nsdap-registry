@@ -581,7 +581,8 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
   for (const repeat of words) {
     const x = repeat.left / width
     const y = repeat.top / height
-    if (x < 0.09 || x > 0.16 || y < 0.45 || y > 0.57 || !/^[wmq]iederau[fſ]n?[.,:]/i.test(repeat.text))
+    const damagedHeading = /^wieder[ao]uf[tſ]$/i.test(repeat.text)
+    if (x < 0.09 || x > 0.16 || y < 0.45 || y > 0.57 || (!damagedHeading && !/^[wmq]iederau[fſ]n?[.,:]/i.test(repeat.text)))
       continue
     const above = words.filter(w => Math.abs(w.left - repeat.left) < width * 0.009)
     const application = above.some(w => /^auf[nr]ahme/i.test(w.text)
@@ -592,7 +593,15 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
     const number = words.some(w => /^[1-9]\d{4,7}[.,]?$/.test(w.text)
       && Math.abs((w.left - repeat.left) / width - 0.06) < 0.012
       && Math.abs((repeat.top - w.top) / height - 0.042) < 0.009)
-    if (!entry || (!request && !number))
+    // Monthly reports repeat below the right-hand address heading.
+    // They can confirm the form when the admission row has vanished.
+    const reports = damagedHeading && number
+      ? words.filter(w => /^m\p{L}{3,6}meldg[.:]?$/iu.test(w.text)
+        && Math.abs((w.left - repeat.left) / width - 0.38) < 0.018)
+      : []
+    const repeated = reports.some(a => Math.abs((a.top - repeat.top) / height - 0.03) < 0.01
+      && reports.some(b => Math.abs(b.left - a.left) < width * 0.009 && Math.abs((b.top - a.top) / height - 0.077) < 0.01))
+    if (damagedHeading ? !repeated : !entry || (!request && !number))
       continue
 
     for (const label of words) {
@@ -603,7 +612,7 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
       const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width)
       const divider = row.find(w => Math.abs(w.left / width - x - 0.375) < 0.022)?.left
         ?? addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)), repeat.left, label.top, { width, height })
-      if (!divider)
+      if (!divider || (damagedHeading && !reports.some(w => Math.abs(w.left - divider) < width * 0.009)))
         continue
       const line = row.filter(w => w.left >= repeat.left + 0.035 * width && w.left + w.width < divider && /\p{L}{2}/u.test(w.text))
       // Dense cursive can decode as digits. Keep the field for a
@@ -632,7 +641,7 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
 // the spacing back to re-entry. Check an intervening printed heading
 // and require a single pair on the predicted line.
 function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { width, height }: PngDimensions): FieldRegion | undefined {
-  const addresses = column.filter(w => /^wohnung/i.test(w.text) && w.top > reentry.top)
+  const addresses = column.filter(w => /^m?wohnung/i.test(w.text) && w.top > reentry.top)
   const matches: FieldRegion[] = []
   for (const last of addresses) {
     const pitch = (last.top - reentry.top) / 5
@@ -640,6 +649,9 @@ function shortFormPair(words: OcrWord[], column: OcrWord[], reentry: OcrWord, { 
       || !addresses.some(w => Math.abs(w.top - reentry.top - 3 * pitch) < pitch * 0.18))
       continue
     const top = reentry.top - 5 * pitch
+    if (reentry.left < width * 0.23 && !column.some(w => /^[g6]\.d[.:]?$/i.test(w.text)
+      && Math.abs(w.top - top - pitch) < pitch * 0.22))
+      continue
     if (!column.some(w => (/^stand?[.:]?$/i.test(w.text) && Math.abs(w.top - top - 2 * pitch) < pitch * 0.22)
       || (/^mitgl/i.test(w.text) && Math.abs(w.top - top - 3 * pitch) < pitch * 0.22)))
       continue
@@ -669,7 +681,7 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
     const x = reentry.left / width
     const y = reentry.top / height
     const shifted = x >= 0.67 && x <= 0.76
-    if ((!shifted && (x < 0.23 || x > 0.335)) || !/^\p{L}?[wb]ied?erein[gd]et[rt]/iu.test(reentry.text))
+    if ((!shifted && (x < 0.2 || x > 0.335)) || !/^\p{L}?[wb]ied?erein[gd]et[rt]/iu.test(reentry.text))
       continue
     const extended = /getre[tf]en/i.test(reentry.text)
     const droppedLetter = /ieerein/i.test(reentry.text)

@@ -1427,3 +1427,37 @@ test('a birth date resembling Name cannot displace a reversed wide heading', () 
   expect(frameOcrEvidence(date, size).names).toEqual([])
   expect(frameOcrEvidence(row.slice(1), size).names).toEqual([])
 })
+
+test('a left-shifted short form needs a birth row at the measured pitch', () => {
+  const fixed = [box('Bauer', 350, 640), box('Anna', 484, 640), box('Stand', 262, 736),
+    box('Ausgetr.', 258, 837), box('MWiedereingetr', 257, 880)]
+  const birth = box('6.D', 261, 689)
+  const first = box('Wohnung', 260, 1024)
+  const last = box('MWohnung.', 259, 1120)
+  const find = (...more: typeof birth[]) => locateNameRegions([...fixed, ...more], size, nameHeading)
+  const [region] = find(birth, first, last)
+  expect(region?.bounds?.x).toBeLessThan(350)
+  expect(region?.bounds?.y).toBeLessThan(640)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(find(first, last)).toEqual([])
+  expect(find({ ...birth, top: 710 }, first, last)).toEqual([])
+  expect(find(birth, first)).toEqual([])
+})
+
+test('two reports in the address column can corroborate a damaged reapplication heading', () => {
+  const line = [box('zune', 126, 660), box('Meyer', 226, 660), box('Berta', 430, 660), box('Wom', 596, 660)]
+  const again = box('Wiederouft', 126, 824)
+  const stamp = box('6178320', 201, 760)
+  const report = box('Monatemeldg.', 597, 870)
+  const next = box('Monatsmeldg.', 598, 993)
+  const find = (...more: typeof stamp[]) => locateNameRegions([...line, again, ...more], size, nameHeading)
+  const [region] = find(stamp, report, next)
+  expect(region?.bounds?.x).toBeLessThan(226)
+  expect(region?.bounds?.y).toBeLessThan(660)
+  expect(region!.bounds!.x + region!.bounds!.w).toBeLessThan(596)
+  expect(region?.fieldOcr).toBeUndefined()
+  expect(find(stamp, report)).toEqual([])
+  expect(find(report, next)).toEqual([])
+  expect(find(stamp, report, { ...next, left: 690 })).toEqual([])
+  expect(find(stamp, report, { ...next, top: 1026 })).toEqual([])
+})
