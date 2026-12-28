@@ -2766,3 +2766,22 @@ test('lowercase type at the gutter needs a matching address on the name line and
   expect(end(address, later[0]!)).toBeLessThan(558)
   expect(end({ ...address, top: 659 }, ...later)).toBeLessThan(558)
 })
+
+test('a wide merged heading below the surname can hide the entire final word', () => {
+  const heading = { ...box('Namerbeiter', 133, 624), width: 324 }
+  const first = { ...box('K', 134, 589), width: 7, height: 48 }
+  const surname = { ...box('Schulze', 228, 589), width: 150, height: 48 }
+  const addresses = [box('Wohnung', 610, 962), box('Wohnung', 617, 1080)]
+  const read = (...rows: typeof addresses) => {
+    const words = [heading, first, surname, ...rows]
+    const field = locateNameRegions(words, size, nameHeading)[0]!.bounds!
+    const line = handwritingRow(words, field, size)
+    return { field, line }
+  }
+  const { field, line } = read(...addresses)
+  expect(field.x + field.w).toBeGreaterThan(566)
+  expect(line.x + line.w).toBeGreaterThan(566)
+  expect(line.x + line.w).toBeLessThan(610)
+  expect(line.y).toBeLessThan(589)
+  expect(read(addresses[0]!).field.w).toBeLessThan(field.w)
+})

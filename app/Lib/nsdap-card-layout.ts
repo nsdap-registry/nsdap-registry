@@ -461,7 +461,7 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
     // The projected heading can be a row too low. A damaged Name
     // label and two aligned words above a separate line of text
     // locate the handwriting without discarding the review margin.
-    if (field.h > height * 0.07) {
+    if (field.h > height * 0.066) {
       const headings = words.filter(w => Math.abs(w.left - field.x) < width * 0.02
         && w.top > field.y + height * 0.01 && w.top < field.y + height * 0.026
         && w.height > height * 0.021 && w.height < height * 0.04 && /\p{L}/u.test(w.text))
@@ -2124,6 +2124,15 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       // measured address column when two later rows confirm its position.
       if (projected || correction) {
         const addresses = words.filter(w => /^[mw]ohnung/i.test(w.text))
+        // The heading can merge with the occupation below a raised
+        // surname. With no final word box, use two later addresses.
+        if (correction && /^name\p{L}{4}/iu.test(word.text) && word.width > width * 0.22) {
+          const raised = words.find(w => word.top - w.top > height * 0.018 && word.top - w.top < height * 0.03
+            && w.left > word.left + width * 0.04 && w.left < word.left + width * 0.13 && /\p{L}{3}/u.test(w.text))
+          const column = raised && addressDivider(addresses, start * width, raised.top + height * 0.006, size, true)
+          if (column)
+            end = Math.max(end, column / width - 0.018)
+        }
         const near = end - 0.022
         for (const w of words) {
           const right = (w.left + w.width) / width
