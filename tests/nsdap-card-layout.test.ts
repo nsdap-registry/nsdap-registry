@@ -2732,3 +2732,20 @@ test('a projected field can include the occupation below a tall three-part name 
   expect(read(line[0]!, line[1]!, { ...line[2]!, top: 633 })).toEqual(read())
   expect(read(...line.map(w => ({ ...w, top: 575 })))).toEqual(read())
 })
+
+test('a broken name line needs a repeated address column before following a single surviving word', () => {
+  const field = { x: 140, y: 551, w: 372, h: 122 }
+  const first = { ...box('Weber', 222, 573), height: 57 }
+  const heading = { ...box('zane', 125, 573), height: 57 }
+  const below = box('Geburt', 128, 645)
+  const grid = [box('Wohnung', 590, 708), box('Wohnung', 595, 830)]
+  const read = (...words: typeof grid) => handwritingRow([heading, first, ...words], field, size)
+  const row = read(below, ...grid)
+  expect(row.y).toBeLessThan(573)
+  expect(row.y + row.h).toBeLessThan(645)
+  expect(row.x + row.w).toBeGreaterThan(550)
+  expect(row.x + row.w).toBeLessThan(590)
+  expect(read(below, grid[0]!)).toEqual(read())
+  expect(read(...grid)).toEqual(read())
+  expect(read(below, grid[0]!, { ...grid[1]!, left: 620 })).toEqual(read())
+})

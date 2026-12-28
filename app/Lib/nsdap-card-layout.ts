@@ -469,7 +469,14 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
         const line = words.filter(w => w.top === heading.top && w.height === heading.height
           && w.left >= heading.left + heading.width && w.left > field.x + width * 0.035
           && w.left < right - width * 0.025 && /\p{L}{2}/u.test(w.text))
-        if (!line.some(a => a.left < field.x + width * 0.13 && line.some(b => b.left >= a.left + a.width
+        // Tall letters can begin just above the printed baseline.
+        // Two further addresses can recover the gutter even when
+        // the given name has dropped out of page OCR altogether.
+        const addresses = words.filter(w => /^[mw]ohnung/i.test(w.text))
+        const column = addressDivider(addresses, field.x, heading.top + height * 0.006, { width, height }, true)
+        const surviving = column && line.length === 1 && heading.height > height * 0.028
+          && line[0]!.left < field.x + width * 0.13 && /\p{L}{3}/u.test(line[0]!.text)
+        if (!surviving && !line.some(a => a.left < field.x + width * 0.13 && line.some(b => b.left >= a.left + a.width
           && b.left > field.x + width * 0.11 && !/^m?wohnung/i.test(b.text))))
           continue
         if (!words.some(w => w.top > heading.top + heading.height * 0.65 && w.top < bottom
@@ -477,7 +484,10 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
           continue
         const y = heading.top - Math.round(height * 0.01)
         const x = Math.round(start)
-        return { x, y, w: right - x - Math.round(width * 0.011), h: heading.top + heading.height + Math.round(height * 0.005) - y }
+        const end = column && (surviving || line.some(w => w.left + w.width > right - width * 0.035))
+          ? column - Math.round(width * 0.015)
+          : right - Math.round(width * 0.011)
+        return { x, y, w: end - x, h: heading.top + heading.height + Math.round(height * 0.005) - y }
       }
     }
     // The projection can include the tops of letters in the next row.
