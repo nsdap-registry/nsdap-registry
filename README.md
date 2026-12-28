@@ -174,8 +174,15 @@ Compare `ocr.names[].contextText` with the scan. The reader first
 checks whether both scales support the literal name on the card.
 For example, when the family names match, the full page can supply
 a given name if the close-up lost a few letters to OCR substitutions.
-Otherwise the reader consults the roll. These readings reuse the
-same image, so agreement is not independent evidence.
+The reader can also join letters separated by spaces or a dotted
+rule. For that repair it checks up to 60 pages on each side and
+requires the spelling on at least four distinct pages, with support
+on both sides. At least three quarters of the nearby pages with a
+single surname must agree. Neither the current page nor pages with
+competing spellings count toward this vote.
+
+The whole page and the close-up share the same pixels, so the same
+error can appear in both.
 A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.
