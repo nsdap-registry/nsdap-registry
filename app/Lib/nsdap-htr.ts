@@ -885,7 +885,7 @@ function correctScatteredSurnames(
     .map(name => name.toLowerCase()))
   const variants = new Set<string>()
   for (const [word, pages] of surnamePages) {
-    if (word.length !== dominant.length || pages.size < 3 || anchors.length < pages.size * 4
+    if (word.length !== dominant.length || pages.size < 2 || anchors.length < pages.size * 4
       || protectedNames.has(word.toLowerCase()))
       continue
     const i = [...word].findIndex((c, j) => c !== dominant[j])
@@ -893,8 +893,18 @@ function correctScatteredSurnames(
       || !['co', 'oc', 'bd', 'db'].includes(dominant[i]! + word[i]!))
       continue
 
-    // Demand three separate groups with intact readings between them.
     const sorted = [...pages].sort((a, b) => a - b)
+    // A pair needs stronger evidence of a single run. Require at least
+    // three intact pages before, between and after the two occurrences.
+    if (sorted.length === 2) {
+      const left = sorted[0]!
+      const right = sorted[1]!
+      if (anchors[2]! < left && anchors[anchors.length - 3]! > right
+        && anchors.filter(p => p > left && p < right).length >= 3)
+        variants.add(word)
+      continue
+    }
+    // Larger groups need three separate runs with intact readings between them.
     let gaps = 0
     for (let j = 1; j < sorted.length; j++) {
       if (anchors.some(p => p > sorted[j - 1]! && p < sorted[j]!))

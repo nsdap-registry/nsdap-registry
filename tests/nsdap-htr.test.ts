@@ -312,6 +312,11 @@ describe('HTR training safeguards', () => {
       return positions.map(i => results[i]!.text.split(' ')[0])
     }
     for (const variant of ['Baohbauer', 'Bachdauer']) {
+      expect(await read(variant, [4, 12])).toEqual(['Bachbauer', 'Bachbauer'])
+      expect(await read(variant, [4, 6])).toEqual([variant, variant])
+      expect(await read(variant, [0, 12])).toEqual([variant, variant])
+      expect(await read(variant, [4, 12], 'confirmed')).toEqual([variant, variant])
+      expect(await read(variant, [4, 12], 'printed')).toEqual([variant, variant])
       expect(await read(variant, [1, 7, 14])).toEqual(Array(3).fill('Bachbauer'))
       expect(await read(variant, [0, 1, 2])).toEqual(Array(3).fill(variant))
       expect(await read(variant, [0, 1, 16])).toEqual(Array(3).fill(variant))
