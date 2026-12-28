@@ -24,6 +24,7 @@ interface NameSuggestion {
   }
 }
 interface HandwritingReading extends NameSuggestion {
+  unfilteredCheck?: { initialContextText: string, low: NameReading, high: NameReading, selected: boolean }
   bounds: FrameName['bounds']
   line: NameReading | null
 }
@@ -543,6 +544,69 @@ export function supportedHandwritingName(line: NameReading, candidate: string | 
     return null
   const surname = nearbySurname(close, page, proposed.toLowerCase(), 6)
   return surname === proposed ? surname + ' ' + given : null
+}
+
+/** Cleaning a handwritten row can obscure the initial. Check short
+ * names when the dictionary kept both ends but changed the middle. */
+export function unfilteredGivenCheck(line: NameReading, candidate: string, page: number, entries: readonly RollPageSurnameEntry[]) {
+  if (!line.text || line.text !== line.rawText || line.confidence < 85)
+    return null
+  const pair = /^(\p{Lu}\p{Ll}{5,}) (\p{Lu}\p{Ll}{3})$/u
+  const before = line.text.match(pair)
+  const after = candidate.match(pair)
+  if (!before || !after)
+    return null
+  const family = after[1]!
+  const given = before[2]!
+  if (family === before[1] || family[0] !== before[1]![0] || levenshtein(before[1]!, family) > 3
+    || isFilingVariant(before[1]!, family) || literalGivenNames(before[1]!, line.text)
+    || literalGivenNames(family, candidate) !== after[2] || given[0] !== after[2]![0]
+    || given[3] !== after[2]![3] || substitutions(given, after[2]!) !== 2)
+    return null
+  const close = otherPages(entries, page)
+  if (close.some(e => e.surname === before[1]) || nearbySurname(close, page, family.toLowerCase(), 6) !== family)
+    return null
+  return { family, given, terms: [...new Set(close.map(e => e.surname))] }
+}
+
+export function confirmsUnfilteredGiven(check: NonNullable<ReturnType<typeof unfilteredGivenCheck>>, low: NameReading, high: NameReading): boolean {
+  if (low.dpi !== 300 || high.dpi !== 600 || low.confidence < 85 || high.confidence < 75
+    || !low.text || low.rawText !== low.text || !high.text)
+    return false
+  const [family, given] = low.text.split(' ')
+  if (!family || !given || given[0] === check.given[0] || given.slice(1) !== check.given.slice(1)
+    || literalGivenNames(family, low.text) !== given || high.text !== check.family + ' ' + given)
+    return false
+  // Both raw readings must have the same ending before substitution.
+  return [low.rawText, high.rawText].every((text) => {
+    const [word, first, extra] = text.split(' ')
+    return word && !extra && first === given && /^\p{Lu}\p{Ll}+$/u.test(word)
+      && word[0] === check.family[0] && !isFilingVariant(check.family, word) && levenshtein(word, check.family) <= 3
+  })
+}
+
+async function compareUnfilteredGiven(pdf: string, page: number, dpi: number, row: HandwritingReading, model: OcrModel, entries: readonly RollPageSurnameEntry[]) {
+  if (!row.line || !row.contextText || row.surnameCheck)
+    return
+  const check = unfilteredGivenCheck(row.line, row.contextText, page, entries)
+  if (!check)
+    return
+  const settings = { mode: 'line', preprocess: 'none', cleanFormName: true, threads: 1, beamWidth: 10, tta: true } as const
+  async function read(resolution: number, lexicon?: ReturnType<typeof buildFamilyLexicon>) {
+    const bytes = await renderFieldBytes(pdf, page, row.bounds, dpi, resolution)
+    if (!bytes)
+      throw new Error('Failed to render handwriting on page ' + page)
+    const result = recognizeBytesWithModels([model], bytes, { ...settings, lexicon, lexiconWeight: 0.65 })
+    const text = result.rejectedSliver ? null : cleanHtrNameReading(result.text) || null
+    return { text, rawText: result.rawText, confidence: result.confidence, dpi: resolution, pngSha256: Bun.SHA256.hash(bytes, 'hex') }
+  }
+  const low = await read(300)
+  using lexicon = buildFamilyLexicon(check.terms, { includeGermanGivenNames: true, commonGivenNamesOnly: true })
+  const high = await read(600, lexicon)
+  const selected = confirmsUnfilteredGiven(check, low, high)
+  row.unfilteredCheck = { initialContextText: row.contextText, low, high, selected }
+  if (selected)
+    row.contextText = high.text
 }
 
 // Letter-spaced type can split a surname into a short family and an
@@ -1547,6 +1611,8 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   }
   if (options.pageSurnames?.length) {
     for (const name of names) {
+      if (options.handwriting && name.handwriting && !name.atFilmEdge)
+        await compareUnfilteredGiven(pdf, page, dpi, name.handwriting, options.handwriting, options.pageSurnames)
       compareInkSpacing(bytes, size, name, page, options.pageSurnames)
       if (!name.atFilmEdge && name.line && name.contextText) {
         const mark = printedCross(ocr.words, name.bounds, size, name.text, name.line, name.contextText,

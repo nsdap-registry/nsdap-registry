@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1489,4 +1489,28 @@ test('check a dictionary split against a complete local surname and a single raw
   expect(read('AlbreHt Frant', 'Albre Gert Franz', pages, 89)).toBeNull()
   expect(read('Altmann Frant')).toBeNull()
   expect(read('AlbreHt Frant', 'Albre Hans Franz')).toBeNull()
+})
+
+test('unfiltered handwriting needs two resolutions to overturn a short dictionary substitution', () => {
+  const votes = [8, 11, 14, 21, 22, 23].map(page => ({ page, surname: 'Albrecht' }))
+  const line = (text: string, confidence = 87, dpi = 600, rawText = text) => ({ text, rawText, confidence, dpi })
+  const check = (raw = 'Albeedit Earl', adjusted = 'Albrecht Emil', entries = votes) =>
+    unfilteredGivenCheck(line(raw), adjusted, 15, entries)
+  const request = check()!
+  expect(request.family).toBe('Albrecht')
+  expect(check('Albeedit Carl')).toBeNull()
+  expect(check('Albeedit Earl Otto')).toBeNull()
+  expect(check('Albeedit Earl', 'Albrecht Emil', votes.slice(1))).toBeNull()
+  expect(check('Albeedit Earl', 'Albrecht Emil', [...votes, { page: 13, surname: 'Albeedit' }])).toBeNull()
+  expect(check('Albeedit Earl', 'Albrecht Ernst')).toBeNull()
+  expect(check('Albeedit Earl', 'Albrecht Emil Anton')).toBeNull()
+  const low = line('Albecdt Karl', 86, 300)
+  const high = line('Albrecht Karl', 76, 600, 'Albecdlt Karl')
+  expect(confirmsUnfilteredGiven(request, low, high)).toBe(true)
+  expect(confirmsUnfilteredGiven(request, low, { ...high, rawText: 'Albecdlt Eail' })).toBe(false)
+  expect(confirmsUnfilteredGiven(request, low, { ...high, text: 'Albrechts Karl' })).toBe(false)
+  expect(confirmsUnfilteredGiven(request, { ...low, confidence: 77 }, high)).toBe(false)
+  expect(confirmsUnfilteredGiven(request, { ...low, dpi: 600 }, high)).toBe(false)
+  expect(confirmsUnfilteredGiven(request, { ...low, text: 'Albecdt Carl' }, high)).toBe(false)
+  expect(confirmsUnfilteredGiven(request, line('Albecdt Bert', 98, 300), line('Albrecht Bert'))).toBe(false)
 })
