@@ -386,6 +386,24 @@ describe('HTR training safeguards', () => {
     expect(results[1]?.rawText).toBe('Adler Frida')
   })
 
+  test('dictionary decoding cannot drop the second word of a clear given-first name', async () => {
+    const items = [{ path: '1-p6-name.png', field: 'name', id: 1 }]
+    const pageSurnames = [1, 2, 3].map(page => ({ page, surname: 'Abel' }))
+    async function read(first: string, raw = first, confidence = 99, refined = 'Johann') {
+      const [result] = await readSingleRollWithContext(items, { pageSurnames }, async (batch, opts) => batch.map(item => ({
+        ...item, ok: true, model: 'fixture', confidence,
+        text: opts?.tta ? refined : first, rawText: opts?.tta ? raw : first,
+      })))
+      return result?.text
+    }
+    expect(await read('Johann Abt')).toBe('Johann Abt')
+    expect(await read('Johann Abt', 'Johann Abi')).toBe('Johann')
+    expect(await read('Johann Abt', 'Johann Abt', 75)).toBe('Johann')
+    expect(await read('Johann Wohnung')).toBe('Johann')
+    expect(await read('Johann Ort')).toBe('Johann')
+    expect(await read('Johann Abt', 'Johann Abt', 99, 'Johann Abel')).toBe('Johann Abel')
+  })
+
   test('preserves a repeated given name when roll evidence repairs one surname letter', async () => {
     async function run(raw: string, confidence: number, field = 'name') {
       const items = [{ id: 1, path: '1-p1-name.png', field }]

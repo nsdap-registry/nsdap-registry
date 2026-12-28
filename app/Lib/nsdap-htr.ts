@@ -1546,6 +1546,14 @@ export async function readSingleRollWithContext(
             if (raw.length === 2 && raw[0] === p1Sur && editDist(raw[1]!, t1[1]!) <= 1 && (!literal || literal === t1[1]))
               t2.push(t1[1]!)
           }
+          else if (t2.length === 1 && p1Sur === p2Sur && t1.length === 2 && p1.confidence >= 95
+            && COMMON_GERMAN_GIVEN_NAMES.has(p1Sur) && p1.rawText === p1.text && p2.rawText === p1.text
+            && /^\p{Lu}\p{Ll}{2,}$/u.test(t1[1]!) && !addressHeading.test(t1[1]!)
+            && !/^(?:ort|geb|stand|gau|name|beruf)$/i.test(t1[1]!)) {
+            // On given-first forms the dictionary can discard a surname
+            // that both raw passes read identically.
+            t2.push(t1[1]!)
+          }
           else if (t1.length >= 2 && t2.length >= 2) {
             const p1Completed = completeClippedGermanGivenName(t1[1]!)
             if (p1Completed)
