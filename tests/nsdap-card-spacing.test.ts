@@ -207,3 +207,45 @@ test('do not turn connected handwriting into spaced type from a slice of the pen
   }
   expect(measureStripBands('Bauers Anna', { width, height }, pixels, width)).toBeUndefined()
 })
+
+test('measure the name column independently of an address on wide strips', () => {
+  const width = 960
+  const height = 200
+  const bands = width / 4
+  const pixels = new Uint32Array(height * bands)
+  function draw(left: number, right: number, top: number, bottom: number) {
+    for (let y = top; y < bottom; y++)
+      pixels.fill(380, y * bands + left / 4, y * bands + right / 4)
+  }
+  function read() {
+    return measureStripBands('Bauer Anna', { width, height }, pixels, bands)
+  }
+  for (let x = 104; x < 300; x += 40)
+    draw(x, x + 16, 95, 125)
+  draw(760, 864, 95, 125)
+  draw(660, 664, 45, 180)
+  expect(read()).toBeUndefined()
+  draw(360, 448, 95, 125)
+  expect(read()?.text).toBe('B a u e r Anna')
+  // A single upright stroke or a broad smear is not a column boundary.
+  pixels.fill(0)
+  for (let x = 104; x < 280; x += 36)
+    draw(x, x + 16, 95, 125)
+  draw(360, 448, 95, 125)
+  draw(660, 664, 95, 125)
+  expect(read()).toBeUndefined()
+  draw(632, 700, 45, 180)
+  expect(read()).toBeUndefined()
+})
+
+test('a name offset from the left stays in range when its last letters overlap the divider', () => {
+  const width = 848
+  const height = 136
+  const pixels = new Uint32Array(width * height)
+  const ink = new Uint32Array(width)
+  ink.set(profile(204, 8))
+  ink.fill(900, 532, 672)
+  for (let y = 0; y < height; y++)
+    pixels.fill(130, y * width + 660, y * width + 664)
+  expect(measureStripBands('Albrecht Heinrich', { width, height }, pixels, width, 'A', ink)?.text).toBe('A l b r e c h t Heinrich')
+})

@@ -13,14 +13,14 @@ interface Reading {
 // On these forms a typewriter advances twice between emphasized letters.
 // Compare the faintest letter to the darkest gap, including the edges.
 // A dotted line through the word contributes to both measurements.
-function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: number, first: boolean, givenLength: number, verifiedSplit = false) {
-  // A saved strip spans just the name column.
-  // Its pitch and heading margins must be measured in strip coordinates.
+function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: number, first: boolean, givenLength: number, verifiedSplit = false, stripWidth = ink.length) {
+  // Strip coordinates cover the name column up to the address divider.
   const width = pageWidth ?? ink.length
   const minPitch = Math.max(8, Math.round(width * (pageWidth ? 0.014 : 0.046)))
   const maxPitch = width * (pageWidth ? 0.024 : 0.074)
   const headingWidth = width * (pageWidth ? 0.026 : 0.06)
-  const firstLimit = width * (pageWidth ? 0.093 : 0.28)
+  // A divider limits usable ink, but the left edge and heading stay put.
+  const firstLimit = pageWidth ? pageWidth * 0.093 : stripWidth * 0.28
   const sum = new Float64Array(ink.length + 1)
   for (const [i, value] of ink.entries())
     sum[i + 1] = sum[i]! + value
@@ -137,35 +137,81 @@ function stripWords(text: string, rollInitial?: string) {
 
 /** A strip can challenge the spacing of an otherwise supported reading.
  * It cannot establish the spelling or authorize a promotion. */
-export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?: string) {
+export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?: string, stripWidth = ink.length) {
   const words = stripWords(text, rollInitial)
   if (!words)
     return
   const { family, given, first } = words
-  const run = measureRun(ink, undefined, family.length, first, given.length)
+  const run = measureRun(ink, undefined, family.length, first, given.length, false, stripWidth)
   if (run) {
     const spaced = [...family].join(' ')
     return { ...run, count: family.length, text: first ? spaced + ' ' + given : given + ' ' + spaced }
   }
 }
 
+// Some older name images extend into the address column. Locate a
+// vertical rule across most of the strip before estimating the pitch.
+function nameColumnWidth(size: PngDimensions, pixels: Uint32Array, bands: number) {
+  const { width, height } = size
+  if (height < 24 || bands < 32)
+    return width
+  const start = Math.round(height * 0.22)
+  const end = Math.round(height * 0.88)
+  const threshold = 28 * width / bands
+  const distance = Math.max(2, Math.round(bands * 0.018))
+  function coverage(j: number) {
+    let rows = 0
+    for (let y = start; y < end; y++) {
+      const idx = y * bands + j
+      if (pixels[idx]! + pixels[idx + 1]! >= threshold)
+        rows++
+    }
+    return rows / (end - start)
+  }
+  for (let j = Math.round(bands * 0.50); j < bands * 0.91 && j + distance + 1 < bands; j++) {
+    if (coverage(j) >= 0.78 && coverage(j - distance) < 0.42 && coverage(j + distance) < 0.42)
+      return Math.floor(j * width / bands)
+  }
+  return width
+}
+
 // Some name strips include a rule or several other fields. Check overlapping
 // horizontal bands for the same run, excluding the lower quarter where dates
 // and occupations commonly occur. A short word needs three aligned bands.
-export function measureStripBands(text: string, size: PngDimensions, pixels: Uint32Array, bands: number, rollInitial?: string) {
-  const { width, height } = size
-  const band = Math.min(Math.round(width * 0.047), Math.floor(height * 0.45))
-  if (band < 4 || bands < 1 || bands > width || pixels.length !== height * bands)
+export function measureStripBands(text: string, size: PngDimensions, pixels: Uint32Array, bands: number, rollInitial?: string, middle?: Uint32Array) {
+  const { height } = size
+  if (bands < 1 || bands > size.width || pixels.length !== height * bands || (middle && middle.length !== size.width))
     return
+  const width = nameColumnWidth(size, pixels, bands)
+  if (middle) {
+    const run = measureStripSpacing(text, middle.subarray(0, width), rollInitial, size.width)
+    if (run)
+      return run
+  }
+  // The horizontal extent of the address field varies with the crop.
+  // Check both line heights, always excluding ink beyond the rule.
+  const depth = (span: number) => Math.min(Math.round(span * 0.047), Math.floor(height * 0.45))
+  for (const band of new Set([depth(width), depth(size.width)])) {
+    if (band < 4)
+      continue
+    const run = scanBands(text, size, pixels, bands, width, band, rollInitial)
+    if (run)
+      return run
+  }
+}
+
+function scanBands(text: string, size: PngDimensions, pixels: Uint32Array, bands: number, width: number, band: number, rollInitial?: string) {
+  const { height } = size
   const columns = new Uint32Array(width)
+  const limit = Math.round(width * bands / size.width)
   const step = Math.round(band * 0.42)
   function project(top: number, bottom: number) {
-    for (let j = 0; j < bands; j++) {
+    for (let j = 0; j < limit; j++) {
       let total = 0
       for (let i = top; i < bottom; i++)
         total += pixels[i * bands + j]!
-      const x = Math.floor(j * width / bands)
-      const end = Math.floor((j + 1) * width / bands)
+      const x = Math.floor(j * size.width / bands)
+      const end = Math.floor((j + 1) * size.width / bands)
       columns.fill(Math.round(total / (end - x)), x, end)
     }
   }
@@ -173,7 +219,7 @@ export function measureStripBands(text: string, size: PngDimensions, pixels: Uin
   const matches = []
   for (let y = Math.round(height * 0.15); y + band / 2 <= height * 0.75; y += step) {
     project(y, y + band)
-    const run = measureStripSpacing(text, columns, rollInitial)
+    const run = measureStripSpacing(text, columns, rollInitial, size.width)
     if (run)
       matches.push({ ...run, y })
   }
@@ -215,14 +261,11 @@ export function checkStripSpacing(text: string, bytes: Uint8Array, rollInitial?:
   if (!stripWords(text, rollInitial))
     return
   const { width, height } = size
-  const y = Math.round(height * 0.25)
-  const ink = projectInkBytes(bytes, { x: 0, y, width, height: height - 2 * y }, 175)
-  const run = measureStripSpacing(text, ink, rollInitial)
-  if (run)
-    return run
   const bands = Math.ceil(width / 6)
   const rows = projectInkRowsBytes(bytes, { x: 0, y: 0, width, height }, 175, bands)
-  return measureStripBands(text, size, rows, bands, rollInitial)
+  const y = Math.round(height * 0.25)
+  const ink = projectInkBytes(bytes, { x: 0, y, width, height: height - 2 * y }, 175)
+  return measureStripBands(text, size, rows, bands, rollInitial, ink)
 }
 
 // Page OCR sometimes drops isolated leading capitals. Require the
