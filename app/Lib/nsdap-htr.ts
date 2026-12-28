@@ -1549,13 +1549,15 @@ export async function readSingleRollWithContext(
           const rawIsExact = knownGivenNames.has(p1Given) && knownGivenNames.has(rawGiven)
           const curIsExact = knownGivenNames.has(toks[1]!)
           const outOfOrder = curKey < loKey || curKey > hiKey
-          // A dictionary suffix can change a given name even though both
-          // raw readings have the length of the preceding name. Compare
-          // the two spellings against the ink before accepting the suffix.
+          // Compare a dictionary suffix with the preceding name when the
+          // second raw reading has its length. The first pass may have
+          // lost the initial, in which case require the entire remaining stem.
+          const previous = prevSame ? prevToks![1]! : ''
           const repeated = !knownGivenNames.has(p1Given) && !knownGivenNames.has(rawGiven)
-            && prevSame && prevToks![1] === toks[1]!.slice(0, -1)
-            && p1Given.length === prevToks![1]!.length && rawGiven.length === p1Given.length
-            && editDist(p1Given, prevToks![1]!) === 1 && editDist(rawGiven, prevToks![1]!) <= 2
+            && previous !== '' && previous === toks[1]!.slice(0, -1)
+            && rawGiven.length === previous.length && editDist(rawGiven, previous) <= 2
+            && ((p1Given.length === previous.length && editDist(p1Given, previous) === 1)
+              || (p1Given.length >= 4 && p1Given === previous.slice(1)))
           if (!rawIsExact && (outOfOrder || !curIsExact || res.confidence < 75 || repeated)) {
             let bestCand: string | null = null
             let bestNorm = 1e9
