@@ -58,6 +58,13 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   const family = line.text.split(' ')[0]!
   if (!/^[A-ZÄÖÜ][a-zäöüßé-]{3,}$/.test(family))
     return false
+  // Preserve an initial J printed in place of I. Both scales must
+  // agree on the complete pair, allowing only a damaged Name heading.
+  const initial = line.text.match(/^\p{Lu}\p{Ll}+ J(\p{Ll}{2,})$/u)?.[1]
+  if (initial && (whole === line.text || (/^[wnm]am[ae][sn]? /i.test(whole) && /^me: /i.test(line.rawText)
+    && whole.slice(whole.indexOf(' ') + 1) === line.text))
+    && literalGivenNames(family, family + ' I' + initial) === 'I' + initial)
+    return true
   // A trailing title is not another given name. Require the title and
   // punctuation to agree before checking the names without it.
   if (whole === line.text) {

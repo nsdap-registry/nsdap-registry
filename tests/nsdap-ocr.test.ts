@@ -1219,3 +1219,17 @@ test('a given name first can confirm a literal pair before roll decoding', () =>
   expect(check('Stephan Wohnung')).toBe(false)
   expect(check('Stophan Baumgartner')).toBe(false)
 })
+
+test('a typed J survives normalization to I only when both scales show the same initial', () => {
+  function check(whole: string, focused: string, raw = focused, confidence = 96) {
+    return hasLiteralFrameName(whole, { text: focused, rawText: raw, confidence, dpi: 600 })
+  }
+  expect(check('wamas Ahlfeld Jrmgard', 'Ahlfeld Jrmgard', 'me: Ahlfeld  , Jrmgard ')).toBe(true)
+  expect(check('Meier Jrmgard', 'Meier Jrmgard')).toBe(true)
+  expect(check('Ahlfeld Irmgard', 'Ahlfeld Jrmgard')).toBe(false)
+  expect(check('Ahlfeld Jrmgard', 'Ahlfeld Jrmgard', 'Ahlfeld Irmgard')).toBe(false)
+  expect(check('von Ahlfeld Jrmgard', 'Ahlfeld Jrmgard', 'me: Ahlfeld Jrmgard')).toBe(false)
+  expect(check('Frau Ahlfeld Jrmgard', 'Ahlfeld Jrmgard')).toBe(false)
+  expect(check('Meier Jrmgard', 'Meier Jrmgard', 'Meier Jrmgard', 70)).toBe(false)
+  expect(check('Meier Jzzling', 'Meier Jzzling')).toBe(false)
+})
