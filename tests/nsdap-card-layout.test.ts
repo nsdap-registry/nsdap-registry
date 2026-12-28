@@ -2559,6 +2559,9 @@ test('a short single portrait has repeated addresses below the exit pair and nam
   expect(area.y + area.h).toBeGreaterThan(627)
   for (const omitted of [...pair, ...grid])
     expect(onLeft(...[...pair, ...grid].filter(w => w !== omitted))).toBe(false)
+  const damaged = grid.map(w => w === grid[1] ? { ...w, text: 'Wiedereingefr' } : w)
+  expect(onLeft(...pair, ...damaged)).toBe(true)
+  expect(onLeft(...pair, ...damaged.filter(w => w !== grid[2]))).toBe(false)
   expect(onLeft(...pair, ...grid, box('Ort', 960, 717))).toBe(false)
   expect(onLeft(...pair, ...grid, box('Name', 310, 235))).toBe(false)
 })
@@ -2700,4 +2703,15 @@ test('repeated addresses bound a raised name above the birth date on a tilted fo
   expect(bounds.x + bounds.w).toBeLessThan(565)
   expect(bounds.y + bounds.h).toBeLessThan(601)
   expect(bounds.y + bounds.h).toBeGreaterThan(570)
+})
+
+test('an enlarged short portrait keeps the high strokes of a close surname above birth details', () => {
+  const pair = [box('sum', 307, 551), box('Schmidt', 367, 551), box('Karl', 601, 551)].map(w => ({ ...w, height: 41 }))
+  const words = [...pair, box('Geb', 310, 596), box('Stand', 307, 641), box('Mitgl', 310, 681), box('Ausgefr', 304, 754),
+    box('MWiedereingetr.', 304, 794), box('Wohnung', 304, 940), box('Wohnung', 302, 1035)]
+  const [region] = locateNameRegions(words, size, nameHeading)
+  const row = handwritingRow(words, region!.bounds!, size)
+  expect(row.x).toBeLessThan(347)
+  expect(row.y).toBeLessThan(540)
+  expect(row.y + row.h).toBeLessThan(608)
 })

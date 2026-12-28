@@ -468,8 +468,17 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   // word. Removing another heading width would clip its initial.
   if (field.w === Math.round(width * 0.365) && !wide) {
     const card = singleColumnName(words, { width, height })
-    if (card?.bounds?.x === field.x && card.bounds.y === field.y && /^[mb]{1,2}iedereingett/i.test(card.label.text))
-      return field
+    if (card?.bounds?.x === field.x && card.bounds.y === field.y) {
+      const line = card.label
+      if (/^[mb]{1,2}iedereingett/i.test(line.text))
+        return field
+      // On an enlarged portrait a close cursive surname can start
+      // directly after the label. Follow that line up to the birth row.
+      if (line.height > height * 0.024 && line.top - field.y < height * 0.02
+        && words.some(w => w.top === line.top && w.height === line.height
+          && w.left >= line.left + line.width && w.left < field.x + width * 0.04 && /\p{L}{3}/u.test(w.text)))
+        return { ...field, h: Math.min(field.h, line.top + line.height + Math.round(height * 0.004) - field.y) }
+    }
   }
   // The top of a tall name line on a sloping portrait can overlap
   // the correction notice. Anchor to the observed line and keep a
@@ -1572,7 +1581,7 @@ function shortPortrait(words: OcrWord[], { width, height }: PngDimensions): Fiel
   const matches: FieldRegion[] = []
   for (const again of words) {
     if (again.left < width * 0.14 || again.left > width * 0.28 || again.top < height * 0.515 || again.top > height * 0.57
-      || !/^m?[wm]iedereinge[tl][rt](?:\P{L}|$)/iu.test(again.text))
+      || !/^m?[wm]iedereinge[tlf][rt](?:\P{L}|$)/iu.test(again.text))
       continue
     const column = words.filter(w => Math.abs(w.left - again.left) < width * 0.027)
     if (!column.some(w => /^[ay]usgetr/i.test(w.text) && Math.abs(w.left - again.left) < width * 0.007
@@ -1584,7 +1593,8 @@ function shortPortrait(words: OcrWord[], { width, height }: PngDimensions): Fiel
         continue
       const at = (slot: number, pattern: RegExp) => column.some(w => pattern.test(w.text)
         && Math.abs(w.top - again.top - slot * pitch) < pitch * 0.28)
-      if (!at(5.95, /[\p{L}\d]/u) || (!at(3, /^m?wohnung/i) && !(at(2.75, /\p{L}{3}/u) && at(-2.3, /^m/i))))
+      const address = at(3, /^m?wohnung/i) || (!/eingef/i.test(again.text) && at(2.75, /\p{L}{3}/u) && at(-2.3, /^m/i))
+      if (!address || !at(5.95, /[\p{L}\d]/u))
         continue
       const origin = 2 * again.left - last.left
       const row = words.filter(w => Math.abs(w.top - again.top + pitch * 5.4) < pitch * 0.43
@@ -1595,7 +1605,11 @@ function shortPortrait(words: OcrWord[], { width, height }: PngDimensions): Fiel
       if (!pair)
         continue
       const x = Math.round(origin - width * 0.008)
-      const y = pair.top - Math.round(height * (pair.height < height * 0.028 ? 0.022 : 0.009))
+      // A late box can miss the top of a cursive capital. Follow the
+      // projected line only as far as the normal upper margin.
+      const late = pair.top - (again.top - pitch * 5.4)
+      const padding = pair.height < height * 0.028 ? height * 0.022 : height * 0.009 + Math.max(0, Math.min(late, height * 0.006))
+      const y = pair.top - Math.round(padding)
       matches.push({ label: again, position: 1, bounds: { x, y, w: Math.round(width * 0.402), h: Math.round(height * 0.046) } })
     }
   }
