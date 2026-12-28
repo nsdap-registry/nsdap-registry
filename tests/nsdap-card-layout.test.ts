@@ -1638,7 +1638,7 @@ test('a printed Kartei berichtigt notice above Name stays out of the name readin
   const stamp = [box('„Kartei', 224, 612), box('berichtigt:', 302, 612)]
   const find = (...more: typeof row) => locateNameRegions([...row, ...more], size, nameHeading)[0]!
   const plain = find()
-  for (const header of [stamp, [stamp[0]!, box('berivugt:.', 302, 612)], [box('Karteiberichtigt', 231, 616)], stamp.map(w => ({ ...w, top: 639 }))]) {
+  for (const header of [stamp, [stamp[0]!, box('berivugt:.', 302, 612)], [box('Karteiberichtigt', 231, 616)], [box('Kartciberichtigt:', 234, 616)], stamp.map(w => ({ ...w, top: 639 }))]) {
     const region = find(...header)
     expect(region.fieldOcr).toBe('Karl Meyer')
     expect(region.bounds!.y).toBeGreaterThan(630)

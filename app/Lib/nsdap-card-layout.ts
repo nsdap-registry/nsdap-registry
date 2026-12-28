@@ -407,7 +407,7 @@ function correctionNotice(words: OcrWord[], label: OcrWord, { width, height }: P
     || Math.abs(above[1].left - first.left - width * 0.063) > width * 0.025)))
     return
   const text = above.map(w => w.text).join('').replace(/\P{L}/gu, '')
-  if (/^ka[rp][tfl]?ei[bh]erich[tf]?igt$/i.test(text)
+  if (/^ka[rp][tfl]?[ec]i[bh]erich[tf]?igt$/i.test(text)
     || (above.length === 2 && /^karteiberi\p{L}{2,4}gt$/iu.test(text) && /^name[.:]?$/i.test(label.text)))
     return above
 }
