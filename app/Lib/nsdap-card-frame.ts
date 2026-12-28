@@ -1,7 +1,7 @@
 import { type OcrModel, projectInkBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
-import { measureNameSpacing } from './nsdap-card-spacing'
+import { hasPrintedHook, measureNameSpacing } from './nsdap-card-spacing'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, type PngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
@@ -29,6 +29,7 @@ type ComparedName = FrameName & NameSuggestion & {
     line: NameReading | null
   }
   spacingRetry?: { bounds: FrameName['bounds'], lines: NameReading[] }
+  initialCheck?: { initialContextText: string, text: string }
   stampCheck?: {
     surname: FrameName & { line?: NameReading | null }
     first: FrameName & { line?: NameReading | null }
@@ -210,6 +211,29 @@ function expandedEnding(token: string, surname: string, inserted: string): boole
 // An opening quote can occupy the first letter of a surname.
 function quotedInitial(word: string, surname: string) {
   return /^[“„"]/.test(word) && word.slice(1) === surname.slice(1)
+}
+
+// Keep the historical initial only if the two passes agree on the
+// entire name and the printed stroke itself distinguishes J from I.
+export function printedInitial(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, text: string, ink: (bounds: FrameName['bounds']) => Uint32Array) {
+  const pair = /^(\p{Lu}\p{Ll}{3,}) (I\p{Ll}{3,})$/u.exec(text)
+  if (!pair || literalGivenNames(pair[1]!, text) !== pair[2] || typedNameRow(words, field, size)?.text !== text)
+    return null
+  const given = words.find(w => w.text === pair[2] && w.left > field.x && w.left + w.width <= field.x + field.w
+    && w.top >= field.y && w.top + w.height <= field.y + field.h)
+  const pitch = Math.round(size.width * 0.0105)
+  if (!given || given.conf < 90 || pitch < 12 || Math.abs(given.width / given.text.length - pitch) > pitch * 0.2
+    || !words.some(w => w.text === pair[1] && w.top === given.top && w.height === given.height
+      && w.left >= field.x && w.left + w.width < given.left - pitch
+      && Math.abs(w.width / w.text.length - pitch) <= pitch * 0.2))
+    return null
+  const pad = Math.round(pitch * 0.7)
+  const split = Math.round(pitch * 0.82)
+  const box = { x: given.left - pad, y: given.top, w: pad * 3, h: split }
+  if (given.height < pitch * 1.5 || given.top + given.height > size.height || box.x < 0 || box.x + box.w > size.width)
+    return null
+  return hasPrintedHook(pitch, ink(box), ink({ ...box, y: box.y + split, h: given.height - split }))
+    ? pair[1] + ' J' + given.text.slice(1) : null
 }
 
 // A stamp above a typed line can be segmented as extra words. Require
@@ -1282,8 +1306,16 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     for (const name of names) {
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue
-      const stamp = stampedNamePair(ocr.words, name.bounds, size, ({ x, y, w, h }) =>
-        projectInkBytes(bytes, { x, y, width: w, height: h }, 210))
+      const ink = ({ x, y, w, h }: FrameName['bounds']) => projectInkBytes(bytes, { x, y, width: w, height: h }, 210)
+      if (name.text === name.line.text && name.text === name.contextText && name.line.confidence >= 85) {
+        const text = printedInitial(ocr.words, name.bounds, size, name.text, ink)
+        if (text) {
+          name.initialCheck = { initialContextText: name.contextText, text }
+          name.contextText = text
+          continue
+        }
+      }
+      const stamp = stampedNamePair(ocr.words, name.bounds, size, ink)
       if (stamp) {
         const [surname, first] = await readFrameNames(pdf, page, dpi, [stamp.surname, stamp.first].map(bounds =>
           ({ position: name.position, text: null, bounds })), undefined, undefined, 300)

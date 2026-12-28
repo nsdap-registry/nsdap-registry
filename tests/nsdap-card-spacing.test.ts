@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { measureNameSpacing } from '../app/Lib/nsdap-card-spacing'
+import { hasPrintedHook, measureNameSpacing } from '../app/Lib/nsdap-card-spacing'
 
 const entries = [9, 11].map(page => ({ page, surname: 'Bauer' }))
 function profile(start: number, count = 5, pitch = 40) {
@@ -74,4 +74,20 @@ test('a single confused digit still needs a literal close-up and the entire pair
   for (const whole of ['Schm1dt Else', 'Schm1d7 Anna', 'Schm1dt, Anna', 'Schm1dt', 'Schm1d Anna', 'Schmied Anna'])
     expect(read(text, ink, whole, text, [])).toBeUndefined()
   expect(read(text, ink, 'Schm1dt Anna', 'Schmitt Anna', [])).toBeUndefined()
+})
+
+test('a printed J needs a left hook, a top bar and no lower right serif', () => {
+  const top = new Uint32Array(42)
+  const bottom = new Uint32Array(42)
+  top.fill(180, 16, 25)
+  top.fill(420, 18, 21)
+  bottom.fill(580, 18, 21)
+  bottom.fill(300, 9, 14)
+  expect(hasPrintedHook(20, top, bottom)).toBe(true)
+  expect(hasPrintedHook(20, top, bottom.slice().fill(300, 22, 26))).toBe(false)
+  expect(hasPrintedHook(20, top.slice().fill(0, 21), bottom)).toBe(false)
+  expect(hasPrintedHook(20, top, bottom.slice().fill(0, 9, 14))).toBe(false)
+  expect(hasPrintedHook(20, top.slice().fill(300, 9, 14), bottom)).toBe(false)
+  expect(hasPrintedHook(20, top, new Uint32Array(42))).toBe(false)
+  expect(hasPrintedHook(20, top.slice(0, 20), bottom.slice(0, 20))).toBe(false)
 })

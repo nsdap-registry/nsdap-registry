@@ -119,3 +119,24 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
   }
   return matches.length === 1 ? matches[0] : undefined
 }
+
+// Some typewriters used J for I. Only accept a clear upright stroke
+// with opposite arms above and below. A serif I has a lower right arm.
+// The profiles start 0.7 character pitches before the OCR word box.
+export function hasPrintedHook(pitch: number, top: Uint32Array, bottom: Uint32Array): boolean {
+  if (pitch < 12 || top.length !== bottom.length || top.length < pitch * 2)
+    return false
+  const offset = (n: number) => Math.round(n * pitch)
+  let stem = offset(0.6)
+  for (let i = stem + 1; i < offset(1.4); i++) {
+    if (top[i]! + bottom[i]! > top[stem]! + bottom[stem]!)
+      stem = i
+  }
+  const total = top[stem]! + bottom[stem]!
+  if (total < 25 * pitch || Math.min(top[stem]!, bottom[stem]!) < total * 0.2)
+    return false
+  const arm = (ink: Uint32Array, from: number, to: number) =>
+    Math.max(...ink.subarray(stem + offset(from), stem + offset(to))) / total
+  return arm(bottom, -0.60, -0.32) > 0.25 && arm(top, -0.60, -0.32) < 0.08
+    && arm(top, 0.15, 0.29) > 0.15 && arm(bottom, 0.15, 0.29) < 0.05
+}
