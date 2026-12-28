@@ -1313,3 +1313,14 @@ test('a surname underline must not shorten an intact given name to a common pref
   expect(read('Meyer. Martina', 'Meyer_ Martina II')).toBeNull()
   expect(read('Meyer, Martina', 'Meyer_ Martina')).toBeNull()
 })
+
+test('a disputed umlaut needs a fresh aligned reading of the complete pair', () => {
+  const read = (text: string, candidate = 'Hülzmann Friedrich', row = 'Hölzmann Friedrich') =>
+    typedPairCheck(row, row, { text, rawText: text, confidence: 96, dpi: 600 }, candidate)
+  expect(read('Hülzmann Fıiedrich')).toEqual({ expected: 'Hölzmann Friedrich', minimum: 95 })
+  expect(read('Hülzmann Friedrich')).toBeNull()
+  expect(read('Hülzmann Fıiedrich', 'Hülzmann Frieder')).toBeNull()
+  expect(read('Hülzmann Fıiedrich', 'Hülzmann Friedrich', 'Holzmann Friedrich')).toBeNull()
+  expect(read('Hülzmann Fıiedrich', 'Hülzmann Friedrich', 'Hölzman Friedrich')).toBeNull()
+  expect(read('Hülzmann Fıiederich')).toBeNull()
+})

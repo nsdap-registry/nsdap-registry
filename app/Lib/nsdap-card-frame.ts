@@ -757,6 +757,13 @@ export function typedPairCheck(whole: string, row: string, line: NameReading, ca
   if (!family || !first || extra || !/^\p{Lu}\p{Ll}{5,}$/u.test(family) || !/^\p{Lu}\p{L}{3,}$/u.test(first))
     return null
   const [original, given, more] = candidate.split(' ')
+  // A close-up that lost a letter of the given name can also
+  // misread an umlaut. Let a third scan decide between the vowels.
+  if (original && !more && given === first && line.confidence >= 90
+    && substitutions(family, original) === 1 && family.replace(/[äöü]/g, '*') === original.replace(/[äöü]/g, '*')
+    && literalGivenNames(family, row) === first && line.text.startsWith(original + ' ')
+    && substitutions(line.text, candidate) === 1 && !literalGivenNames(original, line.text))
+    return { expected: row, minimum: 95 }
   if (line.confidence >= 85 && original && given && !more && /^\p{Lu}\p{Ll}{3,}$/u.test(original)
     && family.startsWith(original) && family.length >= original.length + 2
     && line.text === family + ' ' + given && first.toLowerCase() === given.toLowerCase()
