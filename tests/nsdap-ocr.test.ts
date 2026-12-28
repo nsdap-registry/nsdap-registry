@@ -322,6 +322,9 @@ test('keeps a trailing printed title when both readings show the given name and 
 test('checks a split final m against the full name and competing printed surnames', () => {
   const anchors = [11, 15, 24, 28, 31, 33].map(page => ({ page, surname: 'Böhm' }))
   expect(supportedRollName('Böhm Karl', 'Böhn Karl', 'Böhn Karl', 20, anchors)).toBe('Böhm Karl')
+  expect(supportedRollName('Böhm - Karl', 'Böhnm Karl', 'Böhnm Karl', 20, anchors)).toBe('Böhm Karl')
+  expect(supportedRollName('Böhm-Karl', 'Böhnm Karl', 'Böhnm Karl', 20, anchors)).toBeNull()
+  expect(supportedRollName('Böhm - Anna Karl', 'Böhnm Karl', 'Böhnm Karl', 20, anchors)).toBeNull()
   expect(supportedRollName('Böhm Karl', 'Böhnm Karl', 'Böhnm Karl', 20, anchors)).toBe('Böhm Karl')
   expect(supportedRollName('Böhm Else', 'Böhn Elise', 'Böhn Elise', 20, anchors)).toBeNull()
   expect(supportedRollName('Böhm Karl', 'Böhmn Karl', 'Böhmn Karl', 20, anchors)).toBeNull()

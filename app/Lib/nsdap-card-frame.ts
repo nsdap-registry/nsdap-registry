@@ -72,7 +72,10 @@ export function supportedRollName(whole: string | null, line: string | null, can
     pieces.splice(0, 1, ...pieces[0]!.split(/\.+/))
   const spaced = pieces.length > 1 && pieces.every(part => /^\p{L}{1,3}$/u.test(part) || /^\p{L}-$/u.test(part))
   let target = pieces.join('').replaceAll('-', '').toLowerCase()
-  const [family, given, extra] = whole?.split(/\s+/) ?? []
+  // Ignore an isolated mark between two complete words for comparison.
+  // Keep hyphens within names and the original page reading intact.
+  const words = whole?.replace(/^(\p{L}+) [.-] (?=\p{L}+$)/u, '$1 ')
+  const [family, given, extra] = words?.split(/\s+/) ?? []
   let splitFinal = false
   if (!spaced) {
     // A stray rule dot, clipped ending or digits are useful only
@@ -117,7 +120,7 @@ export function supportedRollName(whole: string | null, line: string | null, can
   if (pieces.length === 2 && given === last && last === name && !extra
     && candidate === [surname, pieces[1], name].join(' '))
     return surname + ' ' + name
-  if (family && whole && literalGivenNames(family, whole) && (given !== name || extra || (family !== surname && !/\d/.test(family))))
+  if (family && words && literalGivenNames(family, words) && (given !== name || extra || (family !== surname && !/\d/.test(family))))
     return null
   return surname + ' ' + name
 }
