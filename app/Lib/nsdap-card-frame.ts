@@ -277,6 +277,14 @@ function sharedGivenName(whole: string, line: string, candidate: string): string
   const [family, given, extra] = whole.split(' ')
   const [focused, first, more] = line.split(' ')
   const [surname, proposed, other] = candidate.split(' ')
+  // An underline can surface as a dot or an underscore. When both
+  // scans agree on every letter, keep the ending lost by the lexicon.
+  if (!extra && !more && !other && surname && /^\p{Lu}\p{Ll}{3,}$/u.test(surname)
+    && family === surname + '.' && focused === surname + '_' && given && given === first
+    && /^\p{Lu}\p{Ll}{5,}$/u.test(given) && proposed && given.startsWith(proposed)
+    && given.length > proposed.length && given.length <= proposed.length + 2
+    && literalGivenNames(surname, candidate) === proposed)
+    return surname + ' ' + given
   // Digits can obscure the page surname. Preserve a given name seen
   // twice if the decoder changes only the case of the focused surname.
   if (family && /\d/.test(family) && surname && !extra && !more && !other

@@ -1303,3 +1303,13 @@ test('a lost final stroke before a hyphen needs a unique compound reading at bot
   expect(read('Meyer Erns-August')).toBeNull()
   expect(read('Meyer Hans‘-Georg')).toBeNull()
 })
+
+test('a surname underline must not shorten an intact given name to a common prefix', () => {
+  const read = (page: string, line: string, guess = 'Meyer Martin') => supportedRollName(page, line, guess, 10, [])
+  expect(read('Meyer. Martina', 'Meyer_ Martina')).toBe('Meyer Martina')
+  expect(read('Meyer. Martina', 'Meyer_ Martine')).toBeNull()
+  expect(read('Meyer. Martina', 'Meyer_ Martina', 'Mayer Martin')).toBeNull()
+  expect(read('Meyer. Martina', 'Meyer_ Martina', 'Meyer Maria')).toBeNull()
+  expect(read('Meyer. Martina', 'Meyer_ Martina II')).toBeNull()
+  expect(read('Meyer, Martina', 'Meyer_ Martina')).toBeNull()
+})
