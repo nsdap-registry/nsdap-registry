@@ -324,7 +324,7 @@ describe('HTR training safeguards', () => {
       expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
     for (const spelling of ['Apke', 'Betti', 'Blasius', 'Chriemhild', 'Claus', 'Erasmus', 'Friedl', 'Genovefa', 'Genoveva', 'Gerdi', 'Herbert', 'Heribert', 'Iwer', 'Otti', 'Salomon', 'Steffie', 'Vera', 'Wenzel', 'Wera'])
       expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
-    for (const spelling of ['Ida', 'Jda', 'Julian', 'Julius', 'Leendert', 'Liesl', 'Lisl'])
+    for (const spelling of ['Edy', 'Felizitas', 'Ida', 'Jda', 'Julian', 'Julius', 'Leendert', 'Liesl', 'Lisl', 'Tinni'])
       expect(literalGivenNames('Adler', `Adler ${spelling}`)).toBe(spelling)
     expect(literalGivenNames('Adler', 'Adler Frida')).toBe('Frida')
     expect(literalGivenNames('Adler', 'Adler Gertraud Wohnun')).toBe('Gertraud')
