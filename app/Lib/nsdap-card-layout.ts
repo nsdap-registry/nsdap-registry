@@ -683,15 +683,25 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
   if (row.some(w => w.top !== a.top || w.height !== a.height
     || w.height > height * 0.026 || w.left + w.width > field.x + field.w))
     return
+  // Three letters give a short sample of the pitch. Require an
+  // unabridged literal close-up as well as both page boxes.
+  const literalPair = raw?.trim().replace(/^(?:[ıa]?me:\s+)?(?:\.\s+)?/, '')
+  if (b && !c && confidence >= 95 && a.conf >= 95 && b.conf >= 85 && a.left + a.width < b.left
+    && HISTORICAL_GERMAN_GIVEN_NAMES.includes(a.text) && /^\p{Lu}\p{Ll}{2}$/u.test(b.text)
+    && text === a.text + ' ' + b.text && literalPair === text) {
+    const pitch = b.width / 5
+    if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(a.width / a.text.length / pitch - 1) < 0.2)
+      return a.text + ' ' + [...b.text].join(' ')
+  }
   // The line normalizer trims trailing punctuation. Put a comma
   // back only if both scans show it and it occupies the next spaced
   // typewriter position, measured against the given name.
-  if (b && !c && confidence >= 95 && a.conf >= 95 && b.conf >= 95 && a.left + a.width < b.left
+  if (b && !c && confidence >= 90 && a.conf >= 90 && b.conf >= 95 && a.left + a.width < b.left
     && HISTORICAL_GERMAN_GIVEN_NAMES.includes(a.text) && /^\p{Lu}\p{Ll}{3,},$/u.test(b.text)
-    && text + ',' === a.text + ' ' + b.text && raw?.trim().replace(/^(?:[ıa]?me:\s+)?(?:\.\s+)?/, '') === text + ',') {
+    && text + ',' === a.text + ' ' + b.text && literalPair?.replace(/\s+_+$/, '') === text + ',') {
     const pitch = a.width / a.text.length
     const family = b.text.slice(0, -1)
-    if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(b.width / pitch - 2 * family.length) < 0.5)
+    if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(b.width / pitch - 2 * family.length) < 0.9)
       return a.text + ' ' + [...b.text].join(' ')
   }
   // Several letters may already be separate boxes. Check the

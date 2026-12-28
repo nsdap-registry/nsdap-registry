@@ -1101,7 +1101,13 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         continue
       // Already segmented letters must also match the individual page boxes.
       const confident = name.line.confidence >= 85 || / \p{L} \p{L} /u.test(name.line.text)
-      const text = confident && printedNameSpacing(ocr.words, size, name.bounds, name.line.text, name.line.confidence, name.contextText, name.line.rawText)
+      // An aligned close-up can confirm the same letters more
+      // clearly. Never substitute a competing reading for this check.
+      const alternate = name.typedRow?.line
+      const sameLetters = alternate?.text === name.line.text && alternate.rawText.trim() === name.line.text
+        && name.line.rawText.trim().replace(/^[‚„]/, '') === name.line.text
+      const line = sameLetters && alternate.confidence > name.line.confidence ? alternate : name.line
+      const text = (confident || line.confidence >= 95) && printedNameSpacing(ocr.words, size, name.bounds, name.line.text, line.confidence, name.contextText, line.rawText)
       if (text) {
         name.spacingCheck = { initialContextText: name.contextText, text }
         name.contextText = text

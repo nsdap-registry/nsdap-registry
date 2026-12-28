@@ -2577,3 +2577,30 @@ test('a low single card needs the transfer footer and the complete column before
     expect(find(...[...column, ...footer].filter(w => w !== omitted))[0]?.position).toBe(2)
   expect(find(...column, ...footer, box('Name', 216, 182)).map(w => w.position)).toEqual([1, 2])
 })
+
+test('short spaced family names need a matching close-up and measured typewriter pitch', () => {
+  const field = { x: 200, y: 596, w: 390, h: 76 }
+  const first = { ...box('Agnes', 260, 625), width: 62, conf: 96 }
+  const last = { ...box('Alt', 350, 625), width: 54, conf: 85 }
+  const read = (word = last, raw = 'Agnes Alt', confidence = 98) =>
+    printedNameSpacing([first, word], size, field, 'Agnes Alt', confidence, 'Agnes Als', raw)
+  expect(read()).toBe('Agnes A l t')
+  expect(read({ ...last, width: 37 })).toBeUndefined()
+  expect(read({ ...last, text: 'Als' })).toBeUndefined()
+  expect(read(last, 'Dr. Agnes Alt')).toBeUndefined()
+  expect(read(last, 'Agnes Alt,')).toBeUndefined()
+  expect(read(last, 'Agnes Alt', 70)).toBeUndefined()
+})
+
+test('a rule after a spaced comma cannot license extra words or a different spelling', () => {
+  const field = { x: 200, y: 596, w: 390, h: 76 }
+  const first = { ...box('Otto', 260, 625), width: 56, conf: 92 }
+  const last = { ...box('Alter,', 350, 625), width: 129, conf: 99 }
+  const read = (raw: string, word = last) =>
+    printedNameSpacing([first, word], size, field, 'Otto Alter', 91, 'Otto Walter', raw)
+  expect(read('me: Otto Alter, _')).toBe('Otto A l t e r ,')
+  expect(read('me: Otto Alter, Dr.')).toBeUndefined()
+  expect(read('me: Otto Alter _')).toBeUndefined()
+  expect(read('me: Otto Alter, _', { ...last, width: 68 })).toBeUndefined()
+  expect(read('me: Otto Alter, _', { ...last, text: 'Walter,' })).toBeUndefined()
+})
