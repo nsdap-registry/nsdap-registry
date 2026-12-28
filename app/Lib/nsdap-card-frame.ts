@@ -34,6 +34,11 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
     return false
   if (whole === line.text)
     return true
+  // A split capital can leave an extra lowercase stroke on the page.
+  // Require one complete given name and the identical raw line above.
+  const given = line.text.slice(family.length + 1)
+  if (/^\p{Lu}\p{Ll}{3,}$/u.test(given) && whole === family + ' ' + given[0]!.toLowerCase() + given)
+    return true
   // The preprinted label can absorb the initial. Require the entire
   // remaining name and a long stem, with at most a label before them.
   const tail = line.text.slice(1)
@@ -52,11 +57,20 @@ export function supportedFrameName(whole: string | null, focused: string | null)
     return null
   const [family, given, extra] = whole.split(/\s+/)
   const [surname, reading, more] = focused.split(/\s+/)
-  if (!family || !given || !reading || extra || more || surname !== family
+  if (!family || !given || !reading || !surname || extra || more
     || !/^[A-ZÄÖÜ][a-zA-ZäöüÄÖÜßé-]{2,}$/.test(family)
     || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
-    || literalGivenNames(family, whole) !== given || literalGivenNames(family, focused))
+    || literalGivenNames(surname, surname + ' ' + given) !== given || literalGivenNames(surname, focused))
     return null
+  if (family !== surname) {
+    // A split capital can generate two glyphs, sometimes with stray dots.
+    // Keep the focused surname and require every following stroke to agree.
+    if (!/^\p{Lu}\p{Ll}{4,}$/u.test(surname) || family[0] !== surname[0] || family.slice(2) !== surname.slice(1)
+      || family[1]!.normalize('NFD')[0] !== surname[0]!.normalize('NFD')[0]
+      || given.length < 5 || given.slice(1) !== reading.slice(1))
+      return null
+    return surname + ' ' + given
+  }
   const differences = substitutions(given.toLowerCase(), reading.toLowerCase())
   return differences <= 2 && differences * 4 <= given.length ? whole : null
 }

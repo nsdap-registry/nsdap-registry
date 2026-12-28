@@ -289,6 +289,17 @@ test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps 
   }
 })
 
+test('checks duplicate surname initials before using the whole-page given name', () => {
+  expect(supportedFrameName('AÄckermann Marie', 'Ackermann Karie')).toBe('Ackermann Marie')
+  expect(supportedFrameName('SSchmidt Marie', 'Schmidt Karie')).toBe('Schmidt Marie')
+  for (const printed of ['ASchmidt Marie', 'Schmidtt Marie', 'SSchmidt Maren', 'SSchmidt Marie Anna'])
+    expect(supportedFrameName(printed, 'Schmidt Karie')).toBeNull()
+  expect(supportedFrameName('SSchmidt Marie', 'Schmidt Maria')).toBeNull()
+  expect(supportedFrameName('SSchmidt Marie', 'Schmitt Karie')).toBeNull()
+  expect(supportedFrameName('SSchmidt Marie', 'Schmidt Kario')).toBeNull()
+  expect(supportedFrameName('AAß Marie', 'Aß Karie')).toBeNull()
+})
+
 test('recovers the whole-page given name only with matching family and letter evidence', () => {
   expect(supportedFrameName('Meyer Elise', 'Meyer. Elise')).toBeNull()
   expect(supportedFrameName('Meyer Elise', 'Meyer. Else')).toBeNull()
@@ -425,6 +436,16 @@ test('repairs separated surname letters only with independent pages on both side
   expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors.slice(0, 3), anchors[0]!, { page: 20, surname: 'Koch' }])).toBeNull()
   expect(read('Ko ch Paul', 'Ko ch Paul', null, anchors.map(a => ({ ...a, page: a.page + 10 })))).toBeNull()
   expect(read('Ko ch Paul', 'Ko ch Paul', null, [...anchors, ...[16, 22].map(page => ({ page, surname: 'Kohl' }))])).toBeNull()
+})
+
+test('only accepts a doubled initial when the focused line preserves the full spelling', () => {
+  const line = { text: 'Abert Wenzel', rawText: 'Abert Wenzel ', dpi: 600, confidence: 98 }
+  expect(hasLiteralFrameName('Abert wWenzel', line)).toBe(true)
+  for (const other of ['Abert WWenzel', 'Abert w Wenzel', 'Abert vWenzel', 'Abert wWenzl', 'Abert wWenzel Paul', 'Albert wWenzel'])
+    expect(hasLiteralFrameName(other, line)).toBe(false)
+  expect(hasLiteralFrameName('Abert wWenzel', { ...line, rawText: 'Abert Wenzl' })).toBe(false)
+  expect(hasLiteralFrameName('Abert wWenzel', { ...line, confidence: 89 })).toBe(false)
+  expect(hasLiteralFrameName('Abert wWezel', { ...line, text: 'Abert Wezel', rawText: 'Abert Wezel' })).toBe(false)
 })
 
 test('prefers a literal name supported by both scales of the same card', () => {
