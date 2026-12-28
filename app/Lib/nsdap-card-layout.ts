@@ -78,6 +78,11 @@ interface NumberRegion {
   bounds: { x: number, y: number, w: number, h: number }
 }
 
+function reverseNameHeading(first: OcrWord, and: OcrWord, last: OcrWord, width: number) {
+  return /^zu[.-]?$/i.test(first.text) && /^und$/i.test(and.text) && /^vorname[-.:]*$/i.test(last.text)
+    && first.left < and.left && and.left < last.left && last.left - first.left < width * 0.08
+}
+
 // Early forms carry the number in the name heading. The heading can sit
 // above the usual lower stamp band. Require the full row on both sides
 // of the number before assigning it to the name's physical position.
@@ -90,17 +95,19 @@ function headingNumbers(words: OcrWord[], { width, height }: PngDimensions): Num
     const [nr, number, first, and, last] = words.filter(w => w.top === label.top && w.height === label.height
       && w.left > label.left).sort((a, b) => a.left - b.left)
     if (!nr || !number || !first || !and || !last || !/^nr[.:]*$/i.test(nr.text)
-      || !/^vor[.-]?$/i.test(first.text) || !/^und$/i.test(and.text) || !/^zuname[-.:]*$/i.test(last.text)
+      || (!reverseNameHeading(first, and, last, width)
+        && (!/^vor[.-]?$/i.test(first.text) || !/^und$/i.test(and.text) || !/^zuname[-.:]*$/i.test(last.text)))
       || last.left < width * 0.34 || last.left > width * 0.51)
       continue
     // Faint end digits in these headers can vanish into the rule.
     // Require a high-confidence reading spanning the number box.
+    const digits = number.text.replace(/\.$/, '')
     if (number.conf < 97 || number.width < (first.left - nr.left - nr.width) * 0.6 || number.left < nr.left + nr.width
-      || number.left + number.width > first.left || !/^[1-9]\d{4,7}$/.test(number.text)
-      || Number(number.text) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(number.text))
+      || number.left + number.width > first.left || !/^[1-9]\d{4,7}$/.test(digits)
+      || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits))
       continue
     found.push({
-      position: slot === 'lower' ? 2 : 1, digits: number.text, confidence: number.conf,
+      position: slot === 'lower' ? 2 : 1, digits, confidence: number.conf,
       bounds: { x: number.left, y: number.top, w: number.width, h: number.height },
     })
   }
@@ -530,6 +537,14 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let y = top
     let x = left
     let rank = 0
+    if (handwritten && /^vorname-$/i.test(word.text)) {
+      const [and, first] = words.filter(w => w.top === word.top && w.height === word.height
+        && w.left < word.left).sort((a, b) => b.left - a.left)
+      if (first && and && reverseNameHeading(first, and, word, width)) {
+        register(word, left, top, true, 4)
+        continue
+      }
+    }
     // The compact form puts re-entry beside entry. On the other
     // handwritten form the same headings are stacked below birthplace.
     if (typed && (entryHeading.text.test(word.text) || entryHeading.damaged.test(word.text)) && words.some(w =>

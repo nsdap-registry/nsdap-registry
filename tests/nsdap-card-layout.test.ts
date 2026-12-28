@@ -848,3 +848,20 @@ test('rejects misaligned words, single names, handwriting fields and unrelated c
   expect(typedNameRow([box('Schmidt', 565, 212), box('Gustav', 712, 212)], wide, size)).toBeUndefined()
   expect(typedNameRow([box('Schmidt', 269, 272), box('Gustav', 444, 272)], field, size)).toBeUndefined()
 })
+
+test('the Zu- und Vorname heading can end in a rule beside the serial', () => {
+  const row = [
+    box('Mitglieds', 228, 204), box('Nr', 305, 204),
+    { ...box('1234567.', 358, 204), width: 95, conf: 98 },
+    { ...box('Zu-', 468, 204), width: 23 }, { ...box('und', 502, 204), width: 21 },
+    box('Vorname-', 535, 204), box('Beispiel', 618, 209), box('Heinz', 769, 209),
+  ]
+  const read = (words: typeof row) => frameOcrEvidence(words, size)
+  const fields = read(row.toReversed())
+  expect(fields.names[0]?.text).toBe('Beispiel Heinz')
+  expect(fields.numbers[0]?.digits).toBe('1234567')
+  expect(read(row.filter(w => w.text !== 'und')).names).toEqual([])
+  expect(read(row.map(w => w.text === 'Zu-' ? { ...w, top: 219 } : w)).names).toEqual([])
+  expect(read(row.map(w => w.text === 'Zu-' ? { ...w, text: 'Vor-' } : w)).numbers).toEqual([])
+  expect(read(row.map(w => w.text === '1234567.' ? { ...w, text: '123.4567' } : w)).numbers).toEqual([])
+})
