@@ -1492,3 +1492,32 @@ test('an enlarged card needs four aligned headings and an address or a stamped m
   expect(find(lost, birth, ...short, { ...again, top: 954 })).toEqual([])
   expect(find(lost, ...line, birth, ...short, again)).toEqual([])
 })
+
+test('repeated address rows leave room for the end of a projected name', () => {
+  const name = box('Becker', 240, 640)
+  const last = box('HA', 521, 640)
+  const exit = box('Austritt', 142, 805)
+  const first = box('Wohnung', 606, 764)
+  const second = box('Mohnung', 605, 888)
+  const region = (...other: typeof exit[]) => locateNameRegions([exit, name, last, ...other], size, nameHeading)[0]!
+  const edge = (...other: typeof exit[]) => {
+    const field = region(...other).bounds!
+    return field.x + field.w
+  }
+  expect(edge(first, second)).toBeGreaterThan(564)
+  expect(edge(first, second)).toBeLessThan(606)
+  expect(region(first, second).fieldOcr).toBeUndefined()
+  expect(edge(first)).toBeLessThanOrEqual(564)
+  expect(edge(first, { ...second, left: 650 })).toBeLessThanOrEqual(564)
+  expect(edge(first, { ...second, top: 770 })).toBeLessThanOrEqual(564)
+})
+
+test('a trailing particle is visible when a confirmed address starts beyond the name', () => {
+  const row = [box('Name:', 132, 640), box('Becker', 222, 640), box('Hans', 387, 640), box('von', 500, 640)]
+  const region = (title: string) => locateNameRegions([...row, box(title, 593, 640)], size, pattern)[0]!
+  expect(region('Wohnung:').fieldOcr).toBe('Becker Hans')
+  const bounds = region('Wohnung:').bounds!
+  expect(bounds.x + bounds.w).toBeGreaterThan(545)
+  expect(bounds.x + bounds.w).toBeLessThan(593)
+  expect(region('Berlin').bounds!.w).toBeLessThan(bounds.w)
+})

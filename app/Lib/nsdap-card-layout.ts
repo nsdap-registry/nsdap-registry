@@ -930,11 +930,26 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     // keeping page evidence fixed even if the word is only a fragment.
     if (!wide && !divider && slot === 'center') {
       const edge = end - (projected ? 0.012 : 0.006)
+      // A projected row can lose the final letters entirely. Use the
+      // measured address column when two later rows confirm its position.
+      if (projected || correction) {
+        const addresses = words.filter(w => /^[mw]ohnung/i.test(w.text))
+        const near = end - 0.022
+        for (const w of words) {
+          const right = (w.left + w.width) / width
+          if (Math.abs(w.top / height - y) > 0.026 || !/[\p{L}\d]/u.test(w.text) || w.left / width < x + 0.04
+            || w.left / width >= x + 0.33 || right < near || right > x + 0.37)
+            continue
+          const column = addressDivider(addresses, x * width, w.top, size, true)
+          if (column && w.left + w.width < column)
+            end = Math.max(end, column / width - 0.014)
+        }
+      }
       for (const w of words) {
         const right = (w.left + w.width) / width
         if (Math.abs(w.top / height - y) > 0.014 || (!projected && w.top > y * height + 1)
           || w.left / width < x + 0.15 || w.left / width >= x + 0.325 || right < edge || right > x + 0.366
-          || !/^\p{Lu}{1,2}\p{Ll}{2}/u.test(w.text) || /^m?[wmb]ohnun/i.test(w.text))
+          || !/^(?:\p{Lu}{1,2}\p{Ll}{2}|(?:von|van)$)/u.test(w.text) || /^m?[wmb]ohnun/i.test(w.text))
           continue
         const next = words.find(v => Math.abs(v.top - w.top) < height * 0.008 && v.left / width >= x + 0.37
           && v.left / width < x + 0.405 && v.width > width * 0.035 && v.left / width > right + 0.008)
