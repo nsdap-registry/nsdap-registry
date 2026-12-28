@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, readFrameNames, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -806,6 +806,9 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     expect(compared.ocr?.names.some(n => 'contextText' in n)).toBe(false)
     const pageSurnames = [1, 2, 3].map(page => ({ page, surname: 'Bauer' }))
     expect(compared.ocr?.names.some(n => 'handwriting' in n)).toBe(false)
+    const [edge] = await readFrameNames(pdf, 1, 200, [{ ...compared.ocr!.names[0]!, atFilmEdge: true }], pageSurnames)
+    expect(edge?.line?.text).toBe('Bauer Heinrich')
+    expect(edge?.contextText).toBeUndefined()
     // Reuse the installed fixture model to test the independent path.
     using handwriting = OcrModel.load(resolveLanguageModelPath('deu')!)
     const roll = await readOriginalFrame(pdf, 1, 'deu', 200, { pageSurnames, handwriting })

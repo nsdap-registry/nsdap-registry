@@ -610,7 +610,9 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
     }
     // Resolve one card at a time. The other name on this frame is not
     // independent evidence, even when both cards have the same family.
-    if (field.line && pageSurnames?.length) {
+    // At the film boundary the missing part of a name may never
+    // have been photographed. Retain raw evidence from both readers.
+    if (field.line && !name.atFilmEdge && pageSurnames?.length) {
       const supported = supportedFrameName(name.text, field.line.text)
       if (supported || hasLiteralFrameName(name.text, field.line) || hasSplitFrameSurname(field.line, page, pageSurnames)) {
         field.contextText = supported ?? field.line.text
@@ -1233,8 +1235,8 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   if (options.handwriting) {
     // Never feed printed text into the handwriting pass or let either
     // decoder replace the other's suggestion.
-    const rows = names.map(({ position, bounds }) =>
-      ({ position, bounds: handwritingRow(ocr.words, bounds, size), text: null }))
+    const rows = names.map(({ position, bounds, atFilmEdge }) =>
+      ({ position, bounds: handwritingRow(ocr.words, bounds, size), text: null, atFilmEdge }))
     const readings = await readFrameNames(pdf, page, dpi, rows, options.pageSurnames, options.handwriting)
     for (const [i, { bounds, line, contextText, surnameCheck }] of readings.entries()) {
       const name = names[i]!

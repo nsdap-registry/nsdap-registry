@@ -315,6 +315,9 @@ test('a shifted single-column form needs the entire sequence of printed headings
     expect(region?.fieldOcr).toBeUndefined()
     const field = region!.bounds!
     expect(field.x + field.w).toBe(size.width)
+    const clear = frameOcrEvidence([label, pair[0]!, box('Anna', 1090, 610), reentry, birth, address, exit], size)
+    expect(clear.names).toHaveLength(1)
+    expect(clear.names[0]!.atFilmEdge).toBeUndefined()
     expect(field.x).toBeLessThan(pair[0]!.left)
     const row = handwritingRow(pair, field, size)
     expect(row.x + row.w).toBe(size.width)
@@ -2846,4 +2849,20 @@ test('a missing vowel in the cancellation reason needs five independent row labe
   expect(find(...labels)[0]?.position).toBe(1)
   for (const missed of labels)
     expect(find(...labels.filter(w => w !== missed))).toEqual([])
+})
+
+test('a short portrait cut by the film edge needs the membership row and a visible fragment', () => {
+  const line = [box('u.', 886, 556), box('Meier', 974, 556), { ...box('3', 1180, 556), width: 10 }]
+  const form = [box('s', 881, 605), box('Stand', 880, 680), box('Mitgl.-Mr.', 878, 711), box('Eingetr.', 1086, 711),
+    box('Ausgetr,', 879, 780), box('MWiedereingetr.', 879, 821), box('Wohnung', 882, 973)]
+  const find = (...words: typeof form) => frameOcrEvidence(words, size).names
+  const [field] = find(...line, ...form)
+  expect(field?.position).toBe(1)
+  expect(field!.text).toBeNull()
+  expect(field!.atFilmEdge).toBe(true)
+  expect(field!.bounds.x + field!.bounds.w).toBe(size.width)
+  expect(field!.bounds.x).toBeLessThan(974)
+  for (const missed of [...form, ...line])
+    expect(find(...[...form, ...line].filter(w => w !== missed))).toEqual([])
+  expect(find(...line, ...form, box('Beruf', 430, 620))).toEqual([])
 })

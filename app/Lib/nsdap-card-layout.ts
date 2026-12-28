@@ -28,8 +28,16 @@ function isCardFrame(width: number, height: number): boolean {
 export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
   const slip = hasReferenceSlipHints(words.map(w => w.text).join(' '))
   const regions = slip ? [] : locateNameRegions(words, size, nameHeading)
-  const names = regions.flatMap(({ position, bounds, fieldOcr }) =>
-    position && bounds ? [{ position, bounds, text: fieldOcr || null }] : [])
+  const names = regions.flatMap(({ position, bounds, fieldOcr }) => {
+    if (!position || !bounds)
+      return []
+    // Some forms run off the film. A field reaching the boundary can
+    // still contain a complete name if the final word ends well inside.
+    const atFilmEdge = bounds.x > size.width * 0.65 && bounds.x + bounds.w === size.width
+      && words.some(w => w.top >= bounds.y && w.top < bounds.y + bounds.h * 0.6
+        && w.left + w.width >= size.width * 0.985 && /[\p{L}\d]/u.test(w.text))
+    return [{ position, bounds, text: fieldOcr || null, ...(atFilmEdge ? { atFilmEdge } : {}) }]
+  })
   const numbers = slip ? [] : locateNumberRegions(words, size, names)
   const occupations = locateOccupations(words, size, regions)
   const warningCards = regions.flatMap(({ label, position }) => {
@@ -1913,6 +1921,9 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
       const top = label.top / height
       const gap = y - top
       const birth = column.find(w => (w.top - label.top) / height >= 0.017 && (w.top - label.top) / height <= 0.035)
+      const atFilmEdge = shifted && words.some(w => w.top === label.top && w.height === label.height
+        && w.left > label.left + label.width && w.left + w.width >= width * 0.985 && /[\p{L}\d]/u.test(w.text))
+      let edgeFragment = false
       const enlarged = !standard || (!extended && gap > 0.14)
       if (enlarged) {
         // At higher magnification, measure the pitch between Name and
@@ -1926,8 +1937,17 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         if (shifted) {
           // Confirm this is the only column on the film, not the address
           // half of a two-column form with a missing name heading.
-          if (top < 0.35 || top > 0.42 || !at(1, /^[g6]\.d/i) || !at(extended ? 8 : 4, /^ausge/i)
-            || !at(extended ? 3 : 8, /^wohnung/i))
+          if (top < 0.34 || top > 0.42 || !at(extended ? 8 : 4, /^ausge/i) || !at(extended ? 3 : 8, /^wohnung/i))
+            continue
+          // When even the birth label is lost, require the occupation,
+          // membership and entry headings plus a fragment at the edge.
+          edgeFragment = atFilmEdge && !extended && at(2, /^stand/i)
+            && words.some(w => Math.abs(w.left - label.left) < width * 0.017
+              && Math.abs((w.top - label.top) / height / pitch - 1) < 0.43 && /[\p{L}\d]/u.test(w.text))
+            && column.some(w => /^mitgl/i.test(w.text) && Math.abs((w.top - label.top) / height / pitch - 3) < 0.43
+              && words.some(v => v.top === w.top && /^eingetr/i.test(v.text)
+                && Math.abs((v.left - w.left) / width - 0.175) < 0.015))
+          if (!edgeFragment && (top < 0.35 || !at(1, /^[g6]\.d/i)))
             continue
         }
         else if (extended) {
@@ -1959,7 +1979,9 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
       const left = Math.min(label.left / width, x)
       const line = words.filter(w => w !== label && w.top === label.top && w.height === label.height
         && w.left / width > left + 0.035 && w.left / width < left + 0.33 && /\p{L}/u.test(w.text))
-      if (!line.length || (!/^name/i.test(label.text) && line.filter(w => /\p{L}{2}/u.test(w.text)).length < 2))
+      if (edgeFragment && !line.some(w => w.left < width * 0.90 && /\p{L}{3}/u.test(w.text)))
+        continue
+      if (!line.length || (!edgeFragment && !/^name/i.test(label.text) && line.filter(w => /\p{L}{2}/u.test(w.text)).length < 2))
         continue
       const correction = words.some(w => w.left / width > left + 0.04 && w.left / width < left + 0.26
         && top - w.top / height > 0.01 && top - w.top / height < 0.04 && /^\p{L}{3}/u.test(w.text))
