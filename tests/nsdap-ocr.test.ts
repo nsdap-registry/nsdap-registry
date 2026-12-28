@@ -456,6 +456,33 @@ test('rejects an extra name expanded from a damaged surname ending', () => {
   expect(read('Hoff;ert Peter')).toBeNull()
 })
 
+test('a lost stroke needs an unambiguous spelling on both sides of the page', () => {
+  const anchors = [11, 15, 18, 21, 25, 29].map(page => ({ page, surname: 'Bergmann' }))
+  const read = (whole: string, line: string, entries = anchors) =>
+    supportedRollName(whole, line, 'Berg Maria Heinz', 20, entries)
+  expect(read('Berımann Heinz', 'Ber mann Heinz')).toBe('Bergmann Heinz')
+  expect(read('Berımann Heinz', 'Ber mann Heinz', anchors.slice(1))).toBeNull()
+  expect(read('Berımann Heinz', 'Ber mann Heinz', [...anchors, { page: 15, surname: 'Bertmann' }])).toBeNull()
+  expect(read('Berımann Heinz', 'Ber mann Heinz', anchors.map(a => ({ ...a, page: a.page + 20 })))).toBeNull()
+  expect(read('Berimann Heinz', 'Ber mann Heinz')).toBeNull()
+  expect(read('Berımann Heinz', 'Ber mann Heini')).toBeNull()
+  expect(read('Berımann Heinz', 'Ber man Heinz')).toBeNull()
+  expect(read('Berımann Heinz', 'Ber mann Heinz Otto')).toBeNull()
+})
+
+test('checks a duplicated final stroke on a dotted rule against other cards', () => {
+  const anchors = [11, 15, 18, 21, 25, 29].map(page => ({ page, surname: 'Ostheim' }))
+  const read = (whole: string, entries = anchors) =>
+    supportedRollName(whole, 'Ostheinm Heinz', 'Ostheinm Heinz', 20, entries)
+  expect(read('Ostheinm. Heinz')).toBe('Ostheim Heinz')
+  expect(read('Ostheinm. Heinz', [...anchors, { page: 13, surname: 'Ostheinm' }])).toBeNull()
+  expect(read('Ostheinm. Heinz', [...anchors, { page: 13, surname: 'Osthein' }])).toBeNull()
+  expect(read('Ostheinm. Heinz', anchors.slice(1))).toBeNull()
+  expect(read('Ostheinm. Heini')).toBeNull()
+  expect(read('Osthein. Heinz')).toBeNull()
+  expect(read('Ostheinm. Heinz Karl')).toBeNull()
+})
+
 test('checks a split final m against the full name and competing printed surnames', () => {
   const anchors = [11, 15, 24, 28, 31, 33].map(page => ({ page, surname: 'Böhm' }))
   expect(supportedRollName('Böhm Karl', 'Böhn Karl', 'Böhn Karl', 20, anchors)).toBe('Böhm Karl')

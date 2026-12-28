@@ -207,9 +207,25 @@ export function supportedRollName(whole: string | null, line: string | null, can
   const expanded = whole === line && pieces.length === 1 && proposedFamily && proposedGiven
     && more === last && !fourth && expandedEnding(pieces[0]!, proposedFamily, proposedGiven)
     && literalGivenNames(proposedFamily, proposedFamily + ' ' + last) === last
+  // A faint letter can become a gap in the line and an unrecognized
+  // stroke on the page. Both intact stems must match exactly. Even a
+  // minority spelling on a mixed page makes that letter ambiguous.
+  const stems = family?.match(/^(\p{Lu}\p{Ll}{2,})[ı\d\uFFFD](\p{Ll}{3,})$/u)
+  const gap = family && whole && stems && pieces.length === 2 && !extra && given === last
+    && pieces[0] === stems[1] && pieces[1] === stems[2] && literalGivenNames(family, whole) === last
+  const doubled = pieces.length === 1 && family === pieces[0] + '.' && /^\p{Lu}\p{Ll}{4,}nm\.$/u.test(family)
+    && !extra && given === last && literalGivenNames(pieces[0]!, line) === last
   let splitFinal = false
-  if (recheck || expanded) {
+  if (gap) {
+    target = ''
+  }
+  else if (recheck || expanded) {
     target = proposedFamily.toLowerCase()
+  }
+  else if (doubled) {
+    // The rule can split a final m into nm at both scales.
+    splitFinal = true
+    target = target.slice(0, -2) + 'm'
   }
   else if (!spaced) {
     // A stray rule dot, clipped ending or digits are useful only
@@ -229,9 +245,14 @@ export function supportedRollName(whole: string | null, line: string | null, can
   for (const entry of entries) {
     if (entry.page === page || Math.abs(entry.page - page) > 60)
       continue
+    if (gap && entry.surname.length === family.length && entry.surname.startsWith(stems[1]!) && entry.surname.endsWith(stems[2]!)) {
+      if (target && entry.surname.toLowerCase() !== target)
+        return null
+      target = entry.surname.toLowerCase()
+    }
     // A final n may be genuine. Even a mixed page that shows this
     // spelling prevents treating it as a broken final m.
-    if (splitFinal && entry.surname === pieces[0])
+    if ((splitFinal && entry.surname === pieces[0]) || (doubled && entry.surname === pieces[0]!.slice(0, -1)))
       return null
     if (recheck && entry.surname !== proposedFamily && (entry.surname === family || entry.surname === pieces[0]))
       return null
@@ -241,11 +262,11 @@ export function supportedRollName(whole: string | null, line: string | null, can
   // Mixed pages cannot establish which surname goes with either position.
   const votes = [...nearby].filter(([, word]) => word !== null)
   const support = votes.filter(([, word]) => word?.toLowerCase() === target)
-  if (support.length < (splitFinal || recheck || expanded ? 6 : 4) || support.length * 4 < votes.length * 3
+  if (support.length < (gap || splitFinal || recheck || expanded ? 6 : 4) || support.length * 4 < votes.length * 3
     || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
     return null
   const surname = support[0]![1]!
-  if (expanded)
+  if (gap || doubled || expanded)
     return surname + ' ' + last
   if (recheck)
     return supportedFrameName(surname + ' ' + given, surname + ' ' + last)
