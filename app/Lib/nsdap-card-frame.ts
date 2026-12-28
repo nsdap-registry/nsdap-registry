@@ -80,7 +80,7 @@ function substitutions(a: string, b: string): number {
   return [...a].filter((letter, i) => letter !== b[i]).length
 }
 
-const typedLabel = /^(?:[a-zı]?ame[.:-]+|[ıil]m[ec]:|me[ı.:-]|m\d['’]) /u
+const typedLabel = /^(?:[a-zı]?ame[.:-]+|[a-zı]meı|[ıil]m[ec]:|me[ı.:-]|m\d['’]) /u
 
 /** Recover an intact given name when the focused line has corrupted letters. */
 export function supportedFrameName(whole: string | null, focused: string | null): string | null {
@@ -742,6 +742,22 @@ export function preferTypedRow(initial: string | null | undefined, printed: stri
     return line.confidence >= 95 && candidate === printed && line.text === printed && line.rawText.trim() === printed
   if (!needsTypedRow(initial))
     return false
+
+  if (typedLabel.test(initial) && wide?.text && line.text === candidate) {
+    // The occupation may dominate a blurred field. Require a complete
+    // tight pair and every page letter except a terminal l read as 1.
+    if (wide.confidence < 60 && typedLabel.test(wide.text) && family.length >= 6
+      && family.endsWith('l') && ink === family.slice(0, -1) + '1' && first === given
+      && confirmsTypedSurname({ expected: candidate, minimum: 90 }, line))
+      return true
+    // A single stray capital may touch the given name. Both close-ups
+    // must read the same pair without it, including the raw wide line.
+    if (ink === family && given.length >= 5 && /^\p{Lu}\p{Lu}/u.test(first) && first.slice(1) === given
+      && wide.confidence >= 95 && line.confidence >= 95 && wide.text === initial
+      && wide.rawText.trim() === initial && initial.replace(typedLabel, '') === candidate
+      && line.rawText.trim().replace(/\.$/, '') === candidate)
+      return true
+  }
 
   // When the wide and tight readings agree on a long surname, the
   // page can independently confirm the tight reading's given name.

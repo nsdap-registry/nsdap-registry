@@ -1002,6 +1002,27 @@ test('an opening quote can stand for a lost surname initial on the page', () => 
   expect(read('Beck Bita II', '“eck Rita')).toBe(false)
 })
 
+test('a damaged form heading can be checked against a complete aligned typed pair', () => {
+  const line = (text: string, confidence: number, rawText = text) => ({ text, rawText, confidence, dpi: 600 })
+  const read = (page: string, wide = 'umeı BBeEE XXaa', narrow = 'Steinl Emil', confidence = 93, raw = '‚Steinl Emil') =>
+    preferTypedRow('umeı Horst Gregor', page, line(narrow, confidence, raw), narrow, line(wide, 33))
+  expect(read('Stein1 Emil')).toBe(true)
+  expect(read('Stein1 Emil', 'Herr Horst Gregor')).toBe(false)
+  expect(read('Stein1 Emil', undefined, undefined, 89)).toBe(false)
+  expect(read('Stein1 Emil', undefined, undefined, 97, 'Steinl Emil II')).toBe(false)
+  for (const page of ['Stein1 Ernst', 'Stein1 Emil II', 'Steim1 Emil', 'Stein2 Emil'])
+    expect(read(page)).toBe(false)
+  const wide = 'ımc: Sommer Leopold'
+  const agree = (page: string, text = wide, raw = 'Sommer Leopold.', confidence = 95) =>
+    preferTypedRow(wide, page, line('Sommer Leopold', confidence, raw), 'Sommer Leopold', line(text, 97))
+  expect(agree('Sommer DLeopold')).toBe(true)
+  expect(agree('Sommer DLeopold', 'ımc: Sommer Leonhard')).toBe(false)
+  expect(agree('Sommer DLeopold', wide, 'Sommer Leopold I')).toBe(false)
+  expect(agree('Sommer DLeopold', wide, undefined, 90)).toBe(false)
+  for (const page of ['Sommer D. Leopold', 'Sommer DLeopold I', 'Sommer DLeonhard', 'Sömmer DLeopold'])
+    expect(agree(page)).toBe(false)
+})
+
 test('rescues a typed row after the first close-up picked up a heading or occupation', () => {
   const line = (text: string, confidence = 96) => ({ text, rawText: text, confidence, dpi: 600 })
   const read = (prior: string, printed: string, focused: string, candidate: string, confidence = 96) =>
