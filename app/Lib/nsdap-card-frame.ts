@@ -65,6 +65,12 @@ export function supportedFrameName(whole: string | null, focused: string | null)
       return whole
   }
   const [surname, reading, more] = focused.split(/\s+/)
+  // An underline can look like a digit before the family name. Each
+  // scale must contain one complete word and all remaining letters.
+  if (family && given && surname && reading && !extra && !more && /^\d\p{Lu}\p{Ll}{4,}$/u.test(family)
+    && family.slice(1) === surname && /^\p{Ll}{4,}$/u.test(reading) && given.slice(1) === reading
+    && literalGivenNames(surname, surname + ' ' + given) === given)
+    return surname + ' ' + given
   if (!family || !given || !reading || !surname || extra || more
     || !/^[A-ZÄÖÜ][a-zA-ZäöüÄÖÜßé-]{2,}$/.test(family)
     || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
@@ -139,6 +145,16 @@ function corroboratedParts(whole: string, line: string, candidate: string): stri
     if (first.slice(1) === printed.slice(1) && literalGivenNames(family, name) === printed)
       return name
   }
+  // The roll decoder can shorten a second name to a common variant.
+  // Both readings must retain its ending. Check the first given name
+  // and both surname stems before keeping the decoder's family name.
+  if (second && second === last && other && second.length >= 6 && second.slice(0, -1) === other
+    && given === proposed && given.length >= 5 && substitutions(first, given) === 1 && !literalGivenNames(focused, line)
+    && /^\p{Lu}\p{Ll}{5,}$/u.test(surname) && family[0] === surname[0] && focused[0] === surname[0]
+    && [family, focused].every(word => substitutions(word.replace(/n$/, 'm'), surname.replace(/n$/, 'm')) <= 2)
+    && literalGivenNames(surname, candidate) === given + ' ' + other
+    && literalGivenNames(family, whole) === given + ' ' + second)
+    return surname + ' ' + given + ' ' + second
   // A clipped family initial must be the only missing letter. Require the
   // complete pair of given names on the page and in the roll suggestion.
   if (second && last && given === proposed && second === other && first === given

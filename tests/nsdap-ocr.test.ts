@@ -317,6 +317,27 @@ test('checks duplicate surname initials before using the whole-page given name',
   expect(supportedFrameName('AAß Marie', 'Aß Karie')).toBeNull()
 })
 
+test('matches a stray digit before the surname against an intact focused spelling', () => {
+  expect(supportedFrameName('4Schulze Albert', 'Schulze lbert')).toBe('Schulze Albert')
+  for (const whole of ['Schulze Albert', '4Schulz Albert', '4Schulze Alberx', '4Schulze Albert Hans', 'ASchulze Albert'])
+    expect(supportedFrameName(whole, 'Schulze lbert')).toBeNull()
+  for (const line of ['Schulze Robert', 'Schulze lbert Hans', 'Schulze bert', 'Schulz lbert'])
+    expect(supportedFrameName('4Schulze Albert', line)).toBeNull()
+})
+
+test('keeps the full second given name when both scales show its ending', () => {
+  const read = (line: string, guess = 'Schmidt Wilhelm Helmuth') =>
+    supportedRollName('Schmitt Wilhelm Helmuth', line, guess, 15, [])
+  const line = 'Schmict Wilhelz Helmuth'
+  expect(read(line, 'Schmidt Wilhelm Helmut')).toBe('Schmidt Wilhelm Helmuth')
+  expect(read('Schmict Wilhelz Helmut', 'Schmidt Wilhelm Helmut')).toBeNull()
+  expect(read(line, 'Schmidt Wilhelm Herbert')).toBeNull()
+  expect(read(line, 'Schmidt Wilhelm Helmut Karl')).toBeNull()
+  expect(read(line, 'Schwarz Wilhelm Helmut')).toBeNull()
+  expect(read('Schmict Wilhelz Helmuth Dr.', 'Schmidt Wilhelm Helmut')).toBeNull()
+  expect(read('Schmict Wilfred Helmuth', 'Schmidt Wilhelm Helmut')).toBeNull()
+})
+
 test('recovers the whole-page given name only with matching family and letter evidence', () => {
   expect(supportedFrameName('Meyer Elise', 'Meyer. Elise')).toBeNull()
   expect(supportedFrameName('Meyer Elise', 'Meyer. Else')).toBeNull()
