@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { confirmsTypedSurname, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -659,6 +659,28 @@ test('prefers a literal name supported by both scales of the same card', () => {
   expect(hasLiteralFrameName(typo, { ...line, text: typo, rawText: typo })).toBe(false)
 })
 
+test('flags agreement introduced by roll context on the same card', () => {
+  const bounds = { x: 80, y: 45, w: 320, h: 55 }
+  const line = (text: string) => ({ text, rawText: text, confidence: 96, dpi: 600 })
+  const contextText = 'Sommer Alma'
+  const pair = {
+    position: 1 as const, bounds, text: 'Sommer Alan', line: line('Sonmer Alam'), contextText,
+    handwriting: { bounds, line: line('Sommer Alam'), contextText },
+  }
+  expect(contextOnlyAgreement(pair)).toBe(true)
+  expect(contextOnlyAgreement({ ...pair, text: contextText })).toBe(false)
+  expect(contextOnlyAgreement({ ...pair, line: line(contextText) })).toBe(false)
+  expect(contextOnlyAgreement({ ...pair, handwriting: { ...pair.handwriting, line: line(contextText) } })).toBe(false)
+  expect(contextOnlyAgreement({ ...pair, handwriting: { ...pair.handwriting, contextText: 'Sommer Adam' } })).toBe(false)
+  expect(contextOnlyAgreement({ ...pair, handwriting: undefined })).toBe(false)
+  expect(contextOnlyAgreement({ ...pair, contextText: null, handwriting: { ...pair.handwriting, contextText: null } })).toBe(false)
+  const check = { bounds, initialContextText: 'Sommer Alan', line: line(contextText), selected: true }
+  expect(contextOnlyAgreement({ ...pair, typedCheck: { ...check, part: 'pair' } })).toBe(false)
+  expect(contextOnlyAgreement({ ...pair, typedCheck: { ...check, part: 'given', line: line('Alma') } })).toBe(true)
+  expect(contextOnlyAgreement({ ...pair, typedRow: { ...check, text: pair.text } })).toBe(false)
+  expect(contextOnlyAgreement({ ...pair, surnameCheck: check })).toBe(true)
+})
+
 test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('focused name readings keep the whole-page text and both positions without files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nsdap-names-'))
   try {
@@ -685,6 +707,7 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     expect(roll.ocr?.names.map(n => n.handwriting?.line?.text)).toEqual(['Bauer Heinrich', 'Keller Franz'])
     expect(roll.ocr?.names.map(n => n.handwriting?.contextText)).toEqual(['Bauer Heinrich', 'Keller Franz'])
     for (const name of roll.ocr!.names) {
+      expect(name.contextOnlyAgreement).toBe(false)
       expect(name.handwriting!.bounds.x).toBeGreaterThan(name.bounds.x)
       expect(name.handwriting!.line?.dpi).toBe(600)
     }

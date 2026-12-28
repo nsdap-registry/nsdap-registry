@@ -16,6 +16,7 @@ interface NameSuggestion {
 }
 type ComparedName = FrameName & NameSuggestion & {
   line?: NameReading | null
+  contextOnlyAgreement?: boolean
   handwriting?: NameSuggestion & {
     bounds: FrameName['bounds']
     line: NameReading | null
@@ -783,6 +784,18 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
   }
 }
 
+/** Both decoders share the roll vocabulary. Mark agreements with no
+ * matching full name outside that vocabulary for a visual check. */
+export function contextOnlyAgreement(name: ComparedName): boolean {
+  const suggestion = name.contextText
+  if (!suggestion || name.handwriting?.contextText !== suggestion)
+    return false
+  // Surname retries use a lexicon. An isolated given name cannot
+  // corroborate the entire pair either.
+  const pair = name.typedCheck?.part === 'pair' ? name.typedCheck.line.text : null
+  return ![name.text, name.line?.text, name.handwriting.line?.text, name.typedRow?.text, name.typedRow?.line.text, pair].includes(suggestion)
+}
+
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
 export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
@@ -813,8 +826,12 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     const rows = names.map(({ position, bounds }) =>
       ({ position, bounds: handwritingRow(ocr.words, bounds, size), text: null }))
     const readings = await readFrameNames(pdf, page, dpi, rows, options.pageSurnames, options.handwriting)
-    for (const [i, { bounds, line, contextText, surnameCheck }] of readings.entries())
-      names[i]!.handwriting = { bounds, line: line ?? null, contextText, surnameCheck }
+    for (const [i, { bounds, line, contextText, surnameCheck }] of readings.entries()) {
+      const name = names[i]!
+      name.handwriting = { bounds, line: line ?? null, contextText, surnameCheck }
+      if (options.pageSurnames?.length)
+        name.contextOnlyAgreement = contextOnlyAgreement(name)
+    }
   }
   return { bytes, dpi, ocr: { ...ocr, names } }
 }

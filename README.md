@@ -231,6 +231,10 @@ these comparisons writes a transcription or requires a saved crop.
 The whole page and the close-up share the same pixels, so the same
 error can appear in both. The print and handwriting models can also
 agree on the same incorrect suggestion when they use roll context.
+With both models and roll context, `ocr.names[].contextOnlyAgreement`
+flags a shared suggestion when no full reading without the dictionary
+matches it exactly. Check these names against the original first.
+A value of `false` can also mean the two suggestions differ or are missing.
 A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.
