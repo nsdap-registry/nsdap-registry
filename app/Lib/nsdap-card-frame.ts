@@ -29,6 +29,12 @@ type ComparedName = FrameName & NameSuggestion & {
     line: NameReading | null
   }
   spacingRetry?: { bounds: FrameName['bounds'], lines: NameReading[] }
+  stampCheck?: {
+    surname: FrameName & { line?: NameReading | null }
+    first: FrameName & { line?: NameReading | null }
+    initialContextText: string
+    selected: boolean
+  }
   typedCheck?: {
     part: 'given' | 'pair' | 'label'
     bounds: FrameName['bounds']
@@ -204,6 +210,53 @@ function expandedEnding(token: string, surname: string, inserted: string): boole
 // An opening quote can occupy the first letter of a surname.
 function quotedInitial(word: string, surname: string) {
   return /^[“„"]/.test(word) && word.slice(1) === surname.slice(1)
+}
+
+// A stamp above a typed line can be segmented as extra words. Require
+// a broad mark above the gap and an empty baseline directly beneath it.
+export function stampedNamePair(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, ink: (bounds: FrameName['bounds']) => Uint32Array) {
+  if (field.h < 10 || field.y + field.h > size.height || field.x > size.width * 0.30 || field.w > size.width * 0.36)
+    return null
+  const row = words.filter(w => w.left >= field.x - size.width * 0.02 && w.left < field.x + field.w
+    && w.top >= field.y && w.top < field.y + field.h * 0.60).sort((a, b) => a.left - b.left)
+  const heading = row[0]
+  const last = row.at(-1)
+  const family = heading?.text.match(/^Name[:.]+(\p{Lu}\p{Ll}{3,})$/u)?.[1]
+  if (!heading || !last || !family || heading.conf < 85 || last.conf < 85 || !/^\p{Lu}\p{Ll}{3,}$/u.test(last.text)
+    || heading.top !== last.top || heading.height !== last.height || last.left + last.width > field.x + field.w
+    || heading.top - field.y < field.h * 0.3 || row.length < 3)
+    return null
+  const left = heading.left + heading.width
+  const gap = last.left - left
+  if (gap < size.width * 0.038 || gap > size.width * 0.10
+    || row.slice(1, -1).some(w => w.left < left || w.left + w.width > last.left || w.conf > 65
+      || /^(\p{Lu}[\p{L}.]*|[ivx]+)$/u.test(w.text)))
+    return null
+  const pad = Math.round(size.width * 0.005)
+  const region = { x: left + pad, w: gap - pad * 2 }
+  if (region.w <= 0)
+    return null
+  const upper = ink({ ...region, y: field.y, h: heading.top - field.y })
+  if (upper.filter(v => v > 0).length < region.w * 0.4
+    || ink({ ...region, y: field.y + Math.round(field.h * 0.76), h: Math.round(field.h * 0.11) }).some(v => v > 0))
+    return null
+  const x = field.x + Math.round(size.width * 0.045)
+  const y = heading.top - pad
+  const h = field.y + field.h - y + pad
+  const start = last.left - Math.round(size.width * 0.014)
+  if (left - x < size.width * 0.045 || y < 0 || y + h > size.height)
+    return null
+  return { family, given: last.text, surname: { x, y, w: left + pad - x, h },
+    first: { x: start, y, w: Math.min(field.x + field.w, last.left + last.width + pad * 2) - start, h } }
+}
+
+export function confirmedStampedName(pair: { family: string, given: string }, surname: NameReading, first: NameReading) {
+  if (!first.text || surname.text !== pair.family || surname.confidence < 95 || first.confidence < 95
+    || surname.rawText.trim() !== surname.text || first.rawText.trim() !== first.text
+    || (first.text !== pair.given && (!editDistance1(first.text, pair.given) || HISTORICAL_GERMAN_GIVEN_NAMES.includes(pair.given))))
+    return null
+  const text = pair.family + ' ' + first.text
+  return literalGivenNames(pair.family, text) === first.text ? text : null
 }
 
 // Raised type can overlap the dotted rule at the beginning of the
@@ -1229,6 +1282,20 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     for (const name of names) {
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue
+      const stamp = stampedNamePair(ocr.words, name.bounds, size, ({ x, y, w, h }) =>
+        projectInkBytes(bytes, { x, y, width: w, height: h }, 210))
+      if (stamp) {
+        const [surname, first] = await readFrameNames(pdf, page, dpi, [stamp.surname, stamp.first].map(bounds =>
+          ({ position: name.position, text: null, bounds })), undefined, undefined, 300)
+        if (surname?.line && first?.line) {
+          const text = confirmedStampedName(stamp, surname.line, first.line)
+          name.stampCheck = { surname, first, initialContextText: name.contextText, selected: !!text }
+          if (text) {
+            name.contextText = text
+            continue
+          }
+        }
+      }
       const raised = raisedPrintPair(ocr.words, name.bounds, size, name.text, name.line)
       if (raised) {
         name.contextText = raised

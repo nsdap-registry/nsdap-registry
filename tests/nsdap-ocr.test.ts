@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmedStampedName, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1362,4 +1362,32 @@ test('a raised pair with digits needs a unique upright spelling and a surviving 
   expect(read('E11i', 'E111', 'Dr. Schulz')).toBeNull()
   expect(read('E11i', 'E111', 'N... Schulz', 70)).toBeNull()
   expect(read('X11i', 'X111')).toBeNull()
+})
+
+test('a stamp over the gap needs clear space on the baseline and two literal readings', () => {
+  const field = { x: 150, y: 590, w: 360, h: 69 }
+  const size = { width: 1200, height: 1600 }
+  const label = { text: 'Name:.Weber', left: 136, width: 200, top: 620, height: 42, conf: 95 }
+  const given = { ...label, text: 'Jonann', left: 405, width: 75 }
+  const mark = { ...label, text: '2*', left: 350, width: 26, conf: 30 }
+  const row = [label, given, mark]
+  const find = (words = row, top = 300, bottom = 0) => stampedNamePair(words, field, size,
+    b => new Uint32Array(b.w).fill(b.y === field.y ? top : bottom))
+  const pair = find()!
+  expect(pair.family).toBe('Weber')
+  expect(pair.surname.x + pair.surname.w).toBeLessThan(mark.left)
+  expect(pair.first.x).toBeGreaterThan(mark.left + mark.width)
+  expect(find(row, 0)).toBeNull()
+  expect(find(row, 300, 10)).toBeNull()
+  expect(find([label, given])).toBeNull()
+  for (const text of ['II', 'Dr.', 'K.'])
+    expect(find([label, given, { ...mark, text }])).toBeNull()
+  expect(find([...row, { ...mark, left: 482, text: 'II' }])).toBeNull()
+  expect(find([label, { ...given, top: 628 }, mark])).toBeNull()
+  const line = (text: string, confidence = 99) => ({ text, rawText: text, confidence, dpi: 300 })
+  expect(confirmedStampedName(pair, line('Weber'), line('Johann'))).toBe('Weber Johann')
+  expect(confirmedStampedName(pair, line('Weber'), line('Johannes'))).toBeNull()
+  expect(confirmedStampedName(pair, line('Weber', 84), line('Johann'))).toBeNull()
+  expect(confirmedStampedName(pair, line('Weser'), line('Johann'))).toBeNull()
+  expect(confirmedStampedName(pair, line('Weber'), { ...line('Johann'), rawText: 'Johann II' })).toBeNull()
 })
