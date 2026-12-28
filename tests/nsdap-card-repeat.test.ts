@@ -175,6 +175,30 @@ test('a single card can move across the middle of a mostly blank page', () => {
   expect(check(4, singleCard(41, 9))).toBeUndefined()
 })
 
+function tiltedCard(angle: number, changed = false) {
+  return frameInk(size, (area, bands) => {
+    const ink = new Uint32Array(bands * area.height)
+    for (const half of [0, 1]) {
+      const theta = half === 0 ? angle : 0
+      for (let i = 0; i < 180; i++) {
+        const x = i * 17 % 79 - 39
+        const y = i * 7 % 53 - 26
+        const col = Math.round(47.5 + x * Math.cos(theta) - y * Math.sin(theta))
+        const row = Math.round(35.5 + x * Math.sin(theta) + y * Math.cos(theta))
+        ink[2 * (row + 72 * half) * bands + (half && changed ? 95 - col : col)] = 100
+      }
+    }
+    return ink
+  })
+}
+
+test('a tilted upper card can repeat only with the same lower card', () => {
+  const check = repeatWindow()
+  check(23, tiltedCard(0))
+  expect(check(24, tiltedCard(0.045, true))).toBeUndefined()
+  expect(check(25, tiltedCard(0.045))?.page_number).toBe(23)
+})
+
 test('a printed table on the right cannot establish a repeat on a sparse reverse', () => {
   const form = (filled: boolean) => frameInk(size, (area, bands) => {
     const ink = new Uint32Array(bands * area.height)

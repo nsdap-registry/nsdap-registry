@@ -130,15 +130,14 @@ pending queue. Extra pages render in memory for comparison only. They receive
 no OCR, produce no images or output rows and do not count toward `--limit`.
 `possibleRepeat` identifies an earlier exposure. `followingRepeat` identifies
 a later one. Each gives the page number and an ink similarity score.
-The two cards can move independently between exposures. Both
-halves must match in layout and detail. The score reflects the weaker
-layout match.
+The check centers single cards surrounded by blank paper and allows
+small shifts and tilts on each half of the frame. Both halves must
+match in layout and detail. The score reflects the weaker layout match.
 The check ignores scans with less than a quarter of the ink energy on
 the left, where the name usually appears. This reduces false matches
 between card backs with the same printed table.
-Similar forms can still
-match, and faint or heavily
-shifted cards can be missed. Inspect both originals before recording
+Similar forms can still match, and faint or heavily shifted cards can
+be missed. Inspect both originals before recording
 a repeat in step 3. This check never skips pages or saves decisions.
 
 To revisit the pages with unclaimed name strips, add `--pending-names`.

@@ -124,6 +124,7 @@ function compareHalf(a: Ink, b: Ink, half: number) {
   const total = a.energy[half]! + b.energy[half]!
   const softTotal = a.soft.energy[half]! + b.soft.energy[half]!
   let best = 0
+  let layout = 0
   for (let dy = -5; dy <= 5; dy++) {
     const first = half * rows / 2 + Math.max(0, -dy)
     const last = (half + 1) * rows / 2 - Math.max(0, dy)
@@ -140,16 +141,60 @@ function compareHalf(a: Ink, b: Ink, half: number) {
       }
       // Broad form lines alone cannot establish a match. Require fine
       // detail to agree at the very same displacement.
+      const similarity = 2 * softCross / softTotal
+      layout = Math.max(layout, similarity)
       if (2 * cross / total >= 0.45)
-        best = Math.max(best, 2 * softCross / softTotal)
+        best = Math.max(best, similarity)
     }
   }
-  return best
+  return { best, layout }
+}
+
+// Approximate a small rotation with two perpendicular shears. Each
+// source cell maps to at most one target, with the same transform for
+// detail and layout. Keep the original energies to penalize lost edges.
+function tilt(ink: Ink, half: number, slope: number, phase: number): Ink {
+  const cells = new Float32Array(ink.cells.length)
+  const soft = new Float32Array(cells.length)
+  const height = rows / 2
+  for (let y = 0; y < height; y++) {
+    const shift = Math.floor((y - (height - 1) / 2) * slope + phase)
+    for (let x = 0; x < columns; x++) {
+      const col = x + shift
+      const row = y + Math.floor(((columns - 1) / 2 - col) * slope + phase)
+      if (col < 0 || col >= columns || row < 0 || row >= height)
+        continue
+      const source = half * middle + y * columns + x
+      const target = half * middle + row * columns + col
+      cells[target] = ink.cells[source]!
+      soft[target] = ink.soft.cells[source]!
+    }
+  }
+  return { cells, energy: ink.energy, soft: { cells: soft, energy: ink.soft.energy } }
 }
 
 function compareFrames(a: Ink, b: Ink) {
-  const upper = compareHalf(a, b, 0)
-  return upper < threshold ? 0 : Math.min(upper, compareHalf(a, b, 1))
+  let score = 1
+  for (const half of [0, 1]) {
+    const straight = compareHalf(a, b, half)
+    let best = straight.best
+    // Only try tilts on a plausible layout. Every candidate still
+    // has to pass both ink checks at one common displacement.
+    if (best < threshold && straight.layout >= 0.7) {
+      // Sample both a cell center and a boundary. A half-cell shift
+      // changes which side of a tilted stroke receives its ink.
+      for (const phase of [0.5, 0]) {
+        for (const slope of [0.025, -0.025, 0.05, -0.05, 0.075, -0.075])
+          best = Math.max(best, compareHalf(tilt(a, half, slope, phase), b, half).best)
+        if (best >= threshold)
+          break
+      }
+    }
+    if (best < threshold)
+      return 0
+    score = Math.min(score, best)
+  }
+  return score
 }
 
 /** Expand an ordered selection to both sides of each requested page.
