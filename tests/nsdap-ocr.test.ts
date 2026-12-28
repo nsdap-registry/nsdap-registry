@@ -688,6 +688,19 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
   }
 }, 30000)
 
+test('an agreed title cannot make the decoder respell the given name', () => {
+  const title = (whole: string, text = whole, confidence = 96) =>
+    hasLiteralFrameName(whole, { text, rawText: '‚' + text + ' |', confidence, dpi: 600 })
+  expect(title('Bauer Carl Dr.')).toBe(true)
+  expect(title('Bauer Carl Heinz Dr.')).toBe(true)
+  expect(title('Bauer Karl Dr.', 'Bauer Carl Dr.')).toBe(false)
+  expect(title('Bauer Carl', 'Bauer Carl Dr.')).toBe(false)
+  expect(title('Bauer Carl Dr.', 'Bauer Carl Dr.', 89)).toBe(false)
+  expect(title('Bauer Cxrl Dr.')).toBe(false)
+  expect(title('Bauer Carl Dr. II')).toBe(false)
+  expect(title('Bauer Carl Drx')).toBe(false)
+})
+
 test('a third scale can confirm a typed surname without dropping a competing name', () => {
   const pages = [4, 7, 9, 12, 14, 15].map(page => ({ page, surname: 'Bauer' }))
   const check = (whole: string, focused: string, candidate: string, entries = pages) =>

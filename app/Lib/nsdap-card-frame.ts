@@ -47,7 +47,13 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   if (!whole || !line.text || line.confidence < 90 || cleanHtrNameReading(line.rawText) !== line.text)
     return false
   const family = line.text.split(' ')[0]!
-  if (!/^[A-ZÄÖÜ][a-zäöüßé-]{3,}$/.test(family) || !literalGivenNames(family, line.rawText))
+  if (!/^[A-ZÄÖÜ][a-zäöüßé-]{3,}$/.test(family))
+    return false
+  // A trailing title is not another given name. Require the title and
+  // punctuation to agree before checking the names without it.
+  if (whole === line.text && whole.endsWith(' Dr.'))
+    return !!literalGivenNames(family, whole.slice(0, -4))
+  if (!literalGivenNames(family, line.rawText))
     return false
   if (whole === line.text || whole === line.text + '.')
     return true
