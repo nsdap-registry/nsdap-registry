@@ -251,6 +251,11 @@ export function handwritingSurnameCheck(line: NameReading, candidate: string | n
     if (word.length < 4 || word[0] !== family[0] || pages.get(word)!.size < 6 || isFilingVariant(word, family)
       || levenshtein(family, word) > 2 || nearbySurname(close, page, word.toLowerCase(), 6) !== word)
       continue
+    // A repeated handwritten stroke can be misread twice (kk as hh).
+    // A common spelling with two different letters cannot resolve that.
+    if (word.length === family.length && [...family].some((letter, i) =>
+      i > 0 && letter === family[i - 1] && word[i] !== word[i - 1]))
+      continue
     return { expected: word + ' ' + given, terms }
   }
   return null
