@@ -9,7 +9,7 @@ import { cardReviewQueue, originalFrames } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { stampPlan } from '../app/Lib/nsdap-card-stamp-plan'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
-import { hasSlipHeadings } from '../app/Lib/nsdap-reference-slips'
+import { hasReferenceSlipHints } from '../app/Lib/nsdap-reference-slips'
 import { sampleDirectory, samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { memberProvenance } from '../app/Lib/nsdap-search'
 
@@ -445,13 +445,20 @@ test('a slip discovered after rendering cannot publish a split name or replace a
   expect(repair.accepts(73)).toBe(true)
 })
 
-test('live OCR and saved text use the same paired reference headings', () => {
+test('live OCR and saved text use the same reference slip hints', () => {
   db.run('DELETE FROM nsdap_members')
   for (const [text, expected] of [
     ['Name:. First namet, Date of birtht. Place of birthi.', true],
     ['First name: Anna See under: L', true],
     ['First namer ... Date of birthr ... Plano or barthr', true],
     ['FIRST NAME ... Place of birtht ...', true],
+    ['77L DOCUMENT CENTER\nAPO 742 US-ARMY', true],
+    ['2APO 7A2 US-ARIY', true],
+    ['61F180200° APO Yh2 US-ARY.', true],
+    ['APO 742 US-ARYAN', false],
+    ['APO 712 US-ARMY', false],
+    ['APO 742', false],
+    ['DOCUMENT CENTER US-ARMY', false],
     ['Date of birth: 12.1.05', false],
     ['Place of birth: Berlin', false],
     ['SEE UNDER: Date of Birth', true],
@@ -466,7 +473,7 @@ test('live OCR and saved text use the same paired reference headings', () => {
     ['Vor- und Zuname Geburtsort', false],
   ] as const) {
     db.run('UPDATE nara_pages SET raw_text=?', [text])
-    expect(hasSlipHeadings(text)).toBe(expected)
+    expect(hasReferenceSlipHints(text)).toBe(expected)
     expect(samplePlan(db, 1, 'name', false).accepts(73)).toBe(!expected)
     expect(cardReviewQueue(db, 0, 1, 'slips').length).toBe(Number(expected))
   }

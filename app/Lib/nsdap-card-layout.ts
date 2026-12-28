@@ -3,7 +3,7 @@ import type { OcrWord } from './nsdap-ocr'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
 import { isPrintedOccupation } from './nsdap-occupations'
-import { hasSlipHeadings } from './nsdap-reference-slips'
+import { hasReferenceSlipHints } from './nsdap-reference-slips'
 
 export const nameHeading = /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?m?[nm][ao]{1,2}m[ec][rsz]?(?:[.:;,/_-]|$)|m?[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uvwa]n?a?m)/i
 
@@ -26,7 +26,7 @@ function isCardFrame(width: number, height: number): boolean {
 /** Keep the complete page for inspection, including unplaced words and
  * reference slips. Only attach a reading to a physically located field. */
 export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
-  const slip = hasSlipHeadings(words.map(w => w.text).join(' '))
+  const slip = hasReferenceSlipHints(words.map(w => w.text).join(' '))
   const regions = slip ? [] : locateNameRegions(words, size, nameHeading)
   const names = regions.flatMap(({ position, bounds, fieldOcr }) =>
     position && bounds ? [{ position, bounds, text: fieldOcr || null }] : [])

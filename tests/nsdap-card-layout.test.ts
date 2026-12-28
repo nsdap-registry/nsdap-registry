@@ -105,6 +105,8 @@ test('whole-frame OCR preserves every word and orders names by physical position
   const slip = frameOcrEvidence([...top, box('Hinweis', 200, 400), box('siehe', 250, 400), box('unter', 300, 400)], size)
   expect(slip.possible_reference).toBe(true)
   expect(slip.names).toEqual([])
+  const stamped = [...top, box('APO', 180, 461), box('Yh2', 238, 461), box('US-ARY', 301, 461)]
+  expect(frameOcrEvidence(stamped, size)).toMatchObject({ words: stamped, possible_reference: true, names: [] })
 })
 
 test('a warning card heading belongs only to the card directly below it', () => {
