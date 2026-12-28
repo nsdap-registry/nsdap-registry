@@ -557,6 +557,38 @@ export function typedGivenCheck(whole: string, line: NameReading, candidate: str
   return { given, expected: surname + ' ' + given }
 }
 
+// A roll dictionary can shorten a rare surname or replace an unfamiliar
+// given name. Seek a literal reading of the aligned typewritten row before
+// accepting either spelling. The confirming pass never sees a lexicon.
+export function typedLiteralCheck(whole: string, line: NameReading, candidate: string) {
+  if (!line.text || line.confidence < 90 || cleanHtrNameReading(line.rawText) !== line.text)
+    return null
+  const label = /^[ıil]mes[.:] /u
+  const printed = whole.match(/^(\p{Lu}\p{L}{5,}) (\p{Lu}\p{Ll}{4,})[.,]?$/u)
+  const [ink, first, extra] = line.text.replace(label, '').split(' ')
+  const [proposed, last, more] = candidate.replace(label, '').split(' ')
+  if (!printed || !ink || !first || extra || !proposed || !last || more || first !== printed[2])
+    return null
+  const family = printed[1]!
+  const expected = family[0] + family.slice(1).toLowerCase() + ' ' + first
+  if (candidate === expected)
+    return null
+  // A split capital may affect the case on both passes. Require the
+  // third reading to supply the complete mixed-case pair verbatim.
+  // A repeated one-letter misread is common even across resolutions.
+  // Only reconsider larger changes to a shared stem.
+  if (first.length >= 6 && first !== last && first.startsWith(last.slice(0, 4)) && !editDistance1(first, last)
+    && /^\p{Lu}\p{Ll}{4,}$/u.test(last) && ink.toLowerCase() === family.toLowerCase()
+    && proposed.toLowerCase() === family.toLowerCase() && !literalGivenNames(family, family + ' ' + first))
+    return { expected, minimum: 95, dpi: 300 as const }
+
+  if (whole === expected && family.length >= 7 && family.slice(0, -1) === proposed && first === last
+    && ink[0] === family[0] && ink.endsWith(family.slice(-1)) && substitutions(ink, family) === 1
+    && literalGivenNames(family, whole) === first)
+    return { expected, minimum: 95, dpi: 600 as const }
+  return null
+}
+
 // A small gap in a typewritten surname can close at higher resolution.
 // Only seek another reading if the roll decoder left the disputed
 // surname untouched and the complete page supplies a plausible pair.
@@ -727,7 +759,8 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
   for (const name of names) {
     if (!name.text || !name.line?.text || !name.contextText || name.typedRow?.selected)
       continue
-    const pair = dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries)
+    const literal = typedLiteralCheck(name.text, name.line, name.contextText)
+    const pair = literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
     const word = pair ? null : typedGivenCheck(name.text, name.line, name.contextText, page, entries)
     if (!pair && !word)
       continue
@@ -737,7 +770,7 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     const bounds = word ? typedGivenBounds(evidence.words, row, evidence.size) : row.bounds
     if (!bounds)
       continue
-    const [result] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: null, bounds }], undefined, undefined, word ? 600 : 300)
+    const [result] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: null, bounds }], undefined, undefined, literal?.dpi ?? (word ? 600 : 300))
     if (!result?.line)
       continue
     const { line } = result

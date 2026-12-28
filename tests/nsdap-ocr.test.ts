@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { confirmsTypedSurname, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { confirmsTypedSurname, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -729,6 +729,37 @@ test('isolates a disputed given initial only when both surname readings support 
   expect(check('Xxxenberg Oswald', 'osenberg Dswald', 'Rosenberg Ewald', [])).toBeNull()
   expect(check('Xxxenberg Oswald', 'osenberg Dswald', 'Rosenberg Ewald', [...pages, { page: 4, surname: 'Posenberg' }])).toBeNull()
   expect(check('Xxxenberg Oswald', 'osenberg Dswald', 'Rosenberg Ewald', [...pages, { page: 7, surname: 'Posenberg' }])).toBeNull()
+})
+
+test('rechecks a dropped surname ending only when both scales retain it', () => {
+  const check = (focused: string, context = 'Schneider Alfred', confidence = 94) =>
+    typedLiteralCheck('Schneidere Alfred', { text: focused, rawText: focused, confidence, dpi: 600 }, context)
+  expect(check('Schneidexe Alfred')).toEqual({ expected: 'Schneidere Alfred', minimum: 95, dpi: 600 })
+  expect(check('Schneidexe Alfred', 'Schneider Alfred', 89)).toBeNull()
+  expect(check('Schneider Alfred')).toBeNull()
+  expect(check('Schneidexy Alfred')).toBeNull()
+  expect(check('Schneidexe Albert')).toBeNull()
+  expect(check('Schneidexe Alfred', 'Schneider Albert')).toBeNull()
+  expect(check('Schneidexe Alfred', 'Schneider Alfred II')).toBeNull()
+  expect(check('Schneidexe Alfred', 'Schneid Alfred')).toBeNull()
+})
+
+test('checks a long uncommon given name against uncorrected letters on the card', () => {
+  const check = (focused: string, rawText = focused, whole = 'Schneider Renatus,') =>
+    typedLiteralCheck(whole, { text: focused, rawText, confidence: 92, dpi: 600 }, 'Schneider Renate')
+  const expected = { expected: 'Schneider Renatus', minimum: 95, dpi: 300 }
+  expect(check('Schneider Renatus')).toEqual(expected)
+  expect(check('ımes. SChneider Renatus')).toEqual(expected)
+  expect(check('SChneider Renatus', 'SChneider Renatus', 'SChneider Renatus,')).toEqual(expected)
+  expect(check('Schneider Renatus', 'Schneider Renate')).toBeNull()
+  expect(check('Schneider Renate')).toBeNull()
+  expect(check('Schneider Renatus Dr.')).toBeNull()
+  expect(check('Schneider Renatus', 'Schneider Renatus', 'Schneider Renatus H.')).toBeNull()
+  expect(check('Schneiter Renatus')).toBeNull()
+  expect(check('Frau Schneider Renatus')).toBeNull()
+  expect(check('Schneider Renata', 'Schneider Renata', 'Schneider Renata,')).toBeNull()
+  expect(check('Schneider Tenate', 'Schneider Tenate', 'Schneider Tenate,')).toBeNull()
+  expect(check('Schneider Holger', 'Schneider Holger', 'Schneider Holger,')).toBeNull()
 })
 
 test('a third scale can confirm a typed surname without dropping a competing name', () => {
