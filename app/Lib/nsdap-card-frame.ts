@@ -28,6 +28,12 @@ export function hasLiteralFrameName(whole: string | null, line: NameReading): bo
   return family.length >= 6 && (whole === tail || (whole.endsWith(tail) && /:\s*[^\p{L}\p{N}]*$/u.test(whole.slice(0, -tail.length))))
 }
 
+function substitutions(a: string, b: string): number {
+  if (a.length !== b.length)
+    return Infinity
+  return [...a].filter((letter, i) => letter !== b[i]).length
+}
+
 /** Recover an intact given name when the focused line has corrupted letters. */
 export function supportedFrameName(whole: string | null, focused: string | null): string | null {
   if (!whole || !focused || whole === focused)
@@ -39,9 +45,8 @@ export function supportedFrameName(whole: string | null, focused: string | null)
     || given.length < 4 || given.length !== reading.length || !/^\p{L}+$/u.test(reading)
     || literalGivenNames(family, whole) !== given || literalGivenNames(family, focused))
     return null
-  const letters = reading.toLowerCase()
-  const differences = [...given.toLowerCase()].filter((letter, i) => letter !== letters[i])
-  return differences.length <= 2 && differences.length * 4 <= given.length ? whole : null
+  const differences = substitutions(given.toLowerCase(), reading.toLowerCase())
+  return differences <= 2 && differences * 4 <= given.length ? whole : null
 }
 
 /** A title after the given name can be mistaken for a second given name.
@@ -83,8 +88,18 @@ export function supportedRollName(whole: string | null, line: string | null, can
     && /^\p{Lu}\p{Ll}+$/u.test(proposedFamily) && /^\p{Ll}+$/u.test(last)
     && given === last[0]!.toUpperCase() + last.slice(1) && literalGivenNames(proposedFamily, proposedFamily + ' ' + given) === given)
     return proposedFamily + ' ' + given
+  // When both scales damaged the same surname, first verify that the
+  // proposed spelling is close to each and supported on independent pages.
+  const recheck = pieces.length === 1 && family && given && proposedFamily && proposedGiven && !extra && !more
+    && given !== last && proposedGiven !== given && /^\p{Lu}\p{Ll}{5,}$/u.test(proposedFamily)
+    && family[0] === proposedFamily[0] && pieces[0]![0] === family[0]
+    && substitutions(family, proposedFamily) <= 1 && substitutions(pieces[0]!, family) <= 1
+    && substitutions(given, last) === 1
   let splitFinal = false
-  if (!spaced) {
+  if (recheck) {
+    target = proposedFamily.toLowerCase()
+  }
+  else if (!spaced) {
     // A stray rule dot, clipped ending or digits are useful only
     // when the full frame has an intact name with the same given name.
     if (pieces.length !== 1 || !family || extra || given !== last || !/^\p{Lu}\p{Ll}{3,}$/u.test(family))
@@ -106,20 +121,24 @@ export function supportedRollName(whole: string | null, line: string | null, can
     // spelling prevents treating it as a broken final m.
     if (splitFinal && entry.surname === pieces[0])
       return null
+    if (recheck && entry.surname !== proposedFamily && (entry.surname === family || entry.surname === pieces[0]))
+      return null
     const seen = nearby.get(entry.page)
     nearby.set(entry.page, seen === undefined || seen === entry.surname ? entry.surname : null)
   }
   // Mixed pages cannot establish which surname goes with either position.
   const votes = [...nearby].filter(([, word]) => word !== null)
   const support = votes.filter(([, word]) => word?.toLowerCase() === target)
-  if (support.length < (splitFinal ? 6 : 4) || support.length * 4 < votes.length * 3
+  if (support.length < (splitFinal || recheck ? 6 : 4) || support.length * 4 < votes.length * 3
     || !support.some(([p]) => p < page) || !support.some(([p]) => p > page))
     return null
   const surname = support[0]![1]!
+  if (recheck)
+    return supportedFrameName(surname + ' ' + given, surname + ' ' + last)
   const corrected = candidate.split(/\s+/).at(-1)!
   const name = literalGivenNames(surname, surname + ' ' + last) ?? corrected
   if (literalGivenNames(surname, surname + ' ' + name) !== name || name.length !== last.length
-    || [...name.toLowerCase()].filter((c, i) => c !== last[i]!.toLowerCase()).length > 1)
+    || substitutions(name.toLowerCase(), last.toLowerCase()) > 1)
     return null
   // The decoder can expand the first fragment to the complete surname
   // and leave the second fragment in place. Remove only that exact echo

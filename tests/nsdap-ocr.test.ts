@@ -332,6 +332,22 @@ test('restores a capital from the full card only when both line readings agree o
   expect(read('Meier Paul', 'Meier paul', 'Meier paul Otto')).toBeNull()
 })
 
+test('checks the printed given name again after a corroborated surname correction', () => {
+  const anchors = [11, 12, 14, 23, 24, 25].map(page => ({ page, surname: 'Schneider' }))
+  const read = (whole: string, line: string, guess: string, entries = anchors) =>
+    supportedRollName(whole, line, guess, 20, entries)
+  expect(read('Schmeider Thea', 'Schmeiter Ihea', 'Schneider Ilse')).toBe('Schneider Thea')
+  expect(read('Schmeider Thea', 'Schmeiter Ihea', 'Schneider Ilse', [])).toBeNull()
+  expect(read('Schmeider Thea', 'Schmeiter Ihea', 'Schneider Ilse', [...anchors, { page: 13, surname: 'Schmeider' }])).toBeNull()
+  expect(read('Schmeider Thea', 'Schmeiter Ihea', 'Schneider Ilse', anchors.map(a => ({ ...a, page: a.page + 20 })))).toBeNull()
+  expect(read('Schmeider Thea', 'Schmeiter Ihea Karl', 'Schneider Ilse')).toBeNull()
+  expect(read('Schmeider Thea', 'Schmeiter Ihea', 'Schneider Ilse Karl')).toBeNull()
+  expect(read('Schmeider Hans', 'Schmeiter Hanns', 'Schneider Heinz')).toBeNull()
+  expect(read('Schmeider Emil', 'Schmeiter Erna', 'Schneider Erika')).toBeNull()
+  expect(read('Schmeider Karl', 'Schmeiter Carl', 'Schneider Kurt')).toBeNull()
+  expect(read('Schmeider Thea', 'Schreiber Ihea', 'Schneider Ilse')).toBeNull()
+})
+
 test('checks a split final m against the full name and competing printed surnames', () => {
   const anchors = [11, 15, 24, 28, 31, 33].map(page => ({ page, surname: 'Böhm' }))
   expect(supportedRollName('Böhm Karl', 'Böhn Karl', 'Böhn Karl', 20, anchors)).toBe('Böhm Karl')
