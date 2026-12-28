@@ -403,6 +403,25 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   }
 }
 
+/** Isolate an already aligned word without clipping its neighbours. */
+export function typedGivenBounds(words: OcrWord[], row: NonNullable<ReturnType<typeof typedNameRow>>, size: PngDimensions) {
+  const { x, y, w, h } = row.bounds
+  const pair = words.filter(word => word.left >= x && word.left + word.width <= x + w && word.top >= y && word.top + word.height <= y + h)
+    .sort((a, b) => a.left - b.left)
+  const [family, given] = pair
+  if (pair.length !== 2 || !family || !given || given.conf < 90 || family.top !== given.top || family.height !== given.height
+    || family.text + ' ' + given.text !== row.text)
+    return
+  // An adjacent column can overlap the right edge. A token on the same
+  // baseline could still be a suffix even if it crosses that boundary.
+  if (words.some(word => word.top === given.top && word.left >= x && word.left < x + w && word.left + word.width > x + w))
+    return
+  const margin = Math.round(size.width * 0.012)
+  if (family.left + family.width >= given.left - margin || given.left + given.width + margin > x + w)
+    return
+  return { x: given.left - margin, y, w: given.width + 2 * margin, h }
+}
+
 /** Locate an alternate reading within a typed name field. Word boxes
  * from one OCR line share both vertical coordinates. The first row
  * can sit above Name, with an occupation underneath. Preserve the

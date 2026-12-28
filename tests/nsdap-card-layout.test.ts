@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, typedGivenBounds, typedNameRow } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -851,6 +851,24 @@ test('locates the first aligned typewritten row above an occupation without losi
   expect(typedNameRow(words, field, size)).toEqual({ bounds: { x: 250, y: 204, w: 335, h: 41 }, text: 'Schmidt Gustav' })
   expect(words).toEqual(original)
   expect(field).toEqual({ x: 205, y: 200, w: 380, h: 94 })
+})
+
+test('a single given name must be isolated from the surname and any suffix', () => {
+  const bounds = { x: 205, y: 200, w: 380, h: 94 }
+  const surname = box('Bauer', 265, 226)
+  const given = { ...box('Peter', 340, 226), conf: 96 }
+  const read = (word = given, ...extra: typeof given[]) =>
+    typedGivenBounds([surname, word, ...extra], { bounds, text: 'Bauer Peter' }, size)
+  expect(read()).toEqual({ x: 326, y: 200, w: 73, h: 94 })
+  expect(read(given, { ...box('Wohnung:', 575, 234), width: 68 })).toEqual(read())
+  expect(read(given, box('II', 570, 226))).toBeUndefined()
+  expect(read({ ...given, conf: 89 })).toBeUndefined()
+  expect(read({ ...given, left: 320 })).toBeUndefined()
+  expect(read({ ...given, left: 535 })).toBeUndefined()
+  expect(read({ ...given, top: 218 })).toBeUndefined()
+  expect(read({ ...given, text: 'Paul' })).toBeUndefined()
+  expect(read(given, box('II', 408, 226))).toBeUndefined()
+  expect(read(given, box('J.', 318, 226))).toBeUndefined()
 })
 
 test('a short typewritten pair needs a clear gap and a matching heading on its baseline', () => {

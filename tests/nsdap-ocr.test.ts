@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { confirmsTypedSurname, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { confirmsTypedSurname, handwritingSurnameCheck, hasLiteralFrameName, preferTypedRow, readOriginalFrame, supportedFrameName, supportedFrameTitle, supportedHandwritingName, supportedRollName, typedGivenCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -699,6 +699,25 @@ test('an agreed title cannot make the decoder respell the given name', () => {
   expect(title('Bauer Cxrl Dr.')).toBe(false)
   expect(title('Bauer Carl Dr. II')).toBe(false)
   expect(title('Bauer Carl Drx')).toBe(false)
+})
+
+test('isolates a disputed given initial only when both surname readings support the repair', () => {
+  const pages = [3, 4, 6, 13, 15, 17].map(page => ({ page, surname: 'Rosenberg' }))
+  const check = (whole: string, text: string, context: string, entries = pages, confidence = 95) =>
+    typedGivenCheck(whole, { text, rawText: text, dpi: 600, confidence }, context, 10, entries)
+  expect(check('Baver Erich', 'Bauer Urich', 'Bauer Ulrich')).toEqual({ given: 'Erich', expected: 'Bauer Erich' })
+  expect(check('Baver Erich', 'Bauer Urich', 'Bauer Ulrich', pages, 89)).toBeNull()
+  expect(check('Baver Erich', 'Bauer Ulrich', 'Bauer Ulrich')).toBeNull()
+  expect(check('Baver Erich', 'Bauer Urich', 'Bauer Walter')).toBeNull()
+  expect(check('Baver Erich II', 'Bauer Urich', 'Bauer Ulrich')).toBeNull()
+  expect(check('Baver Erich', 'Bauer Urich II', 'Bauer Ulrich')).toBeNull()
+  expect(check('Baver Erich', 'Bauer Urich', 'Bauer Ulrich II')).toBeNull()
+  expect(check('Baver Erich', 'Bauer Urich', 'Bauer Ulrich', [{ page: 8, surname: 'Baver' }])).toBeNull()
+  expect(check('Mayer Erich', 'Bauer Urich', 'Bauer Ulrich')).toBeNull()
+  expect(check('Xxxenberg Oswald', 'osenberg Dswald', 'Rosenberg Ewald')).toEqual({ given: 'Oswald', expected: 'Rosenberg Oswald' })
+  expect(check('Xxxenberg Oswald', 'osenberg Dswald', 'Rosenberg Ewald', [])).toBeNull()
+  expect(check('Xxxenberg Oswald', 'osenberg Dswald', 'Rosenberg Ewald', [...pages, { page: 4, surname: 'Posenberg' }])).toBeNull()
+  expect(check('Xxxenberg Oswald', 'osenberg Dswald', 'Rosenberg Ewald', [...pages, { page: 7, surname: 'Posenberg' }])).toBeNull()
 })
 
 test('a third scale can confirm a typed surname without dropping a competing name', () => {
