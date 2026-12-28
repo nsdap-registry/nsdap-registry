@@ -2,6 +2,7 @@ import type { RawNsdapRecord } from './nsdap-normalize'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { cleanHtrNameReading } from './nsdap-htr'
 import { expandCardYear, isValidCalendarDay, MAX_MEMBERSHIP_NUMBER, normalizeGermanDate, parseGermanMonth } from './nsdap-normalize'
+import { OCCUPATION_NOUNS, VALID_PROFESSION_ABBR_RE } from './nsdap-occupations'
 
 /**
  * Pull card fields out of a page's OCR text.
@@ -212,8 +213,6 @@ export function cleanDate(value: string | undefined, kind: 'birth' | 'party' = '
   return undefined
 }
 
-const VALID_PROFESSION_ABBR_RE = /^(?:Kfm|Ing|Arb|Ang|Ldw|Bmt|Gend|Insp|Krim|Reg|Rt|Techn|Kaufm|Landw)\.?$/i
-
 function cleanProfession(value: string | undefined): string | undefined {
   let cleaned = clean(value)
   if (!cleaned)
@@ -262,24 +261,6 @@ function cleanProfession(value: string | undefined): string | undefined {
     return undefined
   return cleaned
 }
-
-/**
- * Known German occupations that occasionally bleed into `Ortsgr.`/`Geb.-Ort` or
- * trail behind the street address in `Wohnung:` on MFKL cards.
- */
-const OCCUPATION_NOUNS = new Set([
-  'angestellter', 'apotheker', 'arbeiter', 'architekt', 'arzt', 'assistent',
-  'bäcker', 'bauer', 'bauingen', 'bauingenieur', 'bautechniker', 'beamter',
-  'betriebsleit', 'betriebsleiter', 'buchhalter', 'direktor', 'dreher',
-  'elektriker', 'fabrikant', 'fleischer', 'gärtner', 'gastwirt', 'geselle',
-  'händler', 'hausfrau', 'heizer', 'ingenieur', 'inspektor', 'jurist',
-  'kaufmann', 'kellner', 'knecht', 'konstrukteur', 'kraftfahrer', 'kutscher', 'landwirt',
-  'lehrer', 'lehrling', 'magd', 'maler', 'maurer', 'mechaniker', 'meister',
-  'metzger', 'obermeister', 'offizier', 'pfarrer', 'prokurist', 'reisender', 'rentner',
-  'schlosser', 'schmied', 'schneider', 'schreiner', 'schuhmacher', 'schüler',
-  'sekretär', 'soldat', 'student', 'techniker', 'tischler', 'verkäufer',
-  'werkmeister', 'wirt', 'witwe', 'zimmermann',
-])
 
 const NON_SURNAME_OCCUPATIONS = new Set([
   'angestellter', 'arbeiter', 'arbeiterin', 'bausfrau', 'beamter', 'betriebsleiter',

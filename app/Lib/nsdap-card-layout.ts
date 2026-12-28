@@ -1,6 +1,7 @@
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
+import { isPrintedOccupation } from './nsdap-occupations'
 import { hasSlipHeadings } from './nsdap-reference-slips'
 
 export const nameHeading = /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?m?[nm][ao]{1,2}m[ec][rsz]?(?:[.:;,/_-]|$)|m?[nm][ao]m[ec][rsz][A-ZÄÖÜ]|z[uvwa]n?a?m)/i
@@ -18,10 +19,42 @@ type Band = 'upper' | 'center' | 'lower'
  * reference slips. Only attach a reading to a physically located field. */
 export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
   const slip = hasSlipHeadings(words.map(w => w.text).join(' '))
-  const names = slip ? [] : locateNameRegions(words, size, nameHeading).flatMap(({ position, bounds, fieldOcr }) =>
+  const regions = slip ? [] : locateNameRegions(words, size, nameHeading)
+  const names = regions.flatMap(({ position, bounds, fieldOcr }) =>
     position && bounds ? [{ position, bounds, text: fieldOcr || null }] : [])
   const numbers = slip ? [] : locateNumberRegions(words, size, names)
-  return { size, words, possible_reference: slip, names, numbers }
+  const occupations = locateOccupations(words, size, regions)
+  return { size, words, possible_reference: slip, names, numbers, occupations }
+}
+
+// On typed forms the occupation sits one row below Name. Some forms
+// have it on the left, others under the given name. Keep the word box
+// and literal text so a reader can verify it on the complete scan.
+function locateOccupations(words: OcrWord[], { width, height }: PngDimensions, regions: FieldRegion[]) {
+  return regions.flatMap(({ label, position, bounds }) => {
+    if (!position || !bounds || bounds.x >= width * 0.3 || !nameHeading.test(label.text)
+      || regions.filter(r => r.position === position).length !== 1)
+      return []
+    const row = words.filter((w) => {
+      const dx = (w.left - label.left) / width
+      const dy = (w.top - label.top) / height
+      return dy >= 0.011 && dy <= 0.029 && dx >= -0.025 && dx < 0.3
+    })
+    const candidates = row.filter(w => isPrintedOccupation(w.text))
+    const word = candidates[0]
+    if (!word || candidates.length !== 1 || word.conf < 90 || word.width <= 0 || word.height <= 0
+      || word.left + word.width > label.left + width * 0.3)
+      return []
+    // Never extract a surname after Geborene or part of a longer job.
+    // Printed labels to the right delimit the end of the occupation.
+    if (row.some(w => w !== word && /\p{L}/u.test(w.text)
+      && !(w.left >= word.left + word.width && /^(?:beruf|geborene|verehlichte|ortsgr|wohnung)[.:]*$/i.test(w.text))))
+      return []
+    return [{
+      position, text: word.text, confidence: word.conf,
+      bounds: { x: word.left, y: word.top, w: word.width, h: word.height },
+    }]
+  }).sort((a, b) => a.position - b.position)
 }
 
 interface NumberRegion {

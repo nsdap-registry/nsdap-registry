@@ -107,6 +107,41 @@ test('whole-frame OCR preserves every word and orders names by physical position
   expect(slip.names).toEqual([])
 })
 
+test('full pages keep typed occupations beside their own card without expanding abbreviations', () => {
+  const top = [box('Name:', 220, 200), box('Hahn', 334, 200), box('Anna', 442, 200)]
+  const bottom = [box('Name:Weiß', 220, 850), box('Max', 410, 850)]
+  const upper = { ...box('Lehrerin', 420, 230), conf: 99, width: 91 }
+  const lower = { ...box('Kfm.', 225, 879), conf: 95 }
+  const words = [lower, ...bottom, upper, ...top]
+  const readings = frameOcrEvidence(words, size).occupations
+  expect(readings).toEqual([
+    { position: 1, text: 'Lehrerin', confidence: 99, bounds: { x: 420, y: 230, w: 91, h: 25 } },
+    { position: 2, text: 'Kfm.', confidence: 95, bounds: { x: 225, y: 879, w: 45, h: 25 } },
+  ])
+  expect(frameOcrEvidence([...bottom, lower], size).occupations).toEqual(readings.slice(1))
+  const centered = [...top, upper].map(w => ({ ...w, top: w.top + 300 }))
+  expect(frameOcrEvidence(centered, size).occupations[0]?.position).toBe(1)
+})
+
+test('whole-page occupations exclude names, neighboring fields and uncertain fragments', () => {
+  const name = [box('Name:', 220, 200), box('Hahn', 334, 200), box('Anna', 442, 200)]
+  const job = { ...box('Bauer', 403, 231), conf: 99 }
+  const read = (...row: typeof job[]) => frameOcrEvidence([...name, ...row], size).occupations
+  expect(read(job)[0]?.text).toBe('Bauer')
+  expect(read(job, box('Geborene:', 293, 231))).toEqual([])
+  expect(read(job, box('Wohnung:', 300, 227))).toEqual([])
+  expect(read(job, { ...job, left: 223, text: 'Lehrer' })).toEqual([])
+  expect(read(job, box('Z.', 340, 231))).toEqual([])
+  expect(read(job, box('und', 470, 231))).toEqual([])
+  expect(read(job, box('Hinweis', 200, 400), box('siehe', 250, 400), box('unter', 300, 400))).toEqual([])
+  for (const change of [
+    { top: 200 }, { top: 266 }, { top: 890 }, { left: 675 }, { width: 0 },
+    { conf: 80 }, { text: 'Tergmann' }, { text: 'Kfm' }, { text: 'Bauer-Straße' },
+  ])
+    expect(read({ ...job, ...change })).toEqual([])
+  expect(frameOcrEvidence([box('Zuname', 515, 200), { ...job, left: 663 }], size).occupations).toEqual([])
+})
+
 test('whole frames retain uncertain name locations without supplying a reading', () => {
   const words = [box('Zuname', 538, 888), box('Kern', 485, 851), box('Walter', 665, 871)]
   const { names } = frameOcrEvidence(words, size)

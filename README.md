@@ -118,11 +118,15 @@ step 3, then compare with the existing evidence before importing it.
 For a second pass, add `--ocr` to the same command. It reads each full page
 in memory without creating strips or writing to the database. The private
 JSON includes `ocr.text`, all words with pixel coordinates and confidence,
-and two lists of suggestions on the 200 dpi image. With `--images`, the
+and three lists of suggestions on the 200 dpi image. With `--images`, the
 saved image is the one OCR read.
 
 - `ocr.names` gives the position and bounds of each name. A null name
   means the reader located the field but could not read the text.
+- `ocr.occupations` gives the text, position, bounds and confidence for
+  single occupations on typed cards. The reader preserves abbreviations
+  and skips ambiguous lines. Check the whole line for faint prefixes,
+  handwritten replacements and birth surnames before using a suggestion.
 - `ocr.numbers` gives the digits, position and bounds of membership
   numbers. Typed cards usually place the number beside the admission
   heading. On older forms, look for it between `Mitglieds Nr.` and
@@ -131,7 +135,7 @@ saved image is the one OCR read.
   score among the words carrying the digits. A high score can still
   include a wrong digit. Check the original before recording a number.
 
-Possible reference slips retain their page text and omit both kinds of
+Possible reference slips retain their page text and omit field
 suggestions. An empty list leaves the field open for visual review.
 
 1. Run `./buddy nsdap:index --reindex` to refresh proposals on unlocated
@@ -300,8 +304,8 @@ Check the digits and the name on the same physical card before importing.
 
 Add `--ocr` to the scan command to include the same whole-page text, words
 and field locations as `nsdap:cards:frames --ocr`. Both readers work in memory
-on the original PDF. Match `ocr.names` and `ocr.numbers` to `stamps` by
-`position`. A missing upper name can leave the lower name first in the
+on the original PDF. Match `ocr.names`, `ocr.occupations` and
+`ocr.numbers` to `stamps` by `position`. A missing upper name can leave the lower name first in the
 list. Stamp coordinates use `stampSize`. Whole-page OCR coordinates use
 `ocr.size` at 200 dpi.
 
