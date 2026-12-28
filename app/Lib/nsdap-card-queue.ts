@@ -5,6 +5,10 @@ import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 /** Walk physical PDF pages, including gaps in extraction. Never expose guesses to a blind reader. */
 export function originalFrames(db: Database, asset: number, start: number, limit: number, options: { pendingNames?: boolean } = {}) {
+  return originalFrameSelection(db, asset, start, limit, options).frames
+}
+
+export function originalFrameSelection(db: Database, asset: number, start: number, limit: number, options: { pendingNames?: boolean } = {}) {
   if (![asset, start, limit].every(n => Number.isSafeInteger(n) && n > 0))
     throw new Error('Expected positive integer asset, start and limit')
   return db.transaction(() => {
@@ -21,11 +25,12 @@ export function originalFrames(db: Database, asset: number, start: number, limit
     if (ids.size !== pages.length)
       throw new Error('Ambiguous PDF page registration')
     const numbers = options.pendingNames ? [...ids.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
-    return numbers.map(page => ({
+    const frames = numbers.map(page => ({
       nara_page_id: ids.get(page) ?? null,
       page_number: page,
       asset_sha256: source.sha256,
     }))
+    return { frames, pageCount: source.page_count }
   })()
 }
 

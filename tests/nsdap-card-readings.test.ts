@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareCardNames } from '../app/Lib/nsdap-card-names'
 import { indexLocatedCard, stageCandidates } from '../app/Lib/nsdap-card-index'
-import { cardReviewQueue, originalFrames } from '../app/Lib/nsdap-card-queue'
+import { cardReviewQueue, originalFrames, originalFrameSelection } from '../app/Lib/nsdap-card-queue'
 import { importCardReadings, loadCardReadings } from '../app/Lib/nsdap-card-readings'
 import { stampPlan } from '../app/Lib/nsdap-card-stamp-plan'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
@@ -83,6 +83,7 @@ test('pending name review walks each available PDF page once without opening any
   expect(frames).toEqual([75, 81].map((page_number, i) => ({
     nara_page_id: i ? 14 : 4, page_number, asset_sha256: first.asset_sha256,
   })))
+  expect(originalFrameSelection(db, 1, 73, 2, { pendingNames: true })).toEqual({ frames, pageCount: 82 })
   expect(originalFrames(db, 1, 73, 1, { pendingNames: true })).toEqual(frames.slice(0, 1))
   expect(originalFrames(db, 1, 76, 2, { pendingNames: true })).toEqual(frames.slice(1))
   expect(originalFrames(db, 1, 82, 2, { pendingNames: true })).toEqual([])
