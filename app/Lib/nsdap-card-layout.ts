@@ -79,7 +79,7 @@ interface NumberRegion {
 }
 
 function reverseNameHeading(first: OcrWord, and: OcrWord, last: OcrWord, width: number) {
-  return /^zu[.-]?$/i.test(first.text) && /^und$/i.test(and.text) && /^vorname[-.:]*$/i.test(last.text)
+  return /^zu[.-]?$/i.test(first.text) && /^und$/i.test(and.text) && /^vo(?:rn|m)ame[-.:]*$/i.test(last.text)
     && first.left < and.left && and.left < last.left && last.left - first.left < width * 0.08
 }
 
@@ -566,7 +566,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     let y = top
     let x = left
     let rank = 0
-    if (handwritten && /^vorname-$/i.test(word.text)) {
+    if (handwritten && /^vo(?:rn|m)ame-$/i.test(word.text)) {
       const [and, first] = words.filter(w => w.top === word.top && w.height === word.height
         && w.left < word.left).sort((a, b) => b.left - a.left)
       if (first && and && reverseNameHeading(first, and, word, width)) {
@@ -653,8 +653,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         && Math.abs(a.pairedY - top) < 0.018 && left - a.x > 0.04 && left - a.x < 0.1))
         continue
       // A date fragment can resemble a damaged Zuname. Even a clipped
-      // Geb.-Datum heading identifies values to its right as another row.
-      if (typed && rank === 4 && words.some(w => /^[gb]?eb[.,-]{0,3}dat/i.test(w.text)
+      // Geb.-Datum or Geboren identifies the row to its right.
+      if (typed && rank === 4 && words.some(w => /^(?:[gb]?eb[.,-]{0,3}dat|geboren[.:]*$)/i.test(w.text)
         && w.left < word.left && left - w.left / width < 0.14
         && Math.abs(top - w.top / height) < 0.008))
         continue

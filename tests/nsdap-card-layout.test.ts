@@ -923,3 +923,15 @@ test('handwriting follows the heading and keeps room for descenders at any dpi',
   expect(handwritingRow([], { x: 210, y: 120, w: 302, h: 86 }, frame))
     .toEqual({ x: 236, y: 126, w: 265, h: 94 })
 })
+
+test('a birth date resembling Name cannot displace a reversed wide heading', () => {
+  const row = [box('zu.', 456, 864), box('und', 488, 864), box('Vomame-', 520, 864)]
+  const date = [box('Geboren', 227, 928), { ...box('ZAMA/', 302, 928), conf: 99 }, box('08', 407, 928)]
+  const [upper, lower] = frameOcrEvidence([box('Name:', 230, 187), ...date, ...row], size).names
+  expect(upper?.position).toBe(1)
+  expect(lower?.position).toBe(2)
+  expect(lower!.bounds.x).toBeGreaterThan(520)
+  expect(lower!.bounds.y + lower!.bounds.h).toBeLessThan(date[0]!.top)
+  expect(frameOcrEvidence(date, size).names).toEqual([])
+  expect(frameOcrEvidence(row.slice(1), size).names).toEqual([])
+})
