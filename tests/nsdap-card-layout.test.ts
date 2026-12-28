@@ -489,6 +489,34 @@ test('a raised typed pair can straddle the gap between card positions', () => {
   expect(find(719, 750)).toEqual([])
 })
 
+test('a low centered heading needs repeated addresses and an empty upper frame', () => {
+  const heading = box('Name-', 131, 728)
+  const pair = [box('Meyer', 201, 728), box('Franz', 415, 728)]
+  const direct = box('Wohnung:', 589, 730)
+  const later = [box('Wohnung:', 591, 974), box('Wohnung:', 592, 1098)]
+  const find = (...more: typeof heading[]) => locateNameRegions([heading, ...pair, ...more], size, nameHeading)
+  expect(find(...later)[0]?.position).toBe(1)
+  expect(find(direct)).toEqual([])
+  expect(find(direct, later[0]!)).toEqual([])
+  expect(find(...later, box('Mitglied', 210, 194))).toEqual([])
+  expect(locateNameRegions([{ ...heading, top: 745, height: 36 }, ...pair, ...later], size, nameHeading)).toEqual([])
+  const joined = [box('Name:Meier', 130, 728), pair[1]!, ...later]
+  const [region] = locateNameRegions(joined, size, nameHeading)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+})
+
+test('paired address lines confirm a clipped heading above an intact pair', () => {
+  const words = [box('Bauer', 235, 682), box('Kurt', 434, 682)]
+  const a = box('Meohnung:', 582, 942)
+  const b = box('Wohnung:', 583, 1065)
+  const find = (...extra: typeof a[]) => locateNameRegions([...words, ...extra], size, nameHeading)
+  expect(find(box('gam', 125, 694), a, b)[0]?.position).toBe(1)
+  expect(find(box('gam', 125, 694), a)).toEqual([])
+  expect(find(box('Name“', 101, 682), box('Wohnung:', 558, 688))[0]?.position).toBe(1)
+  expect(find(box('Name“', 101, 682))).toEqual([])
+})
+
 test('a wide centered card uses its address column to locate a damaged name label', () => {
   const at = (label: string, y = 640) => box(label, 104, y)
   const pair = [box('Schneider', 185, 640), box('Robert', 481, 640)]

@@ -515,27 +515,33 @@ function addressDivider(addresses: OcrWord[], left: number, top: number, { width
 // heading is useful only if the address column establishes the divider.
 // Later addresses repeat at regular intervals down that same column.
 function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
-  const addresses = words.filter(w => /^[mw]o(?:h+|d)n(?:un|n)/i.test(w.text))
+  const addresses = words.filter(w => /^(?:[mw]o(?:h+|d)n(?:un|n)|meohnung)/i.test(w.text))
   if (!addresses.length)
     return
   for (const label of words) {
     const x = label.left / width
     const y = label.top / height
-    if (x < 0.075 || x > 0.16 || y < 0.34 || y > 0.45)
+    const low = y > 0.45
+    if (x < 0.075 || x > 0.16 || y < 0.34 || y >= 0.475)
+      continue
+    // A single card can sit just above the lower band. Require two
+    // later address rows and rule out a second card above this one.
+    if (low && (y + label.height / height / 2 >= 0.475 || words.some(w =>
+      w.top / height > 0.07 && w.top / height < 0.32 && /\p{L}{3}/u.test(w.text))))
       continue
     const fused = /^(?:[Ss]t|[NnMmRr])[aä]me[-:.]\p{Lu}\p{Ll}{2,}$/u.test(label.text)
-    const damaged = /^(?:st|[\p{L}%])(?:ame|äme|eme)(?:t|[.:,‘’*-]+)?$/iu.test(label.text)
-    if (!fused && !damaged && !/^\p{L}[aäü](?:m|ne)[.:-]$/iu.test(label.text))
+    const damaged = /^(?:st|[\p{L}%])(?:ame|äme|eme)(?:t|[.:,‘’“”*-]+)?$/iu.test(label.text)
+    if (!fused && !damaged && !/^(?:\p{L}[aäü](?:m|ne)[.:-]|[gn]am|namet\p{L})$/iu.test(label.text))
       continue
 
-    const divider = addressDivider(addresses, label.left, label.top, { width, height }, !damaged && !fused)
+    const divider = addressDivider(addresses, label.left, label.top, { width, height }, low || (!damaged && !fused))
     if (!divider)
       continue
     const line = words.filter(w => w.left > label.left + width * 0.035 && w.left + w.width < divider
       && w.top >= label.top - height * 0.018 && w.top <= label.top + height * 0.006 && /\p{L}/u.test(w.text))
     const first = line.sort((a, b) => a.left - b.left).find(w => /\p{L}{2}/u.test(w.text) && (fused || /^\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}{2,}$/u.test(w.text)
       || line.some(v => v !== w && v.top === w.top && v.height === w.height && (v.left >= w.left + w.width || w.left >= v.left + v.width))))
-    if (first)
+    if (first && first.top / height < 0.475)
       return { label, x, y: first.top / height, divider: divider / width, fused }
   }
 }
@@ -987,7 +993,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
   if (!found.size) {
     const line = centeredNameLine(words, size)
     if (line)
-      register(line.label, line.x, line.y, false, 3, line.fused, line.divider)
+      register(line.label, line.x, line.y, false, 3, line.fused, line.divider, 'center')
   }
   if (!found.size) {
     const region = singleColumnName(words, size) ?? applicationName(words, size)
