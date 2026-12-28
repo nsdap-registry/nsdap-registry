@@ -3,6 +3,9 @@
 // hints never establish the target or override an existing card reading.
 const headingPairs = [
   ['see under', 'birth'],
+  // The ending of birth often reads as nth or vth on faint slips.
+  ['see under', 'date of bi'],
+  ['see under', 'place of bi'],
   ['see under', 'first name'],
   // The destination is often faint. The two columns and either birth
   // heading still distinguish these forms from German membership cards.
