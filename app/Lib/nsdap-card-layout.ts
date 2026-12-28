@@ -663,7 +663,8 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         && top - w.top / height > 0.01 && top - w.top / height < 0.04 && /^\p{L}{3}/u.test(w.text))
       // Preserve descenders even when the rule slopes down across the row.
       const start = top - (correction ? 0.05 : 0.016)
-      const bottom = birth ? Math.min(top + 0.034, birth.top / height + 0.008) : top + 0.033
+      const enlargedMargin = enlarged && !shifted ? 0.005 : 0
+      const bottom = (birth ? Math.min(top + 0.034, birth.top / height + 0.008) : top + 0.033) + enlargedMargin
       const startX = Math.round((left + 0.02) * width)
       const bounds = {
         x: startX, y: Math.round(start * height),

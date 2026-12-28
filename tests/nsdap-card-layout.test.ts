@@ -321,6 +321,7 @@ test('uses the printed row spacing on enlarged single-column forms', () => {
   expect(region?.fieldOcr).toBeUndefined()
   expect(region!.bounds!.x + region!.bounds!.w).toBeGreaterThan(745)
   expect(region!.bounds!.y + region!.bounds!.h).toBeLessThan(stand.top)
+  expect(region!.bounds!.y + region!.bounds!.h).toBeGreaterThan(line[0]!.top + 58)
   expect(read(stand, reentry)).toEqual([])
   expect(read(exit, reentry)).toEqual([])
   expect(read(stand, { ...exit, left: 451 }, reentry)).toEqual([])
