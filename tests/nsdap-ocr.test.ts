@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmedStampedName, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, contextOnlyAgreement, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, raisedPrintPair, readFrameNames, readOriginalFrame, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1385,9 +1385,32 @@ test('a stamp over the gap needs clear space on the baseline and two literal rea
   expect(find([...row, { ...mark, left: 482, text: 'II' }])).toBeNull()
   expect(find([label, { ...given, top: 628 }, mark])).toBeNull()
   const line = (text: string, confidence = 99) => ({ text, rawText: text, confidence, dpi: 300 })
-  expect(confirmedStampedName(pair, line('Weber'), line('Johann'))).toBe('Weber Johann')
-  expect(confirmedStampedName(pair, line('Weber'), line('Johannes'))).toBeNull()
-  expect(confirmedStampedName(pair, line('Weber', 84), line('Johann'))).toBeNull()
-  expect(confirmedStampedName(pair, line('Weser'), line('Johann'))).toBeNull()
-  expect(confirmedStampedName(pair, line('Weber'), { ...line('Johann'), rawText: 'Johann II' })).toBeNull()
+  expect(confirmedPrintWords(pair, line('Weber'), line('Johann'))).toBe('Weber Johann')
+  expect(confirmedPrintWords(pair, line('Weber'), line('Johannes'))).toBeNull()
+  expect(confirmedPrintWords(pair, line('Weber', 84), line('Johann'))).toBeNull()
+  expect(confirmedPrintWords(pair, line('Weser'), line('Johann'))).toBeNull()
+  expect(confirmedPrintWords(pair, line('Weber'), { ...line('Johann'), rawText: 'Johann II' })).toBeNull()
+})
+
+test('an abbreviated close-up needs both isolated words before restoring a damaged surname', () => {
+  const field = { x: 150, y: 590, w: 360, h: 69 }
+  const size = { width: 1200, height: 1600 }
+  const label = { text: 'Name-', left: 136, width: 60, top: 620, height: 30, conf: 95 }
+  const family = { ...label, text: 'Ändersen', left: 235, width: 95 }
+  const given = { ...label, text: 'Gerharg', left: 385, width: 85 }
+  const words = [label, family, given]
+  const find = (line = 'Asen Gerharg', suggestion = 'Asen Gerhard', row = words) =>
+    damagedPrintPair(row, field, size, 'Ändersen Gerharg', line, suggestion)
+  const pair = find()!
+  expect(pair.family).toBe('Andersen')
+  expect(pair.surname.y).toBe(family.top)
+  expect(pair.first.h).toBe(given.height)
+  const line = (text: string) => ({ text, rawText: text, confidence: 97, dpi: 600 })
+  expect(confirmedPrintWords(pair, line('Andersen'), line('Gerhard'))).toBe('Andersen Gerhard')
+  expect(confirmedPrintWords(pair, line('Andersen'), line('Gerhart'))).toBeNull()
+  expect(confirmedPrintWords(pair, line('Ändersen'), line('Gerhard'))).toBeNull()
+  expect(find('Aren Gerharg', 'Aren Gerhard')).toBeNull()
+  expect(find('Asen Gerharg', 'Asen Gerda')).toBeNull()
+  expect(find('Asen Gerharg', 'Asen Gerhard', [family, given])).toBeNull()
+  expect(find('Asen Gerharg', 'Asen Gerhard', [...words, { ...label, text: 'II', left: 478 }])).toBeNull()
 })

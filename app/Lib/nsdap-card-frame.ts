@@ -30,7 +30,8 @@ type ComparedName = FrameName & NameSuggestion & {
   }
   spacingRetry?: { bounds: FrameName['bounds'], lines: NameReading[] }
   initialCheck?: { initialContextText: string, text: string }
-  stampCheck?: {
+  wordCheck?: {
+    reason: 'stamp' | 'damaged'
     surname: FrameName & { line?: NameReading | null }
     first: FrameName & { line?: NameReading | null }
     initialContextText: string
@@ -274,7 +275,33 @@ export function stampedNamePair(words: OcrWord[], field: FrameName['bounds'], si
     first: { x: start, y, w: Math.min(field.x + field.w, last.left + last.width + pad * 2) - start, h } }
 }
 
-export function confirmedStampedName(pair: { family: string, given: string }, surname: NameReading, first: NameReading) {
+// A scratch above the type can look like an umlaut and break the
+// surname in the close-up. Re-read the exact height of both word boxes
+// without the damaged area. Neither pass gets the suggested spelling.
+export function damagedPrintPair(words: OcrWord[], field: FrameName['bounds'], size: PngDimensions, whole: string | null, line: string, candidate: string) {
+  const page = whole?.match(/^([ÄÖÜ]\p{Ll}{5,}) (\p{Lu}\p{Ll}{4,})$/u)
+  if (!page || typedNameRow(words, field, size)?.text !== whole)
+    return null
+  const family = page[1]!.normalize('NFD').replace('\u0308', '').normalize('NFC')
+  const [fragment, given, extra] = candidate.split(' ')
+  if (!fragment || !given || extra || line !== fragment + ' ' + page[2]
+    || fragment.length < 4 || fragment.length + 2 > family.length
+    || fragment[0] !== family[0] || !family.endsWith(fragment.slice(1))
+    || !editDistance1(given, page[2]!) || literalGivenNames(fragment, line) || literalGivenNames(fragment, candidate) !== given)
+    return null
+  const row = words.filter(w => w.top >= field.y && w.top < field.y + field.h * 0.60
+    && w.left >= field.x - size.width * 0.02 && w.left < field.x + field.w).sort((a, b) => a.left - b.left)
+  const [label, a, b] = row
+  const pad = Math.round(size.width * 0.01)
+  if (row.length !== 3 || !label || !a || !b || !/^Name[.:-]?$/.test(label.text)
+    || a.text !== page[1] || b.text !== page[2] || row.some(w => w.top !== a.top || w.height !== a.height || w.conf < 85)
+    || label.left + label.width > a.left - pad || a.left + a.width + pad * 2 > b.left || b.left + b.width + pad > field.x + field.w)
+    return null
+  const box = (w: OcrWord) => ({ x: w.left - pad, y: w.top, w: w.width + pad * 2, h: w.height })
+  return { family, given, surname: box(a), first: box(b) }
+}
+
+export function confirmedPrintWords(pair: { family: string, given: string }, surname: NameReading, first: NameReading) {
   if (!first.text || surname.text !== pair.family || surname.confidence < 95 || first.confidence < 95
     || surname.rawText.trim() !== surname.text || first.rawText.trim() !== first.text
     || (first.text !== pair.given && (!editDistance1(first.text, pair.given) || HISTORICAL_GERMAN_GIVEN_NAMES.includes(pair.given))))
@@ -1316,12 +1343,13 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         }
       }
       const stamp = stampedNamePair(ocr.words, name.bounds, size, ink)
-      if (stamp) {
-        const [surname, first] = await readFrameNames(pdf, page, dpi, [stamp.surname, stamp.first].map(bounds =>
-          ({ position: name.position, text: null, bounds })), undefined, undefined, 300)
+      const pair = stamp ?? damagedPrintPair(ocr.words, name.bounds, size, name.text, name.line.text, name.contextText)
+      if (pair) {
+        const [surname, first] = await readFrameNames(pdf, page, dpi, [pair.surname, pair.first].map(bounds =>
+          ({ position: name.position, text: null, bounds })), undefined, undefined, stamp ? 300 : 600)
         if (surname?.line && first?.line) {
-          const text = confirmedStampedName(stamp, surname.line, first.line)
-          name.stampCheck = { surname, first, initialContextText: name.contextText, selected: !!text }
+          const text = confirmedPrintWords(pair, surname.line, first.line)
+          name.wordCheck = { reason: stamp ? 'stamp' : 'damaged', surname, first, initialContextText: name.contextText, selected: !!text }
           if (text) {
             name.contextText = text
             continue
