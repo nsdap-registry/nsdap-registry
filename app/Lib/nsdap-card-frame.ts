@@ -1,5 +1,6 @@
-import { type OcrModel, recognizeBytesWithModels } from 'zig-ocr'
+import { type OcrModel, projectInkBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
+import { measureNameSpacing } from './nsdap-card-spacing'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
@@ -7,6 +8,11 @@ import { loadResidentModels, recognizePageWordsBytes, renderFieldBytes, renderPa
 
 type FrameName = ReturnType<typeof frameOcrEvidence>['names'][number]
 interface NameSuggestion {
+  spacingCheck?: {
+    initialContextText: string
+    text: string
+    ink?: { x: number, pitch: number, contrast: number }
+  }
   contextText?: string | null
   surnameCheck?: {
     initialContextText: string
@@ -22,10 +28,6 @@ type ComparedName = FrameName & NameSuggestion & {
     line: NameReading | null
   }
   spacingRetry?: { bounds: FrameName['bounds'], lines: NameReading[] }
-  spacingCheck?: {
-    initialContextText: string
-    text: string
-  }
   typedCheck?: {
     part: 'given' | 'pair' | 'label'
     bounds: FrameName['bounds']
@@ -1032,6 +1034,29 @@ export function contextOnlyAgreement(name: ComparedName): boolean {
   return ![name.text, name.line?.text, name.handwriting.line?.text, name.typedRow?.text, name.typedRow?.line.text, pair].includes(suggestion)
 }
 
+// The page image can establish spacing without a new OCR pass. Keep
+// both readings independent and retain the exact pre-spacing suggestions.
+function compareInkSpacing(bytes: Uint8Array, size: { width: number, height: number }, name: ComparedName, page: number, entries: readonly RollPageSurnameEntry[]) {
+  const { x, y, w, h } = name.bounds
+  if (x < 0 || y < 0 || x + w > size.width || y + h > size.height || w <= 0 || h < 3)
+    return
+  // Ignore the tops of adjacent rows. Both readers use the same
+  // coordinates even when the handwriting close-up starts lower down.
+  const pad = Math.round(h * 0.18)
+  let columns: Uint32Array | undefined
+  const project = () => columns ??= projectInkBytes(bytes, { x, y: y + pad, width: w, height: h - 2 * pad }, 225)
+  for (const reading of [name, name.handwriting]) {
+    if (!reading?.contextText || !reading.line || reading.spacingCheck)
+      continue
+    const result = measureNameSpacing(reading.contextText, reading.line, name.text, page, entries, size.width, project)
+    if (result) {
+      const { center, pitch, contrast, text } = result
+      reading.spacingCheck = { initialContextText: reading.contextText, text, ink: { x: x + center, pitch, contrast } }
+      reading.contextText = text
+    }
+  }
+}
+
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
 export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, readNumbers?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
@@ -1097,7 +1122,12 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     for (const [i, { bounds, line, contextText, surnameCheck }] of readings.entries()) {
       const name = names[i]!
       name.handwriting = { bounds, line: line ?? null, contextText, surnameCheck }
-      if (options.pageSurnames?.length)
+    }
+  }
+  if (options.pageSurnames?.length) {
+    for (const name of names) {
+      compareInkSpacing(bytes, size, name, page, options.pageSurnames)
+      if (name.handwriting)
         name.contextOnlyAgreement = contextOnlyAgreement(name)
     }
   }
