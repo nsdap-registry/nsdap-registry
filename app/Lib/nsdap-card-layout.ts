@@ -820,7 +820,8 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     const x = label.left / width
     const y = label.top / height
     const low = y > 0.45
-    if (x < 0.075 || x > 0.16 || y < 0.34 || y >= 0.475)
+    const shifted = x < 0.075
+    if (x < 0.065 || (shifted && !/^Name[.:]$/.test(label.text)) || x > 0.16 || y < 0.34 || y >= 0.475)
       continue
     // A single card can sit just above the lower band. Require two
     // later address rows and rule out a second card above this one.
@@ -829,7 +830,7 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
       continue
     const fused = /^(?:[Ss]t|[NnMmRr])[aä]me[-:.]\p{Lu}\p{Ll}{2,}$/u.test(label.text)
     const distorted = /^[Nn][aä]ne[:.-]\p{Lu}\p{Ll}{2,}$/u.test(label.text) && label.width > width * 0.1
-    const damaged = /^(?:st|[\p{L}%])(?:ame|äme|eme|üme)(?:t|[.:,‘’“”*-]+)?$/iu.test(label.text)
+    const damaged = /^(?:[sg]t|[\p{L}%])(?:ame|äme|eme|üme)(?:t|[.:,‘’“”*-]+)?$/iu.test(label.text)
     if (!distorted && !fused && !damaged && !/^(?:\p{L}[aäü](?:m|ne)[.:-]|[gn]am|namet\p{L})$/iu.test(label.text))
       continue
 
@@ -838,7 +839,26 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     const crossing = (distorted || fused) && words.some(w => w.top === label.top && w.left > label.left + width * 0.16
       && w.left < label.left + width * 0.3 && w.left + w.width > label.left + width * 0.38)
     const baseline = label.top + (crossing ? label.height / 3 : 0)
-    const divider = addressDivider(addresses, label.left, baseline, { width, height }, low || crossing || (!damaged && !fused))
+    let divider = addressDivider(addresses, label.left, baseline, { width, height }, shifted || low || crossing || (!damaged && !fused))
+    if (!divider && /^Name[.:-]?$/.test(label.text)) {
+      const repeats = words.filter(w => /^wohmung[.:]?$/i.test(w.text) && w.top > baseline)
+      if (repeats.length)
+        divider = addressDivider([...addresses, ...repeats], label.left, baseline, { width, height }, true)
+    }
+    // Slight rotation can put later address rows outside the usual
+    // divider tolerance. Project back to the first row only when two
+    // more printed labels agree in both spacing and horizontal drift.
+    if (!divider && !low && damaged) {
+      const first = words.find(w => /^wohrung[.:]?$/i.test(w.text)
+        && Math.abs((w.left - label.left) / width - 0.397) < 0.008 && Math.abs(w.top - baseline) < height * 0.016)
+      if (first) {
+        const next = addresses.find(w => Math.abs((w.top - first.top) / height - 0.08) < 0.008
+          && Math.abs(w.left - first.left) < width * 0.007)
+        if (next && words.some(w => /^m?wohnung/i.test(w.text) && Math.abs((w.top - next.top) / height - 0.077) < 0.008
+          && Math.abs(w.left - 2 * next.left + first.left) < width * 0.004))
+          divider = first.left
+      }
+    }
     if (!divider)
       continue
     const line = words.filter(w => w.left > label.left + width * 0.035

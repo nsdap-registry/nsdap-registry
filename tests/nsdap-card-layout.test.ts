@@ -2093,3 +2093,48 @@ test('digit-heavy surname retries need two literal reads and the given word from
   expect(retry(first, { ...second, conf: 72 })).toBeUndefined()
   expect(retry(first, { ...second, top: 667 })).toBeUndefined()
 })
+
+test('a damaged centered heading needs a pair and a measured address column', () => {
+  const label = box('gtame-', 121, 642)
+  const surname = box('Arendt', 218, 642)
+  const given = box('Hermann', 419, 642)
+  const address = box('Wohnuna-', 588, 638)
+  const find = (...words: typeof label[]) => locateNameRegions([surname, given, ...words], size, nameHeading)
+  const [region] = find(label, address)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBe('Arendt Hermann')
+  expect(find(label)).toEqual([])
+  expect(find(label, { ...address, left: 531 })).toEqual([])
+  expect(locateNameRegions([label, surname, address], size, nameHeading)).toEqual([])
+})
+
+test('a drifting outer address column must have repeated rows on the same slope', () => {
+  const label = box('Mame*“', 104, 682)
+  const names = [box('Klein', 190, 682), box('Gustav', 354, 682)]
+  const address = box('Wohrung:', 581, 661)
+  const later = [box('Wohnung', 585, 792), box('MWohnung:', 589, 915), box('Wohnung:', 591, 1039)]
+  const find = (...words: typeof label[]) => locateNameRegions([label, ...names, ...words], size, nameHeading)
+  const [result] = find(address, ...later)
+  expect(result?.position).toBe(1)
+  expect(result?.fieldOcr).toBe('Klein Gustav')
+  expect(result!.bounds!.x + result!.bounds!.w).toBeLessThanOrEqual(address.left)
+  expect(find(...later)).toEqual([])
+  expect(find(address, later[0]!)).toEqual([])
+  expect(find(address, ...later.map(w => ({ ...w, left: w.left + 35 })))).toEqual([])
+})
+
+test('left-shifted Name requires repeated addresses even with a legible pair', () => {
+  const first = box('Bauer', 184, 621)
+  const next = box('Josef', 345, 621)
+  const label = box('Name:', 82, 621)
+  const a = box('Wohnung:', 547, 760)
+  const b = box('Wohnung:', 548, 886)
+  const read = (...words: typeof label[]) => locateNameRegions([first, next, ...words], size, nameHeading)
+  expect(read(label, a, b)[0]?.fieldOcr).toBe('Bauer Josef')
+  expect(read(label, { ...a, top: label.top })).toEqual([])
+  expect(read({ ...label, text: 'Mame' }, a, b)).toEqual([])
+  const upper = { ...label, text: 'Name-', left: 104 }
+  const repeat = box('Wohmung:', 570, 760)
+  expect(read(upper, repeat, box('Wohnung:', 566, 1131))[0]?.position).toBe(1)
+  expect(read(upper, repeat)).toEqual([])
+})
