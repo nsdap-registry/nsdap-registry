@@ -147,6 +147,11 @@ export function cleanHtrNameReading(raw: string): string {
   const tokens = base
     .split(/\s+/)
     .filter(tok => tok && !/^vor?[mnar]{2,5}e[:.;,]?$/i.test(tok))
+  // A wide strip can include an address after the printed column label.
+  // Only treat it as a boundary after the name has actually started.
+  const address = tokens.findIndex((token, i) => i >= 2 && /^wohnu(?:n[gz]?|[rt])?[.:,]*$/i.test(token))
+  if (address >= 0)
+    tokens.splice(address)
   while (tokens.length >= 3) {
     const tail = tokens[tokens.length - 1]!
     const lower = tail.toLowerCase()
@@ -197,7 +202,7 @@ export interface RollPageSurnameEntry {
 
 const ROLL_PAGE_STOP_WORDS = new Set([
   'name', 'vorname', 'zuname', 'geb', 'geboren', 'geborene', 'geborer', 'gehe', 'verehlichte',
-  'wohnung', 'orts', 'ortsgr', 'beruf', 'hinweis', 'gau', 'mitgl', 'mitglieds', 'datum', 'first',
+  'wohnu', 'wohnun', 'wohnur', 'wohnung', 'orts', 'ortsgr', 'beruf', 'hinweis', 'gau', 'mitgl', 'mitglieds', 'datum', 'first',
   'herr', 'frau', 'ledig', 'verheiratet', 'eingetr', 'ausget', 'wieder', 'monatsmeldg', 'aufn',
   'aufnah', 'aufnahme', 'wiederaufn', 'ausg', 'austritt', 'gelöscht', 'ausschl', 'abgang',
   'zugang', 'zurück', 'bemerk', 'bemerkungen', 'gestorben', 'ausgeschieden', 'ausgeschlossen',
@@ -1381,7 +1386,7 @@ export async function readSingleRollWithContext(
           }
           // The dictionary can turn the next column's Wohnung heading
           // into a second given name. Require both raw lines to end there.
-          if (t1.length === 2 && t2.length === 3 && t1[0] === t2[0] && knownGivenNames.has(t2[1]!)
+          if (t2.length === 3 && t1[0] === t2[0] && knownGivenNames.has(t2[1]!)
             && [p1, p2].every(pass => /\bwohn[\p{L}]*[.:]?\s*$/iu.test(pass.rawText ?? '')
               && cleanHtrNameReading(pass.rawText ?? '').split(' ').length === 2))
             t2.pop()

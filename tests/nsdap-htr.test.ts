@@ -154,6 +154,16 @@ describe('HTR training safeguards', () => {
     expect(isNoisyGroundTruthLabel('Abé')).toBe(false)
   })
 
+  test('excludes clipped address headings before looking for repeated surnames', () => {
+    const pages = ['Wohnu', 'Wohnur', 'Wohnun', 'Wohnung', 'Wohnunger', 'Wohnig']
+      .flatMap((word, i) => [0, 1, 2].map(offset => ({
+        pageNumber: i * 3 + offset + 1, rawText: `Name: ${word} Karl`,
+      })))
+    const found = extractRollSurnamesFromPages(pages)
+    expect([...new Set(found.map(row => row.surname))]).toEqual(['Wohnunger', 'Wohnig'])
+    expect(extractRollSurnamesFromPages(pages.slice(0, 2))).toEqual([])
+  })
+
   test('mines monotonic zero-label roll surnames from nara_pages while filtering form headers & 1-hit typos', () => {
     const pages = [
       { pageNumber: 571, rawText: 'Name: Ackermann Hans | Abgang: 1939' },
@@ -185,6 +195,9 @@ describe('HTR training safeguards', () => {
   test('retains abbreviated names and suffixes while removing actual column fragments', () => {
     for (const suffix of ['R.', 'O.', 'v.', 'j.', 'I', 'I.', 'Dr.', 'jun.'])
       expect(cleanHtrNameReading(`Albert Ernst ${suffix} Wohnung:`)).toBe(`Albert Ernst ${suffix}`)
+    expect(cleanHtrNameReading('Albert Ernst Wohnung: Hamburg')).toBe('Albert Ernst')
+    expect(cleanHtrNameReading('Albert Ernst Wohnunz: .')).toBe('Albert Ernst')
+    expect(cleanHtrNameReading('Wohnunger Ernst')).toBe('Wohnunger Ernst')
     expect(cleanHtrNameReading('Albert Ernst E')).toBe('Albert Ernst')
     expect(cleanHtrNameReading('Albert Ernst i')).toBe('Albert Ernst')
   })
@@ -269,6 +282,7 @@ describe('HTR training safeguards', () => {
       ['Dr. Ernst Huber', 'Dr. Ernst Huber', 'u Dr. Ernst Huber', 'Dr. Ernst Huber'],
       ['Huber Hedwig', 'Huber Hedwig Wohnm', 'Huber Hedwig Heidi', 'Huber Hedwig'],
       ['Huber Anna', 'Huber Anna Maria Wohnung', 'Huber Anna Maria', 'Huber Anna Maria'],
+      ['Huber Jda Wohnut', 'Huber Ida | Wohnut', 'Huber Ida Helmut', 'Huber Ida'],
       ['Huber Max', 'Huber Max', 'Huber Max Karl', 'Huber Max Karl'],
       ['Huber Johann', 'Huber Johann', 'Huber Johann', 'Huber Johann'],
       ['Huber Dohann', 'Huber Dohana', 'Huber Johanna', 'Huber Johann'],
