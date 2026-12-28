@@ -1292,6 +1292,51 @@ function portraitPair(words: OcrWord[], { width, height }: PngDimensions): Field
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// The transfer instruction sits one row below re-entry on long
+// single-column cards. Check the slope from the candidate heading to
+// re-entry before treating a displaced address as a second card.
+function transferCardName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const again of words) {
+    if (again.left < width * 0.15 || again.left > width * 0.35 || again.top < height * 0.63 || again.top > height * 0.74
+      || !/^[wn]iedereingetreten/i.test(again.text))
+      continue
+    const footer = words.find(w => /^[üo]ber\p{L}{4,}gen/iu.test(w.text)
+      && Math.abs(w.top - again.top - height * 0.03) < height * 0.012
+      && Math.abs(w.left - again.left - width * 0.11) < width * 0.024)
+    if (!footer || !words.some(w => w.top === footer.top && w.height === footer.height && /^um\p{L}{4,}/iu.test(w.text)
+      && w.left >= footer.left + footer.width && w.left < footer.left + width * 0.105))
+      continue
+    for (const label of words) {
+      if (label.top < height * 0.35 || label.top > height * 0.46 || Math.abs(label.left - again.left) > width * 0.04
+        || !/^(?:name\P{L}*|\p{L}{1,5})$/iu.test(label.text) || /^(?:geb|stand|gau)/i.test(label.text))
+        continue
+      const step = (again.top - label.top) / 9
+      if (step < height * 0.024 || step > height * 0.033)
+        continue
+      const at = (slot: number, pattern: RegExp) => words.some(w => pattern.test(w.text)
+        && Math.abs(w.top - label.top - slot * step) < step * 0.46
+        && Math.abs(w.left - label.left - (again.left - label.left) * slot / 9) < width * 0.012)
+      if (!at(1, /[\p{L}\d]{2}/u) || !at(2, /^sta?nd/i) || !at(3, /\p{L}{3}/u) || !at(8, /^ausgetreten/i))
+        continue
+      const clear = /^name/i.test(label.text)
+      if (!at(6, /^(?:[gs]au|gu|gm)\b/i) && !(clear && at(7, /^mitgl/i)))
+        continue
+      const line = words.filter(w => w.top === label.top && w.height === label.height && /\p{L}/u.test(w.text)
+        && w.left > label.left + width * 0.04 && w.left + w.width < label.left + width * 0.38)
+      if (line.length < 2 || (!clear && !at(7, /^m/i)))
+        continue
+      const x = label.left + Math.round(width * 0.013)
+      const y = label.top - Math.round(height * 0.01)
+      // Leave room for descenders at the right edge on a downhill line.
+      const drift = Math.max(0, label.left - again.left) * width * 0.1 / (again.top - label.top)
+      const bottom = label.top + label.height + drift + height * (label.height > height * 0.024 ? 0.009 : 0.005)
+      matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.36), h: Math.round(bottom) - y } })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // A single portrait card can sit low on the left of otherwise blank
 // film. Exit and re-entry are the last two lines of the same form.
 // Check the intervening grid before overriding an apparent lower card.
@@ -1346,6 +1391,16 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
       .sort((a, b) => a.top - b.top)[0]
     if (!label || /^(?:geb|stand|wohnung)/i.test(label.text))
       continue
+    // On a sloping card the first heading can fall just outside the
+    // column while the birth row falls inside it. Do not promote the
+    // birth row if a preceding text row continues the same slope.
+    if (!/^name/i.test(label.text) && words.some(w => w.left < label.left + width * 0.01
+      && Math.abs(w.left - label.left - (label.left - again.left) / 8) < width * 0.008
+      && Math.abs(label.top - w.top - (again.top - label.top) / 8) < height * 0.005
+      && /^\p{L}{1,5}$/u.test(w.text) && !/^kartei/i.test(w.text)
+      && words.some(v => v.top === w.top && v.height === w.height && v.left > w.left + width * 0.04
+        && v.left + v.width < w.left + width * 0.38 && /\p{L}{2}/u.test(v.text))))
+      continue
     const fragment = label.text === 'N'
     const raised = (fragment || /^name/i.test(label.text)) && words.find(w => /\p{L}{3}/u.test(w.text)
       && w.left > label.left + width * 0.05 && w.left < label.left + width * 0.18
@@ -1379,7 +1434,7 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
     })
   }
   if (!matches.length)
-    return portraitGrid(words, { width, height }) ?? portraitPair(words, { width, height })
+    return portraitGrid(words, { width, height }) ?? portraitPair(words, { width, height }) ?? transferCardName(words, { width, height })
   return matches.length === 1 ? matches[0] : undefined
 }
 

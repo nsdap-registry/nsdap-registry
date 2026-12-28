@@ -2355,3 +2355,53 @@ test('a given name joined to Wohnung needs the address column below it', () => {
   expect(check(family, { ...merged, width: 131 }, ...rows)).toBeUndefined()
   expect(check({ ...family, width: 60 }, merged, ...rows)).toBeUndefined()
 })
+
+test('a tilted portrait can use the transfer footer to verify the heading column', () => {
+  const label = box('Name', 335, 685)
+  const column = [box('Gib', 333, 720), box('Stand', 330, 765), box('Wohnung', 326, 805),
+    box('Mitgl-Nr.', 313, 964), box('Ausgetreten', 307, 1013), box('Wiedereingetreten', 305, 1050)]
+  const footer = [box('Weitere', 362, 1095), box('Überweisungen', 420, 1095), box('umseitig!', 532, 1095)]
+  const pair = [box('Otto', 406, 685), box('Maier', 496, 685)]
+  const find = (...words: typeof column) => locateNameRegions([label, ...pair, ...words], size, nameHeading)
+  const [field] = find(...column, ...footer)
+  expect(field?.position).toBe(1)
+  expect(field!.bounds!.y).toBeLessThan(685)
+  expect(field!.bounds!.y + field!.bounds!.h).toBeGreaterThan(710)
+  for (const missed of [column[1], column[4], footer[1], footer[2]])
+    expect(find(...[...column, ...footer].filter(w => w !== missed)).some(r => r.position === 1)).toBe(false)
+  expect(find(...column, ...footer, box('Wohnung', 900, 680)).some(r => r.position === 1)).toBe(false)
+  const stacked = find(...column, ...footer, box('Name', 180, 214))
+  expect(stacked.map(r => r.position)).toEqual([1, 2])
+  expect(stacked[0]!.bounds!.y).toBeLessThan(214)
+})
+
+test('a noisy re-entry initial needs a complete portrait grid and transfer line', () => {
+  const head = [box('Name', 372, 711), box('Marie', 437, 711), box('Wolf', 528, 711)]
+  const column = [box('Geb.', 372, 748), box('Stand', 370, 793), box('Wohnung', 371, 829),
+    box('Sau', 372, 951), box('Ausgetreten', 370, 1032), box('Niedereingetreten', 372, 1071)]
+  const footer = [box('Weitere', 465, 1112), box('Überweisungen', 515, 1112), box('umseitig', 604, 1112)]
+  const find = (...words: typeof head) => locateNameRegions([...head, ...column, ...words], size, nameHeading)
+  expect(find(...footer)[0]?.position).toBe(1)
+  expect(find(...footer.slice(0, 2))).toEqual([])
+  expect(find(...footer.slice(0, 2), box('umseitig', 610, 1159))).toEqual([])
+})
+
+test('a damaged portrait label needs both district and member rows on the slope', () => {
+  const name = box('vine', 305, 642)
+  const pair = [box('Otto', 388, 642), box('Graf', 485, 642)]
+  const column = [box('os', 303, 690), box('Stand', 299, 744), box('Wohnen', 301, 789),
+    box('Ausgetreten', 281, 1029), box('Wiedereingetreten', 278, 1064)]
+  const district = box('Gau:', 293, 930)
+  const member = box('MwNIE', 287, 971)
+  const footer = [box('Überweisungen', 420, 1119), box('umseitig', 515, 1119)]
+  const find = (...more: typeof column) => locateNameRegions([name, ...column, ...footer, ...more], size, nameHeading)
+  for (const left of [303, 304]) {
+    column[0]!.left = left
+    const [field] = find(...pair, district, member)
+    expect(field?.position).toBe(1)
+    expect(field?.label).toBe(name)
+  }
+  column[0]!.left = 303
+  for (const missed of [pair[1], district, member])
+    expect(find(...[...pair, district, member].filter(w => w !== missed)).some(r => r.position === 1)).toBe(false)
+})
