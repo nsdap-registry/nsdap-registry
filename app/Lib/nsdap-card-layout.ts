@@ -668,7 +668,7 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
   // typewriter position, measured against the given name.
   if (b && !c && confidence >= 95 && a.conf >= 95 && b.conf >= 95 && a.left + a.width < b.left
     && HISTORICAL_GERMAN_GIVEN_NAMES.includes(a.text) && /^\p{Lu}\p{Ll}{3,},$/u.test(b.text)
-    && text + ',' === a.text + ' ' + b.text && raw?.trim().replace(/^(?:[ıa]?me: )?\.\s+/, '') === text + ',') {
+    && text + ',' === a.text + ' ' + b.text && raw?.trim().replace(/^(?:[ıa]?me:\s+)?(?:\.\s+)?/, '') === text + ',') {
     const pitch = a.width / a.text.length
     const family = b.text.slice(0, -1)
     if (pitch > width * 0.008 && pitch < width * 0.012 && Math.abs(b.width / pitch - 2 * family.length) < 0.5)

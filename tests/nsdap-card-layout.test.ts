@@ -2227,6 +2227,9 @@ test('a printed rule and final comma require the same letters in the close-up', 
   const last = { ...box('Bauer,', 329, 625), width: 120, conf: 99 }
   const read = (raw: string, family = last, first = given, confidence = 96) =>
     printedNameSpacing([first, family], size, field, 'Karl Bauer', confidence, 'Karl Bauer', raw)
+  expect(read('me:  Karl Bauer,')).toBe('Karl B a u e r ,')
+  expect(read('me:  Dr. Karl Bauer,')).toBeUndefined()
+  expect(read('me:  Karl Bauer')).toBeUndefined()
   expect(read('me: . Karl Bauer,')).toBe('Karl B a u e r ,')
   expect(read('. Karl Bauer,')).toBe('Karl B a u e r ,')
   expect(read('Karl Bauer')).toBeUndefined()
