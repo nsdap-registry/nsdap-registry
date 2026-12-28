@@ -68,8 +68,11 @@ original strip for a surname typed with spaces between the letters.
 When it detects that pattern, the name stays pending with a spaced
 suggestion. If only the second word matches the roll initial, the
 check looks for spacing there and preserves the original name order.
-For strips that include an address, a vertical rule marks the end of
-the name column. The check ignores ink beyond that rule. If the name
+When OCR already includes a comma after the surname, the check
+requires a separate, narrow mark on the same typewriter grid.
+It never adds punctuation. For strips that include an address,
+a vertical rule marks the end of the name column. The check ignores ink
+beyond that rule. If the name
 sits above or below the center, the check also looks in
 overlapping bands and verifies that the gaps stay open across the
 height of the letters. Check the image for spelling and punctuation too.

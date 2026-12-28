@@ -249,3 +249,17 @@ test('a name offset from the left stays in range when its last letters overlap t
     pixels.fill(130, y * width + 660, y * width + 664)
   expect(measureStripBands('Albrecht Heinrich', { width, height }, pixels, width, 'A', ink)?.text).toBe('A l b r e c h t Heinrich')
 })
+
+test('retain an explicit comma in its own typewriter cell after a spaced surname', () => {
+  const ink = profile(110, 5)
+  ink.fill(1200, 350, 430)
+  expect(measureStripSpacing('Bauer, Anna', ink)).toBeUndefined()
+  expect(measureStripSpacing('Bauer, Anna', ink.slice().fill(620, 285, 295))).toBeUndefined()
+  ink.fill(620, 305, 315)
+  expect(measureStripSpacing('Bauer, Anna', ink)?.text).toBe('B a u e r , Anna')
+  expect(measureStripSpacing('Bauer,Anna', ink)).toBeUndefined()
+  expect(measureStripSpacing('Bauer, Anna', ink, 'A')).toBeUndefined()
+  expect(measureStripSpacing('Bauer, Anna', ink.slice().fill(100, 350, 430))).toBeUndefined()
+  ink.fill(1000, 302, 318)
+  expect(measureStripSpacing('Bauer, Anna', ink)).toBeUndefined()
+})

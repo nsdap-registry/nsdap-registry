@@ -10,10 +10,18 @@ interface Reading {
   confidence: number
 }
 
+interface RunOptions {
+  verifiedSplit?: boolean
+  stripWidth?: number
+  comma?: boolean
+}
+
 // On these forms a typewriter advances twice between emphasized letters.
 // Compare the faintest letter to the darkest gap, including the edges.
 // A dotted line through the word contributes to both measurements.
-function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: number, first: boolean, givenLength: number, verifiedSplit = false, stripWidth = ink.length) {
+function measureRun(ink: Uint32Array, pageWidth: number | undefined, letters: number, first: boolean, givenLength: number, options: RunOptions = {}) {
+  const { verifiedSplit, stripWidth = ink.length, comma = false } = options
+  const count = letters + Number(comma)
   // Strip coordinates cover the name column up to the address divider.
   const width = pageWidth ?? ink.length
   const minPitch = Math.max(8, Math.round(width * (pageWidth ? 0.014 : 0.046)))
@@ -46,7 +54,7 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: numb
       let weakest = 0
       let second = Infinity
       let total = 0
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < letters; i++) {
         const center = x + i * pitch
         const letter = average(center, pitch * 0.21)
         total += letter
@@ -59,9 +67,18 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: numb
         if (faintest <= gap)
           break
       }
-      const mean = total / count
+      const mean = total / letters
       if (mean < 140 || faintest <= gap)
         continue
+      if (comma) {
+        // A comma sits on the same grid but uses less ink than a letter.
+        // Require a small mark between clear gaps in its own cell.
+        gap = Math.max(gap, average(x + span + pitch / 2, pitch * 0.15))
+        const mark = average(x + span, pitch * 0.28) - gap
+        if (mark < Math.max(40, (mean - gap) * 0.12) || mark > (mean - gap) * 0.8
+          || average(x + span, pitch * 0.14) - gap < mark * 1.4)
+          continue
+      }
       let contrast = (faintest - gap) / mean
       // An extra letter on either side would make this a substring.
       const limit = gap + (mean - gap) * 0.32
@@ -69,22 +86,27 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: numb
       const after = average(x + span + pitch, pitch * 0.32)
       const far = first ? before : after
       const near = first ? after : before
+      // A distinct punctuation cell anchors the word boundary even
+      // when one letter or the following given name is faint.
+      const minimumContrast = comma ? 0.2 : 0.30
+      const adjacentContrast = comma ? minimumContrast : 0.35
       let outer = Math.max(before, after)
-      if (!pageWidth && near > limit && far <= limit && contrast >= 0.35) {
+      if (!pageWidth && near > limit && far <= limit && contrast >= adjacentContrast) {
         // A normal word can start one pitch beyond the last letter.
         // Require ink at half-pitch intervals to rule out a longer run.
         const direction = first ? pitch : -pitch
         const endLetter = first ? x + span : x
+        const threshold = comma ? gap + (mean - gap) * 0.1 : limit
         let connected = true
         for (let j = 0; j <= Math.min(givenLength - 1, 3) * 2; j++) {
           const pos = endLetter + direction * (1 + j * 0.25)
-          if (pos < pitch * 0.18 || pos + pitch * 0.18 > ink.length || average(pos, pitch * 0.18) <= limit)
+          if (pos < pitch * 0.18 || pos + pitch * 0.18 > ink.length || average(pos, pitch * 0.18) <= threshold)
             connected = false
         }
         if (connected)
           outer = far
       }
-      if (faintest - gap < 65 || contrast < 0.30 || outer > limit) {
+      if (faintest - gap < 65 || contrast < minimumContrast || outer > limit) {
         // In a raised, letter-spaced row the printed heading can reach
         // into the previous cell. Require continuous heading ink from
         // the left edge, a clear gap and all but one strong letter.
@@ -120,19 +142,20 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, count: numb
 }
 
 function stripWords(text: string, rollInitial?: string) {
-  const match = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
+  const match = /^(\p{Lu}\p{Ll}{2,})(,?) (\p{Lu}\p{Ll}{2,})$/u.exec(text)
   if (!match)
     return
   // Keep the original order. Only switch the search to the second
   // word when the roll rules out the first one as a surname.
   const first = matchesRollInitial(match[1]!, rollInitial)
-  if (!first && !matchesRollInitial(match[2]!, rollInitial))
+  const comma = match[2] === ','
+  if (!first && (comma || !matchesRollInitial(match[3]!, rollInitial)))
     return
-  const family = match[first ? 1 : 2]!
-  const given = match[first ? 2 : 1]!
+  const family = match[first ? 1 : 3]!
+  const given = match[first ? 3 : 1]!
   if (family.length < 4 || family.length > 12)
     return
-  return { family, given, first }
+  return { family, given, first, comma }
 }
 
 /** A strip can challenge the spacing of an otherwise supported reading.
@@ -141,12 +164,12 @@ export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?
   const words = stripWords(text, rollInitial)
   if (!words)
     return
-  const { family, given, first } = words
-  const run = measureRun(ink, undefined, family.length, first, given.length, false, stripWidth)
-  if (run) {
-    const spaced = [...family].join(' ')
-    return { ...run, count: family.length, text: first ? spaced + ' ' + given : given + ' ' + spaced }
-  }
+  const { family, given, first, comma } = words
+  const run = measureRun(ink, undefined, family.length, first, given.length, { stripWidth, comma })
+  if (!run)
+    return
+  const spaced = [...family].join(' ') + (comma ? ' ,' : '')
+  return { ...run, count: family.length + Number(comma), text: first ? spaced + ' ' + given : given + ' ' + spaced }
 }
 
 // Some older name images extend into the address column. Locate a
@@ -323,7 +346,7 @@ export function measureNameSpacing(text: string, line: Reading, whole: string | 
     }
     let cutoff: 155 | 225 = 225
     const ink = project(cutoff)
-    let run = measureRun(ink, width, family.length, first, given.length, verifiedSplit)
+    let run = measureRun(ink, width, family.length, first, given.length, { verifiedSplit })
     // On gray film the paper can dominate the profile. Isolate the
     // darker strokes only on long runs with visible surname evidence.
     if (!run && family.length >= 6 && line.text.includes(family)
