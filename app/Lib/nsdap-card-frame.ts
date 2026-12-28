@@ -1,5 +1,5 @@
-import { recognizeBytesWithModels } from 'zig-ocr'
-import { frameOcrEvidence, typedNameRow } from './nsdap-card-layout'
+import { type OcrModel, recognizeBytesWithModels } from 'zig-ocr'
+import { frameOcrEvidence, handwritingRow, typedNameRow } from './nsdap-card-layout'
 import { editDistance1 } from './nsdap-card-parse'
 import { cleanHtrNameReading, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
@@ -9,6 +9,11 @@ type FrameName = ReturnType<typeof frameOcrEvidence>['names'][number]
 type ComparedName = FrameName & {
   line?: NameReading | null
   contextText?: string | null
+  handwriting?: {
+    bounds: FrameName['bounds']
+    line: NameReading | null
+    contextText?: string | null
+  }
   typedRow?: {
     bounds: FrameName['bounds']
     text: string
@@ -287,11 +292,12 @@ export function supportedRollName(whole: string | null, line: string | null, can
 }
 
 /** Preserve both independent readings, including disagreements and blanks. */
-export async function readFrameNames(pdf: string, page: number, dpi: number, names: FrameName[], pageSurnames?: readonly RollPageSurnameEntry[]) {
+export async function readFrameNames(pdf: string, page: number, dpi: number, names: FrameName[], pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel) {
   const fields: ComparedName[] = []
   if (!names.length)
     return fields
-  const models = loadResidentModels('deu')
+  const model = handwriting ? 'handwriting' : 'deu'
+  const models = handwriting ? [handwriting] : loadResidentModels('deu')
   if (!models.length)
     throw new Error('Focused name readings require the deu model')
   const readDpi = 600
@@ -332,7 +338,7 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
         continue
       }
       const item = { path: pdf, pageNumber: page, id: name.position, field: 'name' }
-      const first = { ...item, ...field.line, ok: true, text: field.line.text ?? '', model: 'deu' }
+      const first = { ...item, ...field.line, ok: true, text: field.line.text ?? '', model }
       const [candidate] = await readSingleRollWithContext([item], {
         pageSurnames,
         precomputedFirstPass: [first],
@@ -340,7 +346,7 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
         const result = recognizeBytesWithModels(models, bytes, { ...settings, lexicon: options?.lexicon })
         return {
           ...input,
-          model: 'deu',
+          model,
           ok: !result.rejectedSliver,
           text: cleanHtrNameReading(result.text),
           rawText: result.rawText,
@@ -348,7 +354,7 @@ export async function readFrameNames(pdf: string, page: number, dpi: number, nam
         }
       }))
       const suggestion = candidate?.ok && candidate.text ? candidate.text : null
-      field.contextText = supportedFrameTitle(name.text, field.line.text, suggestion)
+      field.contextText = handwriting ? suggestion : supportedFrameTitle(name.text, field.line.text, suggestion)
         ?? supportedRollName(name.text, field.line.text, suggestion, page, pageSurnames)
         ?? suggestion
     }
@@ -450,7 +456,7 @@ async function compareTypedRows(pdf: string, page: number, dpi: number, names: C
 
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
-export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, pageSurnames?: readonly RollPageSurnameEntry[] } = {}) {
+export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
   if (!Number.isSafeInteger(dpi) || dpi < 1)
     throw new Error('Expected a positive integer dpi')
   const bytes = await renderPageBytes(pdf, page, dpi)
@@ -470,5 +476,14 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     : ocr.names
   if (options.pageSurnames?.length)
     await compareTypedRows(pdf, page, dpi, names, ocr, options.pageSurnames)
+  if (options.handwriting) {
+    // Never feed printed text into the handwriting pass or let either
+    // decoder replace the other's suggestion.
+    const rows = names.map(({ position, bounds }) =>
+      ({ position, bounds: handwritingRow(ocr.words, bounds, size), text: null }))
+    const readings = await readFrameNames(pdf, page, dpi, rows, options.pageSurnames, options.handwriting)
+    for (const [i, { bounds, line, contextText }] of readings.entries())
+      names[i]!.handwriting = { bounds, line: line ?? null, contextText }
+  }
   return { bytes, dpi, ocr: { ...ocr, names } }
 }

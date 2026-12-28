@@ -141,7 +141,7 @@ its `dpi`. With `--images`, the saved image is the one OCR read.
 - `ocr.numbers` gives the digits, position and bounds of membership
   numbers. Typed cards usually place the number beside the admission
   heading. On older forms, look for it between `Mitglieds Nr.` and
-  `Vor- und Zuname` on the name line. For example,
+  `Vor- und Zuname` or `Zu- und Vorname` on the name line. For example,
   `9 590 857` appears as `9590857`. The confidence is the lowest OCR
   score among the words carrying the digits. A high score can still
   include a wrong digit. Check the original before recording a number.
@@ -162,6 +162,21 @@ with `ocr.names[].line.text` from the focused reading. The line also
 includes raw text, confidence and dpi. A rejected region has a null
 `line`. Neither suggestion changes the other or writes a transcription.
 
+For cursive, add `--handwriting` with a local handwriting model.
+It reads each located name directly from the original page, including
+both positions on a two-card frame. The model loads once per command.
+
+```sh
+./buddy nsdap:cards:frames --asset 5 --pdf /private/rolls/5.pdf --start 591 --limit 1 --handwriting /private/models/handwriting.safetensors --roll-context
+```
+
+Compare `ocr.names[].handwriting.line` and, with `--roll-context`,
+`ocr.names[].handwriting.contextText` against the scan. The handwriting
+pass uses its own bounds at page scale and reads the line at 600 dpi.
+It leaves the printed suggestions unchanged. A high confidence score
+can still accompany an incorrect name. Inspect overwritten surnames,
+the ends of long names and the row below before recording a reading.
+
 To check a spelling against printed surnames on the same roll, use
 `--roll-context`. It includes `--read-names` and reads the registered
 pages' OCR once per command. Each card keeps its own page and position.
@@ -179,7 +194,9 @@ rule. For that repair it checks up to 60 pages on each side and
 requires the spelling on at least four distinct pages, with support
 on both sides. At least three quarters of the nearby pages with a
 single surname must agree. Neither the current page nor pages with
-competing spellings count toward this vote.
+competing spellings count toward this vote. A missing stroke or a
+split final m needs six supporting pages. A competing spelling can
+rule out the repair even if it appears on a mixed page.
 
 On typed forms, a heading or occupation can obscure the name in the
 first close-up. When a damaged reading has an aligned row of words,

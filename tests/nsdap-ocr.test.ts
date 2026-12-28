@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
-import { segmentBytes, segmentFile } from 'zig-ocr'
+import { OcrModel, segmentBytes, segmentFile } from 'zig-ocr'
 import {
   availableLanguages,
   clearResidentOcrModels,
@@ -590,7 +590,16 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     expect(compared.ocr?.names.map(n => [n.position, n.line?.text])).toEqual([[1, 'Bauer Heinrich'], [2, 'Keller Franz']])
     expect(compared.ocr?.names.some(n => 'contextText' in n)).toBe(false)
     const pageSurnames = [1, 2, 3].map(page => ({ page, surname: 'Bauer' }))
-    const roll = await readOriginalFrame(pdf, 1, 'deu', 200, { pageSurnames })
+    expect(compared.ocr?.names.some(n => 'handwriting' in n)).toBe(false)
+    // Reuse the installed fixture model to test the independent path.
+    using handwriting = OcrModel.load(resolveLanguageModelPath('deu')!)
+    const roll = await readOriginalFrame(pdf, 1, 'deu', 200, { pageSurnames, handwriting })
+    expect(roll.ocr?.names.map(n => n.handwriting?.line?.text)).toEqual(['Bauer Heinrich', 'Keller Franz'])
+    expect(roll.ocr?.names.map(n => n.handwriting?.contextText)).toEqual(['Bauer Heinrich', 'Keller Franz'])
+    for (const name of roll.ocr!.names) {
+      expect(name.handwriting!.bounds.x).toBeGreaterThan(name.bounds.x)
+      expect(name.handwriting!.line?.dpi).toBe(600)
+    }
     expect(roll.ocr?.names.map(n => n.contextText)).toEqual(['Bauer Heinrich', 'Keller Franz'])
     expect(roll.ocr?.names.map(({ position, line }) => ({ position, line })))
       .toEqual(compared.ocr?.names.map(({ position, line }) => ({ position, line })))
