@@ -156,10 +156,12 @@ export function cleanHtrNameReading(raw: string): string {
     .filter(tok => tok && !/^vor?[mnar]{2,5}e[:.;,]?$/i.test(tok))
   // A wide strip can include an address after the printed column label.
   // Only treat it as a boundary after the name has actually started.
-  const address = tokens.findIndex((token, i) => i >= 2 && addressHeading.test(token))
+  // A typewritten comma can separate both names within a single token.
+  const nameTokens = /^[\p{L}-]+,[\p{L}-]+$/u.test(tokens[0] ?? '') ? 1 : 2
+  const address = tokens.findIndex((token, i) => i >= nameTokens && addressHeading.test(token))
   if (address >= 0)
     tokens.splice(address)
-  while (tokens.length >= 3) {
+  while (tokens.length > nameTokens) {
     const tail = tokens[tokens.length - 1]!
     const lower = tail.toLowerCase()
     // zig-ocr retains printed periods on initials and abbreviated particles.

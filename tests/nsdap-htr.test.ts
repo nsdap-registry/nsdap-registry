@@ -299,6 +299,15 @@ describe('HTR training safeguards', () => {
     expect(names.has('Mekrrger')).toBe(false)
   })
 
+  test('keeps typed commas without inserting spaces or absorbing the address', () => {
+    expect(cleanHtrNameReading('Name: Adomeit,Johannes')).toBe('Adomeit,Johannes')
+    expect(cleanHtrNameReading('Albers,Heinrich Wohnung: Berlin')).toBe('Albers,Heinrich')
+    expect(cleanHtrNameReading('Adomeit,Johannes Bohnung: G.y')).toBe('Adomeit,Johannes')
+    expect(cleanHtrNameReading('Müller,Änne wop')).toBe('Müller,Änne')
+    expect(cleanHtrNameReading('Albers, Heinrich')).toBe('Albers, Heinrich')
+    expect(cleanHtrNameReading('Albers,Heinrich H.')).toBe('Albers,Heinrich H.')
+  })
+
   test('retains abbreviated names and suffixes while removing actual column fragments', () => {
     for (const suffix of ['R.', 'O.', 'v.', 'j.', 'I', 'I.', 'Dr.', 'jun.'])
       expect(cleanHtrNameReading(`Albert Ernst ${suffix} Wohnung:`)).toBe(`Albert Ernst ${suffix}`)
