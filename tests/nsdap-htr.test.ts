@@ -311,6 +311,23 @@ describe('HTR training safeguards', () => {
     expect(pageSurnames.every(row => row.surname === 'Wlnter')).toBe(true)
   })
 
+  test('keeps a surname ending corroborated on a distinct nearby page', async () => {
+    async function run(page: number, confidence: number, text = 'Schulze Karl') {
+      const items = [{ id: 1, path: '9-p10-c1-name.png' }, { id: 2, path: `9-p${page}-c2-name.png` }]
+      const pageSurnames = [9, 10, 12].map(page => ({ page, surname: 'Schulke' }))
+      const results = await readSingleRollWithContext(items, { pageSurnames }, async batch => batch.map((item) => {
+        const line = item.id === 1 ? text : 'Schulze Peter'
+        return { ...item, ok: true, model: 'fixture', text: line, rawText: line, confidence: item.id === 1 ? 95 : confidence }
+      }))
+      return results[0]?.text
+    }
+    expect(await run(11, 96)).toBe('Schulze Karl')
+    expect(await run(11, 96, 'Schulze. Karl')).toBe('Schulze Karl')
+    expect(await run(10, 96)).toBe('Schulke Karl')
+    expect(await run(100, 96)).toBe('Schulke Karl')
+    expect(await run(11, 85)).toBe('Schulke Karl')
+  })
+
   test('uses a stronger flanking spelling only for an isolated weak reading', async () => {
     async function run(confidence: number, protect = false, samePage = false, beforeOnly = false) {
       const items = [4, 6, 9, 12].map(id => ({ id, path: `3-p${id}-name.png` }))

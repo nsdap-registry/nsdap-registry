@@ -1044,6 +1044,7 @@ export async function readSingleRollWithContext(
   // NEVER collapse two distinct surnames that each appear >= 2 times (keeps `Aberle` vs `Abert`,
   // `Ahrend` vs `Ahrendt`, `Alschner` vs `Alscher`, `Adami` vs `Adams` strictly distinct!).
   const surnamePages = new Map<string, Set<number>>()
+  const strongSurnamePages = new Map<string, Set<number>>()
   const rawSurnameHits = new Map<string, number>()
   const highConfSurnameSet = new Set<string>()
   for (const res of firstPass) {
@@ -1056,6 +1057,11 @@ export async function readSingleRollWithContext(
         const pages = surnamePages.get(firstTok) ?? new Set<number>()
         pages.add(Number(page))
         surnamePages.set(firstTok, pages)
+        if (res.confidence >= 92) {
+          const strong = strongSurnamePages.get(firstTok) ?? new Set<number>()
+          strong.add(Number(page))
+          strongSurnamePages.set(firstTok, strong)
+        }
       }
       rawSurnameHits.set(firstTok, (rawSurnameHits.get(firstTok) ?? 0) + 1)
       if (res.confidence >= 94)
@@ -1595,7 +1601,20 @@ export async function readSingleRollWithContext(
               const maxAllowed = (sameFlank && sameInitial && bestCand && nearBefore && bestCand.toLowerCase() === nearBefore.surname.toLowerCase() && bestHits >= 2)
                 ? (curClean && res.confidence >= 93 ? 0.25 : 0.62)
                 : (isExactPageMatch ? 0.36 : (outOfAlphaOrder && bestHits >= 2 ? 0.38 : 0.26))
-              if (bestCand && highConfAllowed && bestNorm <= maxAllowed) {
+              // Nearby families often share a long stem. A page may show
+              // two different endings, so check the strip itself and require
+              // another distinct page to corroborate its spelling.
+              const [rawFamily, rawGivenStart] = cleanHtrNameReading(res.rawText ?? '').split(/[.,\s]+/)
+              const stem = curSur.replace(/\.$/, '')
+              const repeatedEnding = bestCand && res.confidence >= 92
+                && /^[A-ZÄÖÜ][a-zäöüßé-]{4,}$/.test(stem) && bestCand.startsWith(stem.slice(0, -2))
+                && rawFamily === stem && /^[A-ZÄÖÜ]/.test(rawGivenStart ?? '')
+                && [...(strongSurnamePages.get(stem) ?? [])].some(p => p !== pagePos && Math.abs(p - pagePos) <= 45)
+              if (repeatedEnding && stem !== curSur) {
+                toks[0] = stem
+                res.text = toks.join(' ')
+              }
+              else if (bestCand && !repeatedEnding && highConfAllowed && bestNorm <= maxAllowed) {
                 toks[0] = bestCand
                 res.text = cleanHtrNameReading(toks.join(' '))
               }
