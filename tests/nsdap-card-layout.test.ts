@@ -2044,3 +2044,34 @@ test('digit noise inside a spaced surname needs two matching spellings and measu
   expect(read(family, given, name, name, 83)).toBeUndefined()
   expect(read(family, given, name, name, 95, box('Dr.', 435, 625))).toBeUndefined()
 })
+
+test('page marks in a given name preserve all letters and require a second reading', () => {
+  const field = { x: 200, y: 596, w: 360, h: 70 }
+  const family = { ...box('Meyer', 247, 620), width: 92, conf: 99 }
+  const given = { ...box('F*ritz', 367, 620), width: 50, conf: 88 }
+  const check = (second = given, text = 'Meyer F*ritz', context = 'Meyer Fritz', ...extra: typeof given[]) =>
+    printedNameSpacing([family, second, ...extra], size, field, text, 93, context)
+  expect(check()).toBe('M e y e r Fritz')
+  expect(check({ ...given, text: '—Fritz', width: 71 }, 'Meyer Fritz')).toBe('M e y e r Fritz')
+  expect(check(given, 'Meyer Franz')).toBeUndefined()
+  expect(check(given, 'Meyer F*ritz', 'Meyer Franz')).toBeUndefined()
+  expect(check({ ...given, text: 'F-ritz' }, 'Meyer F-ritz')).toBeUndefined()
+  expect(check({ ...given, text: 'Fritz.' }, 'Meyer Fritz.')).toBeUndefined()
+  expect(check({ ...given, width: 81 })).toBeUndefined()
+  expect(check(given, 'Meyer F*ritz', 'Meyer Fritz', box('Dr.', 448, 620))).toBeUndefined()
+})
+
+test('a comma can join a final spaced character to the given name', () => {
+  const field = { x: 200, y: 596, w: 405, h: 76 }
+  const first = { ...box('Mey', 271, 613), width: 50, conf: 98 }
+  const next = { ...box('e', 331, 613), width: 7, conf: 94 }
+  const last = { ...box('r,Gerhard', 351, 613), width: 90, conf: 97 }
+  const check = (end = last, text = 'Me y e r,Gerhard') =>
+    printedNameSpacing([first, next, end], size, field, text, 92)
+  expect(check()).toBe('M e y e r,Gerhard')
+  expect(check(last, 'Me y e r Gerhard')).toBeUndefined()
+  expect(check(last, 'Me y e r,Gerhart')).toBeUndefined()
+  expect(check({ ...last, left: 364 })).toBeUndefined()
+  expect(check({ ...last, top: 643 })).toBeUndefined()
+  expect(check({ ...last, conf: 56 })).toBeUndefined()
+})

@@ -510,6 +510,31 @@ function typewriterWords(words: OcrWord[], { width, height }: PngDimensions, fie
   return row
 }
 
+/** A comma can touch the final letter. Verify the advance between
+ * boxes against the pitch of the text following the comma. */
+function spacedBeforeComma(row: OcrWord[], width: number, text: string) {
+  const match = /^(\p{Lu}\p{Ll}{4,}),(\p{Lu}\p{Ll}{2,})$/u.exec(text.replaceAll(' ', ''))
+  if (!match || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(match[2]!))
+    return
+  const family = match[1]!
+  const last = row.find(w => w.text === family.slice(-1) + ',' + match[2])
+  if (!last)
+    return
+  const line = row.filter(w => w.top === last.top && w.height === last.height)
+  const pitch = last.width / last.text.length
+  if (line.length < 3 || line.at(-1) !== last || row.some(w => w.top < last.top && w.top + w.height >= last.top) || pitch < width * 0.0075 || pitch > width * 0.011
+    || line.map(w => w.text).join('') !== match[0] || line.some(w => w.conf < 90))
+    return
+  for (const [i, word] of line.entries()) {
+    if (word === last)
+      break
+    const step = 2 * word.text.length * pitch
+    if (Math.abs(line[i + 1]!.left - word.left - step) > pitch * 0.5 || Math.abs(word.width - step + pitch) > pitch * 0.6)
+      return
+  }
+  return [...family].join(' ') + ',' + match[2]
+}
+
 /** Typewritten emphasis doubles the pitch of one word. Preserve
  * those spaces only when the page and close-up agree on the letters.
  * Keep punctuation and additional words available for review. */
@@ -522,6 +547,24 @@ export function printedNameSpacing(words: OcrWord[], { width, height }: PngDimen
   // leading marks, including their share of the measured width.
   const literal = leading.text.replace(/^(?:\.{2,}|[„‚])(?=\p{Lu}\p{Ll})/u, '')
   const a = { ...leading, text: literal, width: leading.width * literal.length / leading.text.length }
+  if (confidence >= 90 && text.includes(',') && row.every(w => w.left + w.width <= field.x + field.w || /^wohnung/i.test(w.text)))
+    return spacedBeforeComma(row, width, text)
+  // A leading rule may widen a given name. A speck between letters
+  // must leave the pitch intact. Never infer letters from the mark.
+  const marked = row.find(w => w.top === a.top && /^(?:—|\p{Lu}\*)/u.test(w.text))
+  if (marked && confidence >= 90 && a.conf >= 96 && marked.conf >= 85 && /^\p{Lu}\p{Ll}{3,}$/u.test(a.text)
+    && a.height === marked.height && a.left + a.width < marked.left && marked.left + marked.width <= field.x + field.w
+    && row.every(w => w === leading || w === marked || w.top > a.top + a.height)) {
+    const rule = marked.text.startsWith('—')
+    const given = marked.text.replace(/^(?:—|(\p{Lu})\*)/u, '$1')
+    const pair = a.text + ' ' + given
+    if (given !== marked.text && context === pair && text === (rule ? pair : a.text + ' ' + marked.text)
+      && HISTORICAL_GERMAN_GIVEN_NAMES.includes(given)) {
+      const pitch = a.width / (a.text.length * 2 - 1)
+      if (pitch > width * 0.0075 && pitch < width * 0.010 && Math.abs(marked.width / pitch - given.length - (rule ? 2 : 0)) < 0.9)
+        return [...a.text].join(' ') + ' ' + given
+    }
+  }
   // Spaced type is often read as digits at page resolution. Only
   // restore spaces to a literal close-up already kept by the decoder.
   // The surname must retain its ends and twice the given name's pitch.
