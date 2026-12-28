@@ -554,6 +554,7 @@ export async function readBatchWithZigOcr(
     beamWidth?: number
     lexicon?: OcrLexicon
     lexiconWeight?: number
+    threads?: number
     quantizeInt8?: boolean
     tta?: boolean
   } = {},
@@ -595,9 +596,8 @@ export async function readBatchWithZigOcr(
     }))
   }
 
-  // Fast path: ALWAYS use the multi-threaded native Zig batch worker pool (even for
-  // mixed-field queues like `name` + `geborene` + `verehelichte` + dates!) by partitioning
-  // into at most 2 sub-batches by `cleanFormName` boolean — 3-4x faster on multi-core CPUs!
+  // A native batch shares its cleanup mode. Group names separately so
+  // their cleanup rules cannot remove text from dates or occupations.
   const isFormNameField = (item: HtrBatchItem): boolean =>
     !options.rawText && (!item.field || item.field === 'name' || item.field === 'geborene' || item.field === 'verehelichte')
 
@@ -621,6 +621,7 @@ export async function readBatchWithZigOcr(
         {
           mode: 'line',
           preprocess: options.preprocess === false ? 'none' : 'cardStrip',
+          threads: options.threads,
           cleanFormName: cleanFlag,
           beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
           lexicon: options.lexicon,
@@ -692,6 +693,7 @@ export async function readBatchWithZigOcr(
       const reading = recognizeFileWithModels(loadedModels, item.path, {
         mode: 'line',
         preprocess: options.preprocess === false ? 'none' : 'cardStrip',
+        threads: options.threads,
         cleanFormName: cleanFlag,
         beamWidth: options.beamWidth ?? (options.lexicon ? 5 : 1),
         lexicon: options.lexicon,
@@ -765,6 +767,7 @@ export async function readBatchWithRollContext(
     confirmedTranscriptions?: readonly string[]
     confirmedByRoll?: ReadonlyMap<string, readonly string[]>
     pageSurnamesByRoll?: ReadonlyMap<string, readonly RollPageSurnameEntry[]>
+    threads?: number
     quantizeInt8?: boolean
     beamWidth?: number
   } = {},
@@ -797,6 +800,7 @@ export async function readBatchWithRollContext(
       model: options.model,
       models: options.models,
       preprocess: options.preprocess,
+      threads: options.threads,
       quantizeInt8: options.quantizeInt8,
       beamWidth: options.beamWidth ?? 5,
     })
@@ -821,13 +825,12 @@ export async function readBatchWithRollContext(
     groups.set(k, arr)
   }
   if (groups.size > 1) {
-    // Run Pass 1 ONCE across all rolls in a single 8-thread work-stealing batch
-    // (eliminates cross-roll straggler barriers while keeping Pass-2 roll lexicons
-    // and monotonicity strictly isolated per roll!).
+    // Share the initial worker pool, then build a separate lexicon per roll.
     const allFirstPass = await readBatchWithZigOcr(items, {
       model: options.model,
       models: options.models,
       preprocess: options.preprocess,
+      threads: options.threads,
       quantizeInt8: options.quantizeInt8,
       beamWidth: 1,
     })
@@ -922,6 +925,7 @@ export async function readSingleRollWithContext(
     preprocess?: boolean
     confirmedTranscriptions?: readonly string[]
     pageSurnames?: readonly RollPageSurnameEntry[]
+    threads?: number
     quantizeInt8?: boolean
     beamWidth?: number
     precomputedFirstPass?: readonly HtrBatchResult[]
@@ -937,6 +941,7 @@ export async function readSingleRollWithContext(
         model: options.model,
         models: options.models,
         preprocess: options.preprocess,
+        threads: options.threads,
         quantizeInt8: options.quantizeInt8,
         beamWidth: 1,
       })
@@ -1120,6 +1125,7 @@ export async function readSingleRollWithContext(
         model: options.model,
         models: options.models,
         preprocess: options.preprocess,
+        threads: options.threads,
         quantizeInt8: options.quantizeInt8,
         beamWidth: options.beamWidth ?? 5,
         lexicon,
@@ -1565,6 +1571,7 @@ export async function readWithZigOcr(
     beamWidth?: number
     lexicon?: OcrLexicon
     lexiconWeight?: number
+    threads?: number
     quantizeInt8?: boolean
     tta?: boolean
   } = {},
@@ -1577,6 +1584,7 @@ export async function readWithZigOcr(
       beamWidth: options.beamWidth,
       lexicon: options.lexicon,
       lexiconWeight: options.lexiconWeight,
+      threads: options.threads,
       quantizeInt8: options.quantizeInt8,
       tta: options.tta,
     },

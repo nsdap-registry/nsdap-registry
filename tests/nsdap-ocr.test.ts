@@ -218,10 +218,11 @@ describe('zig-ocr integration in nsdap-ocr', () => {
     })
 
     withGermanModel('matches all 36 names using roll context', async () => {
-      const batch = await readBatchWithRollContext(
-        fixtureFiles.map(f => ({ id: f, path: join(cropsDir, f), field: 'name' })),
-        { model: modelPath, beamWidth: 5 },
-      )
+      const items = fixtureFiles.map(f => ({ id: f, path: join(cropsDir, f), field: 'name' }))
+      const options = { model: modelPath, beamWidth: 5 }
+      const batch = await readBatchWithRollContext(items, options)
+      const serial = await readBatchWithRollContext(items, { ...options, threads: 1 })
+      expect(serial.map(r => [r.id, r.text, r.confidence])).toEqual(batch.map(r => [r.id, r.text, r.confidence]))
 
       expect(batch.map(r => r.id)).toEqual(fixtureFiles)
       const evalPairs = batch.map(res => ({

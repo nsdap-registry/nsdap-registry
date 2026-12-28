@@ -22,6 +22,7 @@ interface ReadOptions {
   model?: string
   all: boolean
   batchSize: number
+  threads: number
   beamWidth: number
   lexicon?: string
   useConfirmedLexicon: boolean
@@ -42,6 +43,7 @@ export default function (cli: CLI) {
     .option('--field <name>', 'Only read one field', { default: '' })
     .option('--model <path>', 'Explicit zig-ocr model path (defaults to trained HTR model or printed deu model)')
     .option('--all', 'Also re-read crops that already carry a guess', { default: false })
+    .option('--threads <n>', 'OCR workers per pass (0 = auto, 1 = one crop at a time)', { default: 0 })
     .option('--batch-size <n>', 'Crops per progress chunk', { default: 100 })
     .option('--beam-width <n>', 'CTC prefix beam search width (1 = greedy)', { default: 5 })
     .option('--lexicon <path>', 'Optional word list or TSV (word\\tcount) for CTC lexicon shallow fusion')
@@ -53,6 +55,13 @@ export default function (cli: CLI) {
     .example('buddy nsdap:htr:read --limit 500')
     .example('buddy nsdap:htr:read --limit 500 --use-confirmed-lexicon')
     .action(async (options: ReadOptions) => {
+      const threads = Number(options.threads)
+      if (!Number.isInteger(threads) || threads < 0 || threads > 0xFFFFFFFF) {
+        log.error('Use --threads 0 for automatic selection or a positive whole number up to 4294967295.')
+        await log.flush()
+        process.exit(ExitCode.FatalError)
+      }
+
       const printedModel = resolveLanguageModelPath('deu')
       const trainedModel = htrModel()
       const models = options.model
@@ -168,6 +177,7 @@ export default function (cli: CLI) {
           const batchResults = (options.rollContext && !lexicon)
             ? await readBatchWithRollContext(batchItems, {
                 models,
+                threads,
                 preprocess: !options.noPreprocess,
                 confirmedByRoll: confirmedByRoll.size > 0 ? confirmedByRoll : undefined,
                 pageSurnamesByRoll: pageSurnamesByRoll.size > 0 ? pageSurnamesByRoll : undefined,
@@ -175,6 +185,7 @@ export default function (cli: CLI) {
               })
             : await readBatchWithZigOcr(batchItems, {
                 models,
+                threads,
                 preprocess: !options.noPreprocess,
                 beamWidth,
                 lexicon,

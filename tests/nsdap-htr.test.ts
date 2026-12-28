@@ -21,6 +21,17 @@ import {
 } from '../app/Lib/nsdap-htr-preprocess'
 
 describe('HTR training safeguards', () => {
+  test('passes a worker limit to both decodes without splitting the roll', async () => {
+    const items = [1, 2, 3].map(id => ({ id, path: `1-p${id}-name.png` }))
+    const calls: Array<[number | undefined, number]> = []
+    const readings = await readSingleRollWithContext(items, { threads: 1 }, async (batch, options) => {
+      calls.push([options?.threads, batch.length])
+      return batch.map(item => ({ ...item, ok: true, model: 'fixture', text: 'Adler Franz', confidence: 85 }))
+    })
+    expect(calls).toEqual([[1, 3], [1, 3]])
+    expect(readings.map(r => r.id)).toEqual([1, 2, 3])
+  })
+
   test('uses a substantive first evaluation checkpoint', () => {
     expect(MIN_TRAINING_PAIRS).toBe(500)
   })
