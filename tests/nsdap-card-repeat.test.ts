@@ -155,3 +155,22 @@ test('a requested page must produce a review even if no ink is found', async () 
     await expect(reviews.next()).rejects.toThrow('Missing review for page 2')
   }
 })
+
+function singleCard(top: number, bottom = 0) {
+  return frameInk(size, (area, bands) => {
+    const ink = new Uint32Array(bands * area.height)
+    for (let i = 0; i < 240; i++) {
+      const local = i * 13 % 60
+      const col = 8 + (i * 23 % 73) + (local >= 30 ? bottom : 0)
+      ink[2 * (top + local) * bands + col] = 100
+    }
+    return ink
+  })
+}
+
+test('a single card can move across the middle of a mostly blank page', () => {
+  const check = repeatWindow()
+  check(1, singleCard(29))
+  expect(check(3, singleCard(41))).toEqual({ page_number: 1, similarity: 1 })
+  expect(check(4, singleCard(41, 9))).toBeUndefined()
+})

@@ -17,10 +17,6 @@ export function frameInk(size: { width: number, height: number }, project: (area
     return
   const ink = project({ x, y, width, height }, columns)
   const cells = new Float32Array(rows * columns)
-  const energy = [0, 0]
-  const occupied = [0, 0]
-  const activeRows = [new Set<number>(), new Set<number>()]
-  const activeColumns = [new Set<number>(), new Set<number>()]
   for (let row = 0; row < rows; row++) {
     const start = Math.round(row * height / rows)
     const end = Math.round((row + 1) * height / rows)
@@ -32,6 +28,20 @@ export function frameInk(size: { width: number, height: number }, project: (area
       const index = row * columns + col
       const density = value > 70 ? 0 : Math.min(value, 30)
       cells[index] = density
+    }
+  }
+  return signature(cells)
+}
+
+function measure(cells: Float32Array) {
+  const energy = [0, 0]
+  const occupied = [0, 0]
+  const activeRows = [new Set<number>(), new Set<number>()]
+  const activeColumns = [new Set<number>(), new Set<number>()]
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      const index = row * columns + col
+      const density = cells[index]!
       const half = Number(index >= middle)
       energy[half]! += density * density
       if (density >= 2) {
@@ -45,6 +55,31 @@ export function frameInk(size: { width: number, height: number }, project: (area
   if (energy.some((value, half) => value < 6000 || occupied[half]! > middle * 0.75
     || activeRows[half]!.size < 8 || activeColumns[half]!.size < 12))
     return
+  return { energy, first: Math.min(...activeRows[0]!), last: Math.max(...activeRows[1]!) }
+}
+
+function signature(cells: Float32Array) {
+  const bounds = measure(cells)
+  if (!bounds)
+    return
+  let { energy } = bounds
+  // A single card on blank paper can move across the film midpoint.
+  // Center its ink before splitting the grid. Require both halves to
+  // carry detail before and after moving it.
+  const { first, last } = bounds
+  if (first >= rows / 8 && last < rows * 7 / 8 && last - first < rows / 2) {
+    const offset = Math.round((rows - 1 - first - last) / 2) * columns
+    if (offset) {
+      if (offset > 0)
+        cells.copyWithin(offset, 0).fill(0, 0, offset)
+      else
+        cells.copyWithin(0, -offset).fill(0, offset)
+      const centered = measure(cells)
+      if (!centered)
+        return
+      energy = centered.energy
+    }
+  }
   return { cells, energy, soft: soften(cells) }
 }
 
