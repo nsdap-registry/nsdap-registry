@@ -545,13 +545,39 @@ export function supportedHandwritingName(line: NameReading, candidate: string | 
   return surname === proposed ? surname + ' ' + given : null
 }
 
+// Letter-spaced type can split a surname into a short family and an
+// invented given name. Only retry when the raw line has one internal
+// capital and is a single deletion away from the local spelling.
+function splitHandwritingSurname(text: string, candidate: string, page: number, entries: readonly RollPageSurnameEntry[]) {
+  const raw = text.match(/^(\p{Lu}\p{Ll}{3,}\p{Lu}\p{Ll}+) (\p{Lu}\p{Ll}{3,})$/u)
+  const split = candidate.match(/^(\p{Lu}\p{Ll}{3,}) (\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{3,})$/u)
+  if (!raw || !split || !raw[1]!.startsWith(split[1]!) || !raw[1]!.endsWith(split[2]!.slice(-1))
+    || !editDistance1(raw[2]!, split[3]!) || literalGivenNames(raw[1]!, text)
+    || literalGivenNames(split[1]!, candidate) !== split[2] + ' ' + split[3])
+    return null
+  const close = otherPages(entries, page)
+  const terms = [...new Set(close.map(e => e.surname))]
+  const compact = raw[1]!.toLowerCase()
+  if (terms.some(word => word.toLowerCase() === compact))
+    return null
+  for (const word of terms) {
+    if (word.startsWith(split[1]!) && word.length === compact.length + 1
+      && !isFilingVariant(word, compact) && editDistance1(word.toLowerCase(), compact)
+      && nearbySurname(close, page, word.toLowerCase(), 6) === word)
+      return { expected: word + ' ' + split[3], terms, expectedRaw: text }
+  }
+  return null
+}
+
 /** A local dictionary is only worth another decoding pass when the
  * first two readings agree on an unattested spelling close to a strong
  * local surname. Keep alternative spellings in the dictionary. */
-export function handwritingSurnameCheck(line: NameReading, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]) {
+export function handwritingSurnameCheck(line: NameReading, candidate: string | null, page: number, entries: readonly RollPageSurnameEntry[]): { expected: string, terms: string[], expectedRaw?: string } | null {
   if (!line.text || !candidate || line.confidence < 85 || cleanHtrNameReading(line.rawText) !== line.text)
     return null
   const [family, given, extra] = candidate.split(' ')
+  if (extra && line.confidence >= 95 && line.rawText === line.text)
+    return splitHandwritingSurname(line.text, candidate, page, entries)
   const [first, reading, more] = line.text.split(' ')
   if (!family || !given || extra || !reading || more || first !== family || !/^\p{Lu}\p{Ll}{3,}$/u.test(family)
     || literalGivenNames(family, candidate) !== given || literalGivenNames(family, line.text))

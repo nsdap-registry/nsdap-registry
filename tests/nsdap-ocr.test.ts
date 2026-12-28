@@ -1474,3 +1474,19 @@ test('retry a single inserted letter within an uninterrupted run of nearby surna
   expect(read(run, 'Schrneider', 89)).toBeNull()
   expect(read(run.map(e => ({ ...e, page: e.page + 10 })))).toBeNull()
 })
+
+test('check a dictionary split against a complete local surname and a single raw given name', () => {
+  const pages = [8, 11, 14, 21, 22, 23].map(page => ({ page, surname: 'Albrecht' }))
+  const read = (text = 'AlbreHt Frant', suggestion = 'Albre Gert Franz', entries = pages, confidence = 96) =>
+    handwritingSurnameCheck({ text, rawText: text, confidence, dpi: 600 }, suggestion, 15, entries)
+  expect(read()).toEqual({ expected: 'Albrecht Franz', expectedRaw: 'AlbreHt Frant', terms: ['Albrecht'] })
+  expect(read('AlbreHt Frant', 'Albre Gert Erich')).toBeNull()
+  expect(read('AlbreHt Franz')).toBeNull()
+  expect(read('AlbreHt Frant', 'Albre Gert Franz Josef')).toBeNull()
+  expect(read('AlbreHt Gert Frant')).toBeNull()
+  expect(read('AlbreHt Frant', 'Albre Gert Franz', pages.slice(1))).toBeNull()
+  expect(read('AlbreHt Frant', 'Albre Gert Franz', [...pages, { page: 10, surname: 'Albreht' }])).toBeNull()
+  expect(read('AlbreHt Frant', 'Albre Gert Franz', pages, 89)).toBeNull()
+  expect(read('Altmann Frant')).toBeNull()
+  expect(read('AlbreHt Frant', 'Albre Hans Franz')).toBeNull()
+})
