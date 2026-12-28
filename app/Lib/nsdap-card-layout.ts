@@ -792,12 +792,21 @@ function compactNames(words: OcrWord[], column: OcrWord[], again: OcrWord, { wid
   const card = column.some(w => /-karte$/i.test(w.text) && w.top > height * 0.68)
     && column.some(w => /^[o0]\.[g6]/i.test(w.text) && w.top > height * 0.59)
   for (const member of column) {
-    if (Math.abs(again.top - member.top - height * 0.04) > height * 0.012
-      || (!card && !/^mitgl/i.test(member.text) && !words.some(w => w.top === member.top
-        && w.left > member.left + width * 0.045 && w.left < member.left + width * 0.15 && /^\d{5,8}$/.test(w.text))))
+    if (Math.abs(again.top - member.top - height * 0.04) > height * 0.012)
+      continue
+    // A damaged membership number can still have a dated entry
+    // beside it. Use both cues when the heading and name merged.
+    const dated = /^mi/i.test(member.text) && words.some(w => w.top === member.top
+      && Math.abs(w.left - member.left - width * 0.2) < width * 0.025 && /^e?ing[et]/i.test(w.text))
+      && words.some(w => w.top === member.top && Math.abs(w.left - member.left - width * 0.265) < width * 0.024
+        && /^\d{2,4}[.,]\d{2}$/.test(w.text))
+    if (!dated && !card && !/^mit?gl/i.test(member.text) && !words.some(w => w.top === member.top
+        && w.left > member.left + width * 0.045 && w.left < member.left + width * 0.15 && /^\d{5,8}$/.test(w.text)))
       continue
     for (const label of column) {
-      if (Math.abs(member.top - label.top - height * 0.035) > height * 0.008 || !/^\p{L}{3,5}[:.]?$/u.test(label.text)
+      const merged = dated && label.width > width * 0.17 && /^\p{Ll}{1,3}\p{Lu}\p{Ll}{5,}$/u.test(label.text)
+      if (Math.abs(member.top - label.top - height * 0.035) > height * 0.008
+        || (!merged && !/^\p{L}{3,5}[:.-]?$/u.test(label.text) && !/^\p{L}me\p{Lu}\p{Ll}{3,}$/u.test(label.text))
         || !words.some(w => w.top === label.top && w.left > label.left + width * 0.06
           && w.left < label.left + width * 0.31 && /\p{L}{2}/u.test(w.text)))
         continue
@@ -808,6 +817,32 @@ function compactNames(words: OcrWord[], column: OcrWord[], again: OcrWord, { wid
     }
   }
   return matches
+}
+
+// A lost exit row can leave the first four headings and both
+// district and membership labels intact on the same vertical grid.
+function portraitGrid(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const label of words) {
+    if (label.left < width * 0.16 || label.left > width * 0.36 || label.top < height * 0.35 || label.top > height * 0.46
+      || !/^Name(?:\p{Lu}|\P{L}*)$/u.test(label.text))
+      continue
+    const column = words.filter(w => Math.abs(w.left - label.left) < width * 0.018)
+    for (const birth of column) {
+      const pitch = birth.top - label.top
+      if (pitch < height * 0.023 || pitch > height * 0.034 || !/^geb/i.test(birth.text))
+        continue
+      const at = (slot: number, pattern: RegExp, tolerance: number) => column.some(w => pattern.test(w.text)
+        && Math.abs(w.top - label.top - pitch * slot) < pitch * tolerance)
+      if (!at(2, /^stand/i, 0.35) || !at(3, /^wohnung/i, 0.4)
+        || !at(6.2, /^gau\b/i, 0.6) || !at(7.2, /^mitgl/i, 0.6))
+        continue
+      const x = label.left + Math.round(width * 0.013)
+      const y = label.top - Math.round(height * 0.012)
+      matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.36), h: birth.top - y } })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 // A single portrait card can sit low on the left of otherwise blank
@@ -866,6 +901,8 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
       bounds: { x: left, y: top, w: Math.round(width * 0.36), h: Math.round(bottom) - top },
     })
   }
+  if (!matches.length)
+    return portraitGrid(words, { width, height })
   return matches.length === 1 ? matches[0] : undefined
 }
 

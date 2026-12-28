@@ -1736,3 +1736,48 @@ test('a portrait card near the middle can split the last heading across two boxe
   expect(find(again, box('Wohnung', 902, 708))).toEqual([])
   expect(find({ ...again, left: 485 })).toEqual([])
 })
+
+test('a damaged exit row needs the upper grid, district and membership headings', () => {
+  const name = box('NameA', 302, 676)
+  const birth = box('Geb.', 301, 718)
+  const work = box('Stand', 300, 760)
+  const home = box('Wohnung', 298, 802)
+  const district = box('Gau:', 296, 932)
+  const number = box('Mitgl-Nr.', 295, 980)
+  const form = [birth, work, home, district, number]
+  const find = (...more: typeof name[]) => locateNameRegions([name, box('dam', 390, 676), box('Heinz', 512, 676), ...more], size, nameHeading)
+  const [region] = find(...form)
+  expect(region?.position).toBe(1)
+  expect(region?.bounds?.x).toBeLessThan(370)
+  expect(region?.fieldOcr).toBeUndefined()
+  for (const omitted of form)
+    expect(find(...form.filter(w => w !== omitted))).toEqual([])
+  expect(find(...form, box('Adresse', 840, 739))).toEqual([])
+  expect(find(...form, box('Notiz', 200, 224))).toEqual([])
+})
+
+test('a compact name row can be confirmed by a damaged membership label and re-entry', () => {
+  const again = box('Wiedereingetreten-', 387, 742)
+  const label = box('Name-', 392, 642)
+  const membership = box('MiglNr', 391, 690)
+  const find = (...words: typeof again[]) => locateNameRegions([...words, again], size, nameHeading)
+  const pair = [box('Bauer', 471, 642), box('Otto', 627, 642)]
+  expect(find(label, membership, ...pair)[0]?.position).toBe(1)
+  expect(find(label, membership)).toEqual([])
+  expect(find(label, { ...membership, text: 'Ort' }, ...pair)).toEqual([])
+  const merged = { ...box('nmeBauer', 388, 642), width: 160 }
+  const damaged = box('irrt', 388, 692)
+  const digits = box('428516', 481, 692)
+  expect(find(merged, damaged, digits, pair[1]!)[0]?.position).toBe(1)
+  expect(find(merged, damaged, digits)).toEqual([])
+  expect(find(merged, damaged, pair[1]!)).toEqual([])
+  const broad = { ...merged, text: 'tmSchneider', width: 268 }
+  const broken = { ...damaged, text: 'miate' }
+  const entry = box('inger', 619, 692)
+  const date = box('231.37', 703, 692)
+  const given = box('Karl', 716, 642)
+  expect(find(broad, given, broken, entry, date)[0]?.position).toBe(1)
+  expect(find(broad, given, broken, date)).toEqual([])
+  expect(find(broad, given, broken, entry)).toEqual([])
+  expect(find({ ...broad, width: 80 }, given, broken, entry, date)).toEqual([])
+})
