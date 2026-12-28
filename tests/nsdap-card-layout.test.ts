@@ -2524,3 +2524,22 @@ test('a narrow application form needs matching cancellation and address rows', (
   for (const missed of [...top, ...grid])
     expect(find(...[...top, ...grid].filter(w => w !== missed))).toEqual([])
 })
+
+test('a complete cancellation column locates a damaged name even when the address is lost', () => {
+  const line = [box('sme', 102, 628), box('Anna', 205, 629), box('Klein', 345, 629)]
+  const grid = [box('Austritt', 98, 814), box('Gelöscht:', 98, 844), box('Ausſchluß', 99, 870),
+    box('Geſtrihen', 99, 928), box('wegen:', 177, 928), box('Zurüdgenommen', 100, 1006)]
+  const find = (...words: typeof line) => locateNameRegions(words, size, nameHeading)
+  const [region] = find(...line, ...grid)
+  expect(region?.position).toBe(1)
+  expect(region?.fieldOcr).toBeUndefined()
+  const area = handwritingRow([...line, ...grid], region!.bounds!, size)
+  expect(area.x).toBeLessThan(205)
+  expect(area.x + area.w).toBeGreaterThan(390)
+  expect(area.y).toBeLessThan(629)
+  expect(area.y + area.h).toBeGreaterThan(654)
+  for (const omitted of grid)
+    expect(find(...line, ...grid.filter(w => w !== omitted))).toEqual([])
+  expect(find(...grid)).toEqual([])
+  expect(find(...line, ...grid.map(w => w.text === 'wegen:' ? { ...w, top: w.top + 28 } : w))).toEqual([])
+})
