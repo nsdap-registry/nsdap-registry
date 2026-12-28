@@ -90,10 +90,11 @@ describe('collaborative transcription leases', () => {
     const pages = new Database(':memory:')
     try {
       expect(() => readRollPages(24, pages)).toThrow('no such table')
-      pages.run('CREATE TABLE nara_pages (nara_asset_id INTEGER, page_number INTEGER, raw_text TEXT)')
-      pages.run(`INSERT INTO nara_pages VALUES
+      pages.run('CREATE TABLE nara_pages (nara_asset_id INTEGER, page_number INTEGER, raw_text TEXT, repeat_of TEXT)')
+      pages.run(`INSERT INTO nara_pages (nara_asset_id, page_number, raw_text) VALUES
         (24, 8, 'Name: Müller'), (25, 1, 'Name: Zimmer'),
         (24, 3, 'Name: Aigner'), (24, 4, NULL), (24, 7, '')`)
+      pages.run(`INSERT INTO nara_pages VALUES (24, 9, 'Name: Müller', '{"original_page_number":8}')`)
       expect(readRollPages(24, pages)).toEqual([
         { pageNumber: 3, rawText: 'Name: Aigner' },
         { pageNumber: 8, rawText: 'Name: Müller' },

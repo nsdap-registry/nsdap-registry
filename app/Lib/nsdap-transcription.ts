@@ -346,7 +346,7 @@ export type MachineSample = Pick<TranscriptionSample, 'id' | 'field' | 'crop_key
 export function readRollPages(assetId: number, database = getReadDatabase(), longerThan = 0) {
   return database.query<{ pageNumber: number, rawText: string }, [number, number]>(`
     SELECT page_number AS pageNumber, raw_text AS rawText FROM nara_pages
-    WHERE nara_asset_id = ? AND length(raw_text) > ?
+    WHERE nara_asset_id = ? AND repeat_of IS NULL AND length(raw_text) > ?
     ORDER BY page_number
   `).all(assetId, longerThan)
 }
