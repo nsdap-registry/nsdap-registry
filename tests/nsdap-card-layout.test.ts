@@ -1358,6 +1358,47 @@ test('compact typewritten numbers need aligned columns when both labels are dama
   }
 })
 
+test('only focused checks use a narrow typed number between damaged labels', () => {
+  const paper = { width: 2288, height: 2992 }
+  const name = box('Name:', 482, 338)
+  const birth = box('Geb,-Datum:', 481, 486)
+  const place = box('Geb-Ort‘', 826, 486)
+  const stub = box('Mitgtenez', 484, 503)
+  const number = { ...box('6436945', 653, 503), width: 123, conf: 81 }
+  const end = box('Autaz', 882, 503)
+  const words = [name, birth, place, stub, number, end]
+  const fields = (row: typeof words) => frameOcrEvidence(row, paper, { readNumbers: true }).numbers
+  expect(frameOcrEvidence(words, paper).numbers).toEqual([])
+  expect(fields(words.toReversed())).toEqual([{
+    position: 1, digits: '6436945', confidence: 81, requiresCheck: true,
+    bounds: { x: 653, y: 503, w: 123, h: 25 },
+  }])
+  for (const omit of words)
+    expect(fields(words.filter(w => w !== omit))).toEqual([])
+  expect(fields(words.map(w => w === stub ? { ...stub, text: 'Geb.' } : w))).toEqual([])
+  expect(fields(words.map(w => w === end ? { ...end, text: 'Ort:' } : w))).toEqual([])
+  for (const change of [{ conf: 64 }, { text: '643694' }, { text: '643694S' }, { width: 155 }, { left: 510 }])
+    expect(fields(words.map(w => w === number ? { ...number, ...change } : w))).toEqual([])
+  for (const extra of [box('8', 597, 503), box('3', 800, 503), box('9', 630, 504)])
+    expect(fields([...words, extra])).toEqual([])
+  expect(fields([...words, ...[stub, number, end].map(w => ({ ...w, top: 519 }))])).toEqual([])
+  expect(fields([...words, box('Hinweis', 200, 410), box('siehe', 252, 410), box('unter', 310, 410)])).toEqual([])
+})
+
+test('a wider typed number needs a complete application row below it', () => {
+  const name = box('Name:', 487, 345)
+  const stub = box('ge:', 487, 518)
+  const value = { ...box('7743129', 581, 518), width: 183, conf: 98 }
+  const end = box('gfm.', 862, 518)
+  const below = [box('Aufnahme', 481, 569), box('beantragt', 569, 569), box('am:', 660, 569)]
+  const read = (...row: typeof below) => frameOcrEvidence([name, stub, value, end, ...row], { width: 2406, height: 3046 }, { readNumbers: true }).numbers
+  expect(read(...below)[0]).toMatchObject({ position: 1, digits: value.text, requiresCheck: true })
+  expect(read(...below.slice(1))).toEqual([])
+  expect(read(...below.map(w => ({ ...w, top: 670 })))).toEqual([])
+  expect(read(...below.map(w => ({ ...w, left: w.left + 200 })))).toEqual([])
+  expect(read(...below, box('6', 555, 518))).toEqual([])
+})
+
 test('early serials can precede a joined Vor-und heading and a dotted rule', () => {
   const prefix = [box('Mitglieds', 194, 175), box('Nr.', 260, 175),
     { ...box('3263402', 320, 175), width: 100, conf: 97 }]

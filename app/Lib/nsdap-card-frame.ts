@@ -1773,7 +1773,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   const result = await recognizePageWordsBytes(bytes, languages, 'auto', { threads: 1 })
   if (result.error)
     throw new Error('OCR failed on page ' + page + ' - ' + result.error)
-  const ocr = { languages, text: result.text, ...frameOcrEvidence(result.words, size) }
+  const ocr = { languages, text: result.text, ...frameOcrEvidence(result.words, size, options) }
   const fields = ocr.names.map((name) => {
     const bounds = nameStripBounds(name.bounds, size, (area, bands, cutoff) => projectInkRowsBytes(bytes, area, cutoff, bands), 'reading')
     return bounds === name.bounds ? name : { ...name, initialBounds: name.bounds, bounds }

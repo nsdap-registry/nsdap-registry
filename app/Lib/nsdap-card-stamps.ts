@@ -103,10 +103,11 @@ export function stampEvidence(position: number, stamp: (StampSpan & { score: num
     return { field, comparison, source: 'invalid', digits: null } as const
   // Short fits often cover part of a number or a nearby date. Require
   // the same similarity as a supporting grid unless page OCR agrees.
-  if (stamp && !field && !comparison && (stamp.unstable || stamp.score < (stamp.digits.length < 7 ? 0.8 : 0.7)))
+  const supportsStamp = field?.requiresCheck ? field.check?.comparison === 'agree' : field || comparison
+  if (stamp && !supportsStamp && (stamp.unstable || stamp.score < (stamp.digits.length < 7 ? 0.8 : 0.7)))
     return { field, comparison, source: 'weak', digits: null } as const
   if (stamp)
-    return { field, comparison, source: field || comparison ? 'both' : 'stamp', digits: stamp.digits } as const
+    return { field, comparison, source: supportsStamp ? 'both' : 'stamp', digits: stamp.digits } as const
   // Without a stamp, require both focused readings to agree with the page.
   if (field?.check?.comparison === 'agree')
     return { field, comparison, source: 'field', digits: field.digits } as const

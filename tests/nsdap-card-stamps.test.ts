@@ -588,6 +588,24 @@ test('whole-page evaluation keeps the typed field tied to its physical position'
   expect(stampEvidence(2, null, page.size, { ...page, numbers: [lower, lower] }).digits).toBeNull()
 })
 
+test('a tentative typed box cannot corroborate a weak stamp until both checks agree', () => {
+  const size = { width: 2288, height: 2992 }
+  const stamp = { x: 653, y: 520, pitch: 18, start: 0, end: 7, digits: '6436945', score: 0.62 }
+  const field = { position: 1 as const, digits: stamp.digits, confidence: 81, requiresCheck: true as const, bounds: { x: 653, y: 503, w: 123, h: 54 } }
+  const page = { size, possible_reference: false, words: [], numbers: [field] }
+  const read = { rawText: field.digits, confidence: 99 }
+  const checked = (rawText: string) => ({
+    ...page, numbers: [{ ...field, check: compareNumberReadings(field.digits, read, { ...read, rawText }) }],
+  })
+  expect(stampEvidence(1, stamp, size, page)).toMatchObject({ source: 'weak', digits: null })
+  expect(stampEvidence(1, stamp, size, checked('?'))).toMatchObject({ source: 'weak', digits: null })
+  expect(stampEvidence(1, null, size, checked('?'))).toMatchObject({ source: 'missing', digits: null })
+  expect(stampEvidence(1, stamp, size, checked('6436946'))).toMatchObject({ source: 'conflict', digits: null })
+  expect(stampEvidence(1, null, size, checked('6436946'))).toMatchObject({ source: 'conflict', digits: null })
+  expect(stampEvidence(1, stamp, size, checked(field.digits))).toMatchObject({ source: 'both', digits: field.digits })
+  expect(stampEvidence(1, null, size, checked(field.digits))).toMatchObject({ source: 'field', digits: field.digits })
+})
+
 test('a stamp cannot overrule conflicting readings of the same number box', () => {
   const size = { width: 2342, height: 3024 }
   const stamp = { x: 659, y: 339, pitch: 27, start: 0, end: 7, digits: '4377512', score: 0.9 }

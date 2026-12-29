@@ -25,7 +25,7 @@ export function isCardFrame(width: number, height: number): boolean {
 
 /** Keep the complete page for inspection, including unplaced words and
  * reference slips. Only attach a reading to a physically located field. */
-export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
+export function frameOcrEvidence(words: OcrWord[], size: PngDimensions, options: { readNumbers?: boolean } = {}) {
   const slip = hasReferenceSlipHints(words.map(w => w.text).join(' '))
   const regions = slip ? [] : locateNameRegions(words, size, nameHeading)
   const names = regions.flatMap(({ position, bounds, fieldOcr }) => {
@@ -38,7 +38,7 @@ export function frameOcrEvidence(words: OcrWord[], size: PngDimensions) {
         && w.left + w.width >= size.width * 0.985 && /[\p{L}\d]/u.test(w.text))
     return [{ position, bounds, text: fieldOcr || null, ...(atFilmEdge ? { atFilmEdge } : {}) }]
   })
-  const numbers = slip ? [] : locateNumberRegions(words, size, names)
+  const numbers = slip ? [] : locateNumberRegions(words, size, names, options.readNumbers)
   const occupations = locateOccupations(words, size, regions)
   const warningCards = regions.flatMap(({ label, position }) => {
     // Other cards can mention a Warnungskarte in their remarks. Require
@@ -87,6 +87,7 @@ function locateOccupations(words: OcrWord[], { width, height }: PngDimensions, r
 }
 
 interface NumberRegion {
+  requiresCheck?: true
   position: 1 | 2
   digits: string
   confidence: number
@@ -180,10 +181,59 @@ function compactNumberRow(row: OcrWord[], label: OcrWord, nameX: number, width: 
     && value.width >= width * 0.045 && value.width <= width * 0.065
 }
 
+// On short typed forms Nr. and Aufn. can be almost illegible. Use
+// the adjacent printed rows to locate a box for two further readings.
+// A partial group must never be checked in isolation.
+function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[]) {
+  const found: NumberRegion[] = []
+  for (const { position, bounds } of names) {
+    if (bounds.x >= width * 0.3 || names.filter(n => n.position === position).length !== 1)
+      continue
+    for (const value of words) {
+      const dy = (value.top - bounds.y) / height
+      if (dy < 0.06 || dy > 0.08 || value.conf < 80 || !/^[1-9]\d{6}$/.test(value.text)
+        || !membershipDigits(value.text) || value.width < width * 0.045 || value.width > width * 0.085
+        || value.left < width * 0.16 || value.left > width * 0.34 || value.height <= 0)
+        continue
+      const row = words.filter(w => w.top === value.top && w.height === value.height && w.left > width * 0.08)
+        .sort((a, b) => a.left - b.left)
+      const [stub, number, end] = row
+      if (!stub || number !== value || !end || Math.abs(stub.left - bounds.x) > width * 0.02
+        || /^(?:geb|dat)/i.test(stub.text) || !/^(?:[a-z]{1,3}|mitg[a-z.-]*|[a-z]+nr)[.:*-]*$/i.test(stub.text)
+        || stub.left + stub.width > value.left || value.left - stub.left < width * 0.03
+        || end.left < width * 0.26 || end.left > width * 0.45 || end.left < value.left + value.width
+        || /^(?:geb|ort|beruf)/i.test(end.text) || !/^(?:[a-z]{2,10}[.:;,*>-]*|[,.:])$/i.test(end.text))
+        continue
+      const aligned = words.filter(w => Math.abs(w.left - stub.left) <= width * 0.015)
+      const birth = aligned.some(w => /^geb\W+datum/i.test(w.text)
+        && value.top - w.top >= height * 0.005 && value.top - w.top <= height * 0.025
+        && words.some(other => other.top === w.top && other.left > value.left && /^geb\W+ort/i.test(other.text)))
+      const application = aligned.some((w) => {
+        if (!/^aufnahme$/i.test(w.text) || w.top - value.top < height * 0.012 || w.top - value.top > height * 0.026)
+          return false
+        const [verb, on] = words.filter(other => other.top === w.top && other.left > w.left).sort((a, b) => a.left - b.left)
+        return verb && on && /^beantragt$/i.test(verb.text) && /^am[.:]*$/i.test(on.text) && on.left < end.left
+      })
+      const compact = value.width <= width * 0.065 && (birth || application || /^aufn/i.test(end.text))
+      if (!compact && !(application && value.conf >= 97))
+        continue
+      if (words.some(w => w !== value && w !== stub && w !== end && /[\d?]/.test(w.text)
+        && w.left < end.left && w.left + w.width > stub.left + stub.width
+        && Math.abs(w.top + w.height / 2 - value.top - value.height / 2) < value.height * 0.4))
+        continue
+      found.push({
+        position, digits: value.text, confidence: value.conf, requiresCheck: true,
+        bounds: { x: value.left, y: value.top, w: value.width, h: value.height },
+      })
+    }
+  }
+  return found
+}
+
 // Typewriters often leave a space between thousands. Read the complete
 // field to the left of Aufn. on one OCR line, keeping it independent of
 // the fixed-pitch stamp classifier and any previously recorded number.
-function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[]) {
+function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[], focused = false) {
   if (!isCardFrame(width, height))
     return []
   const numberLabel = /^(?:mitgl[. -]*)?[.-]*nr\W*/i
@@ -238,6 +288,10 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
       position, digits, confidence: Math.min(...field.map(w => w.conf)),
       bounds: { x: first.left, y: first.top, w: last.left + last.width - first.left, h: first.height },
     })
+  }
+  if (focused) {
+    const missing = names.filter(n => !found.some(r => r.position === n.position))
+    found.push(...typedNumberChecks(words, { width, height }, missing))
   }
   return found.filter(r => !found.some(other => other !== r && other.position === r.position))
     .sort((a, b) => a.position - b.position)
