@@ -1715,6 +1715,28 @@ export function buildStampReader(training: StampExample[]) {
     return { ...wider, resampled: { ...wider.resampled, original: base.digits } }
   }
 
+  // The printed "Nr." can take two slots at the expense of the last
+  // two wheels. Require the same five or more overlapping digits at
+  // their original coordinates and unanimous, complete fits to the right.
+  function shiftedStamp(base: Reading, candidates: Reading[]) {
+    const fits = candidates.filter(s => s.score >= 0.8)
+    // One spacing may leave a close call on a worn endpoint. Require
+    // two independent spacings to read every digit with a clear margin.
+    const clear = fits.filter(s => s.checks!.every(c => c.margin >= 0.02))
+    const best = clear.sort((a, b) => b.score - a.score)[0]
+    const support = new Set(fits.map(s => s.pitch)).size
+    const offset = 2 * base.pitch
+    if (!best || support < 3 || new Set(clear.map(s => s.pitch)).size < 2
+      || membershipDigits(best.digits) !== best.digits
+      || best.digits.length !== base.digits.length || !best.digits.startsWith(base.digits.slice(2))
+      || fits.some(s => s.crossed || s.adjacent || s.digits !== best.digits || s.fitted !== best.digits
+        || s.score < 0.85 || s.checks!.some(c => c.first !== c.digit)
+        || Math.abs(stampLeft(s) - stampLeft(base) - offset) >= base.pitch / 4
+        || Math.abs(stampRight(s) - stampRight(base) - offset) >= base.pitch / 4))
+      return null
+    return { ...best, resampled: { original: base.digits, support } }
+  }
+
   function retry(base: Reading, runs: StampRun[], resample: Resample): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
@@ -1723,7 +1745,10 @@ export function buildStampReader(training: StampExample[]) {
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
     const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
     const band = base.checks!.find(c => c.aboveBand !== undefined)
-    if (!band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
+    const weakPrefix = !invalid && !short && !base.crossed && base.adjacent && base.score < 0.85
+      && base.digits.length >= 7 && base.fitted === base.digits
+      && base.checks!.slice(0, 2).every(c => c.position <= 2 && c.margin < 0.05)
+    if (!weakPrefix && !band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
       && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne || c.raisedSix))
       return base
     const samples = resample()
@@ -1732,6 +1757,11 @@ export function buildStampReader(training: StampExample[]) {
       const other = readGrid(sameRow, true)
       return other ? [other] : []
     })
+    if (weakPrefix) {
+      const shifted = shiftedStamp(base, candidates)
+      if (shifted)
+        return shifted
+    }
     if (short && !base.crossed && base.score < 0.8 && base.fitted.length === 5
       && base.start === -1 && close.length >= 2 && !candidates.some(r => r.score >= 0.85)) {
       const upper = aboveDate(base, runs, samples)

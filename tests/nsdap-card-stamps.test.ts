@@ -1932,3 +1932,29 @@ test('a horizontal rule on shaded paper cannot supply an extra wheel', () => {
   expect(reader.read([{ ...short, before: stem }])?.digits).toBe('2917684')
   expect(reader.read([{ ...short, after: stem }])?.digits).toBe('9176842')
 })
+
+test('a weak prefix can displace the stamp when the form label touches it', () => {
+  const reader = buildStampReader(samples)
+  const base = { ...run('8886327'), after: cell(4) }
+  for (const glyph of base.cells.slice(0, 2)) {
+    glyph[41] = 190
+    glyph[74] = 60
+  }
+  const fits = [15.75, 15.875, 16.125].map(pitch => ({ ...run('8632746'), pitch, x: 232 }))
+  const read = (lines: typeof fits) => reader.read([base], true, () => lines.map(line => [line]))
+  const initial = reader.read([base], true)
+  expect(initial?.digits).toBe('8886327')
+  expect(read(fits)).toMatchObject({ digits: '8632746', x: 232, resampled: { original: '8886327', support: 3 } })
+  expect(read(fits.slice(1))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, pitch: 16 })))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, x: 216 })))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, cells: run('8633746').cells })))).toEqual(initial)
+  expect(read([...fits, { ...run('8632748'), x: 232 }])).toEqual(initial)
+  expect(read([...fits, run('8886327')])).toEqual(initial)
+  const worn = run('8632746')
+  worn.cells[0]![31] = 195
+  expect(read([{ ...fits[0]!, cells: worn.cells }, ...fits.slice(1)])?.digits).toBe('8632746')
+  expect(read(fits.map((line, i) => i ? { ...line, cells: worn.cells } : line))).toEqual(initial)
+  base.cells[1] = cell(8)
+  expect(read(fits)?.digits).toBe('8886327')
+})
