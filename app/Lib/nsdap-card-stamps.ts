@@ -630,18 +630,44 @@ export function buildStampReader(training: StampExample[]) {
   }
   type Reading = NonNullable<ReturnType<typeof readGrid>> & { unstable?: boolean, resampled?: { original: string, support: number } }
 
+  // A tight grid can split both sides of a wide digit into separate
+  // ones. The number of wheels is then unreliable. Require complete,
+  // untrimmed grids that cover the original ink at two wider pitches.
+  function widerStamp(base: Reading, candidates: Reading[]) {
+    const wide = candidates.filter((other) => {
+      const overlap = Math.min(stampRight(base), stampRight(other)) - Math.max(stampLeft(base), stampLeft(other))
+      return other.pitch >= base.pitch * 1.25 && other.score >= 0.9
+        && overlap >= (stampRight(base) - stampLeft(base)) * 0.75
+        && other.fitted === other.digits && membershipDigits(other.digits) === other.digits
+        && other.checks!.every(c => c.margin >= 0.03)
+    })
+    const best = wide.sort((a, b) => b.score - a.score)[0]
+    if (!best || best.digits === base.digits || wide.some(other => other.digits !== best.digits
+      || Math.abs(stampLeft(other) - stampLeft(best)) >= best.pitch / 2
+      || Math.abs(stampRight(other) - stampRight(best)) >= best.pitch / 2))
+      return null
+    const support = new Set(wide.map(other => other.pitch)).size
+    return support >= 2 ? { ...best, resampled: { original: base.digits, support } } : null
+  }
+
   function retry(base: Reading, resample: () => StampRun[][]): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
     const close = base.checks!.filter(c => c.margin < 0.02)
     const crowded = base.adjacent && close.length > 1
-    if (!invalid && !short && close.length !== 1 && !crowded)
+    const split = !invalid && base.score < 0.85 && base.digits.includes('111')
+    if (!invalid && !short && !split && close.length !== 1 && !crowded)
       return base
     const candidates = resample().flatMap((lines) => {
       const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)
       const other = readGrid(sameRow, true)
       return other ? [other] : []
     })
+    if (split) {
+      const wider = widerStamp(base, candidates)
+      if (wider)
+        return wider
+    }
     if (short)
       return longerStamp(base, candidates) ?? base
     const groups = alignedGrids(base, candidates, !invalid)

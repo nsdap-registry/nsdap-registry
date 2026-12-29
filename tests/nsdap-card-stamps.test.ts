@@ -568,6 +568,29 @@ test('a short reading needs two separate grids with matching digits and physical
     expect(reread([bad, bad])?.digits).toBe('23456')
 })
 
+test('a run of split strokes needs two clear wider spacings over the same ink', () => {
+  const reader = buildStampReader(samples)
+  const narrow = (digits: string) => {
+    const line = { ...run(digits), pitch: 12 }
+    for (const pixels of line.cells)
+      pixels[91] = 180
+    return line
+  }
+  const base = narrow('1411114')
+  const wide = { ...run('757627'), pitch: 18, x: 186 }
+  const other = { ...wide, pitch: 18.5 }
+  const retry = (lines: typeof wide[], original = base) => reader.read([original], true, () => lines.map(line => [line]))
+  expect(reader.read([base])?.digits).toBe('1411114')
+  expect(retry([wide, other])).toMatchObject({ digits: '757627', resampled: { original: '1411114', support: 2 } })
+  expect(retry([wide, other], narrow('11119'))?.digits).toBe('757627')
+  expect(retry([wide, other], run('1411114'))?.digits).toBe('1411114')
+  expect(retry([wide, other], narrow('1414141'))?.digits).toBe('1414141')
+  for (const alternative of [wide, { ...other, y: 220 }, { ...other, x: 250 }, { ...other, pitch: 13 },
+    { ...other, cells: run('757628').cells }, { ...other, cells: narrow('254326').cells }])
+    expect(retry([wide, alternative])?.digits).toBe('1411114')
+  expect(retry([wide, other, { ...other, cells: run('757628').cells }])?.digits).toBe('1411114')
+})
+
 test('an impossible stamp needs three distinct matching grids over the same ink', () => {
   const model = buildStampReader(samples)
   for (const digits of ['0123456', '12345678']) {
