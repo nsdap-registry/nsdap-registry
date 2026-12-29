@@ -4,7 +4,7 @@ import type { VisionProvider } from '../Lib/nsdap-htr-vision'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { canAutoPromoteZigOcr, givenNameRetryCandidate, hasNameSupport, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
+import { canConfirmName, givenNameRetryCandidate, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { checkStripSpacing } from '../Lib/nsdap-card-spacing'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
@@ -338,11 +338,18 @@ export default function (cli: CLI) {
           else
             guessed++
         }
+        const supportedName = (row: MachineSample, text: string, original: string, confidence: number, rawText?: string) => {
+          const meta = pageMetaById.get(Number(row.nara_page_id))
+          if (promoteFloor === null || !meta || row.field !== 'name' || isPartialNameReference(row.field, text))
+            return false
+          const first = text.split(/[\s,]+/)[0] ?? ''
+          return fitsAlphabeticalWindow(meta.assetId, meta.pageNumber, first) && canConfirmName({
+            text, original, confidence, rawText, promoteFloor, knownSurnames,
+            rollInitial: meta.rollInitial, position: row.card_position, fieldOcr: row.field_ocr,
+            pageNumber: meta.pageNumber, anchors: rollAnchors.get(meta.assetId) ?? [],
+          })
+        }
         const confirmReading = async (row: MachineSample, text: string, cropPath: string, source: string) => {
-          if (isPartialNameReference(row.field, text)) {
-            saveReading(row, text, null)
-            return
-          }
           const initial = pageMetaById.get(Number(row.nara_page_id))?.rollInitial
           const spacing = row.field === 'name' ? checkStripSpacing(text, await Bun.file(cropPath).bytes(), initial) : undefined
           saveReading(row, spacing?.text ?? text, spacing ? null : source)
@@ -404,19 +411,7 @@ export default function (cli: CLI) {
                     allKnownSurnames: knownSurnames,
                   })
                 : rawTrimmed
-              const firstTok = text.split(/[\s,]+/)[0] ?? ''
-              const alphaOk = meta && fitsAlphabeticalWindow(meta.assetId, meta.pageNumber, firstTok)
-              const shouldPromote = promoteFloor !== null && alphaOk && canAutoPromoteZigOcr({
-                text,
-                rawText: res?.rawText,
-                confidence: res!.confidence,
-                field,
-                promoteFloor,
-                rollInitial: meta?.rollInitial,
-                knownSurnames,
-              }) && hasNameSupport(text, rawTrimmed, evidence, meta.pageNumber, rollAnchors.get(meta.assetId) ?? [], knownSurnames)
-
-              if (shouldPromote) {
+              if (supportedName(row, text, rawTrimmed, res!.confidence, res?.rawText)) {
                 await confirmReading(row, text, validRows[i]!.path, 'htr:auto:zig-ocr')
                 continue
               }
@@ -486,7 +481,8 @@ export default function (cli: CLI) {
             const source = useLocalHtr
               ? `htr:ensemble:${visionRes?.model ?? 'vision'}`
               : `htr:auto:${visionRes?.model ?? 'zig-ocr'}`
-            if (shouldPromote)
+            const raw = useLocalHtr ? localHtrRes?.rawText : visionRes?.text
+            if (shouldPromote && visionRes && (row.field !== 'name' || supportedName(row, text, text, visionRes.confidence, raw)))
               await confirmReading(row, text, cropPath, source)
             else
               saveReading(row, text, null)

@@ -1615,21 +1615,22 @@ function nameAgreement(
   return editDistance1(folded, surname) ? 'typo' : null
 }
 
-/** Check confidence, the raw crop, form noise, roll initial and vocabulary
- * before evaluating the independent field reading and neighboring cards. */
-export function canAutoPromoteZigOcr(params: {
+interface NamePrediction {
   text: string
   rawText?: string
   confidence: number
-  field: string
   promoteFloor: number
   rollInitial?: string
   knownSurnames?: ReadonlySet<string>
-}): boolean {
+}
+
+/** Check confidence, the raw crop, form noise, roll initial and vocabulary
+ * before evaluating the independent field reading and neighboring cards. */
+export function canAutoPromoteZigOcr(params: NamePrediction & { field: string }): boolean {
   const { text, rawText, confidence, field, promoteFloor, rollInitial, knownSurnames } = params
   if (field !== 'name')
     return false
-  if (!text || !Number.isFinite(confidence) || !Number.isFinite(promoteFloor) || confidence < promoteFloor)
+  if (!text || !Number.isFinite(confidence) || !Number.isFinite(promoteFloor) || confidence > 100 || confidence < promoteFloor)
     return false
   // Reject bad crops whose raw OCR contains non-Name form furniture (`Geb.-Ort:`, `Monatsmeldg`, `Aufn.`, `Wohnung:`).
   if (rawText) {
@@ -1701,6 +1702,24 @@ export function hasNameSupport(
   if (surname !== original.trim().split(/[\s,]+/)[0])
     return bracketed && fullName
   return bracketed || (fullName && (previous === surname || next === surname))
+}
+
+/** Apply the same evidence requirements to all automatic name readers.
+ * Neighbors cannot validate a spelling missing from both raw readings. */
+export function canConfirmName(candidate: NamePrediction & {
+  original: string
+  position: number | null
+  fieldOcr: string | null
+  pageNumber: number
+  anchors: ReadonlyArray<{ page: number, surname: string }>
+}): boolean {
+  const { text, original, rawText, position, fieldOcr, pageNumber, anchors, knownSurnames } = candidate
+  if ((position !== 1 && position !== 2) || !fieldOcr || !canAutoPromoteZigOcr({ ...candidate, field: 'name' }))
+    return false
+  if (!hasNameSupport(text, original, fieldOcr, pageNumber, anchors, knownSurnames))
+    return false
+  return nameAgreement(text, withoutNameHeading(fieldOcr), knownSurnames) === 'exact'
+    || Boolean(rawText && nameAgreement(text, withoutNameHeading(rawText), knownSurnames) === 'exact')
 }
 
 /** True iff strings `a` and `b` share the same initial and differ by exactly 1 edit (min len >= 4). */

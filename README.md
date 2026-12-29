@@ -66,9 +66,10 @@ guess and records `htr:auto:visual-audit` as the reader. These labels stay
 outside the human training and evaluation sets. Names alone never create
 a membership record.
 
-When zig-ocr returns a raw reading, `nsdap:htr:auto` compares it
-with the proposed name. It also checks the OCR from the same field on
-the card. Both comparisons ignore a leading name label such as
+For local, vision and ensemble readings, `nsdap:htr:auto` requires a
+known card position, OCR from that name field and support from nearby
+cards on the same roll. The proposed spelling must occur in the raw
+reading or in the field OCR. Both comparisons ignore a leading name label such as
 `Vor- und Zuname` and preserve punctuation and every given name.
 A different known surname, a changed first letter or more than one
 edit to the surname keeps the strip pending for review.

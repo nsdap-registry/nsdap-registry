@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { canAutoPromoteZigOcr, editDistance1, givenNameRetryCandidate, hasNameSupport, parseCard, parseCardWithHtr, reconcileNameGuess, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
+import { canAutoPromoteZigOcr, canConfirmName, editDistance1, givenNameRetryCandidate, hasNameSupport, parseCard, parseCardWithHtr, reconcileNameGuess, snapPerRollSurnameTypo, splitCards } from '../app/Lib/nsdap-card-parse'
 import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
 
 /**
@@ -994,6 +994,27 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(r2).not.toBeNull()
     expect(r2!.surname).toBe('Albrecht')
     expect(r2!.membership_number).toBe('9148158')
+  })
+
+  it('checks the same card and the raw surname before accepting a confident name', () => {
+    const text = 'Albrecht Fritz'
+    const base = {
+      text, original: text, rawText: text, confidence: 99, promoteFloor: 95, rollInitial: 'A',
+      pageNumber: 5, position: 1, fieldOcr: 'Name: Albrecht Fritz',
+      anchors: [{ page: 4, surname: 'Albrecht' }, { page: 6, surname: 'Albrecht' }],
+    }
+    expect(canConfirmName(base)).toBe(true)
+    expect(canConfirmName({ ...base, position: 2 })).toBe(true)
+    expect(canConfirmName({ ...base, position: null })).toBe(false)
+    expect(canConfirmName({ ...base, fieldOcr: null })).toBe(false)
+    expect(canConfirmName({ ...base, fieldOcr: 'Albrecht, Fritz' })).toBe(false)
+    expect(canConfirmName({ ...base, fieldOcr: 'Albrecht Franz' })).toBe(false)
+    expect(canConfirmName({ ...base, anchors: [] })).toBe(false)
+    expect(canConfirmName({ ...base, rawText: 'Albrecht Franz' })).toBe(false)
+    expect(canConfirmName({ ...base, rawText: 'Altrecht Fritz' })).toBe(true)
+    expect(canConfirmName({ ...base, fieldOcr: 'Altrecht Fritz' })).toBe(true)
+    expect(canConfirmName({ ...base, rawText: 'Altrecht Fritz', fieldOcr: 'Altrecht Fritz' })).toBe(false)
+    expect(canConfirmName({ ...base, rawText: 'Altrecht Fritz', fieldOcr: 'Albreclt Fritz' })).toBe(false)
   })
 
   it('requires the literal reading to pass without dropping tokens or repairing names', () => {
