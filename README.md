@@ -885,6 +885,9 @@ When zero nearly ties with a six or nine, a worn outline can still
 identify the zero. The reader traces both sides through seven rows
 between the top and bottom strokes. The center must stay clear, both
 sides must remain visible and all four corners must be strong.
+For a taller oval with a faint corner, the reader instead requires
+a broad stroke across both ends and stronger sides along the entire
+opening.
 
 A zero with a break in one side can resemble a six or a nine.
 In a close call, `checks[].brokenZero` flags an open center between

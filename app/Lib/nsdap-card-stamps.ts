@@ -579,6 +579,29 @@ function slopingZeroCenter(ink: Float32Array) {
   return false
 }
 
+// A tall oval can leave a faint corner and an extra row between
+// its caps. Require both caps to span the entire opening and both
+// edges to continue through all seven rows.
+function tallZero(ink: Float32Array) {
+  const span = (row: number) => Math.min(ink[row * 10 + 4]!, ink[row * 10 + 5]!)
+  for (const start of [3, 4]) {
+    if (Math.max(span(start - 1), span(start - 2)) < 0.12 || Math.max(span(start + 7), span(start + 8)) < 0.12)
+      continue
+    let row = start
+    for (; row < start + 7; row++) {
+      const i = row * 10
+      const left = Math.max(ink[i + 1]!, ink[i + 2]!, ink[i + 3]!)
+      const right = Math.max(ink[i + 6]!, ink[i + 7]!, ink[i + 8]!)
+      if (Math.min(left, right) < 0.05 || Math.max(left, right) < 0.15
+        || Math.max(ink[i + 4]!, ink[i + 5]!) > 0.02 || span(row) > 0.01)
+        break
+    }
+    if (row === start + 7)
+      return true
+  }
+  return false
+}
+
 // When both sides fade, trace the outline from cap to cap. A six or
 // nine may have a washed-out crossbar, but usually lacks one corner.
 function cappedZero(ink: Float32Array) {
@@ -634,7 +657,7 @@ function openZeroCenter(ink: Float32Array, margin: number) {
         return true
     }
   }
-  return slopingZeroCenter(ink) || (margin < 0.02 && cappedZero(ink))
+  return slopingZeroCenter(ink) || (margin < 0.02 && (cappedZero(ink) || tallZero(ink)))
 }
 
 // Store the same pixel from every example together. One pass over a

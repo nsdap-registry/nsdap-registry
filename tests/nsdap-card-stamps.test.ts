@@ -1508,6 +1508,40 @@ test('a capped zero can fade in the middle without losing either side', () => {
   }
 })
 
+test('a tall zero needs two broad caps around a continuous opening', () => {
+  const faded = cell()
+  for (let row = 3; row < 10; row++) {
+    faded[row * 10 + 2] = 180
+    faded[row * 10 + 7] = row === 5 ? 33 : 125
+    faded[row * 10 + 4] = faded[row * 10 + 5] = 6
+  }
+  faded.fill(130, 14, 16)
+  faded.fill(130, 104, 106)
+  const zero = faded.slice()
+  zero[57] = 145
+  const six = faded.slice()
+  six[64] = six[65] = 35
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[5] = number === 987650 ? zero : zero.toReversed()
+    if (number === 987650) {
+      line.cells[0] = six.toReversed()
+      line.cells[3] = six
+    }
+    return { number, runs: [line] }
+  }))
+  const line = run('120345')
+  for (const reverse of [false, true]) {
+    for (const index of [14, 105, 57, 64, -1]) {
+      const ink = faded.slice()
+      if (index >= 0)
+        ink[index] = index === 64 ? 35 : 0
+      line.cells[2] = reverse ? ink.toReversed() : ink
+      expect(reader.read([line])?.digits).toBe(index < 0 ? '120345' : reverse ? '129345' : '126345')
+    }
+  }
+})
+
 function checkCenterDrift(leaning: boolean) {
   function wheel(side: number, bar: number) {
     const ink = cell()
