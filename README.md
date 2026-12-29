@@ -290,6 +290,17 @@ or a different scan scale. The check assumes
 600 dpi samples. It never assigns positions, accepts text or saves images
 unless you separately request full pages with `--images`.
 
+Combine `--match-strips` and `--ocr` to check the edges of a stored name
+against the field detected on the full page. Each `stripMatches` entry
+then includes `nameCoverage`. Its `outside` values show how many page pixels
+the detected field extends past each edge of the stored strip. Inspect
+large gaps for missing letters. A gap can include blank space, and zero
+does not guarantee a complete name. The detected `position` comes from
+the page. Compare it with the recorded card using `samePosition`, which
+is null for an unlocated strip. Coverage is null unless a unique field
+overlaps more than half the shorter span on both axes. The comparison
+never changes review evidence and does not apply to optional surnames.
+
 For a second pass, add `--ocr` to the same command. It reads each full page
 in memory without creating strips or writing to the database. The private
 JSON includes `ocr.text`, all words with pixel coordinates and confidence,

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { locateStrip, stripInk } from '../app/Lib/nsdap-strip-match'
+import { locateStrip, nameCoverage, stripInk } from '../app/Lib/nsdap-strip-match'
 
 const w = 340
 const h = 450
@@ -117,4 +117,32 @@ test('refinement stays within the frame at the first and last pixel', () => {
     expect(match?.bounds).toEqual({ x, y, w: sw, h: sh })
     expect(match?.similarity).toBe(1)
   }
+})
+
+test('compare all four edges in original page pixels without changing the match', () => {
+  const bounds = { x: 30, y: 20, w: 100, h: 40 }
+  const first = { position: 1, bounds: { x: 22, y: 23, w: 131, h: 45 }, text: 'Private' }
+  const second = { position: 2, bounds: { ...bounds, y: 300 } }
+  const match = { bounds, similarity: 0.95 }
+  expect(nameCoverage(match, 1, [second, first])).toEqual({
+    position: 1, samePosition: true, outside: { left: 8, top: 0, right: 23, bottom: 8 },
+  })
+  expect(nameCoverage(match, null, [first])?.samePosition).toBeNull()
+  expect(nameCoverage(match, 2, [first, second])?.samePosition).toBe(false)
+  expect(nameCoverage(match, 1, [{ position: 1, bounds: { x: 32, y: 15, w: 95, h: 40 } }])?.outside)
+    .toEqual({ left: 0, top: 5, right: 0, bottom: 0 })
+  expect(nameCoverage(match, 1, [{ position: 1, bounds }])?.outside)
+    .toEqual({ left: 0, top: 0, right: 0, bottom: 0 })
+  expect(match).toEqual({ bounds: { x: 30, y: 20, w: 100, h: 40 }, similarity: 0.95 })
+})
+
+test('missing, marginal and ambiguous overlaps never supply name coverage', () => {
+  const bounds = { x: 50, y: 100, w: 120, h: 80 }
+  const first = { position: 1, bounds }
+  const match = { bounds, similarity: 0.97 }
+  expect(nameCoverage(null, 1, [first])).toBeNull()
+  expect(nameCoverage(match, 1, [])).toBeNull()
+  expect(nameCoverage(match, 1, [first, { ...first, position: 2 }])).toBeNull()
+  for (const changed of [{ x: 110 }, { x: 200 }, { y: 140 }, { y: 1000 }, { w: 0 }])
+    expect(nameCoverage(match, 1, [{ position: 1, bounds: { ...bounds, ...changed } }])).toBeNull()
 })

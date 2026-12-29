@@ -190,3 +190,36 @@ export function locateStrip(page: Ink, strip: Ink, dpi: number) {
   const px = (n: number) => Math.round(n * dpi / resolution)
   return { bounds: { x: px(matchX), y: px(matchY), w: px(strip.w), h: px(strip.h) }, similarity: score }
 }
+
+type StripMatch = ReturnType<typeof locateStrip>
+interface NameLine {
+  position: number
+  bounds: NonNullable<StripMatch>['bounds']
+}
+
+// Compare geometry independently of the recorded card position. Require
+// a majority of the smaller span on each axis so a neighboring row or
+// the other column cannot win by touching the edge of the strip.
+export function nameCoverage(match: StripMatch, cardPosition: number | null, names: readonly NameLine[]) {
+  if (!match)
+    return null
+  const strip = match.bounds
+  const rows = names.filter(({ bounds }) => {
+    const w = Math.min(strip.x + strip.w, bounds.x + bounds.w) - Math.max(strip.x, bounds.x)
+    const h = Math.min(strip.y + strip.h, bounds.y + bounds.h) - Math.max(strip.y, bounds.y)
+    return w * 2 > Math.min(strip.w, bounds.w) && h * 2 > Math.min(strip.h, bounds.h)
+  })
+  if (rows.length !== 1)
+    return null
+  const { position, bounds } = rows[0]!
+  return {
+    position,
+    samePosition: cardPosition === null ? null : position === cardPosition,
+    outside: {
+      left: Math.max(0, strip.x - bounds.x),
+      top: Math.max(0, strip.y - bounds.y),
+      right: Math.max(0, bounds.x + bounds.w - strip.x - strip.w),
+      bottom: Math.max(0, bounds.y + bounds.h - strip.y - strip.h),
+    },
+  }
+}

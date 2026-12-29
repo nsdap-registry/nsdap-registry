@@ -12,7 +12,7 @@ import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { frameReviewStrips } from '../Lib/nsdap-htr-review'
 import { availableLanguages, checkRollChecksum, ocrLanguages } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { locateStrip, stripInk } from '../Lib/nsdap-strip-match'
+import { locateStrip, nameCoverage, stripInk } from '../Lib/nsdap-strip-match'
 import { readRollPages } from '../Lib/nsdap-transcription'
 
 function matchingInk(bytes: Uint8Array, dpi: number) {
@@ -96,7 +96,11 @@ export default defineCommand({
         const samples = frameReviewStrips(db, cropDir(), asset, frame, options.field, options.unlocated, mode)
         stripMatches = samples.map(({ id, bytes, crop_sha256, review }) => {
           const strip = matchingInk(bytes, 600)
-          return { id, crop_sha256, review, match: pageInk && strip ? locateStrip(pageInk, strip, rendered.dpi) : null }
+          const match = pageInk && strip ? locateStrip(pageInk, strip, rendered.dpi) : null
+          const coverage = rendered.ocr && (!options.field || options.field === 'name')
+            ? nameCoverage(match, review.card_position, rendered.ocr.names)
+            : undefined
+          return { id, crop_sha256, review, match, nameCoverage: coverage }
         })
       }
       const source = pathToFileURL(pdf)
