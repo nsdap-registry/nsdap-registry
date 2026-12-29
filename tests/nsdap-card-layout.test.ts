@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameOcrEvidence, handwritingRow, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from '../app/Lib/nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, joinedNumberChecks, locateNameRegions, locateSurnameRegions, nameHeading, pairedSurnameBounds, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from '../app/Lib/nsdap-card-layout'
 
 const size = { width: 1200, height: 1600 }
 const pattern = /^(?:zu)?name(?:[.:]|$)/i
@@ -1389,6 +1389,26 @@ test('compact typewritten numbers need aligned columns when both labels are dama
     expect(read(name, fragment, number, box('0', 366, 300), label)).toEqual([])
     expect(read(name, fragment, number, { ...label, text: 'Ort:' })).toEqual([])
   }
+})
+
+test('joined membership labels need an aligned application row and a unique card', () => {
+  const merged = { ...box('MitglNr27654321', 221, 324), width: 140 }
+  const admission = { ...box('"Aufnahme:', 395, 324), width: 76 }
+  const application = [box('Aufnahme', 220, 354), box('beantragt', 282, 354), box('am:', 340, 354)]
+  const words = [box('Name:', 220, 230), merged, admission, ...application]
+  const read = (row: typeof words) => joinedNumberChecks(frameOcrEvidence(row, size))
+  expect(frameOcrEvidence(words, size).numbers).toEqual([])
+  expect(read(words.toReversed())).toEqual([{
+    position: 1, joinedLabel: merged.text, digits: '7654321', confidence: 84, requiresCheck: true,
+    bounds: { x: 221, y: 324, w: 140, h: 25 },
+  }])
+  for (const skip of words)
+    expect(read(words.filter(w => w !== skip))).toEqual([])
+  for (const text of ['GebNr27654321', 'MitglNr10234567', 'MitglNr2765432', 'MitglNr2O654321', 'MitglNr21111111'])
+    expect(read(words.map(w => w === merged ? { ...w, text } : w))).toEqual([])
+  expect(read([...words, box('5', 366, 324)])).toEqual([])
+  expect(read([...words, box('Hinweis', 138, 444), box('siehe', 210, 444), box('unter', 281, 444)])).toEqual([])
+  expect(read([...words, { ...merged, top: 330 }, { ...admission, top: 330 }])).toEqual([])
 })
 
 test('only focused checks use a narrow typed number between damaged labels', () => {

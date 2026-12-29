@@ -90,6 +90,7 @@ function locateOccupations(words: OcrWord[], { width, height }: PngDimensions, r
 interface NumberRegion {
   requiresCheck?: true
   includesNr?: true
+  joinedLabel?: string
   position: 1 | 2
   digits: string
   confidence: number
@@ -169,6 +170,53 @@ export function membershipDigits(text: string): string | null {
   const digits = grouped.replace(/[. ]/g, '')
   // A dotted rule can appear as a single repeated character.
   return digits.length < 5 || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits) ? null : digits
+}
+
+// Page OCR can join Mitgl.-Nr., its colon and the entire number. Locate
+// the word without trusting an impossible eighth digit at the join.
+// These are search windows only. Both close-ups must read the label
+// with punctuation and all seven digits before a field can be returned.
+export function joinedNumberChecks({ possible_reference, words, size, numbers, names }: ReturnType<typeof frameOcrEvidence>) {
+  const { width, height } = size
+  if (possible_reference || !isCardFrame(width, height))
+    return []
+  const checks: NumberRegion[] = []
+  for (const { position, bounds } of names) {
+    if (bounds.x >= width * 0.3 || names.filter(n => n.position === position).length !== 1
+      || numbers.some(n => n.position === position))
+      continue
+    for (const word of words) {
+      const token = word.text.match(/^mitgl[.-]*nr([2-9]\d{7})$/i)?.[1]
+      const dy = (word.top - bounds.y) / height
+      if (!token || word.conf < 80 || dy < 0.055 || dy > 0.08 || Math.abs(word.left - bounds.x) > width * 0.02
+        || word.width < width * 0.095 || word.width > width * 0.14 || word.height <= 0 || word.height > height * 0.03)
+        continue
+      const digits = membershipDigits(token.slice(1))
+      if (!digits)
+        continue
+      const end = words.filter(w => w.top === word.top && w.height === word.height && w.left >= word.left + word.width)
+        .sort((a, b) => a.left - b.left)[0]
+      if (!end || end.left < width * 0.26 || end.left > width * 0.45 || end.conf < 70 || !/^\p{P}?auf/iu.test(end.text))
+        continue
+      if (words.some(w => w !== word && /[\d?]/.test(w.text) && w.left < end.left && w.left + w.width > word.left
+        && Math.abs(w.top + w.height / 2 - word.top - word.height / 2) < word.height * 0.4))
+        continue
+      const application = words.some((w) => {
+        if (!/^aufnahme$/i.test(w.text) || w.conf < 80 || Math.abs(w.left - word.left) > width * 0.015
+          || w.top - word.top < height * 0.012 || w.top - word.top > height * 0.026)
+          return false
+        const [verb, on] = words.filter(v => v.top === w.top && v.left > w.left && v.left < end.left).sort((a, b) => a.left - b.left)
+        return verb && on && /^beantragt$/i.test(verb.text) && /^am[.:]*$/i.test(on.text)
+      })
+      if (application) {
+        checks.push({
+          position, digits, confidence: word.conf, requiresCheck: true, joinedLabel: word.text,
+          bounds: { x: word.left, y: word.top, w: word.width, h: word.height },
+        })
+      }
+    }
+  }
+  return checks.filter(c => checks.filter(other => c.position === other.position).length === 1)
 }
 
 // On narrow typewritten forms the damaged Nr. is directly under Name.

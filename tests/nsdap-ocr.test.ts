@@ -754,6 +754,17 @@ test('close-ups that include Nr. must repeat the label and complete number', () 
   expect(compareNumberReadings('1699705', label, label).comparison).toBe('inconclusive')
 })
 
+test('joined membership labels must recur with punctuation in both close-ups', () => {
+  const first = { rawText: 'Mitgl-Nr.7654321-', confidence: 93 }
+  const check = (rawText: string, confidence = 95) => compareNumberReadings('7654321', first, { rawText, confidence }, 'member')
+  expect(check('Mitgl-Nr.:7654321-').comparison).toBe('agree')
+  expect(check('Mitgl.-Nr.:7654329').comparison).toBe('conflict')
+  expect(check('Mitgl.-Nr.:7654321', 89).comparison).toBe('inconclusive')
+  for (const text of ['7654321', 'Nr. 7654321', 'MitglNr7654321', 'Mitgl-Nr.7654321-5', 'Mitgl-Nr.76S4321'])
+    expect(check(text).comparison).toBe('inconclusive')
+  expect(compareNumberReadings('7654321', first, first).comparison).toBe('inconclusive')
+})
+
 test('number checks preserve disagreement across both close-ups', () => {
   const read = (text: string, confidence = 98) => ({ rawText: text, confidence })
   const compare = (a: string, b: string, confidence = 98) =>

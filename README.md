@@ -416,6 +416,13 @@ Set `--limit 1` to read one original page. A page can contain two cards.
 The reader keeps their positions separate and renders the close-ups in
 memory. You can leave the roll intact.
 
+On compact typed forms the page reader can merge the printed membership
+label with the number. If the result exceeds the registry range, the
+reader checks the admission heading and application row before reading the
+whole label and number again. Both close-ups must show the punctuated
+label and the same seven digits found at the end of the page word.
+The original word is preserved in `joinedLabel`.
+
 ```sh
 ./buddy nsdap:cards:frames --asset 22 --pdf /private/rolls/22.pdf --start 32 --limit 10 --read-numbers
 ```

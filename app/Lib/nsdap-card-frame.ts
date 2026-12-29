@@ -1,6 +1,6 @@
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { correctionAboveStrike, includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from './nsdap-card-divider'
-import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, joinedNumberChecks, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { hasPrintedHook, measureCommaSpacing, measureNameSpacing } from './nsdap-card-spacing'
@@ -1565,8 +1565,12 @@ type NumberReading = { pngSha256?: string, rawText: string, confidence: number, 
 
 /** A conflict at either scale warrants review, even if the other agrees.
  * Keep every raw reading and never vote away a missing leading digit. */
-export function compareNumberReadings(pageDigits: string, first: NumberReading, second: NumberReading, includesNr = false) {
+export function compareNumberReadings(pageDigits: string, first: NumberReading, second: NumberReading, includesNr: boolean | 'member' = false) {
   function readDigits(text: string) {
+    if (includesNr === 'member') {
+      const number = text.match(/^mitgl\.?-nr\.[.:]? ?(\d{7})-?$/i)?.[1]
+      return number ? membershipDigits(number) : null
+    }
     if (includesNr) {
       const number = text.match(/^nr[.,:] (.+)$/i)?.[1]
       return number ? membershipDigits(number) : null
@@ -1606,7 +1610,7 @@ export function numberCheckBounds({ x, y, w, h }: FrameNumber['bounds'],
     : padded
 }
 
-export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
+export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr' | 'joinedLabel'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
   const results: (T & { check: ReturnType<typeof compareNumberReadings> })[] = []
   if (!numbers.length)
     return results
@@ -1626,7 +1630,9 @@ export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'd
       })
       return { rawText: reading.rawText, confidence: reading.confidence, rejectedSliver: reading.rejectedSliver, pngSha256: Bun.SHA256.hash(bytes, 'hex') }
     }
-    const check = compareNumberReadings(number.digits, await read(300), await read(600), number.includesNr)
+    const check = compareNumberReadings(number.digits, await read(300), await read(600), number.joinedLabel ? 'member' : number.includesNr)
+    if (number.joinedLabel && check.comparison !== 'agree')
+      continue
     results.push({ ...number, check })
   }
   return results
@@ -2052,7 +2058,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     }
   }
   const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = options.readNumbers
-    ? await readFrameNumbers(pdf, page, dpi, ocr.numbers, bytes)
+    ? await readFrameNumbers(pdf, page, dpi, [...ocr.numbers, ...joinedNumberChecks(ocr)].sort((a, b) => a.position - b.position), bytes)
     : ocr.numbers
   return { ...frame, ocr: { ...ocr, names, numbers } }
 }
