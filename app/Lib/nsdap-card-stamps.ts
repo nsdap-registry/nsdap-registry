@@ -1156,6 +1156,39 @@ export function buildStampReader(training: StampExample[]) {
     return second > first + 2 * full.margin + 0.04 ? full.second : full.digit
   }
 
+  // A date can enter the bottom of several consecutive cells. Use the
+  // clear majority on the left to locate the stamp baseline. Only remove
+  // the lower band if it starts together and every affected fit improves.
+  function separateDate(line: StampRun, cells: Digit[]) {
+    const start = cells.findIndex(d => d.score < 0.8)
+    if (start <= cells.length / 2 || start > cells.length - 2)
+      return cells
+    const bottoms = line.cells.slice(0, start).map(c => cellExtent(c).bottom)
+    const end = Math.max(...bottoms)
+    if (end < 7 || end > 10 || Math.min(...bottoms) < end - 1)
+      return cells
+    const tail = line.cells.slice(start)
+    for (const split of [end + 2, end + 1]) {
+      const separate = tail.every((cell) => {
+        const rows = inkRows(cell)
+        return rows[split]! > 2 * rows[split - 1]!
+          && rows[split + 1]! > rows[split - 1]!
+      })
+      if (!separate)
+        continue
+      const upper = tail.map(cell => align(cell.slice().fill(0, split * 10)))
+      if (upper.some((d, i) => d.score < 0.7 || d.score <= cells[start + i]!.score + 0.02 || d.margin < 0.01))
+        continue
+      // A stroke on the dividing row must not decide any digit.
+      if (upper.every((d, i) => {
+        const tighter = align(tail[i]!.slice().fill(0, (split - 1) * 10))
+        return tighter.margin >= 0.02 && readDigit(tighter) === readDigit(d)
+      }))
+        return [...cells.slice(0, start), ...upper]
+    }
+    return cells
+  }
+
   // Form labels can look periodic too. Compare an isolated weak endpoint
   // with the interior, or check for strong digit evidence one cell beyond
   // the fitted grid. Never resolve a tie by consulting the reference number.
@@ -1193,7 +1226,7 @@ export function buildStampReader(training: StampExample[]) {
 
     const before = edge(line.before, -1)
     const after = edge(line.after, cells.length)
-    const aligned = cells.map((d, i) => followInk(line.cells[i]!, d))
+    const aligned = separateDate(line, cells.map((d, i) => followInk(line.cells[i]!, d)))
     const digits = aligned.map(readDigit)
     const fitted = digits.join('')
     let start = 0

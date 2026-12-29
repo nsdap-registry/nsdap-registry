@@ -880,6 +880,12 @@ cells in the same column. The upper row must have clear digits, a
 stronger reading and at least 50% more detector support. Its detector
 score must reach three quarters of the training threshold.
 
+A date can also overlap the last few cells of a stamp. The reader
+estimates the baseline from a clear majority of digits on the left.
+It separates a lower row only when at least two trailing cells show
+the same jump in ink, every fit improves, and two adjacent cuts give
+the same digits. It keeps the original grid score for row selection.
+
 For short readings that could fit another digit, the reader checks the
 same line at six other sampling pitches. A longer reading must preserve
 the original digits in place and agree across at least two grids. If

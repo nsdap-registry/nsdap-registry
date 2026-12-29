@@ -172,6 +172,26 @@ test('a clearer date below a stronger stamp grid does not win a close call', () 
     expect(model.read([date, { ...number, ...alternative }])).toEqual(model.read([date]))
 })
 
+test('a date intruding under multiple weak wheels follows a separate baseline', () => {
+  const reader = buildStampReader(samples)
+  const stamp = run('6666456')
+  const dirty = structuredClone(stamp)
+  for (const pixels of dirty.cells.slice(4)) {
+    pixels[101] = 250
+    pixels[111] = 180
+  }
+  const original = structuredClone(dirty)
+  expect(reader.read([dirty])?.digits).toBe('6666456')
+  expect(dirty).toEqual(original)
+  const single = { ...dirty, cells: [...stamp.cells.slice(0, 6), dirty.cells[6]!] }
+  expect(reader.read([single])?.digits).toBe('6666458')
+  const uneven = { ...dirty, cells: [cell(3), ...dirty.cells.slice(1)] }
+  expect(reader.read([uneven])?.digits).toBe('3666888')
+  const joined = structuredClone(dirty)
+  joined.cells[5]![91] = 200
+  expect(reader.read([joined])?.digits).not.toBe('6666456')
+})
+
 test('a wide five-cell date cannot win on spacing alone against a clearer stamp', () => {
   const reader = buildStampReader(samples)
   const date = { ...run('14444', 360), pitch: 18.5, score: 10 }
