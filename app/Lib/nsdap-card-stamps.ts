@@ -1341,6 +1341,13 @@ export function buildStampReader(training: StampExample[]) {
     return support >= 2 ? { ...best, resampled: { original: base.digits, support } } : null
   }
 
+  function uncertainZero(base: Reading) {
+    const weakest = base.checks![0]
+    return weakest && weakest.margin >= 0.02 && weakest.margin < 0.05
+      && weakest.first === 0 && weakest.digit === 0 && (weakest.second === 6 || weakest.second === 9)
+      && base.digits === base.fitted && !base.crossed
+  }
+
   // A faint wheel can fall outside the first two guesses at one pitch.
   // Require three spacings to repeat the entire number. At two of them
   // every wheel must be clear, including the one that changes.
@@ -1352,14 +1359,23 @@ export function buildStampReader(training: StampExample[]) {
     if (changes.length !== 1)
       return null
     const change = changes[0]!
-    if (change.margin >= 0.02 && !(change.hollowOne && digits[change.position - 1] === '0'))
-      return null
     const best = group[0]!
     const clear = (s: Reading) => s.score > base.score && s.checks!.every(c => c.margin >= 0.02 && c.first === c.digit)
     if (!clear(best))
       return null
     const complete = group.filter(s => s.fitted === digits && clear(s))
     const pitches = new Set(complete.map(s => s.pitch))
+    if (change.margin >= 0.02 && !(change.hollowOne && digits[change.position - 1] === '0')) {
+      // A faded loop can leave a zero ahead even after alignment.
+      // Only its runner-up may replace it. Every grid must read the
+      // loop directly and beat the original fit. Require a larger
+      // margin on that wheel in the strongest complete grid.
+      if (change !== base.checks![0] || !uncertainZero(base) || pitches.size < 2
+        || group.some(s => s.fitted !== digits || s.score <= base.score
+          || !s.checks!.some(c => c.position === change.position && c.first === change.second && c.digit === c.first)))
+        return null
+      return best.checks!.some(c => c.position === change.position && c.margin > change.margin) ? best : null
+    }
     if (best.fitted === digits)
       return pitches.size >= 2 ? best : null
     // An inferred edge can leave the strongest fit one wheel short.
@@ -1506,7 +1522,7 @@ export function buildStampReader(training: StampExample[]) {
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
     const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
     if (!invalid && !short && !split && close.length !== 1 && !crowded && !faint
-      && !base.checks!.some(c => c.hollowOne))
+      && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne))
       return base
     const candidates = resample().flatMap((lines) => {
       const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)

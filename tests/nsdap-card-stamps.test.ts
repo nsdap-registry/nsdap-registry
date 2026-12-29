@@ -1221,6 +1221,30 @@ test('a different wheel outside the first two guesses needs several clear pitche
   expect(retry(fits.map(line => ({ ...line, cells: run('1234543').cells })))?.digits).toBe('1234567')
 })
 
+test('a moderate zero lead needs stronger direct loop readings across complete grids', () => {
+  // Keep both synthetic marks away from the edges during alignment.
+  const swap: Record<string, string> = { 0: '4', 4: '0', 5: '9', 9: '5' }
+  const mark = (digits: string) => run(digits.replace(/\d/g, d => swap[d] ?? d))
+  const reader = buildStampReader(samples.map(({ number }) => ({ number, runs: [mark(String(number))] })))
+  const base = mark('1203457')
+  base.cells[2]![71] = 190
+  const fits = [15.5, 15.75, 16.25, 16.5].map(pitch => ({ ...mark('1293457'), pitch }))
+  const retry = (lines: typeof fits) => reader.read([base], true, () => lines.map(line => [line]))
+  const check = reader.read([base], true)?.checks?.[0]
+  expect(check).toMatchObject({ position: 3, first: 0, digit: 0, second: 9 })
+  expect(check!.margin).toBeGreaterThan(0.02)
+  expect(check!.margin).toBeLessThan(0.05)
+  expect(retry(fits)).toMatchObject({ digits: '1293457', resampled: { original: '1203457', support: 4 } })
+  expect(retry(fits.slice(1))?.digits).toBe('1203457')
+  expect(retry(fits.map((line, i) => ({ ...line, x: 200 + i, pitch: i % 2 ? 16 : 15.75 })))?.digits).toBe('1203457')
+  expect(retry(fits.map(line => ({ ...line, cells: mark('1263457').cells })))?.digits).toBe('1203457')
+  expect(retry(fits.map(line => ({ ...line, cells: mark('1293458').cells })))?.digits).toBe('1203457')
+  expect(retry([...fits, base, { ...base, x: 201 }])?.digits).toBe('1203457')
+  for (const line of fits)
+    line.cells[2]![61] = 192
+  expect(retry(fits)?.digits).toBe('1203457')
+})
+
 test('three complete spacings can confirm a stronger fit with an inferred edge', () => {
   const reader = buildStampReader(samples)
   const base = run('1234567')

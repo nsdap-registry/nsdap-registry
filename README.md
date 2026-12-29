@@ -922,9 +922,14 @@ different spacings must meet those checks. No aligned grid can disagree,
 and the strongest grid must directly cover the disputed digit. The
 reader then uses the strongest complete grid.
 
-Only one digit can change. It must be a close call, with one exception
-for a 1 that has a visible second stroke and an enclosed gap. The same
-checks can then resolve it as a zero. If the top and bottom strokes
+Only one digit can change. Outside a near tie, the weakest digit
+can change from zero to its runner-up (six or nine) if the original
+lead is under 0.05. Every supporting grid must cover the full number,
+read that six or nine directly and improve on the original score.
+The strongest grid must also separate the disputed digit more clearly.
+
+A 1 with a visible second stroke and an enclosed gap can also be
+resolved as a zero. If the top and bottom strokes
 sit closer together, the gap must stay nearly blank for five consecutive
 rows with stronger ink on both sides.
 
