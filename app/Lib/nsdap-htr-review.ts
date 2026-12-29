@@ -52,8 +52,7 @@ function readStrip(root: string, source: Source) {
   return { id: source.id, bytes, crop_sha256 }
 }
 
-function evidence(root: string, row: Source) {
-  const { crop_sha256 } = readStrip(root, row)
+function evidence(row: Source, crop_sha256: string) {
   const { previous, field, ...source } = row
   const revision = previous ? { revision_sha256: new Bun.CryptoHasher('sha256').update(previous).digest('hex') } : {}
   // Keep existing name review files valid. Optional surname rows must identify the field.
@@ -72,9 +71,16 @@ export function pendingNamePages(db: Database, asset: number, start: number, las
 }
 
 // Recheck claims after rendering. Hash the very bytes used for matching.
-export function pendingFrameStrips(db: Database, root: string, asset: number, pageId: number, field = 'name', unlocated = false) {
+export function pendingFrameStrips(db: Database, root: string, asset: number, frame: Pick<Source, 'page_number' | 'asset_sha256'> & { nara_page_id: number | null }, field = 'name', unlocated = false) {
+  if (!frame.nara_page_id)
+    return []
   return db.query<Source, [string, number, number]>(sources('pending', field, asset, unlocated) + ' AND p.id = ?3 ORDER BY h.id')
-    .all(field, asset, pageId).map(row => readStrip(root, row))
+    .all(field, asset, frame.nara_page_id).map((row) => {
+      if (row.page_number !== frame.page_number || row.asset_sha256 !== frame.asset_sha256)
+        throw new Error('Original page changed during review ' + frame.page_number)
+      const strip = readStrip(root, row)
+      return { ...strip, review: evidence(row, strip.crop_sha256) }
+    })
 }
 
 // Expose the strip and its identity without priming the reader with OCR.
@@ -82,7 +88,7 @@ export function nameReviewSources(db: Database, root: string, after: number, lim
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
   return db.query<Source, [string, number | null, number, number]>(sources(mode, field, asset, unlocated) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
-    .all(field, asset ?? null, after, limit).map(row => evidence(root, row))
+    .all(field, asset ?? null, after, limit).map(row => evidence(row, readStrip(root, row).crop_sha256))
 }
 
 // AI readings stay separate from volunteer labels, even when they agree.
@@ -125,7 +131,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
       const sample = find.get(field, asset ?? null, row.id)
       if (!sample)
         throw new Error('Unavailable name sample ' + row.id)
-      const current = evidence(root, sample)
+      const current = evidence(sample, readStrip(root, sample).crop_sha256)
       const key = positionOnly ? 'observed_position'
         : 'absent' in row ? 'absent' : 'bad_crop' in row ? 'bad_crop' : 'transcription'
       if (Object.entries(current).some(([k, v]) => row[k] !== v)

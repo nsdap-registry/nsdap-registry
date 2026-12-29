@@ -88,10 +88,10 @@ export default defineCommand({
       let stripMatches
       if (options.matchStrips && frame.nara_page_id && rendered) {
         const pageInk = matchingInk(rendered.bytes, rendered.dpi)
-        const samples = pendingFrameStrips(db, cropDir(), asset, frame.nara_page_id, options.field, options.unlocated)
-        stripMatches = samples.map(({ id, bytes, crop_sha256 }) => {
+        const samples = pendingFrameStrips(db, cropDir(), asset, frame, options.field, options.unlocated)
+        stripMatches = samples.map(({ id, bytes, crop_sha256, review }) => {
           const strip = matchingInk(bytes, 600)
-          return { id, crop_sha256, match: pageInk && strip ? locateStrip(pageInk, strip, rendered.dpi) : null }
+          return { id, crop_sha256, review, match: pageInk && strip ? locateStrip(pageInk, strip, rendered.dpi) : null }
         })
       }
       const source = pathToFileURL(pdf)

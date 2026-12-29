@@ -355,8 +355,11 @@ test('review CLI applies a birth surname to its own queue', () => {
 }, 30000)
 
 test('original frame matching reads only eligible strips on this roll and page', () => {
-  const list = (asset: number, page: number, unlocated = false) => pendingFrameStrips(db, root, asset, page, 'name', unlocated)
+  const list = (asset: number, page: number, unlocated = false) => pendingFrameStrips(db, root, asset, {
+    nara_page_id: page, page_number: 73, asset_sha256: 'a'.repeat(64),
+  }, 'name', unlocated)
   expect(list(1, 8).map(s => s.id)).toEqual([1, 2])
+  expect(list(1, 8).map(s => s.review)).toEqual(nameReviewSources(db, root, 0, 2))
   expect(list(2, 8)).toEqual([])
   expect(list(1, 7)).toEqual([])
   const [one] = list(1, 8, true)
@@ -368,4 +371,19 @@ test('original frame matching reads only eligible strips on this roll and page',
   expect(list(1, 8).map(s => s.id)).toEqual([2])
   db.run("UPDATE htr_samples SET crop_key='crops/../../outside.png' WHERE id=2")
   expect(() => list(1, 8)).toThrow('Invalid name source')
+})
+
+test('a rendered page cannot supply review evidence after a roll or page change', () => {
+  const frame = { nara_page_id: 8, page_number: 73, asset_sha256: 'a'.repeat(64) }
+  const list = () => pendingFrameStrips(db, root, 1, frame, 'geborene')
+  expect(list()).toEqual([])
+  db.run("UPDATE htr_samples SET field='geborene' WHERE id=2")
+  const review = list()[0]!.review
+  expect(review).toMatchObject({ id: 2, field: 'geborene', card_position: 2, ...frame })
+  expect(applyNameReviews(db, root, [{ ...review, transcription: 'Bär' }], true, 'pending', 'geborene')).toMatchObject({ done: 1 })
+  db.run('UPDATE nara_pages SET page_number=74')
+  expect(list).toThrow('changed')
+  db.run('UPDATE nara_pages SET page_number=73')
+  db.run('UPDATE nara_assets SET sha256=?', ['b'.repeat(64)])
+  expect(list).toThrow('changed')
 })

@@ -225,8 +225,15 @@ For example, to check the next five pages with unlocated names, run
 ./buddy nsdap:cards:frames --asset 5 --pdf /private/rolls/5.pdf --pending-names --unlocated --match-strips --limit 5
 ```
 
-Each `stripMatches` entry gives the sample ID, image digest and a
-`match`. Use `match.bounds` in page pixels to inspect the corresponding
+Each `stripMatches` entry includes the sample ID, image digest, a
+`review` object and a `match`. For each line you verify on the original,
+copy its `review` object into a private JSON array for `nsdap:htr:review`.
+It contains the same blind evidence as the separate export, including
+the digest of the exact bytes compared. Add your reading or verified
+position as described above. The command checks for new claims after
+rendering and stops if the page number or roll digest changed for a sample.
+
+Use `match.bounds` in page pixels to inspect the corresponding
 region. Bounds are approximate. The reader compares contrast across
 the writing at 100 dpi. It considers both the strength of the contrast
 and how many of the same strokes appear on the page. A dark patch can
