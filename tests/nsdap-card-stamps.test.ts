@@ -2034,3 +2034,24 @@ test('three readings of a faded wheel need confirmation even when the original r
   expect(read(first, second, original, { ...third, x: 230 })).not.toHaveProperty('unstable')
   expect(read(first, second, original, { ...third, y: 240 })).not.toHaveProperty('unstable')
 })
+
+test('a disputed extra wheel needs confirmation even on a strong short stamp', () => {
+  const reader = buildStampReader(samples)
+  const base = run('371020')
+  const read = (...lines: ReturnType<typeof run>[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  const whole = { ...run('3710207'), pitch: 15.75 }
+  const inferred = { ...base, after: cell(4), pitch: 15.5 }
+  const result = read(whole, inferred, base)
+  expect(result).toMatchObject({ digits: '371020', unstable: true })
+  const size = { width: 800, height: 1000 }
+  const page = { numbers: [], words: [], size, possible_reference: false }
+  expect(stampEvidence(1, result, size, page)).toMatchObject({ source: 'weak', digits: null })
+  expect(read({ ...run('2371020'), x: 184 }, { ...base, before: cell(3), pitch: 15.75 })).toHaveProperty('unstable', true)
+  expect(read(whole, { ...inferred, pitch: whole.pitch })).not.toHaveProperty('unstable')
+  expect(read(whole, { ...inferred, x: 220 })).not.toHaveProperty('unstable')
+  expect(read(whole, { ...inferred, y: 210 })).not.toHaveProperty('unstable')
+  expect(read(whole, { ...inferred, cells: run('371320').cells })).not.toHaveProperty('unstable')
+  expect(read(whole, { ...base, before: cell(2) })).not.toHaveProperty('unstable')
+  expect(read({ ...base, after: cell(7) }, inferred)).not.toHaveProperty('unstable')
+  expect(read(whole, { ...inferred, after: cell(7) })).toMatchObject({ digits: '3710207' })
+})

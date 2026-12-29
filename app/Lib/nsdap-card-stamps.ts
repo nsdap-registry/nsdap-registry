@@ -762,6 +762,30 @@ export interface StampExample {
 // A clipped grid can look convincing because the missing digit never
 // reached the classifier. Compare the span in page coordinates across
 // different sampling pitches. Every existing digit must stay in place.
+function extensionOffset(base: StampSpan, other: StampPrediction) {
+  const extra = other.digits.length - base.digits.length
+  if (extra < 1 || other.score < 0.8 || other.digits.startsWith('0')
+    || Number(other.digits) > MAX_MEMBERSHIP_NUMBER || Math.abs(other.y - base.y) >= base.pitch * 0.75)
+    return null
+  const dx = (stampLeft(base) - stampLeft(other)) / base.pitch
+  const before = Math.round(dx)
+  const after = (stampRight(other) - stampRight(base)) / base.pitch
+  if (before < 0 || before > extra || Math.abs(dx - before) >= 0.5 || Math.abs(after - (extra - before)) >= 0.5)
+    return null
+  return before
+}
+
+// A label touching the last wheel can change the digit at each pitch.
+// If independent grids agree on where the extra wheel is but disagree
+// on its value, the score of the shorter span cannot settle the number.
+function disputedExtension(base: StampSpan, candidates: (StampPrediction & { fitted: string })[]) {
+  const extensions = candidates.filter(s => !s.crossed && s.digits.length === base.digits.length + 1)
+    .map(s => ({ s, before: extensionOffset(base, s) }))
+    .filter(({ s, before }) => before !== null && s.digits.startsWith(base.digits, before))
+  return extensions.some(({ s, before }) => s.fitted === s.digits
+    && extensions.some(other => other.before === before && other.s.pitch !== s.pitch && other.s.digits !== s.digits))
+}
+
 export function longerStamp<T extends StampSpan & { score: number, fitted: string, crossed?: boolean }>(
   base: T,
   candidates: T[],
@@ -769,14 +793,8 @@ export function longerStamp<T extends StampSpan & { score: number, fitted: strin
 ) {
   const groups = new Map<string, T[]>()
   for (const other of candidates) {
-    const extra = other.digits.length - base.digits.length
-    if (extra < 1 || other.score < 0.8 || other.digits.startsWith('0')
-      || Number(other.digits) > MAX_MEMBERSHIP_NUMBER || Math.abs(other.y - base.y) >= base.pitch * 0.75)
-      continue
-    const dx = (stampLeft(base) - stampLeft(other)) / base.pitch
-    const before = Math.round(dx)
-    const after = (stampRight(other) - stampRight(base)) / base.pitch
-    if (before < 0 || before > extra || Math.abs(dx - before) >= 0.5 || Math.abs(after - (extra - before)) >= 0.5)
+    const before = extensionOffset(base, other)
+    if (before === null)
       continue
     // Count competing full spans too, even if one interior digit differs.
     const key = before + ':' + other.digits
@@ -1864,7 +1882,10 @@ export function buildStampReader(training: StampExample[]) {
         ?? refitMargin(base, candidates) ?? base
       if (base.crossed || Number(selected.digits) * 10 > MAX_MEMBERSHIP_NUMBER)
         return selected
-      return beyondMargin(selected, candidates, resample) ?? selected
+      const extended = beyondMargin(selected, candidates, resample)
+      if (!extended && selected === base && disputedExtension(base, candidates))
+        return { ...base, unstable: true }
+      return extended ?? selected
     }
     const groups = alignedGrids(base, candidates, !invalid)
     if (band && !invalid && !base.crossed && base.digits === base.fitted) {
