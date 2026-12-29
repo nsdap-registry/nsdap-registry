@@ -478,6 +478,24 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "harvest_owner",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 36
+          },
+          {
+            "name": "harvest_expires_at",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 32
           }
         ],
         "indexes": [
@@ -1529,7 +1547,7 @@
       }
     ]
   },
-  "hash": "c539790695fd9fb08143972e5c714bea62630f3930fa679b665dc1975f221ca8",
+  "hash": "b4a9e4f2d7c5486c9cb024403983d4f34854b304f45bebb44fe3a166046f35a5",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-27T09:21:43.722Z"
+  "updatedAt": "2026-12-29T22:51:29.977Z"
 }

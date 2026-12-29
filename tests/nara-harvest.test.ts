@@ -1,0 +1,53 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { claimRoll, finishHarvest, planHarvest, renewHarvest } from '../app/Lib/nara-harvest'
+
+let db: Database
+const url = 'https://catalog.archives.gov/medialz/dc-metro/rg-242/12044361/A3340-MFOK/A3340-MFOK-Z0082/A3340-MFOK-Z0082.pdf'
+const proof = { bytes: 400796238, sha256: 'a'.repeat(64) }
+beforeEach(() => {
+  db = new Database(':memory:')
+  const directory = join(import.meta.dir, '..', 'database', 'migrations')
+  for (const file of readdirSync(directory).filter(name => name.endsWith('.sql')).sort())
+    db.exec(readFileSync(join(directory, file), 'utf8'))
+  db.run(`INSERT INTO nara_rolls (na_id, collection, roll_label, pdf_url, pdf_bytes, harvest_status)
+    VALUES (604308705, 'MFOK', 'Z0082', ?, 400796224, 'pending')`, [url])
+})
+afterEach(() => db.close())
+
+test('a stale plan cannot steal a live lease or publish after another worker recovers it', () => {
+  const [roll] = planHarvest(db, { naId: 604308705 })
+  const lease = claimRoll(db, roll)!
+  expect(renewHarvest(db, lease)).toBe(true)
+  expect(planHarvest(db, {})).toHaveLength(0)
+  expect(claimRoll(db, roll)).toBeNull()
+  db.run("UPDATE nara_rolls SET harvest_expires_at='2000-01-01T00:00:00.000Z'")
+  expect(renewHarvest(db, lease)).toBe(false)
+  const next = claimRoll(db, planHarvest(db, {})[0])!
+  expect(next.owner).not.toBe(lease.owner)
+  expect(() => finishHarvest(db, lease, 'archive', proof)).toThrow()
+  finishHarvest(db, next, 'archive', proof)
+  expect(planHarvest(db, { retry: true })).toHaveLength(0)
+  expect(db.query('SELECT bytes, sha256, bucket FROM nara_assets').all()).toEqual([{ ...proof, bucket: 'archive' }])
+})
+
+test('catalog drift invalidates both the plan and a running worker', () => {
+  const [roll] = planHarvest(db, {})
+  db.run('UPDATE nara_rolls SET pdf_bytes = pdf_bytes + 1')
+  expect(claimRoll(db, roll)).toBeNull()
+  const lease = claimRoll(db, planHarvest(db, {})[0])!
+  db.run("UPDATE nara_rolls SET pdf_url = 'changed'")
+  expect(renewHarvest(db, lease)).toBe(false)
+  expect(() => finishHarvest(db, lease, 'archive', proof)).toThrow()
+  expect(db.query('SELECT id FROM nara_assets').all()).toHaveLength(0)
+})
+
+test('an asset added during the transfer cannot be replaced or registered twice', () => {
+  const lease = claimRoll(db, planHarvest(db, {})[0])!
+  db.run("INSERT INTO nara_assets (nara_roll_id,storage_key) VALUES (1,'preserved.pdf')")
+  expect(() => finishHarvest(db, lease, 'archive', proof)).toThrow()
+  expect(db.query('SELECT storage_key FROM nara_assets').all()).toEqual([{ storage_key: 'preserved.pdf' }])
+  expect(renewHarvest(db, lease)).toBe(true)
+})

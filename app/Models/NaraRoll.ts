@@ -99,6 +99,17 @@ export default defineModel({
       validation: { rule: schema.string().max(2000) },
     },
 
+    /** Unique per attempt. A worker must still own the lease to register a PDF. */
+    harvest_owner: {
+      order: 11,
+      validation: { rule: schema.string().max(36) },
+    },
+
+    harvest_expires_at: {
+      order: 12,
+      validation: { rule: schema.string().max(32) },
+    },
+
     catalog_fetched_at: {
       order: 10,
       fillable: true,
