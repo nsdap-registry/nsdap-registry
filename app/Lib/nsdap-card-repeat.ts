@@ -1,7 +1,14 @@
 import type { ImageRegion } from 'zig-ocr'
 import { isCardFrame } from './nsdap-card-layout'
 
-const radius = 2
+const defaultRadius = 2
+
+export function repeatRadius(value: number = defaultRadius) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 32)
+    throw new Error('--repeat-radius must be a whole number from 1 to 32')
+  return value
+}
+
 const threshold = 0.9
 const columns = 96
 const rows = 144
@@ -251,7 +258,8 @@ function compareFrames(a: Ink, b: Ink) {
 
 /** Expand an ordered selection to both sides of each requested page.
  * The next selected frame owns its own render, even in overlapping windows. */
-export function* repeatPages<T extends { page_number: number }>(frames: readonly T[], pageCount: number) {
+export function* repeatPages<T extends { page_number: number }>(frames: readonly T[], pageCount: number, radius = defaultRadius) {
+  repeatRadius(radius)
   let next = 1
   for (const [index, selected] of frames.entries()) {
     const page = selected.page_number
@@ -278,6 +286,7 @@ export async function* reviewFrames<T extends { page_number: number }, U extends
   frames: readonly T[],
   pageCount: number | undefined,
   read: (page: number, selected: T | undefined) => Promise<{ ink?: Ink, output?: U }>,
+  radius = defaultRadius,
 ): AsyncGenerator<U & Neighbors> {
   if (pageCount === undefined) {
     for (const frame of frames) {
@@ -289,8 +298,8 @@ export async function* reviewFrames<T extends { page_number: number }, U extends
     return
   }
   const pending = new Map<number, U & Neighbors>()
-  const compare = repeatWindow()
-  for (const { page, selected } of repeatPages(frames, pageCount)) {
+  const compare = repeatWindow(radius)
+  for (const { page, selected } of repeatPages(frames, pageCount, radius)) {
     const { ink, output } = await read(page, selected)
     const possibleRepeat = compare(page, ink, (previous, similarity) => {
       const row = pending.get(previous)
@@ -313,7 +322,8 @@ export async function* reviewFrames<T extends { page_number: number }, U extends
 
 /** Compare only nearby exposures in this roll. A blank page often
  * separates repeats. Never keep the original page bytes in the window. */
-export function repeatWindow() {
+export function repeatWindow(radius = defaultRadius) {
+  repeatRadius(radius)
   const recent = new Map<number, Ink>()
   return (page: number, ink: Ink | undefined, onMatch?: (previous: number, similarity: number) => void) => {
     let match: Match | undefined

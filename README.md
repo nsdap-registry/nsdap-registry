@@ -251,6 +251,16 @@ Similar forms can still match, and faint or heavily shifted cards can
 be missed. Inspect both originals before recording
 a repeat in step 3. This check never skips pages or saves decisions.
 
+When several pages were photographed again as a group, use
+`--repeat-radius 8` to check up to eight pages on each side. This
+option enables the comparison and accepts whole numbers from 1 to 32.
+Wider searches take longer. Overlapping ranges share a single render
+of each page, and only the selected pages appear in the output.
+
+```sh
+./buddy nsdap:cards:frames --asset 29 --pdf /private/rolls/29.pdf --start 306 --limit 3 --repeat-radius 8
+```
+
 Use `--single` to check for a missed second card without seeing the
 first transcription. The reader walks the original PDF in page order
 and lists unclaimed frames with one located reading. It skips partial

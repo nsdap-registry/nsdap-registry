@@ -200,6 +200,36 @@ test('lookahead keeps PDF order without rereading a shared neighbor or crossing 
   expect(results[3]?.followingRepeat?.page_number).toBe(11)
 })
 
+test('a wider search finds retakes across a sequence of intervening pages', async () => {
+  const frames = [306, 307, 308, 316].map(page_number => ({ page_number }))
+  const visits: number[] = []
+  const results = []
+  for await (const result of reviewFrames(frames, 317, async (page, frame) => {
+    visits.push(page)
+    const ink = [308, 316].includes(page) ? scan() : [306, 312].includes(page) ? scan(0, 0, 2) : undefined
+    return { ink, output: frame }
+  }, 8))
+    results.push(result)
+  expect(visits).toEqual(Array.from({ length: 20 }, (_, i) => 298 + i))
+  expect(results.map(t => t.page_number)).toEqual([306, 307, 308, 316])
+  expect(results[0]?.followingRepeat?.page_number).toBe(312)
+  expect(results[1]).toEqual(frames[1]!)
+  expect(results[2]?.followingRepeat?.page_number).toBe(316)
+  expect(results[3]?.possibleRepeat?.page_number).toBe(308)
+  const compare = repeatWindow(8)
+  compare(8, scan())
+  expect(compare(17, scan())).toBeUndefined()
+})
+
+test('invalid repeat distances fail before rendering a page', async () => {
+  for (const radius of [0, -1, 2.5, Number.NaN, Infinity, 33]) {
+    const reviews = reviewFrames([{ page_number: 4 }], 9, async () => {
+      throw new Error('unexpected render')
+    }, radius)
+    await expect(reviews.next()).rejects.toThrow('--repeat-radius')
+  }
+})
+
 test('without a repeat check, only selected pages are opened', async () => {
   const frames = [{ page_number: 2 }, { page_number: 20 }]
   const visits: number[] = []
