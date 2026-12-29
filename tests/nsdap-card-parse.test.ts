@@ -613,6 +613,30 @@ describe('parseCard', () => {
       expect(parseCard(heading + 'Nr.: 7214573' + suffix, 92)?.membership_number).toBe('7214573')
   })
 
+  it('does not turn either side of a broken number into a membership stamp', () => {
+    for (const value of ['395289/7', '41 241-4 7', '946672 \\ 3', '7 / 4036692']) {
+      const heading = 'Mitglieds Nr. ' + value + ' Zu- und Vorname.\nGeboren 7.9.01'
+      expect(parseCardWithHtr(heading, 90, { name: 'Becker Anna' }, 'MFOK')).toBeNull()
+      const typed = 'Name: Becker Anna\nGeb.-Datum: 7.9.01\nNr.: ' + value + ' Aufn.: 1.5.37\nAufnahme beantragt am: 4.5.36'
+      expect(parseCard(typed, 90, 'MFKL')).toBeNull()
+    }
+    for (const suffix of [' / Aufn.: 1.5.37', ' - Aufn.: 1.5.37', '\nWohnung: Dorfstr. 12/1', '\n/ 62'])
+      expect(parseCard('Name: Becker Anna\nNr.: 395289' + suffix, 90)?.membership_number).toBe('395289')
+    expect(parseCard('Mitglieds Nr. 395289 - Vor- und Zuname Becker Anna', 90)?.membership_number).toBe('395289')
+  })
+
+  it('does not fall back to the number above a completed form when a later stamp breaks', () => {
+    const older = 'Mitgieds Nr 3007776 ar. und Zmame\nGeboren 1.1.01\nAusgetreten\nWiedereingetr.\nWohnung Hamburg\n'
+    const lower = 'Name: Becker Anna\nGeb.-Datum: 9.1.09\nMitgl.-Nr 77 109-5 Aufn.: 1.1.41\nAufnahme beantragt am: 2.3.40'
+    expect(parseCard(older + lower, 90)).toBeNull()
+    expect(splitCards(older + lower).map(text => parseCard(text, 90)).filter(Boolean)).toEqual([])
+    const intact = lower.replace('77 109-5', '7710955')
+    const readings = splitCards(older + intact).map(text => parseCard(text, 90)).filter(Boolean)
+    expect(readings).toHaveLength(1)
+    expect(readings[0]).toMatchObject({ surname: 'Becker', membership_number: '7710955' })
+    expect(parseCard('Mitgl.-Nr.: 3007776\nName: Becker Anna', 90)?.membership_number).toBe('3007776')
+  })
+
   it('requires a separator between a single M and a damaged number label', () => {
     expect(parseCard('Name: Albus August\nGeborene Dande\nmuu 4.40812 - Beuenhaus\nGeb.-Datum: ', 89)).toBeNull()
     for (const label of ['M.Nr.', 'M-Nr.', 'M Nr.', 'M.Ur.', 'MNr.', 'Mitgl.-Ur.'])

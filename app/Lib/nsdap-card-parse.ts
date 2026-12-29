@@ -1033,7 +1033,14 @@ function damagedStamp(text: string, match: RegExpMatchArray): boolean {
   if (raw.includes(')') && (!/\([ \t]*$/.test(before) || !/^[^)]*\)[.,\s]*$/.test(raw)))
     return true
   const rest = /[il]$/i.test(raw) ? raw.slice(-1) + tail : tail
-  if (/^[ \t]*[\p{L}\p{Ps}\p{Pe}%?][ \t.,]*\d/u.test(rest) || /\d[ \t]*%[ \t]*$/.test(before))
+  // A stroke between two groups of digits can be a broken digit. The
+  // label patterns also consume whitespace, including a final newline
+  // before the next OCR pass. Only inspect strokes on this line.
+  if (/\d[ \t.,]*[%/\\-][ \t]*$/.test(before))
+    return true
+  if (/[\r\n]\D*$/.test(raw))
+    return false
+  if (/^[ \t]*[\p{L}\p{Ps}\p{Pe}%?/\\-][ \t.,]*\d/u.test(rest))
     return true
   // A faded last digit can leave only a quote or an arc before
   // the next printed label. Exclude ordinary separators and notes.
@@ -1132,6 +1139,12 @@ function separateForms(section: string): string[] {
   return parts
 }
 
+// Even when the cursive name heading is unreadable, the paired exit
+// and re-entry labels identify an older form before a typed card.
+function hasOldFormRows(text: string): boolean {
+  return /\bAusgetreten\b[\s\S]{0,90}\bWiedereingetr/i.test(text)
+}
+
 // A second Name heading can survive even when the number beneath it
 // disappears. Only combine sections tied to the same printed number.
 function numberedCardText(text: string, primary: CardProfile, membership: string): string {
@@ -1143,9 +1156,13 @@ function numberedCardText(text: string, primary: CardProfile, membership: string
     const previous = text.slice(all[i - 1]!.index, heading.index)
     return !/^[MN][ao]m[eco]s?:[ \t]*\p{Lu}[\p{L}-]+[ \t]+\p{Lu}[\p{L}-]+[ \t]*\r?\n$/u.test(previous)
   })
-  const parts = headings.length < 2
+  const leading = headings.length ? text.slice(0, headings[0]!.index) : ''
+  const previousCard = hasOldFormRows(leading)
+  const parts = headings.length < 2 && !previousCard
     ? separateForms(text)
     : headings.flatMap((heading, i) => separateForms(text.slice(heading.index, headings[i + 1]?.index)))
+  if (previousCard)
+    parts.unshift(leading)
   if (parts.length < 2)
     return text
 
