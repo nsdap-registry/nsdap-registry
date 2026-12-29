@@ -181,7 +181,7 @@ function compactNumberRow(row: OcrWord[], label: OcrWord, nameX: number, width: 
     && value.width >= width * 0.045 && value.width <= width * 0.065
 }
 
-// On short typed forms Nr. and Aufn. can be almost illegible. Use
+// On short forms Nr. and Aufn. can be almost illegible. Use
 // the adjacent printed rows to locate a box for two further readings.
 // A partial group must never be checked in isolation.
 function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[]) {
@@ -192,7 +192,7 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
     for (const value of words) {
       const dy = (value.top - bounds.y) / height
       if (dy < 0.06 || dy > 0.08 || value.conf < 80 || !/^[1-9]\d{6}$/.test(value.text)
-        || !membershipDigits(value.text) || value.width < width * 0.045 || value.width > width * 0.085
+        || !membershipDigits(value.text) || value.width < width * 0.045 || value.width > width * 0.09
         || value.left < width * 0.16 || value.left > width * 0.34 || value.height <= 0)
         continue
       const row = words.filter(w => w.top === value.top && w.height === value.height && w.left > width * 0.08)
@@ -208,14 +208,19 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
       const birth = aligned.some(w => /^geb\W+datum/i.test(w.text)
         && value.top - w.top >= height * 0.005 && value.top - w.top <= height * 0.025
         && words.some(other => other.top === w.top && other.left > value.left && /^geb\W+ort/i.test(other.text)))
+      // The strokes of Aufn. can merge into a single m. Require an
+      // independent Nr. or Aufnahme beantragt on the next line.
+      const merged = /^a?um[.:-]*$/i.test(end.text) && end.conf >= 70 && value.width >= width * 0.075
       const application = aligned.some((w) => {
         if (!/^aufnahme$/i.test(w.text) || w.top - value.top < height * 0.012 || w.top - value.top > height * 0.026)
           return false
         const [verb, on] = words.filter(other => other.top === w.top && other.left > w.left).sort((a, b) => a.left - b.left)
-        return verb && on && /^beantragt$/i.test(verb.text) && /^am[.:]*$/i.test(on.text) && on.left < end.left
+        return verb && verb.left < end.left && /^beantragt$/i.test(verb.text)
+          && (merged || (on && /^am[.:]*$/i.test(on.text) && on.left < end.left))
       })
       const compact = value.width <= width * 0.065 && (birth || application || /^aufn/i.test(end.text))
-      if (!compact && !(application && value.conf >= 97))
+      const wide = value.conf >= 97 && (application || (merged && /^nr[.:-]*$/i.test(stub.text)))
+      if (!compact && !wide)
         continue
       if (words.some(w => w !== value && w !== stub && w !== end && /[\d?]/.test(w.text)
         && w.left < end.left && w.left + w.width > stub.left + stub.width

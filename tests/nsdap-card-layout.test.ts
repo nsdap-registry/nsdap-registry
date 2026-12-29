@@ -1399,6 +1399,26 @@ test('a wider typed number needs a complete application row below it', () => {
   expect(read(...below, box('6', 555, 518))).toEqual([])
 })
 
+test('a damaged admission heading beside a wide number needs another printed label', () => {
+  const name = box('Name:', 485, 854)
+  const stub = box('xe-', 488, 999)
+  const number = { ...box('9225493', 593, 999), width: 198, conf: 100 }
+  const end = { ...box('aum-', 841, 999), conf: 91 }
+  const application = [box('Aufnahme', 478, 1067), box('beantragt', 569, 1067)]
+  const paper = { width: 2310, height: 2982 }
+  const read = (...row: typeof application) => frameOcrEvidence([name, ...row], paper, { readNumbers: true }).numbers
+  const nr = { ...stub, text: 'Nr-' }
+  expect(read(stub, number, end, ...application)[0]).toMatchObject({ digits: number.text, requiresCheck: true })
+  expect(read(nr, number, { ...end, text: 'um-' })[0]?.digits).toBe(number.text)
+  expect(read(stub, number, end)).toEqual([])
+  expect(read(stub, number, end, application[0]!)).toEqual([])
+  expect(read(nr, { ...number, conf: 92 }, end)).toEqual([])
+  expect(read(nr, number, { ...end, conf: 48 })).toEqual([])
+  expect(read(nr, number, { ...end, text: 'am:' })).toEqual([])
+  expect(read(stub, number, end, ...application.map(w => ({ ...w, top: w.top + 60 })))).toEqual([])
+  expect(frameOcrEvidence([name, nr, number, end], paper).numbers).toEqual([])
+})
+
 test('early serials can precede a joined Vor-und heading and a dotted rule', () => {
   const prefix = [box('Mitglieds', 194, 175), box('Nr.', 260, 175),
     { ...box('3263402', 320, 175), width: 100, conf: 97 }]
