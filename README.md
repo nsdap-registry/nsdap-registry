@@ -210,6 +210,11 @@ tell you whether two machines rendered a field the same way.
   On a centered card with a damaged name heading, the reader can
   use the adjacent or repeated Wohnung labels to find the field.
   Check above the printed line for a handwritten replacement.
+  On short name rows in the left column, the reader and sampler follow
+  faint strokes crossing the top edge up to a clear margin. When the
+  reader extends a field, `initialBounds` gives the earlier window and
+  `bounds` includes the extra ink. The bottom edge stays fixed. The
+  page text and the close-up can still miss the replacement.
 - `ocr.occupations` gives the text, position, bounds and confidence for
   single occupations on typed cards. The reader preserves abbreviations
   and skips ambiguous lines. Check the whole line for faint prefixes,

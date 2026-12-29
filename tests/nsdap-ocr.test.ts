@@ -809,6 +809,35 @@ test('flags agreement introduced by roll context on the same card', () => {
   expect(contextOnlyAgreement({ ...pair, surnameCheck: check })).toBe(true)
 })
 
+test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('a faint stroke above the name extends only its own card in both readers', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nsdap-ascender-'))
+  try {
+    const pdf = join(dir, 'ascender.pdf')
+    // A pale 1.5 pt stroke reaches above the first field without changing the heading.
+    const text = 'BT /F 10 Tf 100 680 Td (Name:     Bauer Heinrich) Tj 0 -320 Td (Name:     Keller Franz) Tj ET 0.65 g 168 698 1.5 10 re f'
+    writePdf(pdf, [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    ])
+    using handwriting = OcrModel.load(resolveLanguageModelPath('deu')!)
+    const frame = await readOriginalFrame(pdf, 1, 'deu', 200, { readNames: true, handwriting })
+    const [upper, lower] = frame.ocr!.names
+    const initial = upper!.initialBounds!
+    expect(upper!.bounds.y).toBeLessThan(initial.y)
+    expect(upper!.bounds.y + upper!.bounds.h).toBe(initial.y + initial.h)
+    expect(upper!.handwriting!.bounds.y).toBe(upper!.bounds.y)
+    expect(lower!.initialBounds).toBeUndefined()
+    expect(frame.ocr!.names.map(n => n.line?.text)).toEqual(['Bauer Heinrich', 'Keller Franz'])
+    expect(readdirSync(dir)).toEqual(['ascender.pdf'])
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 30000)
+
 test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('focused name readings keep the whole-page text and both positions without files', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nsdap-names-'))
   try {

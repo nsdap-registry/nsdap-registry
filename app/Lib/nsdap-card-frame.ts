@@ -1,5 +1,5 @@
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
-import { includeHeadingNote, locateNameDivider } from './nsdap-card-divider'
+import { includeHeadingNote, includeNameAscenders, locateNameDivider } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
@@ -29,6 +29,7 @@ interface HandwritingReading extends NameSuggestion {
   line: NameReading | null
 }
 type ComparedName = FrameName & NameSuggestion & {
+  initialBounds?: FrameName['bounds']
   line?: NameReading | null
   givenCheck?: string
   commaCheck?: { initialContextText: string, text: string }
@@ -1599,9 +1600,13 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   if (result.error)
     throw new Error('OCR failed on page ' + page + ' - ' + result.error)
   const ocr = { languages, text: result.text, ...frameOcrEvidence(result.words, size) }
+  const fields = ocr.names.map((name) => {
+    const bounds = includeNameAscenders(name.bounds, size, (area, bands, cutoff) => projectInkRowsBytes(bytes, area, cutoff, bands))
+    return bounds === name.bounds ? name : { ...name, initialBounds: name.bounds, bounds }
+  })
   const names: ComparedName[] = options.readNames || options.pageSurnames
-    ? await readFrameNames(pdf, page, dpi, ocr.names, options.pageSurnames)
-    : ocr.names
+    ? await readFrameNames(pdf, page, dpi, fields, options.pageSurnames)
+    : fields
   if (options.pageSurnames?.length) {
     await compareTypedRows(pdf, page, dpi, names, ocr, options.pageSurnames)
     await verifyTypedNames(pdf, page, dpi, names, ocr, options.pageSurnames)
@@ -1694,8 +1699,12 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   if (options.handwriting) {
     // Never feed printed text into the handwriting pass or let either
     // decoder replace the other's suggestion.
-    const rows = names.map(({ position, bounds, atFilmEdge }) =>
-      ({ position, bounds: handwritingRow(ocr.words, bounds, size), text: null, atFilmEdge }))
+    const rows = names.map(({ position, bounds, initialBounds, atFilmEdge }) => {
+      const row = handwritingRow(ocr.words, initialBounds ?? bounds, size)
+      // Preserve the handwriting baseline when a faint stroke raised the field.
+      const extra = initialBounds ? Math.max(0, row.y - bounds.y) : 0
+      return { position, bounds: { ...row, y: row.y - extra, h: row.h + extra }, text: null, atFilmEdge }
+    })
     const readings = await readFrameNames(pdf, page, dpi, rows, options.pageSurnames, options.handwriting)
     for (const [i, { bounds, line, contextText, surnameCheck }] of readings.entries()) {
       const name = names[i]!
