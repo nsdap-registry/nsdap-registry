@@ -3522,3 +3522,33 @@ test('a short portrait can place a cursive given name at the far end of the rule
   expect(find(...grid, tail, box('Wohnung:', 704, 630))).toEqual(find(tail, box('Wohnung:', 704, 630)))
   expect(find(grid[0]!, { ...grid[1]!, left: 283 }, tail)).toEqual(baseline)
 })
+
+test('overlapping cursive rows on a short portrait need a measured address column', () => {
+  const row = (text: string, x: number, y: number, width: number) => ({ ...box(text, x, y), width, height: 54 })
+  const head = [row('s', 275, 610, 16), row('Wlad', 343, 610, 95), row('7)', 565, 610, 80)]
+  const grid = [row('12', 344, 660, 90), row('Berg', 576, 660, 86), box('Arb', 287, 710), box('Wohnung-', 289, 1018)]
+  const find = (items: typeof grid) => frameOcrEvidence(items, size).names
+  for (const anchors of [
+    [box('MWiedereingeit', 281, 874), box('O.G', 296, 1162)],
+    [box('Wohnung', 292, 1116), box('123456', 373, 756)],
+  ]) {
+    const words = [...head, ...grid, ...anchors]
+    const names = find(words.toReversed())
+    expect(names).toHaveLength(1)
+    const field = names[0]!
+    expect(field.position).toBe(1)
+    expect(field.text).toBeNull()
+    for (const area of [field.bounds, handwritingRow(words, field.bounds, size)]) {
+      expect(area.x).toBeLessThan(343)
+      expect(area.x + area.w).toBeGreaterThan(678)
+      expect(area.y).toBeLessThan(610)
+      expect(area.y + area.h).toBeGreaterThan(677)
+      expect(area.y + area.h).toBeLessThan(690)
+    }
+    for (const missing of words)
+      expect(find(words.filter(w => w !== missing))).toEqual([])
+    for (const extra of [box('Geb', 774, 654), box('Name', 200, 190), row('Also', 470, 610, 65)])
+      expect(find([...words, extra])).toEqual(find([extra]))
+    expect(find(words.map(w => w.text === 'Berg' ? { ...w, top: 690 } : w))).toEqual([])
+  }
+})

@@ -610,8 +610,8 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
     return field
   // The address grid already excludes the printed label and retains
   // the descenders. A second inset would cut into the surname.
-  if (field.h < height * 0.05) {
-    const portrait = addressPortrait(words, { width, height })?.bounds
+  if (field.h <= height * 0.062) {
+    const portrait = (addressPortrait(words, { width, height }) ?? overlappingPortrait(words, { width, height }))?.bounds
     if (portrait?.x === field.x && portrait.y === field.y && portrait.w === field.w)
       return field
   }
@@ -2112,6 +2112,51 @@ function addressPortrait(words: OcrWord[], { width, height }: PngDimensions): Fi
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// On short portraits a sloping cursive line can overlap the OCR box
+// for the birth row. Measure the row pitch to the second address
+// and check the first three lines and two more landmarks. The word
+// boxes locate the handwriting but cannot establish its spelling.
+function overlappingPortrait(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const content = words.filter(w => w.top > height * 0.07 && w.top < height * 0.79)
+  const top = content.reduce((min, w) => Math.min(min, w.top), height)
+  if (top < height * 0.34 || top > height * 0.43)
+    return
+  const line = content.filter(w => w.top === top && /[\p{L}\d]/u.test(w.text)).sort((a, b) => a.left - b.left)
+  const [label, family, given] = line
+  if (line.length !== 3 || !label || !family || !given || label.left < width * 0.16 || label.left > width * 0.28
+    || label.height < height * 0.031 || label.height > height * 0.044 || label.width > width * 0.045
+    || family.height !== label.height || given.height !== label.height || !/\p{L}{3}/u.test(family.text)
+    || family.left < label.left + width * 0.045 || family.left > label.left + width * 0.11
+    || family.left + family.width >= given.left || given.left < label.left + width * 0.19
+    || given.width < width * 0.045 || given.left + given.width > label.left + width * 0.37
+    || content.some(w => /\p{L}{2}/u.test(w.text) && (w.left < label.left - width * 0.025 || w.left > label.left + width * 0.39)))
+    return
+  const column = content.filter(w => Math.abs(w.left - label.left) < width * 0.035)
+  const addresses = column.filter(w => /^wohnung\b/i.test(w.text) && (w.top - top) / height > 0.235
+    && (w.top - top) / height < 0.27)
+  if (addresses.length !== 1)
+    return
+  const address = addresses[0]!
+  const pitch = (address.top - top) / 8.25
+  const at = (w: OcrWord, slot: number) => Math.abs(w.top - top - slot * pitch) < pitch * 0.26
+  const birth = content.filter(w => at(w, 1) && w.height >= pitch && w.top < top + label.height
+    && /[\p{L}\d]{2}/u.test(w.text))
+  if (!birth.some(w => w.left < label.left + width * 0.12 && birth.some(v => v.top === w.top
+    && v.left > label.left + width * 0.2 && /\p{L}{2}/u.test(v.text)))
+    || !column.some(w => at(w, 2) && /\p{L}{2}/u.test(w.text)))
+    return
+  const membership = column.some(w => at(w, 10.25) && /^wohnung\b/i.test(w.text))
+    && content.some(w => at(w, 3) && w.left > label.left + width * 0.04 && w.left < label.left + width * 0.15 && /\d{5}/.test(w.text))
+  const reentry = column.some(w => at(w, 5.35) && /^m?wiedereinge/i.test(w.text))
+    && column.some(w => at(w, 11.2) && /^o[.-]?g/i.test(w.text))
+  if (!membership && !reentry)
+    return
+  const x = label.left + label.width
+  const y = top - Math.round(pitch * 0.35)
+  const bottom = top + Math.round(pitch * 1.5)
+  return { label, position: 1, bounds: { x, y, w: label.left + Math.round(width * 0.38) - x, h: bottom - y } }
+}
+
 // The short portrait has one name rule across the card. OCR may
 // capture only the first letters of a given name at its far end.
 // Confirm the exit and re-entry rows before using that margin.
@@ -3137,7 +3182,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       return [column]
   }
   if (!found.size) {
-    const portrait = addressPortrait(words, size)
+    const portrait = addressPortrait(words, size) ?? overlappingPortrait(words, size)
     if (portrait)
       return [portrait]
   }
