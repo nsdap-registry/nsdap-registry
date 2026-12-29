@@ -1826,6 +1826,33 @@ test('a left-shifted short form needs a birth row at the measured pitch', () => 
   expect(find(birth, first)).toEqual([])
 })
 
+test('two monthly reports distinguish a damaged address label from a second card', () => {
+  const fragment = box('zvmnm', 608, 763)
+  const line = [box('zne', 145, 563), box('Bauer', 229, 563), box('Anna', 442, 563), box('www', 612, 563)]
+  const entry = box('aenne', 146, 696)
+  const repeat = box('Wiederaufn.', 145, 729)
+  const request = box('beontrogt', 210, 729)
+  const report = box('Monatomeidg.', 608, 896)
+  const next = box('Menatemeldg', 611, 1020)
+  const anchors = [entry, repeat, request, report, next]
+  const find = (...more: typeof entry[]) => locateNameRegions([...line, fragment, ...more], size, nameHeading)
+  const [region] = find(...anchors)
+  expect(region?.position).toBe(1)
+  expect(region?.label).toBe(line[0]!)
+  expect(find(...anchors, box('Gelöſcht?', 148, 789))).toEqual([region!])
+  expect(region?.fieldOcr).toBeUndefined()
+  const bounds = region!.bounds!
+  expect(bounds.x).toBeLessThan(229)
+  expect(bounds.x + bounds.w).toBeLessThan(612)
+  expect(bounds.x + bounds.w).toBeGreaterThan(487)
+  for (const missing of anchors)
+    expect(find(...anchors.filter(w => w !== missing))[0]?.position).toBe(2)
+  expect(find(entry, repeat, request, report, { ...next, top: 960 })[0]?.position).toBe(2)
+  expect(find(entry, repeat, request, report, { ...next, left: 654 })[0]?.position).toBe(2)
+  const clear = [box('Zuname', 608, 763), ...line, ...anchors]
+  expect(locateNameRegions(clear, size, nameHeading)[0]?.position).toBe(2)
+})
+
 test('two reports in the address column can corroborate a damaged reapplication heading', () => {
   const line = [box('zune', 126, 660), box('Meyer', 226, 660), box('Berta', 430, 660), box('Wom', 596, 660)]
   const again = box('Wiederouft', 126, 824)

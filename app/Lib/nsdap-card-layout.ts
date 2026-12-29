@@ -1587,7 +1587,7 @@ function cancellationNameRow(words: OcrWord[], strike: OcrWord, { width, height 
 // On centered two-column forms the application and reapplication
 // rows follow the number. Use their spacing to identify the name when
 // the first heading is lost. Only return geometry for this projection.
-function applicationName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+function applicationName(words: OcrWord[], { width, height }: PngDimensions, fragment?: OcrWord): FieldRegion | undefined {
   const matches: FieldRegion[] = []
   // When the application headings are unreadable, the cancellation
   // and withdrawal lines can independently locate the same column.
@@ -1615,13 +1615,23 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
       && Math.abs((repeat.top - w.top) / height - 0.042) < 0.009)
     // Monthly reports repeat below the right-hand address heading.
     // They can confirm the form when the admission row has vanished.
-    const reports = damagedHeading && number
-      ? words.filter(w => /^m\p{L}{3,6}meldg[.:]?$/iu.test(w.text)
-        && Math.abs((w.left - repeat.left) / width - 0.38) < 0.018)
+    const report = fragment ? /^m\p{L}{3,6}me[il]dg[.:]?$/iu : /^m\p{L}{3,6}meldg[.:]?$/iu
+    const reports = fragment || (damagedHeading && number)
+      ? words.filter(w => report.test(w.text) && Math.abs((w.left - repeat.left) / width - 0.38) < 0.018
+        && (!fragment || Math.abs(w.left - fragment.left) < width * 0.009))
       : []
-    const repeated = reports.some(a => Math.abs((a.top - repeat.top) / height - 0.03) < 0.01
+    const repeated = reports.some(a => Math.abs((a.top - repeat.top) / height - (fragment ? 0.105 : 0.03)) < 0.01
       && reports.some(b => Math.abs(b.left - a.left) < width * 0.009 && Math.abs((b.top - a.top) / height - 0.077) < 0.01))
-    if (projected ? !entry || !number : damagedHeading ? !repeated : !entry || (!request && !number))
+    if (fragment) {
+      // A later pair of monthly reports identifies the address column
+      // even when its first report was mistaken for a second Zuname.
+      const damagedRequest = words.some(w => w.top === repeat.top && /^be[ao]ntr[ao]gt/i.test(w.text)
+        && Math.abs((w.left - repeat.left) / width - 0.05) < 0.012)
+      if (!heading || !entry || !repeated || (!request && !damagedRequest)
+        || Math.abs((fragment.top - repeat.top) / height - 0.025) > 0.009)
+        continue
+    }
+    else if (projected ? !entry || !number : damagedHeading ? !repeated : !entry || (!request && !number))
       continue
 
     for (const label of words) {
@@ -1633,7 +1643,8 @@ function applicationName(words: OcrWord[], { width, height }: PngDimensions): Fi
       const direct = projected ? undefined : row.find(w => Math.abs(w.left / width - x - 0.375) < 0.022)
       const divider = direct?.left
         ?? addressDivider(words.filter(w => /^[mw]ohnung/i.test(w.text)), repeat.left, label.top, { width, height }, projected)
-      if (!divider || (damagedHeading && !reports.some(w => Math.abs(w.left - divider) < width * 0.009)))
+      if (!divider || (fragment && (!direct || Math.abs(fragment.left - divider) > width * 0.009))
+        || ((damagedHeading || fragment) && !reports.some(w => Math.abs(w.left - divider) < width * 0.009)))
         continue
       const line = row.filter(w => w.left >= repeat.left + 0.035 * width && /\p{L}{2}/u.test(w.text)
         && (w.left + w.width < divider || (projected && w.left < divider - width * 0.07 && w.left + w.width < divider + width * 0.07)))
@@ -3001,6 +3012,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
   }
   const upper = found.get('upper')
   const center = found.get('center')
+  if (!upper && !center?.rank && lower?.rank === 4 && /^z/i.test(lower.region.label.text)) {
+    const application = applicationName(words, size, lower.region.label)
+    if (application)
+      return [application]
+  }
   if (!upper && !lower && (!center || center.rank < 5)) {
     const withdrawal = withdrawalName(words, size)
     if (withdrawal)
