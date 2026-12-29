@@ -167,6 +167,21 @@ new file, keeps the stored reading hidden and leaves the queue untouched.
 Check the entire line, including the first and last strokes, against the
 original page. Leave uncertain readings open.
 
+If the new strip shows the full name, add only `transcription` to the
+JSON object. Verify it against the original card before validating.
+
+```sh
+./buddy nsdap:htr:recrop --sample <id> --pdf /private/roll.pdf --file /private/line.json
+```
+
+Validation renders the strip again and checks both images, the card
+revision and the full spelling. Use the same renderer and models. After
+a database backup, repeat with `--apply` to publish a new strip and
+record an applied geometry note. The old sample becomes `bad_crop` and
+retains its original bytes, text, timestamp and contributor. The new
+sample is attributed to `htr:auto:visual-audit` and excluded from human
+training. Neither the card reading nor the membership record changes.
+
 Use `--locate` throughout a position-only review of completed legacy strips.
 This mode accepts only `observed_position` alongside the exported evidence.
 It preserves the original transcription, reader and reading time, including

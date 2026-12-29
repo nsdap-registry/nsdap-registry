@@ -68,7 +68,7 @@ function sources(mode: ReviewMode | 'recrop', field: string, asset?: number, unl
 
 // A reader may preserve the typewriter's spaced surname and punctuation.
 // Neither permits dropping a given name or changing a letter.
-function completesSurname(surname: string, given: string, text: string) {
+export function completesSurname(surname: string, given: string, text: string) {
   if (!/^\p{L}[\p{L}\p{M}'’-]*$/u.test(surname) || !/\p{L}{2}/u.test(given) || given !== given.trim())
     return false
   const endings = /\p{L}$/u.test(given) ? [given, given + '.', given + ','] : [given]

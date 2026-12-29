@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { originalFrames } from '../app/Lib/nsdap-card-queue'
-import { renderNameRecrop } from '../app/Lib/nsdap-htr-recrop'
+import { publishNameRecrop, renderNameRecrop } from '../app/Lib/nsdap-htr-recrop'
 import { applyNameReviews, nameReviewSources, frameReviewStrips, recropSource } from '../app/Lib/nsdap-htr-review'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { confirmedSamples, transcriptionProgress } from '../app/Lib/nsdap-transcription'
@@ -418,12 +418,12 @@ test('optional surnames have independent positions and a documented absence is n
   expect(() => applyNameReviews(db, root, [{ ...name, observed_position: 1, absent: 'blank' }], false)).toThrow()
 })
 
-function reviewCli() {
+function reviewCli(command = 'nsdap:htr:review') {
   const database = join(root, 'review.sqlite')
   db.run('VACUUM INTO ?', [database])
   const file = join(root, 'blind review.json')
   const run = (...args: string[]) => {
-    const child = Bun.spawnSync(['./buddy', 'nsdap:htr:review', ...args], {
+    const child = Bun.spawnSync(['./buddy', command, ...args], {
       cwd: join(import.meta.dir, '..'),
       env: { ...Bun.env, DB_DATABASE_PATH: database, NSDAP_CROP_DIR: root },
     })
@@ -611,3 +611,97 @@ test('recrop preview rejects the wrong original before creating any image', asyn
   expect(db.query('SELECT * FROM htr_notes').get()).toBeNull()
   expect(readFileSync(join(root, '1.png'), 'utf8')).toBe('bytes1')
 })
+
+function recropFixture() {
+  partialLabels()
+  const { review } = recropSource(db, root, 1)
+  const candidate = Buffer.from('wider')
+  const draft = { candidate, review: { ...review, frame_sha256: 'd'.repeat(64), dpi: 200,
+    original: { x: 20, y: 100, w: 160, h: 30 }, bounds: { x: 20, y: 100, w: 220, h: 36 },
+    replacement_sha256: Bun.SHA256.hash(candidate, 'hex') } }
+  const input = { ...draft.review, transcription: 'Bär Peter' }
+  const key = '1-p73-c1-name-r' + input.replacement_sha256 + '.png'
+  const run = (dryRun = false) => publishNameRecrop(db, root, draft, input, dryRun)
+  return { draft, input, run, key }
+}
+
+test('recrop retains the old contributor and keeps the new reading outside training', () => {
+  const { run, input, key } = recropFixture()
+  expect(run(true)).toEqual({ applied: false, crop_key: 'crops/' + key })
+  expect(db.query('SELECT status FROM htr_samples WHERE id=1').get()).toEqual({ status: 'done' })
+  expect(readdirSync(root).sort()).toEqual(['1.png', '2.png'])
+  expect(db.query('SELECT * FROM htr_notes').get()).toBeNull()
+  expect(run()).toEqual({ applied: true, crop_key: 'crops/' + key })
+  expect(readFileSync(join(root, key), 'utf8')).toBe('wider')
+  expect(readFileSync(join(root, '1.png'), 'utf8')).toBe('bytes1')
+  expect(db.query('SELECT * FROM htr_samples WHERE id=1').get()).toMatchObject({
+    status: 'bad_crop', transcription: 'Bär', transcribed_by: 'Anna', transcribed_at: '2026-06-01', machine_guess: 'Wrong',
+  })
+  const published = db.query('SELECT * FROM htr_samples WHERE crop_key=?').get('crops/' + key)
+  expect(published).toMatchObject({ status: 'done', transcription: 'Bär Peter', transcribed_by: 'htr:auto:visual-audit',
+    card_position: 1, nara_page_id: 8, machine_guess: null })
+  expect(confirmedSamples('name', db).map(s => s.crop_key)).toEqual(['crops/2.png'])
+  const note = db.query<{ body: string }, []>("SELECT body FROM htr_notes WHERE kind='crop_geometry' AND status='applied' AND target='crops/1.png'").get()
+  expect(JSON.parse(note!.body)).toMatchObject({ ...input, replacement_key: 'crops/' + key, card_reading_id: 1,
+    previous: { transcribed_by: 'Anna', transcription: 'Bär', transcribed_at: '2026-06-01' } })
+  expect(() => run()).toThrow(/Unavailable/)
+})
+
+test('recrop rejects edits to the preview, stale evidence and concurrent reservations', () => {
+  const { draft, input, run } = recropFixture()
+  for (const change of [{ bounds: { ...input.bounds, x: 50 } }, { original: null }, { id: 2 }, { dpi: 300 },
+    { frame_sha256: 'old' }, { replacement_sha256: 'old' }, { revision_sha256: 'old' }, { observed_position: 1 },
+    { transcription: 'Bär' }, { transcription: 'Bär Eva Maria' }, { transcription: 'Bär Peter?' }, { transcription: 5 }])
+    expect(() => publishNameRecrop(db, root, draft, { ...input, ...change }, false)).toThrow()
+  expect(() => publishNameRecrop(db, root, { ...draft, candidate: Buffer.from('changed') }, input, false)).toThrow()
+  for (const sql of [
+    "UPDATE nara_card_readings SET given_name='Karl'",
+    "UPDATE htr_samples SET transcribed_by='Other' WHERE id=1",
+    "UPDATE htr_samples SET claimed_by='reader' WHERE id=1",
+    'UPDATE htr_samples SET card_position=1 WHERE id=2',
+  ]) {
+    db.run(sql)
+    expect(() => run()).toThrow()
+    db.run("UPDATE nara_card_readings SET given_name='Peter' WHERE position=1")
+    db.run("UPDATE htr_samples SET transcribed_by='Anna', claimed_by=NULL, card_position=id")
+  }
+  writeFileSync(join(root, '1.png'), 'changed')
+  expect(() => run()).toThrow()
+  expect(readdirSync(root).sort()).toEqual(['1.png', '2.png'])
+  expect(db.query('SELECT * FROM htr_notes').get()).toBeNull()
+})
+
+test('recrop publication rolls back without deleting an existing image', () => {
+  const { run, key } = recropFixture()
+  writeFileSync(join(root, key), 'existing')
+  expect(() => run(true)).toThrow()
+  expect(() => run()).toThrow()
+  expect(readFileSync(join(root, key), 'utf8')).toBe('existing')
+  rmSync(join(root, key))
+  db.exec("CREATE TRIGGER reject_note BEFORE INSERT ON htr_notes BEGIN SELECT RAISE(ABORT,'note failed'); END")
+  expect(() => run()).toThrow(/note failed/)
+  expect(readdirSync(root).sort()).toEqual(['1.png', '2.png'])
+  expect(db.query('SELECT status FROM htr_samples ORDER BY id').all()).toEqual([{ status: 'done' }, { status: 'done' }])
+})
+
+test('a recrop commit failure removes only its newly linked image', () => {
+  const { run, key } = recropFixture()
+  db.exec(`
+    PRAGMA foreign_keys=ON;
+    CREATE TEMP TABLE audit_guard (id INTEGER PRIMARY KEY);
+    CREATE TEMP TABLE audit_link (id INTEGER REFERENCES audit_guard(id) DEFERRABLE INITIALLY DEFERRED);
+    CREATE TEMP TRIGGER delayed_check AFTER INSERT ON htr_notes BEGIN INSERT INTO audit_link VALUES(1); END;
+  `)
+  expect(() => run()).toThrow(/FOREIGN KEY/)
+  expect(db.inTransaction).toBe(false)
+  expect(() => readFileSync(join(root, key))).toThrow()
+  expect(readdirSync(root).sort()).toEqual(['1.png', '2.png'])
+  expect(db.query('SELECT * FROM htr_notes').get()).toBeNull()
+  expect(db.query('SELECT status FROM htr_samples ORDER BY id').all()).toEqual([{ status: 'done' }, { status: 'done' }])
+})
+
+test('recrop CLI requires an explicit choice between preview and reviewed input', () => {
+  const { run } = reviewCli('nsdap:htr:recrop')
+  for (const flags of [[], ['--apply'], ['--preview', 'strip.png', '--apply'], ['--file', 'input.json', '--preview', 'strip.png']])
+    expect(() => run('--sample', '1', '--pdf', 'roll.pdf', ...flags)).toThrow(/Provide --sample/)
+}, 30000)
