@@ -58,7 +58,7 @@ type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof
 
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
-export function stampEvidence(position: number, stamp: StampSpan | null, size: PngDimensions,
+export function stampEvidence(position: number, stamp: (StampSpan & { score: number }) | null, size: PngDimensions,
   page: Pick<PageEvidence, 'words' | 'size' | 'possible_reference'> & { numbers: NumberField[] }) {
   const comparison = compareStampOcr(stamp, size, page)
   const fields = page.numbers.filter(n => n.position === position)
@@ -72,6 +72,10 @@ export function stampEvidence(position: number, stamp: StampSpan | null, size: P
   // plausibility check as the page reader before offering a number.
   if (stamp && membershipDigits(stamp.digits) !== stamp.digits)
     return { field, comparison, source: 'invalid', digits: null } as const
+  // Short fits often cover part of a number or a nearby date. Require
+  // the same similarity as a supporting grid unless page OCR agrees.
+  if (stamp && !field && !comparison && stamp.score < (stamp.digits.length < 7 ? 0.8 : 0.7))
+    return { field, comparison, source: 'weak', digits: null } as const
   if (stamp)
     return { field, comparison, source: field || comparison ? 'both' : 'stamp', digits: stamp.digits } as const
   // Without a stamp, require both focused readings to agree with the page.
@@ -81,9 +85,9 @@ export function stampEvidence(position: number, stamp: StampSpan | null, size: P
 }
 
 export function stampEvidenceReport() {
-  const totals = { exact: 0, different: 0, missing: 0, invalid: 0, conflict: 0, reference: 0, fieldOnly: 0, agreed: 0, agreedWrong: 0 }
+  const totals = { exact: 0, different: 0, missing: 0, invalid: 0, weak: 0, conflict: 0, reference: 0, fieldOnly: 0, agreed: 0, agreedWrong: 0 }
   function count({ source, digits }: ReturnType<typeof stampEvidence>, expected: number) {
-    if (source === 'reference' || source === 'conflict' || source === 'missing' || source === 'invalid') {
+    if (source === 'reference' || source === 'conflict' || source === 'missing' || source === 'invalid' || source === 'weak') {
       totals[source]++
       return
     }

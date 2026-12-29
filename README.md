@@ -679,9 +679,12 @@ The command never writes readings or changes review status.
 
 Add `--ocr` to evaluate each page with both readers. The top-level totals
 still measure stamps alone. In `combined`, each position counts once as
-`exact`, `different`, `missing`, `conflict` or `reference`. The last two
-withhold a number when the readings disagree or the page looks like a
-reference slip. `fieldOnly` counts number fields located without a stamp.
+`exact`, `different`, `missing`, `conflict`, `reference`, `invalid` or `weak`.
+Disagreement and possible reference slips take precedence. An `invalid`
+stamp fails the membership number rules. A `weak` stamp lacks a matching
+page reading and scores below 0.80 for five or six digits or below 0.70
+for seven or eight. Both categories withhold the number and preserve
+the raw prediction for inspection. `fieldOnly` counts number fields located without a stamp.
 `agreed` counts matching reader outputs and `agreedWrong` counts those
 that differ from the stored transcription. Inspect the original to
 resolve these cases. The two readers use the same source image.
@@ -708,7 +711,7 @@ list. Stamp coordinates use `stampSize`. Whole-page OCR coordinates use
 
 With `--ocr`, scan results and detailed evaluations include `evidence` for
 each position. Its `source` identifies a stamp, a field, both, a conflict,
-a possible reference slip or a missing reading. The `comparison` is also
+a possible reference slip, or a missing, invalid or weak reading. The `comparison` is also
 available directly on each scanned stamp. It checks for one intact
 number in the whole-page OCR at the adjusted stamp coordinates, even when
 the printed labels have faded. A null comparison means there was no clear
