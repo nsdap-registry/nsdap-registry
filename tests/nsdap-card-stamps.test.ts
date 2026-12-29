@@ -583,6 +583,28 @@ test('only a strong majority over the same wheels can resolve a close digit', ()
   expect(read(clear)?.digits).toBe('1234567')
 })
 
+test('unconfirmed close digits at a crowded edge stay visible for review', () => {
+  const reader = buildStampReader(samples)
+  const base = { ...run('1234567'), before: cell(0) }
+  base.cells[3]![71] = 199
+  base.cells[4]![61] = 199
+  const read = (...lines: ReturnType<typeof run>[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  const first = { ...run('1235567'), x: 201 }
+  const second = { ...run('1235567'), x: 202 }
+  const different = { ...run('1234467'), x: 199 }
+  const result = read(first, second, different)
+  expect(result).toMatchObject({ digits: '1234567', adjacent: true, unstable: true })
+  expect(result).not.toHaveProperty('checks')
+  const size = { width: 800, height: 1000 }
+  const page = { numbers: [], words: [], size, possible_reference: false }
+  expect(stampEvidence(1, result, size, page)).toMatchObject({ source: 'weak', digits: null })
+  expect(read(first, first)).not.toHaveProperty('unstable')
+  expect(read(first, { ...second, x: 220 })).not.toHaveProperty('unstable')
+  expect(read(first, { ...second, y: 260 })).not.toHaveProperty('unstable')
+  expect(read(first, second, run('1234567'))).not.toHaveProperty('unstable')
+  expect(read(first, different)).not.toHaveProperty('unstable')
+})
+
 test('resampling respects the registry range and never extends a complete large number', () => {
   const model = buildStampReader(samples)
   function unexpected(): never {

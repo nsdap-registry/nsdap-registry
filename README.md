@@ -682,8 +682,11 @@ still measure stamps alone. In `combined`, each position counts once as
 `exact`, `different`, `missing`, `conflict`, `reference`, `invalid` or `weak`.
 Disagreement and possible reference slips take precedence. An `invalid`
 stamp fails the membership number rules. A `weak` stamp lacks a matching
-page reading and scores below 0.80 for five or six digits or below 0.70
-for seven or eight. Both categories withhold the number and preserve
+page reading and either has an `unstable` flag or scores below 0.80 for
+five or six digits or below 0.70 for seven or eight. The flag means a
+crowded edge coincides with multiple close digits and separate grids
+repeat a different reading without confirming the original.
+Both categories withhold the number and preserve
 the raw prediction for inspection. `fieldOnly` counts number fields located without a stamp.
 `agreed` counts matching reader outputs and `agreedWrong` counts those
 that differ from the stored transcription. Inspect the original to

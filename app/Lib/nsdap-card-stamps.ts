@@ -14,6 +14,14 @@ interface StampSpan {
   digits: string
 }
 
+function stampLeft(s: StampSpan) {
+  return s.x + s.pitch * s.start
+}
+
+function stampRight(s: StampSpan) {
+  return s.x + s.pitch * s.end
+}
+
 // Compare the ink at the adjusted stamp span, even when the small printed
 // labels are illegible. Never search the page for the predicted string.
 export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, ocr: {
@@ -25,8 +33,8 @@ export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, oc
     return null
   const scale = ocr.size.width / size.width
   const pitch = stamp.pitch * scale
-  const left = (stamp.x + stamp.start * stamp.pitch) * scale
-  const right = (stamp.x + stamp.end * stamp.pitch) * scale
+  const left = stampLeft(stamp) * scale
+  const right = stampRight(stamp) * scale
   const y = stamp.y * ocr.size.height / size.height
   // Allow a single missed or extra wheel. A neighboring date or a partial
   // OCR word should not be compared with a complete membership number.
@@ -58,7 +66,7 @@ type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof
 
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
-export function stampEvidence(position: number, stamp: (StampSpan & { score: number }) | null, size: PngDimensions,
+export function stampEvidence(position: number, stamp: (StampSpan & { score: number, unstable?: boolean }) | null, size: PngDimensions,
   page: Pick<PageEvidence, 'words' | 'size' | 'possible_reference'> & { numbers: NumberField[] }) {
   const comparison = compareStampOcr(stamp, size, page)
   const fields = page.numbers.filter(n => n.position === position)
@@ -74,7 +82,7 @@ export function stampEvidence(position: number, stamp: (StampSpan & { score: num
     return { field, comparison, source: 'invalid', digits: null } as const
   // Short fits often cover part of a number or a nearby date. Require
   // the same similarity as a supporting grid unless page OCR agrees.
-  if (stamp && !field && !comparison && stamp.score < (stamp.digits.length < 7 ? 0.8 : 0.7))
+  if (stamp && !field && !comparison && (stamp.unstable || stamp.score < (stamp.digits.length < 7 ? 0.8 : 0.7)))
     return { field, comparison, source: 'weak', digits: null } as const
   if (stamp)
     return { field, comparison, source: field || comparison ? 'both' : 'stamp', digits: stamp.digits } as const
@@ -262,16 +270,14 @@ export interface StampExample {
 // different sampling pitches. Every existing digit must stay in place.
 export function longerStamp<T extends StampSpan & { score: number, fitted: string }>(base: T, candidates: T[]) {
   const groups = new Map<string, T[]>()
-  const left = (s: StampSpan) => s.x + s.pitch * s.start
-  const right = (s: StampSpan) => s.x + s.pitch * s.end
   for (const other of candidates) {
     const extra = other.digits.length - base.digits.length
     if (extra < 1 || other.score < 0.8 || other.digits.startsWith('0')
       || Number(other.digits) > MAX_MEMBERSHIP_NUMBER || Math.abs(other.y - base.y) >= base.pitch * 0.75)
       continue
-    const dx = (left(base) - left(other)) / base.pitch
+    const dx = (stampLeft(base) - stampLeft(other)) / base.pitch
     const before = Math.round(dx)
-    const after = (right(other) - right(base)) / base.pitch
+    const after = (stampRight(other) - stampRight(base)) / base.pitch
     if (before < 0 || before > extra || Math.abs(dx - before) >= 0.5 || Math.abs(after - (extra - before)) >= 0.5)
       continue
     // Count competing full spans too, even if one interior digit differs.
@@ -289,38 +295,40 @@ export function longerStamp<T extends StampSpan & { score: number, fitted: strin
   // grid can support a fainter reading at another spacing.
   if (best.score < 0.85 || (!group.some(s => s.fitted === s.digits) && group[1]!.score < 0.9))
     return null
-  if (group.some(s => !s.digits.startsWith(base.digits, Math.round((left(base) - left(s)) / base.pitch))))
+  if (group.some(s => !s.digits.startsWith(base.digits, Math.round((stampLeft(base) - stampLeft(s)) / base.pitch))))
     return null
   return { ...best, adjacent: true, resampled: { original: base.digits, support: group.length } }
 }
 
 // Several pitch requests can yield exactly the same grid. Count each
-// fit once and abstain if there are competing repeated readings.
-function repeatedStamp<T extends StampSpan & { score: number }>(base: T, candidates: T[], sameWheels: boolean) {
-  const left = (s: StampSpan) => s.x + s.pitch * s.start
-  const right = (s: StampSpan) => s.x + s.pitch * s.end
+// fit once and keep alternatives on the same ink together.
+function alignedGrids<T extends StampSpan & { score: number }>(base: T, candidates: T[], sameWheels: boolean) {
   const groups = new Map<string, T[]>()
   for (const other of candidates) {
     if (other.score < 0.8 || membershipDigits(other.digits) !== other.digits)
       continue
     if (sameWheels && (other.digits.length !== base.digits.length
-      || Math.abs(left(other) - left(base)) >= base.pitch / 2 || Math.abs(right(other) - right(base)) >= base.pitch / 2))
+      || Math.abs(stampLeft(other) - stampLeft(base)) >= base.pitch / 2 || Math.abs(stampRight(other) - stampRight(base)) >= base.pitch / 2))
       continue
-    const overlap = Math.min(right(base), right(other)) - Math.max(left(base), left(other))
-    if (overlap < 0.75 * Math.max(right(base) - left(base), right(other) - left(other)))
+    const overlap = Math.min(stampRight(base), stampRight(other)) - Math.max(stampLeft(base), stampLeft(other))
+    if (overlap < 0.75 * Math.max(stampRight(base) - stampLeft(base), stampRight(other) - stampLeft(other)))
       continue
     const group = groups.get(other.digits) ?? []
-    if (!group.some(s => s.y === other.y && s.pitch === other.pitch && left(s) === left(other)))
+    if (!group.some(s => s.y === other.y && s.pitch === other.pitch && stampLeft(s) === stampLeft(other)))
       group.push(other)
     groups.set(other.digits, group)
   }
+  return groups
+}
+
+function repeatedStamp<T extends StampSpan & { score: number }>(groups: Map<string, T[]>, sameWheels: boolean) {
   const repeated = [...groups.values()].filter(group => group.length >= 2)
   if (repeated.length !== 1 || repeated[0]!.length < (sameWheels ? 4 : 3))
     return null
   const group = repeated[0]!
   const best = group.sort((a, b) => b.score - a.score)[0]!
-  if (best.score < 0.85 || group.some(s => Math.abs(left(s) - left(best)) >= best.pitch / 2
-    || Math.abs(right(s) - right(best)) >= best.pitch / 2 || Math.abs(s.y - best.y) >= best.pitch * 0.75))
+  if (best.score < 0.85 || group.some(s => Math.abs(stampLeft(s) - stampLeft(best)) >= best.pitch / 2
+    || Math.abs(stampRight(s) - stampRight(best)) >= best.pitch / 2 || Math.abs(s.y - best.y) >= best.pitch * 0.75))
     return null
   return group
 }
@@ -591,13 +599,14 @@ export function buildStampReader(training: StampExample[]) {
     const { x, y, pitch } = best.line
     return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits, details) }
   }
-  type Reading = NonNullable<ReturnType<typeof readGrid>> & { resampled?: { original: string, support: number } }
+  type Reading = NonNullable<ReturnType<typeof readGrid>> & { unstable?: boolean, resampled?: { original: string, support: number } }
 
   function retry(base: Reading, resample: () => StampRun[][]): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
     const close = base.checks!.filter(c => c.margin < 0.02)
-    if (!invalid && !short && close.length !== 1)
+    const crowded = base.adjacent && close.length > 1
+    if (!invalid && !short && close.length !== 1 && !crowded)
       return base
     const candidates = resample().flatMap((lines) => {
       const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)
@@ -606,7 +615,13 @@ export function buildStampReader(training: StampExample[]) {
     })
     if (short)
       return longerStamp(base, candidates) ?? base
-    const group = repeatedStamp(base, candidates, !invalid)
+    const groups = alignedGrids(base, candidates, !invalid)
+    // Ink at an edge can shift multiple wheels. If separate fits repeat
+    // an alternative and none confirms the original, flag it for review.
+    // Never replace several uncertain digits by voting.
+    if (!invalid && crowded)
+      return !groups.has(base.digits) && [...groups.values()].some(g => g.length >= 2) ? { ...base, unstable: true } : base
+    const group = repeatedStamp(groups, !invalid)
     if (!group)
       return base
     const best = group[0]!
