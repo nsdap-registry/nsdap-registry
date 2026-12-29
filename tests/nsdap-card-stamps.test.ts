@@ -1217,6 +1217,24 @@ test('a run of split strokes needs two clear wider spacings over the same ink', 
   expect(retry([wide, other, { ...other, cells: run('757628').cells }])?.digits).toBe('1411114')
 })
 
+test('one wide fit over split strokes needs another complete spacing', () => {
+  const reader = buildStampReader(samples)
+  const base = { ...run('71114'), pitch: 13 }
+  for (const pixels of base.cells)
+    pixels[91] = 180
+  const first = { ...run('731175'), pitch: 17.8125 }
+  const second = { ...first, x: 201, pitch: 17.5 }
+  const read = (fits: typeof first[], lines = [first]) => reader.read([base], true,
+    count => (count === 6 ? fits : lines).map(line => [line]))
+  expect(read([first, second])).toMatchObject({ digits: '731175', resampled: { original: '71114', support: 2 } })
+  const rival = { ...second, cells: run('731176').cells }
+  for (const bad of [first, { ...first, y: 181 }, { ...second, x: 225 }, { ...second, y: 220 },
+    { ...second, pitch: 15 }, rival])
+    expect(read([first, bad])?.digits).toBe('71114')
+  expect(read([second, rival])?.digits).toBe('71114')
+  expect(read([first, second], [first, rival])?.digits).toBe('71114')
+})
+
 test('a weak date below a narrow grid needs corroboration on the upper line', () => {
   const reader = buildStampReader(samples)
   const date = { ...run('54545', 310), pitch: 18, x: 300, before: cell(1) }

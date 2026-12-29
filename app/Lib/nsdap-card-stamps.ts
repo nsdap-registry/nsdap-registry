@@ -1413,7 +1413,7 @@ export function buildStampReader(training: StampExample[]) {
   // A tight grid can split both sides of a wide digit into separate
   // ones. The number of wheels is then unreliable. Require complete,
   // untrimmed grids that cover the original ink at two wider pitches.
-  function widerStamp(base: Reading, candidates: Reading[]) {
+  function widerStamp(base: Reading, candidates: Reading[], resample?: Resample) {
     const wide = candidates.filter((other) => {
       const overlap = Math.min(stampRight(base), stampRight(other)) - Math.max(stampLeft(base), stampLeft(other))
       return other.pitch >= base.pitch * 1.25 && other.score >= 0.9
@@ -1422,11 +1422,25 @@ export function buildStampReader(training: StampExample[]) {
         && other.checks!.every(c => c.margin >= 0.03)
     })
     const best = wide.sort((a, b) => b.score - a.score)[0]
-    if (!best || best.digits === base.digits || wide.some(other => other.digits !== best.digits
+    if (!best || base.crossed || best.digits === base.digits || wide.some(other => other.crossed || other.digits !== best.digits
       || Math.abs(stampLeft(other) - stampLeft(best)) >= best.pitch / 2
       || Math.abs(stampRight(other) - stampRight(best)) >= best.pitch / 2))
       return null
-    const support = new Set(wide.map(other => other.pitch)).size
+    const pitches = new Set(wide.map(other => other.pitch))
+    // A five-cell minimum can favor fragments even at the correct pitch.
+    // Search again at the proposed length. Reject any conflicting full fit.
+    if (pitches.size === 1 && resample && base.digits.length === 5 && base.digits === base.fitted
+      && best.digits.length > base.digits.length) {
+      const fits = completeFits(best, best.digits.length, best.x, resample)
+      if (fits.some(fit => fit.crossed || fit.digits !== best.digits))
+        return null
+      for (const fit of fits) {
+        if (fit.pitch >= base.pitch * 1.25 && fit.score >= 0.9
+          && fit.checks!.every(c => c.first === c.digit && c.margin >= 0.03))
+          pitches.add(fit.pitch)
+      }
+    }
+    const support = pitches.size
     return support >= 2 ? { ...best, resampled: { original: base.digits, support } } : null
   }
 
@@ -1651,7 +1665,7 @@ export function buildStampReader(training: StampExample[]) {
         return upper
     }
     if (split) {
-      const wider = widerStamp(base, candidates)
+      const wider = widerStamp(base, candidates, resample)
       if (wider)
         return wider
     }
