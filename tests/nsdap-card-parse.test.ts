@@ -9,6 +9,26 @@ import { parseTesseractTsv } from '../app/Lib/nsdap-ocr'
  * anchoring, and none of them reaches the database.
  */
 describe('parseCard', () => {
+  it('reads Zu- und Vorname as one surname-first heading and respects neighboring cards', () => {
+    for (const label of ['Zu- und Vorname', 'Zu und Vorname', 'Zu-und Vorname']) {
+      const text = 'Mitglieds Nr 3952893 ' + label + ': Becker Anna\nGeboren 7.9.01\nEingetreten 1.5.37'
+      const expected = { surname: 'Becker', given_name: 'Anna', membership_number: '3952893' }
+      expect(parseCard(text, 90)).toMatchObject(expected)
+      expect(parseCardWithHtr(text, 90, { membership: '3952893' })).toMatchObject(expected)
+      expect(parseCard(text.replace('3952893', '395289/7'), 90)).toBeNull()
+      expect(parseCard(text.replace('3952893', '395289%'), 90)).toBeNull()
+      const typed = 'Name: Becker Paul\nGeb.-Datum: 2.6.04\nNr. 3952894\nAufnahme beantragt am 7.5.37'
+      expect(splitCards(text + '\n' + typed)).toHaveLength(2)
+    }
+    expect(parseCard('Mitglieds Nr 3952893 Vorname: Becker Anna\nGeboren 7.9.01', 90)).toBeNull()
+    expect(parseCard('Mitglieds Nr 3952893 Zu- und Vorname:\nWohnung: Kiel', 90)).toBeNull()
+    for (const noisy of ['Ann» Amt', 'Alea, . “Zart', 'Alan en 201144', 'Alors u PT', 'Becker Anna 9']) {
+      const frame = 'Mitglieds Nr 3952893 Zu- und Vorname ' + noisy + '\nGeboren 7.9.01'
+      expect(parseCard(frame, 90)).toBeNull()
+      expect(parseCardWithHtr(frame, 90, { membership: '3952893' })).toBeNull()
+    }
+  })
+
   // Shaped like a real Zentralkartei frame: the labels are the ones actually
   // printed on the form, in the order OCR emits them. An earlier version of
   // this fixture used labels invented before anyone had looked at a card, and
@@ -997,6 +1017,9 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(accepts('Albrecht Peter Josef', 'Albrecht Peter Joseph')).toBe(false)
     expect(accepts('Albrecht, Fritz', 'Zuname: ALBRECHT, Franz')).toBe(false)
     expect(accepts('Albrecht, Fritz', 'Zuname: ALBRECHT,  FRITZ')).toBe(true)
+    expect(accepts('Albrecht, Fritz', 'Zu- und Vorname: ALBRECHT, Fritz')).toBe(true)
+    expect(accepts('Albrecht, Fritz', 'Zu- und Vorname: ALBRECHT, Franz')).toBe(false)
+    expect(accepts('Albrecht, Fritz', 'Vorname: ALBRECHT, Fritz')).toBe(false)
     expect(accepts('Albrecht Peter Josef', 'Albrecht Peter Josef')).toBe(true)
     expect(accepts('Albrecht Fritz', 'Albreclt Fritz')).toBe(true)
     expect(accepts('Albrecht Fritz', 'Alxxecht Fritz')).toBe(false)

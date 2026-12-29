@@ -94,10 +94,9 @@ const PROFILES: Record<CardProfile, LabelSet> = {
     // `ur` alongside `nr`: tesseract reads the capital N as U often enough on
     // this film that a sample across rolls caught it twice.
     membership: /(?:mit[gq]?[l1i](?:ieds)?|m(?=[.\s-]|nr))[.\s-]*(?:nr|no|hr|ur|mr|n(?=\.{2,}))\s*[.:,;!\s-]{0,12}\(?\s*([\d\s.,)]{4,15}(?:\s*[lI](?=[.\s\n]|$))?)/i,
-    // The `Vor- und` prefix is frequently dropped or lost to OCR; every MFOK
-    // frame sampled printed a bare `Zuname`, so requiring the full phrase
-    // matched none of them.
-    name: /(?:(?:Vor|Bor)[\s-]*und[\s-]*)?Zuname\s*[.:]{0,2}\s*([^\n]{3,60})/i,
+    // Both printed headings introduce the family name first. Zuname
+    // can survive by itself, but Vorname alone labels only a given name.
+    name: /(?:\bZu[ .-]*und[ .-]*Vorname\b[ \t.:]*|(?:(?:Vor|Bor)[\s-]*und[\s-]*)?Zuname\s*[.:]{0,2}\s*)([^\n]{3,60})/i,
     profession: /\b(?:beruf|stand)\b[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([^\r\n]{2,40})/i,
     birth: /\bgeb(?:oren|urtszeit)?\s*[.:]{0,2}\s*([0-9]{1,2}\s*[.,]\s*[0-9A-Za-zäöü]{1,9}\s*[.,]\s*[0-9]{2,4})(?!\d)/i,
     birthPlace: /\b(?:Geburtsort|Ort)[^\S\r\n]*[.:]{0,2}[^\S\r\n]*([A-ZÄÖÜ][^\r\n,;]{1,40})/,
@@ -904,7 +903,19 @@ function splitName(value: string, source: 'ocr' | 'transcription' = 'ocr'): { su
   return result(parts[0], parts.slice(1).join(' '))
 }
 
-/** Which form this text came off, inferred from whichever labels survived. */
+function readNameField(raw: string, matched: string) {
+  // On the Zu- und Vorname forms the OCR often captures a fragment
+  // followed by unrelated text. Require the complete pair before any
+  // spelling repair or punctuation removal can turn it into a name.
+  if (/^zu[ .-]*und[ .-]*vorname\b/i.test(matched)) {
+    const pair = raw.trim().match(/^(\p{Lu}[\p{L}-]+),?[ \t]+(\p{Lu}[\p{L}-]+)$/u)
+    if (!pair || !ALL_GERMAN_GIVEN_NAMES.has(pair[2]!))
+      return undefined
+    return { surname: pair[1]!, given_name: pair[2]! }
+  }
+  return splitName(raw)
+}
+
 /**
  * Markers unique to each form, scored rather than matched either/or.
  *
@@ -916,7 +927,7 @@ function splitName(value: string, source: 'ocr' | 'transcription' = 'ocr'): { su
  */
 const PROFILE_MARKERS: Record<CardProfile, RegExp[]> = {
   MFOK: [
-    /\bZuname\b/i,
+    /\b(?:Zuname|Zu[ .-]*und[ .-]*Vorname)\b/i,
     /mitgl(?:ieds)?\s*[.\s-]*nr/i,
     /\bEingetreten\b/i,
     /\bAusgetreten\b/i,
@@ -999,7 +1010,7 @@ function matchFirstValidated<T>(
   text: string,
   primary: CardProfile,
   getter: (set: LabelSet) => RegExp | undefined,
-  validate: (raw: string) => T | undefined,
+  validate: (raw: string, matched: string) => T | undefined,
 ): T | undefined {
   const alt: CardProfile = primary === 'MFOK' ? 'MFKL' : 'MFOK'
   for (const prof of [primary, alt]) {
@@ -1010,7 +1021,7 @@ function matchFirstValidated<T>(
       const cap = m[1]
       if (!cap)
         continue
-      const validated = validate(cap)
+      const validated = validate(cap, m[0])
       if (validated !== undefined)
         return validated
     }
@@ -1044,7 +1055,7 @@ function damagedStamp(text: string, match: RegExpMatchArray): boolean {
     return true
   // A faded last digit can leave only a quote or an arc before
   // the next printed label. Exclude ordinary separators and notes.
-  if (/^[ \t]*[\p{Ps}\p{Pe}\p{Pi}\p{Pf}<>"'%?]+[ \t.,]*(?:aufn|eingetr|vor[ -]+und)/iu.test(tail))
+  if (/^[ \t]*[\p{Ps}\p{Pe}\p{Pi}\p{Pf}<>"'%?]+[ \t.,]*(?:aufn|eingetr|(?:vor|zu)[ .-]*und)/iu.test(tail))
     return true
   return /\d$/.test(raw) && (/^\p{L}(?=[\s.,]|$)/u.test(tail) || tail.startsWith(')'))
 }
@@ -1249,8 +1260,8 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
         const cap = m[1]
         if (!cap)
           continue
-        const sp = splitName(cap)
-        if (!sp.surname || !looksLikeName(sp.surname) || MAJOR_GERMAN_CITIES.has(sp.surname.toLowerCase()))
+        const sp = readNameField(cap, m[0])
+        if (!sp?.surname || !looksLikeName(sp.surname) || MAJOR_GERMAN_CITIES.has(sp.surname.toLowerCase()))
           continue
         if (!parsedName) {
           parsedName = sp
@@ -1396,9 +1407,9 @@ export function parseCardWithHtr(
   const text = numberedCardText(frame, primary, membership_number)
 
   const htrName = htr.name ? cleanHtrNameReading(htr.name) : ''
-  const ocrParsed = matchFirstValidated(text, primary, set => set.name, (raw) => {
-    const sp = splitName(raw)
-    return sp.surname && looksLikeName(sp.surname) ? sp : undefined
+  const ocrParsed = matchFirstValidated(text, primary, set => set.name, (raw, matched) => {
+    const sp = readNameField(raw, matched)
+    return sp?.surname && looksLikeName(sp.surname) ? sp : undefined
   })
   const parsedName = htrName ? splitName(htrName, 'transcription') : (ocrParsed ?? {})
   let surname = parsedName.surname
@@ -1549,7 +1560,7 @@ export function splitCards(rawText: string): string[] {
     // These headings belong to different layouts. A damaged stamp on
     // the older form cannot disqualify a number on the application.
     if (boundary === headingBoundary && parts.length === 2
-      && parts.some(p => /^Mitglieds[.\s-]*Nr\b[^\n|]{0,46}\bVor-?\s*und\s*Zuname\b/i.test(p))
+      && parts.some(p => /^Mitglieds[.\s-]*Nr\b[^\n|]{0,46}\b(?:Vor[ .-]*und[ .-]*Zuname|Zu[ .-]*und[ .-]*Vorname)\b/i.test(p))
       && parts.some(p => /^Name\b/i.test(p) && /\bAufnahme\s+beantragt\b/i.test(p)))
       return parts
     const partNumbers = parts.map(extractNumber)
@@ -1573,7 +1584,7 @@ export function splitCards(rawText: string): string[] {
 }
 
 function withoutNameHeading(text: string): string {
-  return text.trim().replace(/^(?:vor-?\s*und\s*)?(?:zu)?name\b\s*[:.,;]?/i, '').trimStart()
+  return text.trim().replace(/^(?:zu[ .-]*und[ .-]*vorname|(?:vor-?\s*und\s*)?(?:zu)?name)\b\s*[:.,;]?/i, '').trimStart()
 }
 
 // Keep word boundaries and all marks when checking a cleaned suggestion
