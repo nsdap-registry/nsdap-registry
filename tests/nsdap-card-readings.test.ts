@@ -102,6 +102,28 @@ test('blind missing readings cover each unclaimed page and only absent physical 
   expect(select(75, 2)).toEqual([])
 })
 
+test('a claim on either half protects the whole frame through import', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=73;
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','lower','done',2,'Hidden'), (8,'profession','upper','pending',1,NULL);
+  `)
+  importCardReadings(db, [first])
+  const missing = () => originalFrames(db, 1, 73, 1, { missingReadings: true })
+  const single = () => originalFrames(db, 1, 73, 1, { single: true })
+  for (const lease of ["claimed_by='reader'", "claimed_by_name='Reader'", "claim_expires_at='2099-01-01'"]) {
+    expect(missing()).toHaveLength(1)
+    expect(single()).toHaveLength(1)
+    db.run(`UPDATE htr_samples SET ${lease} WHERE crop_key='upper'`)
+    expect(missing()).toEqual([])
+    expect(single()).toEqual([])
+    for (const dryRun of [true, false])
+      expect(() => importCardReadings(db, [second], dryRun)).toThrow(/claim/i)
+    db.run('UPDATE htr_samples SET claimed_by=NULL, claimed_by_name=NULL, claim_expires_at=NULL')
+  }
+  expect(importCardReadings(db, [second])).toBe(1)
+})
+
 test('blind missing readings skip a partial stamp without hiding its neighbor', () => {
   db.exec(`
     UPDATE nara_assets SET page_count=74;

@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite'
-import { partialEvidence, repeatMatches, validateReference } from './nsdap-card-readings'
+import { frameClaimSql, partialEvidence, repeatMatches, validateReference } from './nsdap-card-readings'
 import { nameReviewPages } from './nsdap-htr-review'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
@@ -33,8 +33,7 @@ function missingReadingPages(db: Database, asset: number, start: number, last: n
       AND length(trim(s.transcription)) > 0
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings c
         WHERE c.nara_page_id = p.id AND c.position = s.card_position)
-      AND NOT EXISTS (SELECT 1 FROM htr_samples claimed
-        WHERE claimed.nara_page_id = p.id AND claimed.claimed_by IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql})
     GROUP BY p.id ORDER BY p.page_number
   `).iterate(asset, start, last)
   const frames: FramePage[] = []
@@ -62,8 +61,7 @@ function singleCardPages(db: Database, asset: number, start: number, last: numbe
       AND c.position IN (1, 2)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings other
         WHERE other.nara_page_id = p.id AND other.id <> c.id)
-      AND NOT EXISTS (SELECT 1 FROM htr_samples s
-        WHERE s.nara_page_id = p.id AND s.claimed_by IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql})
     ORDER BY p.page_number LIMIT ?
   `).all(asset, start, last, limit)
 }

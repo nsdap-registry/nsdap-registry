@@ -175,8 +175,6 @@ function storePartial(db: Database, row: PartialCard, source: Source | null) {
     UPDATE nara_pages SET partial_cards = ?, updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id AND position = ?)
-      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
-        AND (claimed_by IS NOT NULL OR claimed_by_name IS NOT NULL OR claim_expires_at IS NOT NULL))
   `).run(JSON.stringify(entries), row.nara_page_id, row.position)
   if (!result.changes)
     throw new Error('Conflicting evidence on page ' + row.nara_page_id)
@@ -222,8 +220,7 @@ function storeCrossedCard(db: Database, row: CrossedCard, source: Source | null)
       AND coalesce(card_count, 0) <= 1
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
-      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
-        AND (card_position > 1 OR claimed_by IS NOT NULL))
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id AND card_position > 1)
   `).run(JSON.stringify({ reading: row, previous }), row.nara_page_id)
   if (!result.changes)
     throw new Error('Conflicting evidence on page ' + row.nara_page_id)
@@ -296,8 +293,7 @@ function storeReference(db: Database, row: Reference, source: Source | null) {
     WHERE id = ? AND partial_cards IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
-      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
-        AND (card_position > ? OR claimed_by IS NOT NULL))
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id AND card_position > ?)
   `).run(JSON.stringify(row), row.nara_page_id, row.kind === 'reference_pair' ? 2 : 1)
   if (result.changes !== 1)
     throw new Error(`Conflicting reference slip on page ${row.nara_page_id}`)
@@ -382,8 +378,7 @@ function storeRepeat(db: Database, row: RepeatFrame, source: Source | null) {
     WHERE id = ? AND partial_cards IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
-      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id
-        AND (claimed_by IS NOT NULL OR card_position > ?))
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id AND card_position > ?)
   `).run(JSON.stringify(row), row.cards.length, row.nara_page_id, row.cards.length)
   if (result.changes !== 1)
     throw new Error(`Conflicting repeat on page ${row.nara_page_id}`)
@@ -445,6 +440,10 @@ function amendCard(db: Database, row: Reading, record: NormalizedNsdapMember) {
     JSON.stringify({ page_number: row.page_number, fields: row.fields, previous: evidence.previous, partial: evidence.partial, history }), row.transcribed_by, card.id)
 }
 
+// Reviewers work from the entire frame. Keep both positions reserved
+// until all claim metadata has been cleared.
+export const frameClaimSql = '(claimed_by IS NOT NULL OR claimed_by_name IS NOT NULL OR claim_expires_at IS NOT NULL)'
+
 export function importCardReadings(db: Database, input: unknown, dryRun = false): number {
   if (!Array.isArray(input) || input.length === 0)
     throw new Error('Expected a nonempty array of card readings')
@@ -462,9 +461,14 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ? AND p.cross_reference IS NULL
         AND p.repeat_of IS NULL AND p.crossed_out_card IS NULL
     `)
+    // Selection may predate a volunteer claim. Recheck under the
+    // immediate transaction before changing any type of card evidence.
+    const claim = db.query(`SELECT 1 FROM htr_samples WHERE nara_page_id = ? AND ${frameClaimSql} LIMIT 1`)
     const pages = new Set<number>()
     const positions = new Set<string>()
     for (const row of readings) {
+      if (claim.get(row.nara_page_id))
+        throw new Error(`Review claim on page ${row.nara_page_id}`)
       if ('kind' in row && row.kind !== 'partial') {
         if (row.kind === 'repeat')
           storeRepeat(db, row, source.get(row.nara_page_id))
