@@ -29,7 +29,7 @@ export default defineModel({
     useTimestamps: true,
   },
 
-  hasMany: ['NaraAsset'],
+  hasMany: ['NaraAsset', 'NaraTiffScan'],
 
   attributes: {
     /** NARA's own identifier for the file unit. The join key back to the catalog. */
@@ -86,7 +86,7 @@ export default defineModel({
       validation: { rule: schema.number() },
     },
 
-    /** `pending` | `downloading` | `stored` | `failed` */
+    /** `pending` | `downloading` | `partial` | `stored` | `failed` */
     harvest_status: {
       order: 8,
       fillable: true,
