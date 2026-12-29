@@ -158,6 +158,18 @@ export function membershipDigits(text: string): string | null {
   return digits.length < 5 || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits) ? null : digits
 }
 
+// On narrow typewritten forms the damaged Nr. is directly under Name.
+// Require a separate two-letter stub, a single compact value and the
+// admission heading. A birth date can also look like seven digits.
+function compactNumberRow(row: OcrWord[], label: OcrWord, nameX: number, width: number) {
+  const [stub, value] = row
+  return row.length === 2 && stub && value && /^at?ufn/i.test(label.text)
+    && /^[a-z]{2}[.:-]*$/i.test(stub.text) && Math.abs(stub.left - nameX) <= width * 0.02
+    && stub.left + stub.width <= value.left && value.left - stub.left >= width * 0.03
+    && value.conf >= 97 && /^\d{7}$/.test(value.text)
+    && value.width >= width * 0.045 && value.width <= width * 0.065
+}
+
 // Typewriters often leave a space between thousands. Read the complete
 // field to the left of Aufn. on one OCR line, keeping it independent of
 // the fixed-pitch stamp classifier and any previously recorded number.
@@ -167,7 +179,9 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
   const numberLabel = /^(?:mitgl[. -]*)?[.-]*nr\W*/i
   const found = headingNumbers(words, { width, height })
   for (const label of words) {
-    if (!/^(?:aufn|aufsahme|mufn\W|afn\W)/i.test(label.text) || label.left < width * 0.26 || label.left > width * 0.45)
+    const brokenAdmission = /^atufn/i.test(label.text)
+    if ((!brokenAdmission && !/^(?:aufn|aufsahme|mufn\W|afn\W)/i.test(label.text))
+      || label.left < width * 0.26 || label.left > width * 0.45)
       continue
     const y = label.top / height
     if (y < 0.12 || y > 0.68)
@@ -177,9 +191,12 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
       && w.left < label.left && w.left > width * 0.08).sort((a, b) => a.left - b.left)
     const nr = row.findLastIndex(w => numberLabel.test(w.text))
     // A damaged Nr. needs a separately located name on the typed form.
-    if (nr < 0 && (label.conf < 80 || !names.some(name => name.position === position && name.bounds.x < width * 0.3
-      && y - name.bounds.y / height >= 0.055 && y - name.bounds.y / height <= 0.09)))
-      continue
+    if (nr < 0 || brokenAdmission) {
+      const name = names.find(n => n.position === position && n.bounds.x < width * 0.3
+        && y - n.bounds.y / height >= 0.055 && y - n.bounds.y / height <= 0.09)
+      if (!name || ((label.conf < 80 || brokenAdmission) && !compactNumberRow(row, label, name.bounds.x, width)))
+        continue
+    }
 
     // Keep the actual word box when the label and digits share one token.
     const start = nr < 0 ? row.findIndex(w => /\d/.test(w.text)) : nr

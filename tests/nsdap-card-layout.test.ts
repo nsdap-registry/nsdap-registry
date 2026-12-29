@@ -1324,6 +1324,28 @@ test('a weak admission label cannot locate a number without a clear number headi
   }
 })
 
+test('compact typewritten numbers need aligned columns when both labels are damaged', () => {
+  const name = box('Name:', 222, 220)
+  const fragment = { ...box('Re', 224, 300), width: 21, conf: 57 }
+  const number = { ...box('7242873', 294, 300), width: 70, conf: 98 }
+  const end = { ...box('Aufn-', 410, 300), conf: 78 }
+  const read = (...words: ReturnType<typeof box>[]) => frameOcrEvidence(words, size).numbers
+  for (const label of [end, { ...end, text: 'atufn149429.', conf: 52 }]) {
+    expect(read(name, fragment, number, label)).toEqual([{
+      position: 1, digits: number.text, confidence: 98, bounds: { x: 294, y: 300, w: 70, h: 25 },
+    }])
+    expect(read(fragment, number, label)).toEqual([])
+    expect(read(name, number, label)).toEqual([])
+    expect(read(name, { ...fragment, left: 145 }, number, label)).toEqual([])
+    expect(read(name, { ...fragment, text: 'Geb.' }, number, label)).toEqual([])
+    expect(read(name, fragment, { ...number, width: 91 }, label)).toEqual([])
+    expect(read(name, fragment, { ...number, conf: 96 }, label)).toEqual([])
+    expect(read(name, fragment, { ...number, text: '24.2873' }, label)).toEqual([])
+    expect(read(name, fragment, number, box('0', 366, 300), label)).toEqual([])
+    expect(read(name, fragment, number, { ...label, text: 'Ort:' })).toEqual([])
+  }
+})
+
 test('early serials can precede a joined Vor-und heading and a dotted rule', () => {
   const prefix = [box('Mitglieds', 194, 175), box('Nr.', 260, 175),
     { ...box('3263402', 320, 175), width: 100, conf: 97 }]
