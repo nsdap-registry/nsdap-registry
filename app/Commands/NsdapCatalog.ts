@@ -1,10 +1,13 @@
 import type { CLI } from '@stacksjs/types'
+import { Database } from 'bun:sqlite'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { countRolls, NSDAP_SERIES_NA_ID, streamRolls } from '../Lib/nara-catalog'
+import { catalogFileUnit, catalogRevision, countRolls, NSDAP_SERIES_NA_ID, refreshRoll, streamRolls } from '../Lib/nara-catalog'
+import { resolveDatabasePath } from '../Lib/nsdap-search'
 
 interface CatalogOptions {
+  naId?: number
   collection?: string
   dryRun: boolean
   series: number
@@ -36,6 +39,7 @@ interface CatalogOptions {
 export default function (cli: CLI) {
   cli
     .command('nsdap:catalog', 'Record every NARA roll in the NSDAP series as a harvest plan')
+    .option('--na-id <id>', 'Refresh a single pending PDF before harvest')
     .option('--collection <name>', 'Only record one collection: MFKL (Zentralkartei) or MFOK (Ortsgruppenkartei)')
     .option('--series <naId>', 'Catalog series to walk', { default: NSDAP_SERIES_NA_ID })
     .option('--dry-run', 'Report what would be recorded without writing', { default: false })
@@ -46,6 +50,26 @@ export default function (cli: CLI) {
     .example('buddy nsdap:catalog --dry-run')
     .action(async (options: CatalogOptions) => {
       const wanted = options.collection?.toUpperCase()
+
+      if (options.naId !== undefined) {
+        const id = Number(options.naId)
+        if (!Number.isSafeInteger(id) || id <= 0 || wanted || Number(options.series) !== NSDAP_SERIES_NA_ID || Number(options.startPage) !== 1)
+          throw new Error('Use --na-id with a positive file unit ID and no other filters')
+        const db = new Database(resolveDatabasePath(), { readonly: options.dryRun, create: false })
+        try {
+          db.run('PRAGMA busy_timeout = 5000')
+          const previous = catalogRevision(db, id)
+          const roll = await catalogFileUnit(id)
+          const changed = refreshRoll(db, previous, roll, options.dryRun)
+          const action = changed ? (options.dryRun ? 'Would refresh' : 'Refreshed') : 'Unchanged'
+          log.info(`${action} ${id}: ${previous.pdf_url} -> ${roll.pdf_url}`)
+        }
+        finally {
+          db.close()
+        }
+        await log.flush()
+        process.exit(ExitCode.Success)
+      }
 
       let seen = 0
       let kept = 0

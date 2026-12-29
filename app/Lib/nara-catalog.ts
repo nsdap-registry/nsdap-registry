@@ -1,3 +1,6 @@
+import type { Database } from 'bun:sqlite'
+import { rollStorageKey } from './nara-storage'
+
 /**
  * Client for the National Archives Catalog, scoped to the NSDAP series.
  *
@@ -200,4 +203,58 @@ export async function* streamRolls(
 
     yield rolls
   }
+}
+
+/** Read an exact file unit instead of rescanning the series for a correction. */
+export async function catalogFileUnit(naId: number): Promise<CatalogRoll> {
+  const json = await search({ ancestorNaId: NSDAP_SERIES_NA_ID, naId })
+  const hits = json.body?.hits
+  const record = hits?.hits?.[0]?._source?.record
+  const ancestors = record?.ancestors as { naId: number, levelOfDescription: string }[] | undefined
+  if (hits?.total?.value !== 1 || hits.hits?.length !== 1 || !record || Number(record.naId) !== naId
+    || !ancestors?.some(a => a.naId === NSDAP_SERIES_NA_ID && a.levelOfDescription === 'series'))
+    throw new Error('Unexpected NARA file unit or series')
+  const objects = record.digitalObjects as NaraDigitalObject[]
+  if (objects.filter(o => o.objectType?.includes('PDF')).length !== 1)
+    throw new Error('Expected one catalog PDF')
+  const roll = toRoll(record)
+  if (!roll)
+    throw new Error('Invalid catalog record')
+  return roll
+}
+
+export function catalogRevision(db: Database, naId: number) {
+  const row = db.query<CatalogRoll & { id: number, catalog_fetched_at: string | null }, [number]>(`
+    SELECT id, na_id, collection, title, roll_label, pdf_url, pdf_bytes, object_count, catalog_fetched_at
+    FROM nara_rolls r WHERE na_id = ? AND harvest_status = 'pending'
+      AND harvest_owner IS NULL AND harvest_expires_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM nara_assets a WHERE a.nara_roll_id = r.id)
+  `).get(naId)
+  if (!row)
+    throw new Error('Expected a pending, unclaimed roll without an asset')
+  return row
+}
+
+export function refreshRoll(db: Database, previous: ReturnType<typeof catalogRevision>, roll: CatalogRoll, dryRun: boolean) {
+  if (!roll.pdf_url || !roll.pdf_bytes || roll.pdf_bytes <= 0 || roll.collection !== previous.collection
+    || roll.na_id !== previous.na_id || roll.object_count !== previous.object_count)
+    throw new Error('File unit, collection or object count changed')
+  const key = rollStorageKey(roll.collection, roll.pdf_url)
+  const apply = db.transaction(() => {
+    const current = catalogRevision(db, roll.na_id)
+    if (JSON.stringify(current) !== JSON.stringify(previous))
+      throw new Error('Catalog row changed while checking NARA')
+    if (db.query('SELECT 1 FROM nara_assets WHERE storage_key = ?').get(key)
+      || db.query('SELECT 1 FROM nara_rolls WHERE pdf_url = ? AND id <> ?').get(roll.pdf_url, current.id))
+      throw new Error('PDF is already in use')
+    const changed = current.pdf_url !== roll.pdf_url || current.pdf_bytes !== roll.pdf_bytes
+      || current.title !== roll.title || current.roll_label !== roll.roll_label
+    if (changed && !dryRun) {
+      db.run(`UPDATE nara_rolls SET title = ?, roll_label = ?, pdf_url = ?, pdf_bytes = ?,
+        catalog_fetched_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [roll.title, roll.roll_label, roll.pdf_url, roll.pdf_bytes, new Date().toISOString(), current.id])
+    }
+    return changed
+  })
+  return dryRun ? apply.deferred() : apply.immediate()
 }

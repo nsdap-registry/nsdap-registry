@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { catalogRevision, refreshRoll } from '../app/Lib/nara-catalog'
 import { claimRoll, finishHarvest, planHarvest, renewHarvest } from '../app/Lib/nara-harvest'
 import { archiveHoldings } from '../app/Lib/nsdap-search'
 
@@ -58,4 +59,25 @@ test('holdings count TIFF scans once, including rolls without PDFs', () => {
   db.run(`INSERT INTO nara_rolls (na_id, collection, roll_label, object_count, harvest_status)
     VALUES (581685829, 'MFKL', 'A0147', 2964, 'failed')`)
   expect(archiveHoldings(db)).toEqual({ total: 2, zentralkartei: 1, ortsgruppenkartei: 1, stored: 0, scans: 5922 })
+})
+
+test('a catalog correction requires an unchanged, unclaimed file unit without an asset', () => {
+  const [roll] = planHarvest(db, {})
+  const update = {
+    na_id: roll.na_id, collection: roll.collection, roll_label: roll.roll_label,
+    title: 'A3340-MFOK: Number Z0082', pdf_url: url, pdf_bytes: roll.pdf_bytes, object_count: 2959,
+  }
+  const old = url.replaceAll('Z0082', 'Z0082%60')
+  db.run('UPDATE nara_rolls SET pdf_url=?, object_count=2959', [old])
+  const stale = catalogRevision(db, roll.na_id)
+  expect(refreshRoll(db, stale, update, true)).toBe(true)
+  expect(planHarvest(db, {})[0].pdf_url).toBe(old)
+  expect(refreshRoll(db, stale, update, false)).toBe(true)
+  expect(planHarvest(db, {})[0].pdf_url).toBe(url)
+  expect(() => refreshRoll(db, stale, update, false)).toThrow()
+  const current = catalogRevision(db, roll.na_id)
+  const lease = claimRoll(db, roll)!
+  expect(() => refreshRoll(db, current, update, false)).toThrow()
+  finishHarvest(db, lease, 'archive', proof)
+  expect(() => catalogRevision(db, roll.na_id)).toThrow()
 })

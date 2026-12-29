@@ -214,6 +214,11 @@ Use the blind review command to check the new strips before labeling them.
 
 ### Harvest and recover original PDFs
 
+When a pending PDF moves in the catalog, check the change with
+`./buddy nsdap:catalog --na-id <file-unit-id> --dry-run`. Repeat without
+`--dry-run` to refresh only that file unit. The command checks the series,
+collection and object count, and rejects claimed rolls or existing assets.
+
 Run `./buddy nsdap:harvest --dry-run` to count available PDFs. Use
 `--na-id <file-unit-id>` to select a specific catalog record. A title
 can refer to multiple copies. Each PDF keeps its published filename.
