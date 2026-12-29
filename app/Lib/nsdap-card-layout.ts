@@ -1276,6 +1276,32 @@ function extendToAddress(words: OcrWord[], word: OcrWord, x: number, y: number, 
   return end
 }
 
+// A wide or off-center form may put every address outside the
+// expected column. Follow three successive rows back to the heading,
+// checking both the vertical pitch and the horizontal drift.
+function addressGridDivider(addresses: OcrWord[], label: OcrWord, { width, height }: PngDimensions) {
+  const column = addresses.filter(w => /^[mw]ohnun(?:g|\?$)/i.test(w.text)
+    && Math.abs((w.left - label.left) / width - 0.39) <= 0.03).sort((a, b) => a.top - b.top)
+  if (column.some(w => w.top < label.top - height * 0.02))
+    return
+  const [a, b, c] = column.filter(w => w.top > label.top + height * 0.05)
+  if (!a || !b || !c)
+    return
+  const pitch = (c.top - a.top) / 2
+  const drift = (c.left - a.left) / 2
+  if (pitch < height * 0.072 || pitch > height * 0.084 || Math.abs(a.top - label.top - pitch) > height * 0.016
+    || Math.abs(b.top - a.top - pitch) > height * 0.005 || Math.abs(drift) > width * 0.008
+    || Math.abs(b.left - a.left - drift) > width * 0.004)
+    return
+  const edge = a.left - drift
+  const complete = [a, b, c].filter(w => /^[mw]ohnung/i.test(w.text)).length
+  const first = column.find(w => Math.abs(w.top - label.top) < height * 0.014)
+  if (first && complete >= 2 && /^[mw]ohnung/i.test(first.text) && Math.abs(first.left - edge) < width * 0.008)
+    return first.left
+  if (!first && complete === 3 && /^Name[.:-]$/.test(label.text) && label.conf >= 90)
+    return edge
+}
+
 // Some single-card frames have a wider left column. A damaged Name
 // heading is useful only if the address column establishes the divider.
 // Later addresses repeat at regular intervals down that same column.
@@ -1288,11 +1314,15 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     const y = label.top / height
     const low = y > 0.45
     const shifted = x < 0.075
-    if (x < 0.065 || x > 0.16 || y < 0.34 || y >= 0.475)
+    if (x < 0.06 || x > 0.16 || y < 0.34 || y >= 0.475)
+      continue
+    const grid = !low && /^[ng][ae]me[\p{P}\p{S}]{0,2}$/iu.test(label.text)
+      ? addressGridDivider(addresses, label, { width, height }) : undefined
+    if (!grid && x < 0.065)
       continue
     // Near the film edge, require the address beside a damaged Name
     // heading in addition to the two later rows checked below.
-    if (shifted && !/^Name[.:]$/.test(label.text)
+    if (!grid && shifted && !/^Name[.:]$/.test(label.text)
       && !(/^Mame[.:]$/.test(label.text) && addresses.some(w => /^Wohnung[.:]?$/.test(w.text)
         && Math.abs(w.top - label.top) < height * 0.012 && Math.abs((w.left - label.left) / width - 0.38) <= 0.018)))
       continue
@@ -1304,7 +1334,7 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     const fused = /^(?:[Ss]t|[NnMmRr])[aä]me[-:.]\p{Lu}\p{Ll}{2,}$/u.test(label.text)
     const distorted = /^[Nn][aä]ne[:.-]\p{Lu}\p{Ll}{2,}$/u.test(label.text) && label.width > width * 0.1
     const damaged = /^(?:[sg]t|[\p{L}%])(?:ame|äme|eme|üme)(?:t|[.:,‘’“”*-]+)?$/iu.test(label.text)
-    if (!distorted && !fused && !damaged && !/^(?:\p{L}[aäü](?:m|ne)[.:-]|[gn]am|namet\p{L})$/iu.test(label.text))
+    if (!grid && !distorted && !fused && !damaged && !/^(?:\p{L}[aäü](?:m|ne)[.:-]|[gn]am|namet\p{L})$/iu.test(label.text))
       continue
 
     // If a given name and the first address merge, measure skew
@@ -1312,7 +1342,7 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
     const crossing = (distorted || fused) && words.some(w => w.top === label.top && w.left > label.left + width * 0.16
       && w.left < label.left + width * 0.3 && w.left + w.width > label.left + width * 0.38)
     const baseline = label.top + (crossing ? label.height / 3 : 0)
-    let divider = addressDivider(addresses, label.left, baseline, { width, height }, shifted || low || crossing || (!damaged && !fused))
+    let divider = addressDivider(addresses, label.left, baseline, { width, height }, shifted || low || crossing || (!damaged && !fused)) ?? grid
     if (!divider && /^Name[.:-]?$/.test(label.text)) {
       const repeats = words.filter(w => /^wohmung[.:]?$/i.test(w.text) && w.top > baseline)
       if (repeats.length)

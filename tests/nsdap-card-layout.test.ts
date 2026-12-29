@@ -2476,6 +2476,37 @@ test('a drifting outer address column must have repeated rows on the same slope'
   expect(find(address, ...later.map(w => ({ ...w, left: w.left + 35 })))).toEqual([])
 })
 
+test('a drifting grid of later addresses anchors a name outside the usual centered column', () => {
+  const label = { ...box('Name-', 77, 610), conf: 98 }
+  const pair = [box('Weber', 156, 610), box('Hanna', 365, 610)]
+  const addresses = [box('Wohnung-', 535, 751), box('Wohnung:', 531, 877), box('Wohnung-', 527, 1002)]
+  const words = [label, ...pair, ...addresses]
+  const find = (row: typeof words) => frameOcrEvidence(row, size).names
+  const [field] = find(words.toReversed())
+  expect(field?.text).toBe('Weber Hanna')
+  expect(field!.bounds.x).toBeLessThan(156)
+  expect(field!.bounds.x + field!.bounds.w).toBeGreaterThan(410)
+  expect(field!.bounds.x + field!.bounds.w).toBeLessThan(535)
+  for (const word of words)
+    expect(find(words.filter(w => w !== word))).toEqual([])
+  for (const change of [{ left: 550 }, { top: 852 }, { text: 'Beruf' }])
+    expect(find(words.map(w => w === addresses[1] ? { ...w, ...change } : w))).toEqual([])
+  expect(find([...words, box('Wohnung:', 536, 334)])).toEqual([])
+  expect(find([{ ...label, text: 'Name®' }, ...pair, ...addresses])).toEqual([])
+  expect(find([{ ...label, text: 'Name®' }, ...pair, box('Wohnung:', 539, 610), ...addresses])[0]?.text).toBe('Weber Hanna')
+  expect(find([{ ...label, text: 'Geb.' }, ...pair, ...addresses])).toEqual([])
+
+  const wide = addresses.map(w => ({ ...w, left: w.left + 54 }))
+  const damaged = box('geme', 98, 610)
+  const upper = box('Wohnung:', 592, 619)
+  expect(find([damaged, ...pair, upper, ...wide])[0]?.text).toBe('Weber Hanna')
+  const faint = { ...wide[0]!, text: 'Wohnun?' }
+  expect(find([damaged, ...pair, upper, faint, ...wide.slice(1)])[0]?.text).toBe('Weber Hanna')
+  expect(find([damaged, ...pair, upper, faint, { ...wide[1]!, text: 'Wohnun?' }, wide[2]!])).toEqual([])
+  expect(find([damaged, ...pair, ...wide])).toEqual([])
+  expect(find([damaged, ...pair, { ...upper, left: 578 }, ...wide])).toEqual([])
+})
+
 test('left-shifted Name requires repeated addresses even with a legible pair', () => {
   const first = box('Bauer', 184, 621)
   const next = box('Josef', 345, 621)

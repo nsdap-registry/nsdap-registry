@@ -256,6 +256,9 @@ tell you whether two machines rendered a field the same way.
   means the reader located the field and left the page reading open.
   On a centered card with a damaged name heading, the reader can
   use the adjacent or repeated Wohnung labels to find the field.
+  On wider or tilted forms it checks the spacing and sideways drift
+  of three later address rows. If the first address is missing, all
+  three labels and a clear Name heading must be present for this check.
   On paired cards, the reader can use the cancellation, address and
   monthly report rows to locate a name when the heading is damaged.
   It leaves the page reading empty and shows the close-up separately.
