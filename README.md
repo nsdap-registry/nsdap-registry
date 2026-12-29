@@ -128,8 +128,10 @@ both names. On wide forms, the sampler checks the printed divider on the
 original page and extends the name strip when a low rule or a descending
 stroke crosses the estimated bottom edge. The sampler and reader also
 check above the printed “Vor- und Zuname” heading for a correction left
-of the original surname. Existing readings and active crops keep their
-positions.
+of the original surname. When only the initial crosses the left edge of
+the name field, the reader checks for aligned strokes inside the field
+and a clear margin before the initial. Existing readings and active
+crops keep their positions.
 Each replacement must differ from every earlier crop of that field on the frame.
 The original images and notes remain available.
 Use the blind review command to check the new strips before labeling them.

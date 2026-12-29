@@ -178,6 +178,62 @@ test('recover a faint correction above the wide heading, outside the original st
   expect(read(3, 11, 25, 'reading', 1200)).toBe(card)
 })
 
+function crossingCorrection(left: number, right: number, options: {
+  shift?: number
+  purpose?: 'sample' | 'reading'
+  density?: number
+  scale?: number
+  smudge?: boolean
+} = {}) {
+  const { shift = 0, purpose = 'reading', density = 24, scale = 1, smudge = false } = options
+  const card = { x: 980 * scale, y: 225 * scale, w: 840 * scale, h: 217 * scale }
+  const size = { width: 2100 * scale, height: 3000 * scale }
+  return nameStripBounds(card, size, ({ x, y, width, height }, count, cutoff) => {
+    const ink = new Uint32Array(height * count)
+    if (cutoff === 160) {
+      for (let i = 0; i < count; i++)
+        ink[(425 * scale - y) * count + i] = 9200 * scale
+      return ink
+    }
+    // The capital and the next letters occupy the same rows above the
+    // heading. A dark pen can fill more than a third of a band.
+    for (let band = 0; band < count; band++) {
+      const offset = x < card.x ? band - count : band
+      if (smudge && offset === -left - 1) {
+        for (let j = 0; j < 9 * scale; j++)
+          ink[j * count + band] = 85 * scale
+      }
+      if (offset < -left || offset >= right)
+        continue
+      const first = 32 + (offset < 0 ? 0 : shift)
+      for (let j = first * scale; j < Math.min(height, (first + 22) * scale); j++)
+        ink[j * count + band] = Math.round((offset === -2 ? 46 : density) * width / count)
+    }
+    return ink
+  }, purpose)
+}
+
+test('a raised correction spanning the wide heading and the surname keeps the initial', () => {
+  for (const purpose of ['reading', 'sample'] as const) {
+    for (const scale of [1, 2]) {
+      const result = crossingCorrection(3, 3, { purpose, scale })
+      expect(result.x).toBeLessThan(930 * scale)
+      expect(result.x).toBeGreaterThan(880 * scale)
+      expect(result.x + result.w).toBe(1820 * scale)
+      expect(result.y).toBe(225 * scale)
+      expect(result.h).toBe(217 * scale)
+    }
+  }
+})
+
+test('a stray mark, separate rows or a dark edge cannot bridge the heading', () => {
+  for (const result of [
+    crossingCorrection(1, 4), crossingCorrection(3, 1), crossingCorrection(3, 4, { shift: -26 }),
+    crossingCorrection(3, 4, { density: 130 }), crossingCorrection(3, 0), crossingCorrection(3, 3, { smudge: true }),
+  ])
+    expect(result.x).toBe(980)
+})
+
 const narrowRow = { x: 430, y: 1480, w: 696, h: 129 }
 
 function narrowStrip(strokes: [number, number, number, number][], bounds = narrowRow) {

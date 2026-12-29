@@ -181,21 +181,54 @@ function includeWideCorrection(field: Bounds, page: PngDimensions, first: number
 
   const x = field.x - width
   const ink = project({ x, y, width, height }, sections, 210)
+  const depth: number[] = []
   let adjacent = 0
   let longest = 0
   for (let band = 0; band < sections; band++) {
     let traces = 0
+    let strokes = 0
     for (let line = 0; line < height; line++) {
       const darkness = ink[line * sections + band]! * sections / width
+      if (darkness >= 0.5 && darkness < 90)
+        strokes++
       if (darkness >= 0.5 && darkness < 35)
         traces++
     }
+    depth.push(strokes)
     // A thin rule is too short vertically. A film edge, shadow or
     // isolated flourish should not look like a word.
     adjacent = traces >= px(0.004) && traces < height * 0.9 ? adjacent + 1 : 0
     longest = Math.max(longest, adjacent)
   }
-  return longest >= 5 && longest < sections ? { ...field, x, w: field.w + width } : field
+  if (longest >= 5)
+    return longest < sections ? { ...field, x, w: field.w + width } : field
+
+  // Sometimes just the capital starts over the heading. Find its
+  // left margin before trying to join it to the rest of the word.
+  // Allow denser strokes here since the next letters must corroborate it.
+  let start = sections
+  while (start > 0 && depth[start - 1]! >= px(0.004) && depth[start - 1]! < height * 0.9)
+    start--
+  const leading = sections - start
+  if (leading < 2 || leading > 4 || depth[start - 1]! >= px(0.002))
+    return field
+
+  const inside = 3
+  const span = Math.round(width * inside / sections)
+  const next = project({ x: field.x, y, width: span, height }, inside, 210)
+  for (let band = 0; band < inside; band++) {
+    let overlap = 0
+    for (let line = 0; line < height; line++) {
+      const edge = ink[line * sections + sections - 1]! * sections / width
+      const stroke = next[line * inside + band]! * inside / span
+      if (edge >= 0.5 && edge < 90 && stroke >= 0.5 && stroke < 90)
+        overlap++
+    }
+    if (overlap < px(0.003))
+      return field
+  }
+  const left = Math.ceil(width * (leading + 1) / sections)
+  return { ...field, x: field.x - left, w: field.w + left }
 }
 
 /** Keep all of the sampled field, including corrections above the heading.
