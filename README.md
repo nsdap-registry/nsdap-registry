@@ -953,6 +953,11 @@ If a separate digit sits within one stamp spacing of a matching short
 word on the same line, `adjacentDigit` records it for review. The reader
 leaves the number unresolved and never appends the extra character.
 
+Sometimes OCR splits one disputed wheel into two characters. If the
+page word shows both competing digits side by side and matches every
+other digit, `splitWheel` records the word and the reader withholds
+the number. Inspect that wheel on the original.
+
 When a stamp has a competing reading, `--ocr` checks the whole adjusted
 number at 300 and 600 dpi unless the page reader already checked the
 field or withheld the number. `evidence.stampCheck` includes the box on

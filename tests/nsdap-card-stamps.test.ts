@@ -1101,6 +1101,25 @@ test('a repeated alternative identifies the disputed wheel without replacing the
   expect(retry(alt, second, { ...alt, x: 202 }, { ...alt, x: 203 })).not.toHaveProperty('alternative')
 })
 
+test('a page word containing both guesses for the disputed wheel stays unresolved', () => {
+  const size = { width: 1100, height: 1550 }
+  const stamp = {
+    x: 315, y: 221, pitch: 15.5, start: 0, end: 7, digits: '3979912', score: 0.9,
+    alternative: { position: 2, digits: '3079912', support: 4 },
+  }
+  const word = { text: '30979912', conf: 86, left: 648, top: 410, width: 192, height: 72 }
+  const verify = (token = word, grid: Parameters<typeof stampEvidence>[1] = stamp) => stampEvidence(1, grid, size, {
+    words: [token], numbers: [], size: { width: 2200, height: 3100 }, possible_reference: false,
+  })
+  expect(verify()).toMatchObject({ source: 'conflict', digits: null, splitWheel: word })
+  expect(verify({ ...word, text: '39079912' }).source).toBe('conflict')
+  for (const text of ['30979913', '39979912', '30.79912', '3907991', '39790912'])
+    expect(verify({ ...word, text }).source).toBe('stamp')
+  for (const change of [{ conf: 70 }, { left: 670 }, { top: 443 }, { width: 148 }])
+    expect(verify({ ...word, ...change }).source).toBe('stamp')
+  expect(verify(word, { ...stamp, alternative: undefined }).source).toBe('stamp')
+})
+
 test('a disputed wheel triggers two checks of the adjusted span on its original frame', async () => {
   const size = { width: 1000, height: 1550 }
   const page = { size: { width: 2000, height: 3255 }, words: [], numbers: [], possible_reference: false }

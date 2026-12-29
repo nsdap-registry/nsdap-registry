@@ -225,6 +225,21 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
       && line.some(w => /^ort[.:]$/i.test(w.text) && w.left >= span.right))
       return { field, comparison, source: 'field', digits: field.digits, dateOverlap: date } as const
   }
+  // A broken wheel can appear twice in the page text, once as each
+  // competing digit. Even two close-ups can repeat the same mistake.
+  if (stamp?.alternative && span) {
+    const { digits, alternative } = stamp
+    const i = alternative.position - 1
+    const splitWheel = span.candidates.find(({ text, conf }) => {
+      if (conf < 80 || text.length !== digits.length + 1)
+        return false
+      const first = text.slice(0, i + 1) + text.slice(i + 2)
+      const second = text.slice(0, i) + text.slice(i + 1)
+      return (first === digits && second === alternative.digits) || (second === digits && first === alternative.digits)
+    })
+    if (splitWheel)
+      return { field, comparison, source: 'conflict', digits: null, splitWheel } as const
+  }
   // A second OCR box can read the same printed date as bare digits.
   // Check every box covering the grid, including overlapping passes.
   const dateOverlap = span?.candidates.find(w => w.conf >= 80 && w.text.includes('.')
