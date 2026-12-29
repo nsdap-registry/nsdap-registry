@@ -2035,6 +2035,26 @@ test('three readings of a faded wheel need confirmation even when the original r
   expect(read(first, second, original, { ...third, y: 240 })).not.toHaveProperty('unstable')
 })
 
+test('repeated margin digits can expose a clipped high-scoring stamp', () => {
+  const reader = buildStampReader(samples)
+  const base = run('375020')
+  const read = (...lines: ReturnType<typeof run>[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  const strong = { ...base, after: cell(1), pitch: 15.75 }
+  const faint = { ...run('371020'), after: cell(1), pitch: 15.5 }
+  faint.cells[2]![71] = 190
+  expect(reader.read([faint])).toMatchObject({ digits: '3750201', fitted: '375020' })
+  const result = read(strong, faint)
+  expect(result).toMatchObject({ digits: '375020', unstable: true })
+  const size = { width: 800, height: 1000 }
+  const page = { numbers: [], words: [], size, possible_reference: false }
+  expect(stampEvidence(1, result, size, page)).toMatchObject({ source: 'weak', digits: null })
+  expect(read(strong, { ...faint, pitch: strong.pitch })).not.toHaveProperty('unstable')
+  expect(read(strong, { ...faint, after: cell(4) })).not.toHaveProperty('unstable')
+  expect(read(strong, { ...faint, y: 211 })).not.toHaveProperty('unstable')
+  expect(read(strong, { ...faint, x: 221 })).not.toHaveProperty('unstable')
+  expect(read(strong, { ...strong, pitch: faint.pitch })).toMatchObject({ digits: '3750201' })
+})
+
 test('a disputed extra wheel needs confirmation even on a strong short stamp', () => {
   const reader = buildStampReader(samples)
   const base = run('371020')

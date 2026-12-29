@@ -907,6 +907,10 @@ change, even at one spacing. When a complete grid and an inferred
 endpoint agree at only one spacing, the reader checks the full span
 again. Three distinct spacings must read every digit clearly and
 agree with the proposed number.
+If two distinct spacings infer the same extra digit in the margin but
+the evidence is too weak to restore it, the reader keeps the short
+reading and flags it for confirmation. A high score for the visible
+digits alone cannot establish the length of a number.
 If only an inferred outer digit differs, four distinct spacings must
 fit every digit clearly with higher scores to change it. A competing
 aligned reading or an overlapping longer number stops this correction.

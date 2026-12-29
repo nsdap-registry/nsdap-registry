@@ -775,15 +775,20 @@ function extensionOffset(base: StampSpan, other: StampPrediction) {
   return before
 }
 
-// A label touching the last wheel can change the digit at each pitch.
-// If independent grids agree on where the extra wheel is but disagree
-// on its value, the score of the shorter span cannot settle the number.
-function disputedExtension(base: StampSpan, candidates: (StampPrediction & { fitted: string })[]) {
+// Two grids can put the same extra digit just outside the fitted cells
+// without scoring high enough to restore it. A full fit can also disagree
+// with another grid about the extra digit. Both need a separate check.
+function unresolvedExtension(base: StampSpan, candidates: (StampPrediction & { fitted: string })[]) {
   const extensions = candidates.filter(s => !s.crossed && s.digits.length === base.digits.length + 1)
     .map(s => ({ s, before: extensionOffset(base, s) }))
     .filter(({ s, before }) => before !== null && s.digits.startsWith(base.digits, before))
-  return extensions.some(({ s, before }) => s.fitted === s.digits
-    && extensions.some(other => other.before === before && other.s.pitch !== s.pitch && other.s.digits !== s.digits))
+  return extensions.some(({ s, before }) => extensions.some((other) => {
+    if (other.before !== before || other.s.pitch === s.pitch)
+      return false
+    if (s.digits !== other.s.digits)
+      return s.fitted === s.digits
+    return s.fitted === base.digits && other.s.fitted === base.digits
+  }))
 }
 
 export function longerStamp<T extends StampSpan & { score: number, fitted: string, crossed?: boolean }>(
@@ -1883,7 +1888,7 @@ export function buildStampReader(training: StampExample[]) {
       if (base.crossed || Number(selected.digits) * 10 > MAX_MEMBERSHIP_NUMBER)
         return selected
       const extended = beyondMargin(selected, candidates, resample)
-      if (!extended && selected === base && disputedExtension(base, candidates))
+      if (!extended && selected === base && unresolvedExtension(base, candidates))
         return { ...base, unstable: true }
       return extended ?? selected
     }
