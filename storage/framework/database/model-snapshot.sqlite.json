@@ -135,6 +135,33 @@
             "isUnique": true,
             "isNullable": true,
             "hasDefault": false
+          },
+          {
+            "name": "extract_owner",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 36
+          },
+          {
+            "name": "extract_expires_at",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 32
+          },
+          {
+            "name": "extract_error",
+            "type": "string",
+            "isPrimaryKey": false,
+            "isUnique": false,
+            "isNullable": true,
+            "hasDefault": false,
+            "maxLength": 500
           }
         ],
         "indexes": [
@@ -1547,7 +1574,7 @@
       }
     ]
   },
-  "hash": "b4a9e4f2d7c5486c9cb024403983d4f34854b304f45bebb44fe3a166046f35a5",
+  "hash": "beb070b46a4e4097d8b6a7923a4659142181e27973a4916ab39c62a0d0cd48cb",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-29T22:51:29.977Z"
+  "updatedAt": "2026-12-29T23:14:30.624Z"
 }

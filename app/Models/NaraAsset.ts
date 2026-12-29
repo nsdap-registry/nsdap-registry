@@ -91,11 +91,26 @@ export default defineModel({
       validation: { rule: schema.string().max(32) },
     },
 
-    /** `pending` | `extracting` | `extracted` | `failed` */
+    /** `pending` | `extracting` | `partial` | `extracted` | `failed` */
     extract_status: {
       order: 10,
       fillable: true,
       validation: { rule: schema.string().max(24) },
+    },
+
+    extract_owner: {
+      order: 11,
+      validation: { rule: schema.string().max(36) },
+    },
+
+    extract_expires_at: {
+      order: 12,
+      validation: { rule: schema.string().max(32) },
+    },
+
+    extract_error: {
+      order: 13,
+      validation: { rule: schema.string().max(500) },
     },
   },
 

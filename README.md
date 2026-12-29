@@ -237,6 +237,26 @@ lease is eligible on the next run. A download with no identifiable lease
 needs investigation. Use `--retry` for failed transfers after checking the
 failure reason. File units with only TIFFs require separate processing.
 
+### Extract verified original pages
+
+Use `./buddy nsdap:extract --asset <id> --dry-run` to check availability.
+A worker reserves the whole PDF for ten minutes and renews its lease
+while active. An expired lease can be reclaimed. Each completed page
+is a checkpoint. The asset stays partial until all page numbers within
+the PDF have an extraction timestamp and an accepted processing status.
+
+For a bounded pass, use `--start <page> --pages <count> --batch 2 --threads 1`.
+By default the worker downloads the stored PDF to a private directory.
+For a verified local copy, add `--pdf <file>` with a single asset ID.
+The worker checks the byte count and SHA-256 and leaves that file in place.
+Set `NSDAP_EXTRACT_RESERVE_GIB` to reserve free space on the scratch volume
+(default 4 GiB).
+
+A failed render or OCR operation stops that asset. Check `extract_error`
+and retry with `--retry` after resolving the failure. A successful render
+that yields no text stays in the review queue. A completed extraction
+does not establish a card reading or publish a membership.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole

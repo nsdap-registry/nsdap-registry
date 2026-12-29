@@ -1,17 +1,20 @@
 import type { CLI } from '@stacksjs/types'
-import { rm } from 'node:fs/promises'
+import { Database } from 'bun:sqlite'
+import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
+import { claimExtraction, completeExtraction, extractionPlan, renewExtraction, savePage, startExtraction } from '../Lib/nara-extract'
 import { downloadRoll } from '../Lib/nara-storage'
 import {
   availableLanguages,
+  checkRollChecksum,
   decide,
   extractBatchWithOcrBytes,
   extractTextLayer,
-  extractWithOcr,
+  type OcrResult,
   findRenderer,
   ocrModelDir,
   pageCountViaPdfinfo,
@@ -20,9 +23,12 @@ import {
   renderPageBytes,
   REQUIRED_LANGUAGES,
 } from '../Lib/nsdap-ocr'
+import { resolveDatabasePath } from '../Lib/nsdap-search'
 
 interface ExtractOptions {
   asset?: string
+  pdf?: string
+  dryRun: boolean
   collection?: string
   lang?: string
   limit?: number
@@ -51,6 +57,8 @@ export default function (cli: CLI) {
   cli
     .command('nsdap:extract', 'Read text off the pages of harvested rolls')
     .option('--asset <id>', 'Extract a single asset by id')
+    .option('--pdf <file>', 'Use a local PDF for one --asset after verifying its SHA-256')
+    .option('--dry-run', 'Show eligible assets without downloading, claiming or writing', { default: false })
     .option('--collection <name>', 'Only extract one collection: MFKL or MFOK')
     .option('--lang <spec>', 'Override zig-ocr language spec (e.g. deu or deu+deu_latf)')
     .option('--limit <n>', 'Stop after this many rolls')
@@ -64,6 +72,24 @@ export default function (cli: CLI) {
     .example('buddy nsdap:extract --limit 1 --start 400 --pages 25')
     .example('buddy nsdap:extract --collection MFKL')
     .action(async (options: ExtractOptions) => {
+      if (options.pdf && !options.asset)
+        throw new Error('Use --pdf with a single --asset')
+      for (const value of [options.pages, options.start, options.batch, options.dpi]) {
+        if (value !== undefined && (!Number.isSafeInteger(Number(value)) || Number(value) < 1))
+          throw new Error('Page, batch and resolution options must be positive integers')
+      }
+      const database = new Database(resolveDatabasePath(), { readonly: options.dryRun, create: false })
+      database.run('PRAGMA busy_timeout=5000')
+      database.run('PRAGMA foreign_keys=ON')
+      const assets = extractionPlan(database, options)
+      if (options.dryRun || !assets.length) {
+        log.info(`${assets.length} eligible asset(s)`)
+        for (const asset of assets.slice(0, 10))
+          log.info(`asset ${asset.id}: ${asset.storage_key}`)
+        database.close()
+        await log.flush()
+        process.exit(ExitCode.Success)
+      }
       // Stops here rather than reading pages with no renderer and recording
       // every frame as empty, which is indistinguishable from a blank roll.
       if (!await rendererPath()) {
@@ -90,57 +116,55 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      // `partial` is selectable by default. A roll that was read over part of
-      // its length is not finished, and leaving it out of the default selection
-      // is what made 329 frames unreachable — see the status write below.
-      const statuses = options.retry
-        ? ['pending', 'partial', 'failed']
-        : ['pending', 'partial']
-
-      let assets
-      if (options.asset) {
-        const one = await NaraAsset.find(Number(options.asset))
-        assets = one ? [one] : []
-      }
-      else {
-        assets = await NaraAsset.whereIn('extract_status', statuses).get()
-      }
-
-      if (options.collection) {
-        const collection = options.collection.toUpperCase()
-        const rolls = await NaraRoll.where('collection', collection).get()
-        const ids = new Set(rolls.map((r: any) => r.id))
-        assets = assets.filter((a: any) => ids.has(a.nara_roll_id))
-      }
-
-      if (options.limit)
-        assets = assets.slice(0, Number(options.limit))
-
-      if (assets.length === 0) {
-        log.info('Nothing to extract. Run `buddy nsdap:harvest` first, or pass --retry.')
-        await log.flush()
-        process.exit(ExitCode.Success)
-      }
-
-      const scratch = join(tmpdir(), 'nsdap-extract')
-
       let pagesRead = 0
       let needsReview = 0
       let blank = 0
       let failedAssets = 0
 
       for (const asset of assets) {
-        const localPdf = join(scratch, `${asset.id}.pdf`)
-        const pageImage = join(scratch, `${asset.id}-page.png`)
-
-        log.info(`asset ${asset.id}: ${asset.storage_key}`)
-
+        const lease = claimExtraction(database, asset)
+        if (!lease)
+          continue
+        let lost = false
+        const heartbeat = setInterval(() => {
+          try {
+            renewExtraction(database, lease)
+          }
+          catch {
+            lost = true
+          }
+        }, 60_000)
+        let scratch: string | null = null
+        let attempt = 'download'
+        const owned = new Map<string, number>()
         try {
-          await asset.update({ extract_status: 'extracting' })
-
-          // Streamed to disk rather than buffered: see downloadRoll.
-          await downloadRoll(asset.storage_key, localPdf, asset.bytes)
-
+          log.info(`asset ${asset.id}: ${asset.storage_key}`)
+          const root = realpathSync(tmpdir())
+          checkCapacity(root, options.pdf ? 0 : asset.bytes)
+          scratch = mkdtempSync(join(root, 'nsdap-extract-'))
+          const manifest = join(scratch, 'owner.json')
+          writeFileSync(manifest, JSON.stringify({
+            owner: lease.owner, created: new Date(), source: asset.sha256, asset: asset.id,
+            purpose: 'render verified PDF', files: options.pdf ? ['page.png'] : ['original.pdf', 'page.png'],
+            dependencies: [lease.owner], status: 'extracting',
+          }), { flag: 'wx', mode: 0o600 })
+          owned.set(manifest, lstatSync(manifest).ino)
+          const localPdf = options.pdf || join(scratch, 'original.pdf')
+          const pageImage = join(scratch, 'page.png')
+          if (!options.pdf) {
+            await downloadRoll(asset.storage_key, localPdf, asset.bytes)
+            owned.set(localPdf, lstatSync(localPdf).ino)
+          }
+          attempt = 'verify source'
+          await checkRollChecksum(localPdf, asset.sha256)
+          const initial = lstatSync(localPdf)
+          if (!initial.isFile() || initial.size !== asset.bytes)
+            throw new Error('Expected the registered PDF file and byte count')
+          function guard() {
+            const file = lstatSync(localPdf)
+            if (lost || file.dev !== initial.dev || file.ino !== initial.ino || file.ctimeMs !== initial.ctimeMs)
+              throw new Error('PDF changed or lease lost')
+          }
           const total = await pageCount(localPdf)
           if (total === 0) {
             // Say what actually arrived. "No page count" on its own cannot
@@ -155,7 +179,8 @@ export default function (cli: CLI) {
             )
           }
 
-          await asset.update({ page_count: total })
+          guard()
+          const done = startExtraction(database, lease, total)
 
           // Every roll opens with microfilm leaders and DIN/ISO test targets —
           // "START der Verfilmung", the lab's address, the exposure checklist.
@@ -169,20 +194,6 @@ export default function (cli: CLI) {
           const requestedPages = options.pages !== undefined ? Number(options.pages) : undefined
           const last = requestedPages && requestedPages > 0 ? Math.min(first + requestedPages - 1, total) : total
 
-          // Skipping already-read pages is what makes the page the unit of
-          // resume: re-entering a half-finished roll costs a query, not hours.
-          //
-          // "Read" means the page has text or was already extracted (including
-          // genuinely blank leader frames), not merely that a sampler stub exists.
-          const rows = await NaraPage.where('nara_asset_id', asset.id).get()
-          const done = new Set(
-            (Array.isArray(rows) ? rows : [rows].filter(Boolean))
-              .filter((p: any) => Boolean(p.raw_text || p.extracted_at))
-              .map((p: any) => p.page_number),
-          )
-
-          let extractedThisPass = 0
-
           const ocrOpts = {
             threads: Math.max(0, Number(options.threads) || 0),
             autoDeskew: Boolean(options.deskew),
@@ -190,30 +201,34 @@ export default function (cli: CLI) {
           const batchSize = Math.max(1, Math.min(Number(options.batch) || 4, 16))
 
           // Collect pending page numbers in order so we can rasterize and OCR
-          // mini-batches in parallel across native Zig worker threads (overlapping
-          // render of batch `k+1` while native zig-ocr runs batch `k`!).
+          // one bounded batch at a time. No renderer may outlive its PDF.
           const pendingPages: number[] = []
           for (let page = first; page <= last; page++) {
             if (!done.has(page))
               pendingPages.push(page)
           }
 
-          const renderBatch = (chunk: number[]) =>
-            Promise.all(chunk.map(async (p) => {
+          const renderBatch = async (chunk: number[]) => {
+            const renders = await Promise.allSettled(chunk.map(async (p) => {
               const textLayer = await extractTextLayer(localPdf, p)
               if (textLayer)
                 return { page: p, textLayer, pngBytes: null as Uint8Array | null }
               return { page: p, textLayer: null, pngBytes: await renderPageBytes(localPdf, p, dpi) }
             }))
-
-          let prefetched: ReturnType<typeof renderBatch> | null = null
+            return renders.map((render) => {
+              if (render.status === 'rejected')
+                throw render.reason
+              return render.value
+            })
+          }
 
           for (let offset = 0; offset < pendingPages.length; offset += batchSize) {
             const chunk = pendingPages.slice(offset, offset + batchSize)
-            const nextChunk = pendingPages.slice(offset + batchSize, offset + 2 * batchSize)
-
-            const rendered = prefetched ? await prefetched : await renderBatch(chunk)
-            prefetched = nextChunk.length > 0 ? renderBatch(nextChunk) : null
+            attempt = `pages ${chunk[0]}-${chunk.at(-1)}`
+            guard()
+            checkCapacity(root, 0)
+            renewExtraction(database, lease)
+            const rendered = await renderBatch(chunk)
 
             // Collect all in-memory PNG pages that need OCR and run ONE parallel native batch call!
             const ocrIndices: number[] = []
@@ -229,7 +244,7 @@ export default function (cli: CLI) {
             const batchOcr = ocrImages.length > 0
               ? await extractBatchWithOcrBytes(ocrImages, options.lang || undefined, ocrOpts)
               : []
-            const ocrByIndex = new Map<number, Awaited<ReturnType<typeof extractWithOcr>>>()
+            const ocrByIndex = new Map<number, OcrResult | null>()
             for (let k = 0; k < ocrIndices.length; k++)
               ocrByIndex.set(ocrIndices[k]!, batchOcr[k] ?? null)
 
@@ -238,35 +253,21 @@ export default function (cli: CLI) {
               const page = item.page
               let ocr = ocrByIndex.get(i) ?? null
 
-              // Fallback for renderers (e.g. Ghostscript) that cannot stream PNG to stdout.
-              if (!item.textLayer && !item.pngBytes && await renderPage(localPdf, page, pageImage, dpi))
-                ocr = await extractWithOcr(pageImage, options.lang || undefined, ocrOpts)
-
-              const { result, status } = decide([item.textLayer, ocr])
-
-              // Upsert rather than insert: a stub from the sampler is filled in
-              // here instead of becoming a second row for the same frame.
-              const stub = await NaraPage.where('nara_asset_id', asset.id).where('page_number', page).first()
-
-              const pageAttrs = {
-                nara_asset_id: asset.id,
-                page_number: page,
-                ocr_driver: result?.driver ?? null,
-                ocr_confidence: result?.confidence ?? null,
-                raw_text: result?.text ?? null,
-                script: result?.script ?? null,
-                extracted_at: new Date().toISOString(),
-                status,
+              attempt = `page ${page}`
+              if (!item.textLayer && !item.pngBytes) {
+                if (!await renderPage(localPdf, page, pageImage, dpi))
+                  throw new Error('Could not render original page')
+                owned.set(pageImage, lstatSync(pageImage).ino)
+                const image = new Uint8Array(await Bun.file(pageImage).arrayBuffer())
+                const fallback = await extractBatchWithOcrBytes([image], options.lang || undefined, ocrOpts)
+                ocr = fallback[0] ?? null
               }
 
-              if (stub)
-                await stub.update(pageAttrs)
-              else
-                await NaraPage.create({ ...pageAttrs, card_count: 0 })
-
-              extractedThisPass++
+              const { result, status } = decide([item.textLayer, ocr])
+              guard()
+              savePage(database, lease, page, result, status)
               pagesRead++
-              if (status === 'needs_review')
+              if (!result || status === 'needs_review')
                 needsReview++
               if (!result)
                 blank++
@@ -276,25 +277,41 @@ export default function (cli: CLI) {
             }
           }
 
-          // `extracted` means every frame of the roll has been read across
-          // one or more resumed runs, not merely that one window finished.
-          const covered = (first === 1 && last === total) || (done.size + extractedThisPass >= total)
-
-          await asset.update({ extract_status: covered ? 'extracted' : 'partial' })
-          log.success(`  asset ${asset.id} ${covered ? 'done' : `partial (pages ${first}-${last})`}`)
+          guard()
+          const final = completeExtraction(database, lease)
+          log.success(`  asset ${asset.id}: ${final}`)
         }
         catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          await asset.update({ extract_status: 'failed' })
+          const detail = error instanceof Error && !/https?:|X-Amz-/i.test(error.message) ? error.message : 'Extraction failed'
+          const message = `${attempt}: ${detail}`
+          try {
+            completeExtraction(database, lease, message)
+          }
+          catch {
+            log.warn(`Asset ${asset.id} lease or source changed. No status update.`)
+          }
           failedAssets++
           log.warn(`  asset ${asset.id} failed: ${message}`)
         }
         finally {
-          await rm(localPdf, { force: true })
-          await rm(pageImage, { force: true })
+          clearInterval(heartbeat)
+          if (scratch && realpathSync(scratch) === scratch) {
+            const folder = scratch
+            const contents = readdirSync(folder)
+            if (contents.length !== owned.size || contents.some(name => !owned.has(join(folder, name))))
+              throw new Error('Scratch contents changed. Preserving the extraction manifest.')
+            for (const [file, inode] of [...owned].reverse()) {
+              const info = lstatSync(file)
+              if (!info.isFile() || info.nlink !== 1 || info.ino !== inode)
+                throw new Error('Scratch file identity changed')
+              unlinkSync(file)
+            }
+            rmdirSync(scratch)
+          }
         }
       }
 
+      database.close()
       log.info('')
       log.info(`  pages read     ${pagesRead}`)
       log.info(`  needs review   ${needsReview}`)
@@ -306,7 +323,7 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      log.success('Extraction complete. Next: `buddy nsdap:index`.')
+      log.success('Extraction pass complete. Review source frames before indexing.')
       await log.flush()
       process.exit(ExitCode.Success)
     })
@@ -345,4 +362,11 @@ async function pageCountFromPdf(pdfPath: string): Promise<number> {
     return Math.max(...counts)
 
   return [...text.matchAll(/\/Type\s*\/Page[^s]/g)].length
+}
+
+function checkCapacity(root: string, bytes: number) {
+  const disk = statfsSync(root)
+  const reserve = Number(process.env.NSDAP_EXTRACT_RESERVE_GIB ?? 4) * 2 ** 30
+  if (!Number.isFinite(reserve) || reserve <= 0 || disk.bavail * disk.bsize < bytes + reserve || disk.ffree < 10000)
+    throw new Error('Insufficient scratch space or inodes for extraction')
 }
