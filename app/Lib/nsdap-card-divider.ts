@@ -139,11 +139,13 @@ export function nameStripBounds(field: Bounds, page: PngDimensions, project: Str
     return extend(cut)
 
   let lower = cut
-  for (const band of strokes) {
-    // A vertical line into the address row has no clear gap.
+  // A vertical address rule can drift across a band boundary. If the
+  // two bands touch, follow them together until both are clear.
+  const adjacent = strokes.length === 2 && strokes[1] === strokes[0]! + 1
+  for (const group of adjacent ? [strokes] : strokes.map(band => [band])) {
     let gap = 0
     for (let line = cut + 1; line < limit; line++) {
-      gap = mean(line, band) < 0.5 ? gap + 1 : 0
+      gap = group.every(band => mean(line, band) < 0.5) ? gap + 1 : 0
       if (gap >= px(0.002)) {
         lower = Math.max(lower, line + 1)
         break

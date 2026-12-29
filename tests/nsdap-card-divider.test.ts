@@ -108,6 +108,22 @@ test('keep the full sample and protect a loop descending below a sloping divider
   expect(strip(2986, undefined, 3, { ...field, y: 2730 })).toEqual({ ...field, y: 2730, h: 265 })
 })
 
+test('a drifting address divider needs a clear gap across both adjacent bands', () => {
+  const scan = (last: number) => nameStripBounds(field, page, ({ y, height }, count) => {
+    const ink = new Uint32Array(height * count)
+    for (let i = 0; i < count; i++)
+      ink[(428 - y) * count + i] = 9200
+    for (let line = 439; line <= last; line++) {
+      ink[(line - y) * count + 1] = 260
+      if (line < 465)
+        ink[(line - y) * count + 2] = 85
+    }
+    return ink
+  })
+  expect(scan(487)).toBe(field)
+  expect(scan(467)).toEqual({ ...field, h: 274 })
+})
+
 test('leave clear margins, isolated dots, vertical edges and older high rules alone', () => {
   expect(strip(427)).toBe(field)
   expect(strip(427, [440, 440])).toBe(field)
