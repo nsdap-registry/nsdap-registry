@@ -129,6 +129,19 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
   const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
   if (page.possible_reference)
     return { field, comparison, source: 'reference', digits: null } as const
+  // On a small residence card the birth date can be the only grid.
+  // Require the date between its two labels and an independently
+  // checked membership row farther down the same card.
+  if (field?.includesNr && field.check?.comparison === 'agree' && span?.word && !stamp?.crossed
+    && field.bounds.y - span.y > page.size.height * 0.1) {
+    const date = span.word
+    const line = page.words.filter(w => w.top === date.top && w.height === date.height && w.conf >= 80)
+    if (date.conf >= 90 && /^\d{1,2}[.,]\d{1,2}[.,]\d{2,4}$/.test(date.text)
+      && /^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(date.text.replaceAll(',', '.')) ?? '')
+      && line.some(w => /^g[eö]b[.:]$/i.test(w.text) && w.left + w.width <= span.left)
+      && line.some(w => /^ort[.:]$/i.test(w.text) && w.left >= span.right))
+      return { field, comparison, source: 'field', digits: field.digits, dateOverlap: date } as const
+  }
   // A second OCR box can read the same printed date as bare digits.
   // Check every box covering the grid, including overlapping passes.
   const dateOverlap = span?.candidates.find(w => w.conf >= 80 && w.text.includes('.')

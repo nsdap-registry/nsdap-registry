@@ -567,6 +567,31 @@ test('an entry date on a serial form needs the aligned withdrawal label below', 
   expect(stampEvidence(2, stamp, size, page).source).toBe('stamp')
 })
 
+test('a checked residence number can coexist with a grid over the labeled birth date', () => {
+  const size = { width: 1102, height: 1550 }
+  const grid = { x: 356, y: 705, pitch: 18, start: 0, end: 5, digits: '14881', score: 0.61 }
+  const label = { text: 'göb.', left: 556, top: 1235, width: 65, height: 43, conf: 97 }
+  const date = { ...label, text: '16,5.11', left: 654, width: 136 }
+  const place = { ...label, text: 'Ort:', left: 844, width: 78 }
+  const read = { rawText: 'Nr. 1 699 705', confidence: 94 }
+  const number = {
+    position: 1 as const, digits: '1699705', confidence: 73, requiresCheck: true as const, includesNr: true as const,
+    bounds: { x: 933, y: 1732, w: 248, h: 49 }, check: compareNumberReadings('1699705', read, read, true),
+  }
+  const page = { words: [label, date, place], numbers: [number], size: { width: 1952, height: 2747 }, possible_reference: false }
+  const verify = (words: typeof page.words) => stampEvidence(1, grid, size, { ...page, words })
+  expect(verify(page.words)).toMatchObject({ digits: '1699705', source: 'field', dateOverlap: date })
+  expect(verify([label, { ...date, text: '16.5.11' }, place]).source).toBe('field')
+  for (const word of page.words)
+    expect(verify(page.words.filter(w => w !== word)).source).toBe('conflict')
+  expect(verify([label, { ...date, text: '31.2.11' }, place]).source).toBe('conflict')
+  expect(verify([label, { ...date, text: '16511' }, place]).source).toBe('conflict')
+  expect(verify([label, date, { ...place, top: 1250 }]).source).toBe('conflict')
+  expect(stampEvidence(1, grid, size, { ...page, numbers: [{ ...number, check: undefined }] }).source).toBe('conflict')
+  expect(stampEvidence(1, { ...grid, crossed: true }, size, page).source).toBe('conflict')
+  expect(stampEvidence(1, grid, size, { ...page, possible_reference: true }).source).toBe('reference')
+})
+
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
   const size = { width: 1200, height: 1650 }
   const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }

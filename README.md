@@ -319,6 +319,14 @@ the first digit of a number typed in groups. The reader keeps the side
 margins and can omit vertical padding when a neighboring row enters the
 margin and both edges of the number box are clear.
 
+On a small centered residence card, look for the number beside
+`Mitgl.seit` below the address. The underlined number above it belongs
+to a different field. When `includesNr` is true, the box includes the
+printed `Nr.` and both close-ups must read that label. A grid on a
+calendar date between the birth and place labels is reported in
+`dateOverlap`. The separately checked number can then appear as
+`source: "field"`.
+
 To compare a second reading without saving crops, use `--read-names`.
 It includes `--ocr` and requires `pdftoppm` and the German `deu` model.
 
