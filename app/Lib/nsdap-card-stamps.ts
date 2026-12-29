@@ -129,6 +129,18 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
   const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
   if (page.possible_reference)
     return { field, comparison, source: 'reference', digits: null } as const
+  // On compact forms a weak grid can start on the printed admission
+  // heading and continue into the date. Only set it aside when both
+  // close-ups read the whole membership field to its left on this line.
+  if (field?.joinedLabel && field.check?.comparison === 'agree' && stamp && !stamp.crossed
+    && stamp.score < 0.7 && stamp.digits.length < 7 && span && !span.candidates.length) {
+    const { x, y, w, h } = field.bounds
+    const admissionOverlap = page.words.find(word => word.top === y && word.height === h
+      && word.left >= x + w && word.left <= span.left && word.left + word.width > span.left
+      && span.y >= y && span.y < y + h && word.conf >= 70 && /^\p{P}?auf\p{L}+[.:]*$/iu.test(word.text))
+    if (admissionOverlap)
+      return { field, comparison, source: 'field', digits: field.digits, admissionOverlap } as const
+  }
   // On a small residence card the birth date can be the only grid.
   // Require the date between its two labels and an independently
   // checked membership row farther down the same card.
@@ -186,7 +198,7 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
 // span directly from the PDF. Never substitute the competing number.
 export async function verifyStampEvidence(position: number, stamp: StampPrediction | null, size: PngDimensions, page: StampOcr, read: ReadStampNumber) {
   const evidence = stampEvidence(position, stamp, size, page)
-  if (!stamp?.alternative || !evidence.digits || evidence.field?.check)
+  if (!stamp?.alternative || !evidence.digits || evidence.source === 'field' || evidence.field?.check)
     return evidence
   const sx = page.size.width / size.width
   const sy = page.size.height / size.height
