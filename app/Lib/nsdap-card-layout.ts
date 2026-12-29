@@ -191,23 +191,27 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
       continue
     for (const value of words) {
       const dy = (value.top - bounds.y) / height
-      if (dy < 0.06 || dy > 0.08 || value.conf < 80 || !/^[1-9]\d{6}$/.test(value.text)
-        || !membershipDigits(value.text) || value.width < width * 0.045 || value.width > width * 0.09
+      if (dy < 0.06 || dy > 0.08 || value.conf < 80 || value.width < width * 0.045 || value.width > width * 0.09
         || value.left < width * 0.16 || value.left > width * 0.34 || value.height <= 0)
+        continue
+      const grouped = /^\d\.\d{3}\.\d{3}$/.test(value.text)
+      const digits = membershipDigits(value.text)
+      if (!digits || (!grouped && !/^\d{7}$/.test(value.text)))
         continue
       const row = words.filter(w => w.top === value.top && w.height === value.height && w.left > width * 0.08)
         .sort((a, b) => a.left - b.left)
       const [stub, number, end] = row
+      const stubPattern = grouped ? /^\p{L}{2}[.:*-]*$/u : /^(?:[a-z]{1,3}|mitg[a-z.-]*|[a-z]+nr)[.:*-]*$/i
       if (!stub || number !== value || !end || Math.abs(stub.left - bounds.x) > width * 0.02
-        || /^(?:geb|dat)/i.test(stub.text) || !/^(?:[a-z]{1,3}|mitg[a-z.-]*|[a-z]+nr)[.:*-]*$/i.test(stub.text)
+        || /^(?:geb|dat)/i.test(stub.text) || !stubPattern.test(stub.text)
         || stub.left + stub.width > value.left || value.left - stub.left < width * 0.03
         || end.left < width * 0.26 || end.left > width * 0.45 || end.left < value.left + value.width
         || /^(?:geb|ort|beruf)/i.test(end.text) || !/^(?:[a-z]{2,10}[.:;,*>-]*|[,.:])$/i.test(end.text))
         continue
       const aligned = words.filter(w => Math.abs(w.left - stub.left) <= width * 0.015)
-      const birth = aligned.some(w => /^geb\W+datum/i.test(w.text)
-        && value.top - w.top >= height * 0.005 && value.top - w.top <= height * 0.025
-        && words.some(other => other.top === w.top && other.left > value.left && /^geb\W+ort/i.test(other.text)))
+      const birthLabels = aligned.filter(w => /^geb\W+datum/i.test(w.text)
+        && value.top - w.top >= height * 0.005 && value.top - w.top <= height * 0.025)
+      const birth = birthLabels.some(w => words.some(other => other.top === w.top && other.left > value.left && /^geb\W+ort/i.test(other.text)))
       // The strokes of Aufn. can merge into a single m. Require an
       // independent Nr. or Aufnahme beantragt on the next line.
       const merged = /^a?um[.:-]*$/i.test(end.text) && end.conf >= 70 && value.width >= width * 0.075
@@ -220,14 +224,17 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
       })
       const compact = value.width <= width * 0.065 && (birth || application || /^aufn/i.test(end.text))
       const wide = value.conf >= 97 && (application || (merged && /^nr[.:-]*$/i.test(stub.text)))
-      if (!compact && !wide)
+      // The dots widen the field. Require both surrounding headings
+      // even if the undotted digits would fit a compact row.
+      const headings = /^aufn[.:-]*$/i.test(end.text) && end.conf >= 80 && birthLabels.some(w => w.conf >= 80)
+      if (grouped ? !headings : !compact && !wide)
         continue
       if (words.some(w => w !== value && w !== stub && w !== end && /[\d?]/.test(w.text)
         && w.left < end.left && w.left + w.width > stub.left + stub.width
         && Math.abs(w.top + w.height / 2 - value.top - value.height / 2) < value.height * 0.4))
         continue
       found.push({
-        position, digits: value.text, confidence: value.conf, requiresCheck: true,
+        position, digits, confidence: value.conf, requiresCheck: true,
         bounds: { x: value.left, y: value.top, w: value.width, h: value.height },
       })
     }

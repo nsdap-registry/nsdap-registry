@@ -1385,6 +1385,34 @@ test('only focused checks use a narrow typed number between damaged labels', () 
   expect(fields([...words, box('Hinweis', 200, 410), box('siehe', 252, 410), box('unter', 310, 410)])).toEqual([])
 })
 
+test('a dotted number between damaged type and Aufn needs a birth heading above it', () => {
+  const name = box('Name:', 518, 403)
+  const birth = box('Geb-Datum:', 516, 494)
+  const stub = box('xı:', 518, 543)
+  const number = { ...box('6.614.085', 627, 543), width: 180 }
+  const end = box('Aufn-', 894, 543)
+  const paper = { width: 2347, height: 3040 }
+  const words = [name, birth, stub, number, end]
+  const read = (row: typeof words) => frameOcrEvidence(row, paper, { readNumbers: true }).numbers
+  expect(frameOcrEvidence(words, paper).numbers).toEqual([])
+  expect(read(words.toReversed())).toEqual([{
+    position: 1, digits: '6614085', confidence: 84, requiresCheck: true,
+    bounds: { x: 627, y: 543, w: 180, h: 25 },
+  }])
+  // The birth heading can also locate the card when Name has faded.
+  expect(read(words.slice(1))).toEqual(read(words))
+  for (const omit of [birth, stub, number, end])
+    expect(read(words.filter(w => w !== omit))).toEqual([])
+  for (const text of ['6.61.085', '6.6I4.085', '6.0614.85', '6.11.1938', '6614085'])
+    expect(read(words.map(w => w === number ? { ...number, text } : w))).toEqual([])
+  for (const change of [{ left: 750 }, { top: 410 }, { conf: 52 }])
+    expect(read(words.map(w => w === birth ? { ...birth, ...change } : w))).toEqual([])
+  for (const change of [{ text: 'am:' }, { text: 'Ort' }, { conf: 53 }])
+    expect(read(words.map(w => w === end ? { ...end, ...change } : w))).toEqual([])
+  expect(read([...words, box('3', 818, 542)])).toEqual([])
+  expect(read(words.map(w => w === stub ? { ...stub, text: 'Geb.' } : w))).toEqual([])
+})
+
 test('a wider typed number needs a complete application row below it', () => {
   const name = box('Name:', 487, 345)
   const stub = box('ge:', 487, 518)

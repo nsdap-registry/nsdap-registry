@@ -312,7 +312,9 @@ when both readings agree. The original page digits remain unchanged.
 
 On typed cards with damaged headings, `requiresCheck: true` marks a
 tentative number box. The stamp reader only counts that box as support
-when the page and both close-ups agree. Check the entire row, especially
+when the page and both close-ups agree. For a tentative number in three
+dotted groups, the reader also looks for the birth date heading above
+and the admission heading to the right. Check the entire row, especially
 the first digit of a number typed in groups. The reader keeps the side
 margins and can omit vertical padding when a neighboring row enters the
 margin and both edges of the number box are clear.
