@@ -1884,3 +1884,7 @@ test('isolate an initial vowel from the heading before deciding on an umlaut', (
   expect(request(row, 'Osten Franz Karl')).toBeUndefined()
   expect(request(row, 'Osten Franz', 'Öster Franz', 'me: Öster Franz')).toBeUndefined()
 })
+
+test('an unavailable OCR model cannot mark pages as successfully blank', async () => {
+  await expect(extractBatchWithOcrBytes([new Uint8Array([0])], 'missing-test-model')).rejects.toThrow('model')
+})

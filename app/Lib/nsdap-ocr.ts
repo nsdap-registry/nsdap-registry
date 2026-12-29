@@ -916,15 +916,19 @@ export async function extractBatchWithOcrBytes(
   const langs = languages ?? ocrLanguages(await availableLanguages())
   const models = loadResidentModels(langs)
   if (models.length === 0)
-    return pages.map(() => null)
+    throw new Error(`No OCR model available for ${langs}`)
 
   const readings = recognizeBatchBytesWithModels(models, pages, {
     mode: 'auto',
     threads: options.threads,
     autoDeskew: options.autoDeskew,
   })
-  return readings.map((reading) => {
-    if (!reading.ok || !reading.text.trim())
+  if (readings.length !== pages.length)
+    throw new Error('Incomplete OCR batch')
+  return readings.map((reading, index) => {
+    if (!reading.ok)
+      throw new Error(`OCR failed at batch position ${index + 1}: ${reading.error || 'unknown error'}`)
+    if (!reading.text.trim())
       return null
     return {
       driver: 'zig-ocr' as const,
