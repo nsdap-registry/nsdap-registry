@@ -1386,3 +1386,24 @@ test('a shared number never implicitly merges identities or crosses frame bounda
   db.run('DELETE FROM nara_card_readings WHERE position=1')
   expect(() => loadCardReadings(db)).toThrow()
 })
+
+test('private differences show the remarks from each eligible card without accepting titles', () => {
+  importCardReadings(db, [
+    { ...fadedStamp(), fields: { remarks: 'Dr.' } },
+    { ...second, given_name: 'Eva', fields: { remarks: 'Beispiel Eva, Frau' } },
+  ])
+  db.run(`INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position,transcription)
+    VALUES ('name','upper',8,'done',1,'Dr. Beispiel Anna'),
+           ('name','lower',8,'done',2,'Beispiel Eva, Frau'),
+           ('name','unknown',8,'done',NULL,'Beispiel Eva, Frau')`)
+  const result = compareCardNames(db, 'differences')
+  expect(result.positioned.different).toBe(2)
+  expect(result.unpositioned.different).toBe(1)
+  expect(result.details?.map(row => row.readings?.map(r => [r.position, r.partial, r.remarks]))).toEqual([
+    [[1, true, 'Dr.']],
+    [[2, false, 'Beispiel Eva, Frau']],
+    [[2, false, 'Beispiel Eva, Frau'], [1, true, 'Dr.']],
+  ])
+  expect(compareCardNames(db, true).details?.[0]?.readings?.[0]).not.toHaveProperty('remarks')
+  expect({ ...result, details: undefined }).toEqual(compareCardNames(db))
+})

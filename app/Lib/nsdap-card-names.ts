@@ -23,7 +23,7 @@ interface Citation {
 interface Comparison extends Sample, Partial<Citation> {
   positions: number[]
   partialPositions?: number[]
-  readings?: { position: number, full: string, partial: boolean, difference?: ReturnType<typeof difference> }[]
+  readings?: { position: number, full: string, partial: boolean, remarks?: string, difference?: ReturnType<typeof difference> }[]
   otherPositions?: number[]
   result: keyof ReturnType<typeof counts>
 }
@@ -108,13 +108,14 @@ export function compareCardNames(db: Database, details: boolean | 'differences' 
       const incomplete = page === null ? [] : partials.get(page) ?? []
       const frame = [
         ...cards.map(card => ({ ...card, position: Number(JSON.parse(card.source_raw).position), partial: false })),
-        ...incomplete.map(item => ({ ...item.reading, partial: true })),
+        ...incomplete.map(item => ({ ...item.reading, remarks: item.reading.fields?.remarks, partial: true })),
       ].map((card) => {
         const forms = surnameForms(card.surname, transcription ?? '')
         const given = fold(card.given_name ?? '')
         return {
           position: card.position,
           partial: card.partial,
+          remarks: card.remarks,
           full: `${card.surname} ${card.given_name}`,
           surnameMatch: forms.includes(label),
           fullMatch: forms.some(family => matchesFullName(label, family, given)),
@@ -148,8 +149,9 @@ export function compareCardNames(db: Database, details: boolean | 'differences' 
         if (partialPositions.length)
           row.partialPositions = partialPositions
         if (result === 'different') {
-          row.readings = eligible.map(({ position, full, partial }) => ({
+          row.readings = eligible.map(({ position, full, partial, remarks }) => ({
             position, full, partial,
+            ...(differences && remarks ? { remarks } : {}),
             ...(differences ? { difference: difference(transcription ?? '', full) } : {}),
           }))
         }

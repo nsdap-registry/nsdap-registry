@@ -854,7 +854,10 @@ file. It prints only `different` rows followed by the same full totals.
 Each row cites the PDF asset, checksum and page. Each eligible reading
 shows the differing span in `difference.strip` and `difference.card`
 after Unicode composition and removal of a shared prefix and suffix.
-An empty span on one side means the other side has extra text. Check
+An empty span on one side means the other side has extra text. When
+present, `readings[].remarks` shows the note from that specific card,
+including a partial reading. A title or suffix may be recorded there.
+The comparison still counts a difference in the name line. Check
 the original page for punctuation, initials and marks on the printed
 guide line before changing either reading.
 
