@@ -97,6 +97,25 @@ function similarity(page: Ink, strip: Ink, left: number, top: number) {
   return a && b ? product / Math.sqrt(a * b) : 0
 }
 
+// The strip and page have independent pixel origins. Compare the
+// whole strip on a half-pixel grid around each candidate.
+function refine(page: Ink, strip: Ink, left: number, top: number) {
+  let score = 0
+  let matchX = left
+  let matchY = top
+  for (let y = Math.max(0, top - 1); y <= Math.min(page.h - strip.h, top + 1); y += 0.5) {
+    for (let x = Math.max(0, left - 1); x <= Math.min(page.w - strip.w, left + 1); x += 0.5) {
+      const value = similarity(page, strip, x, y)
+      if (value > score) {
+        score = value
+        matchX = x
+        matchY = y
+      }
+    }
+  }
+  return { score, matchX, matchY }
+}
+
 /** Locate the stored sample on this physical page. A match gives
  * coordinates for visual review only, never a card number or text. */
 export function locateStrip(page: Ink, strip: Ink, dpi: number) {
@@ -111,8 +130,7 @@ export function locateStrip(page: Ink, strip: Ink, dpi: number) {
   const scores = new Int16Array(rows * cols)
   const contrasts = new Uint8Array(rows * cols)
   let best = 0
-  let left = 0
-  let top = 0
+  let support = 0
   const pixels = page.pixels
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
@@ -127,47 +145,48 @@ export function locateStrip(page: Ink, strip: Ink, dpi: number) {
       }
       scores[y * cols + x] = total
       contrasts[y * cols + x] = hits
-      if (total > best) {
+      if (total > best)
         best = total
-        left = x
-        top = y
-      }
+      if (hits > support)
+        support = hits
     }
   }
-  if (best < 45 * count)
+  if (best < 45 * count || support < count * 0.5)
     return null
-  // Adjacent offsets are the same observation. Reject a second
-  // plausible location anywhere else, including beside the first.
-  // A faded copy can have much weaker ink but the same transitions.
-  const support = contrasts[top * cols + left]!
-  if (support < count * 0.5)
-    return null
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      if (Math.abs(x - left) <= 4 && Math.abs(y - top) <= 4)
-        continue
-      const i = y * cols + x
-      if (scores[i]! >= best * 0.82 || contrasts[i]! >= support * 0.9)
+  // Darker ink can give a few strokes more contrast than the true
+  // match. Keep competitors on either strength or coverage, including
+  // a faint second exposure with the same transitions.
+  const candidates: number[] = []
+  for (let i = 0; i < scores.length; i++) {
+    if (scores[i]! >= best * 0.82 || contrasts[i]! >= support * 0.9) {
+      candidates.push(i)
+      if (candidates.length > 128)
         return null
     }
   }
-  // The strip and page have independent pixel origins. Refine the
-  // unique candidate on a half-pixel grid before testing agreement.
-  let score = 0
-  let matchX = left
-  let matchY = top
-  for (let y = Math.max(0, top - 1); y <= Math.min(rows - 1, top + 1); y += 0.5) {
-    for (let x = Math.max(0, left - 1); x <= Math.min(cols - 1, left + 1); x += 0.5) {
-      const value = similarity(page, strip, x, y)
-      if (value > score) {
-        score = value
-        matchX = x
-        matchY = y
-      }
-    }
+  candidates.sort((a, b) => scores[b]! - scores[a]!)
+  const checked: { x: number, y: number }[] = []
+  let winner: ReturnType<typeof refine> | undefined
+  for (const i of candidates) {
+    const x = i % cols
+    const y = Math.floor(i / cols)
+    // Adjacent offsets describe the same region. Bound the extra
+    // comparisons on repetitive forms and unusually large strips.
+    if (checked.some(p => Math.abs(x - p.x) <= 4 && Math.abs(y - p.y) <= 4))
+      continue
+    if (checked.length * strip.w * strip.h >= 1_000_000)
+      return null
+    checked.push({ x, y })
+    const match = refine(page, strip, x, y)
+    if (match.score < 0.7)
+      continue
+    if (winner || match.score < 0.85 || scores[i]! < 45 * count || contrasts[i]! < count * 0.5)
+      return null
+    winner = match
   }
-  if (score < 0.85)
+  if (!winner)
     return null
+  const { score, matchX, matchY } = winner
   const px = (n: number) => Math.round(n * dpi / resolution)
   return { bounds: { x: px(matchX), y: px(matchY), w: px(strip.w), h: px(strip.h) }, similarity: score }
 }

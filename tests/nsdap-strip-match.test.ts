@@ -40,6 +40,24 @@ test('match the writing on the original frame despite repeated form lines', () =
   expect(locateStrip(page, writing(17), 100)).toBeNull()
 })
 
+test('compare the whole strip when darker writing hits the same search points', () => {
+  const strip = writing(441)
+  // A second impression shares all the strongest strokes, but many
+  // unrelated strokes cross the spaces between them.
+  const crowded = { ...strip, pixels: strip.pixels.slice() }
+  for (let y = 2; y < sh - 2; y++) {
+    for (let x = 7; x < sw - 5; x += 8) {
+      if (y < 12 || y >= 42)
+        crowded.pixels[y * sw + x] = 240
+    }
+  }
+  const faint = { ...strip, pixels: strip.pixels.map(value => Math.round(value * 0.7)) }
+  const page = frame([42, 30, crowded], [75, 313, faint])
+  expect(locateStrip(page, strip, 200)?.bounds).toEqual({ x: 150, y: 626, w: 368, h: 130 })
+  expect(locateStrip(frame([42, 30, crowded]), strip, 200)).toBeNull()
+  expect(locateStrip(frame([42, 30, crowded], [75, 313, faint], [78, 175, strip]), strip, 200)).toBeNull()
+})
+
 test('withhold ambiguous matches, blank paper and a repeated horizontal rule', () => {
   const strip = writing(102)
   const page = frame([17, 31, strip], [96, 273, strip])
