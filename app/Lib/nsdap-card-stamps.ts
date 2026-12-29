@@ -723,6 +723,7 @@ function crossedStamp(cells: number[][]) {
   // ink to avoid counting a solid dark band as a pen stroke.
   function continuous(start: number, end: number) {
     let contrast = 0
+    let centered = 0
     let visible = 0
     let clear = 0
     let total = 0
@@ -746,6 +747,10 @@ function crossedStamp(cells: number[][]) {
         contrast++
       if (difference < -6)
         contrast--
+      // Sampling both adjacent rows can make a shallow rule appear
+      // steeper. Most of the stroke must also follow the nearest row.
+      if (cell[row * 10 + column]! > background + 6)
+        centered++
       // A faded segment can bridge a short break. Most of each
       // stroke still needs clear contrast against the background.
       if (ink > background + 12)
@@ -758,8 +763,47 @@ function crossedStamp(cells: number[][]) {
         return false
       }
     }
-    return total >= width * 0.6 && visible >= total * 0.9
+    return total >= width * 0.6 && visible >= total * 0.9 && centered >= total * 0.7
       && clear >= total * 0.75 && contrast >= total * 0.1
+  }
+
+  // A replacement above a stamp can be paired with several shallow
+  // strike-throughs. Two parallel lines alone can be printed borders.
+  // Require a third stroke between them, visible in the gaps where
+  // the digits themselves cannot supply its contrast.
+  function middleStroke(start: number, slope: number) {
+    let peaks = 0
+    for (let i = 1; i < cells.length; i++) {
+      const left = cells[i - 1]!
+      const right = cells[i]!
+      const center = start + slope * i / cells.length
+      function peak(cell: number[], column: number) {
+        for (let y = Math.floor(center); y <= Math.ceil(center); y++) {
+          const j = y * 10 + column
+          if (cell[j]! > Math.max(cell[j - 10]!, cell[j + 10]!) + 12)
+            return true
+        }
+        return false
+      }
+      if (peak(left, 9) && peak(right, 0))
+        peaks++
+    }
+    return peaks >= 4 && peaks >= (cells.length - 1) * 0.75
+  }
+
+  if (cells.length >= 5) {
+    for (let slope = -4; slope <= 4; slope++) {
+      const min = Math.max(0, -slope)
+      const max = Math.min(13, 13 - slope)
+      for (let start = min; start <= max - 6; start++) {
+        if (!continuous(start, start + slope))
+          continue
+        for (let last = start + 6; last <= max; last++) {
+          if (middleStroke((start + last) / 2, slope) && continuous(last, last + slope))
+            return true
+        }
+      }
+    }
   }
 
   let rising = false

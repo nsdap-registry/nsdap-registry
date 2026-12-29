@@ -1007,8 +1007,11 @@ Even when both readings lose the dots, a short grid can fall on a
 date beside a separate membership row. In that case, `otherRow` shows
 the label that located the number row or identified the entry date.
 Check both rows on the original before accepting any digits.
-When an X or two diagonal lines cross a stamp, `prediction.crossed` flags
-a possible cancellation. The raw stamp stays visible. Combined evidence
+An X or two diagonal strokes across a stamp flag a possible cancellation
+in `prediction.crossed`. For nearly horizontal lines, the reader requires
+two long strokes with a third between them. The middle stroke must be
+visible in at least four gaps covering three quarters of the spaces
+between digits. The raw stamp stays visible. Combined evidence
 reports a conflict even when both readers agree on the crossed-out digits.
 Check the surrounding page for a handwritten replacement.
 For a heavy pen stroke over one digit, `prediction.crossedDigit` gives
