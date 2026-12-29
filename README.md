@@ -478,6 +478,11 @@ whole label and number again. Both close-ups must show the punctuated
 label and the same seven digits found at the end of the page word.
 The original word is preserved in `joinedLabel`.
 
+When page OCR attaches a comma to seven digits, the reader keeps the
+original token in `punctuatedWord`. It requests close-ups only if the
+surrounding labels and application row locate the field. Conflicting
+readings stay unresolved.
+
 On a typed form, a printed rule through one thousands dot can look
 like a plus sign. The reader checks the complete field between the
 membership and admission headings. Both close-ups must show the

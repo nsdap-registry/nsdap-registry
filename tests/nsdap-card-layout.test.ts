@@ -3697,3 +3697,25 @@ test('a faint fused pair near the edge needs the address beside it and two more 
     expect(find(single, first, next, last)).toEqual(find(single))
   }
 })
+
+test('an aligned stamp with a trailing comma is only a request for close-ups', () => {
+  const words = [
+    box('Name:', 250, 370), box('Beispiel', 330, 370), box('Anna', 470, 370),
+    box('Nr.', 250, 444), { ...box('7123456,', 313, 444), width: 96, conf: 87 }, box('un-', 445, 444),
+    box('Auſrahme', 248, 471), box('beantragt', 305, 471), box('am', 360, 471), box('17,5140', 410, 471),
+  ]
+  const checks = (input: typeof words) => frameOcrEvidence(input, size, { readNumbers: true }).numbers
+  expect(frameOcrEvidence(words, size).numbers).toEqual([])
+  expect(checks(words)).toMatchObject([{ digits: '7123456', requiresCheck: true, punctuatedWord: '7123456,' }])
+  const damaged = words.map(w => w.text === 'Nr.' ? { ...w, text: '%:' } : w)
+  expect(checks(damaged.toReversed())).toEqual(checks(words))
+  for (const change of [{ conf: 79 }, { text: '1111111,' }, { text: '0123456,' }, { text: '712345,' }])
+    expect(checks(damaged.map(w => w.text === '7123456,' ? { ...w, ...change } : w))).toEqual([])
+  for (const label of ['Geb.', 'Ort', '7', '?'])
+    expect(checks(damaged.map(w => w.text === 'un-' ? { ...w, text: label } : w))).toEqual([])
+  expect(checks(damaged.slice(0, -1))).toEqual([])
+  expect(checks(words.slice(0, 6))).toEqual([])
+  expect(checks([...words, box('7', 410, 444)])).toEqual([])
+  expect(checks(words.map(w => w.text === '7123456,' ? { ...w, text: '7123,456' } : w))).toEqual([])
+  expect(checks(words.map(w => w.text === 'Auſrahme' ? { ...w, text: 'Wohnung' } : w))).toEqual([])
+})

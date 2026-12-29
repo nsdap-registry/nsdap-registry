@@ -93,6 +93,7 @@ interface NumberRegion {
   includesNr?: true
   joinedLabel?: string
   groupedWord?: string
+  punctuatedWord?: string
   focusedDigits?: string
   position: 1 | 2
   digits: string
@@ -258,6 +259,25 @@ function damagedGroupedNumber(words: OcrWord[], value: OcrWord, nameX: number, w
   return membershipDigits(value.text.replace(/[+.]/g, ''))
 }
 
+// A trailing comma may be noise or part of another character.
+// Preserve the literal token and ask for independent close-ups only
+// when the application line below locates this field.
+function punctuatedNumber(words: OcrWord[], value: OcrWord, nameX: number, width: number, height: number) {
+  const digits = membershipDigits(value.text.slice(0, -1))
+  const [stub, field, end] = words.filter(w => w.left > width * 0.08
+    && Math.abs(w.top + w.height / 2 - value.top - value.height / 2) < value.height * 0.4)
+    .sort((a, b) => a.left - b.left)
+  if (!digits || field !== value || !stub || !end || !/^(?:nr[.:]*|[^\p{L}\d?]{1,3})$/iu.test(stub.text)
+    || Math.abs(stub.left - nameX) > width * 0.02 || stub.left + stub.width > value.left
+    || !/^(?:aufn(?:ahme)?|[a-z]{2,3})[.:-]*$/i.test(end.text) || /^(?:geb|ort|dat)/i.test(end.text)
+    || end.left < value.left + value.width || end.left < width * 0.26 || end.left > width * 0.45)
+    return null
+  const application = words.some(w => /^au[fſ][nr]ahme[.:]*$/iu.test(w.text) && Math.abs(w.left - stub.left) < width * 0.015
+    && w.top - value.top >= height * 0.012 && w.top - value.top <= height * 0.026
+    && words.some(d => d.top === w.top && d.left > value.left && d.left < end.left && /^\d{1,2}[.,:/]\d{3,6}$/.test(d.text)))
+  return application ? digits : null
+}
+
 // On short forms Nr. and Aufn. can be almost illegible. Use
 // the adjacent printed rows to locate a box for two further readings.
 // A partial group must never be checked in isolation.
@@ -281,6 +301,16 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
       }
       if (value.conf < 80)
         continue
+      if (/^[1-9]\d{6},$/.test(value.text)) {
+        const digits = punctuatedNumber(words, value, bounds.x, width, height)
+        if (digits) {
+          found.push({
+            position, digits, confidence: value.conf, requiresCheck: true, punctuatedWord: value.text,
+            bounds: { x: value.left, y: value.top, w: value.width, h: value.height },
+          })
+        }
+        continue
+      }
       const grouped = /^\d\.\d{3}\.\d{3}$/.test(value.text)
       const digits = membershipDigits(value.text)
       if (!digits || (!grouped && !/^\d{7}$/.test(value.text)))
