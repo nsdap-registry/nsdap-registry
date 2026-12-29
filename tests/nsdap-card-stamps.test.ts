@@ -1860,3 +1860,32 @@ test('a zero with a faint side stays distinct from a six or nine with a faint cr
 test('uneven pressure can fade the entire side of an open zero', () => {
   checkZeroExample('one-sided')
 })
+
+test('a high stem needs a lower loop and four higher fits to read a six', () => {
+  const stem = cell()
+  for (let row = 1; row <= 9; row++)
+    stem[row * 10 + 3] = 160
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    if (number === 123450)
+      line.cells[0] = stem
+    return { number, runs: [line] }
+  }))
+  const faded = stem.slice()
+  faded[17] = faded[67] = faded[77] = faded[87] = 80
+  const base = run('3548721')
+  base.cells[6] = faded
+  const fits = [15.75, 15.875, 16.125, 16.25].map(pitch => ({ ...run('3548726', 178), pitch }))
+  const read = (lines: typeof fits) => reader.read([base], false, () => lines.map(line => [line]))
+  expect(reader.read([base])?.digits).toBe('3548721')
+  expect(read(fits)).toMatchObject({ digits: '3548726', resampled: { original: '3548721', support: 4 } })
+  expect(read(fits.slice(1))?.digits).toBe('3548721')
+  expect(read(fits.map(line => ({ ...line, y: base.y })))?.digits).toBe('3548721')
+  expect(read(fits.map(line => ({ ...line, cells: run('3548728').cells })))?.digits).toBe('3548721')
+  expect(read(fits.map((line, i) => ({ ...line, pitch: 16, x: base.x + i })))?.digits).toBe('3548721')
+  for (const index of [17, 77, 47, 75]) {
+    base.cells[6] = faded.slice()
+    base.cells[6]![index] = faded[index] ? 0 : 80
+    expect(read(fits)?.digits).toBe('3548721')
+  }
+})

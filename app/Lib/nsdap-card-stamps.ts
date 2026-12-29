@@ -481,6 +481,25 @@ function gradients(vector: Float32Array) {
   return normalize(changes)
 }
 
+// A six high in the grid can look like a one. Look for a detached
+// tip, white space below it, then two sides of the lower loop.
+function raisedSix(cell: number[]) {
+  const peak = Math.max(...cell)
+  if (!peak)
+    return false
+  const right = (row: number) => Math.max(cell[row * 10 + 7]!, cell[row * 10 + 8]!)
+  if (right(1) < peak / 3 || right(3) > peak / 10 || right(4) > peak / 5)
+    return false
+  for (let row = 2; row <= 8; row++) {
+    const start = row * 10
+    if (Math.max(cell[start + 3]!, cell[start + 4]!) < peak / 3)
+      return false
+    if (row >= 6 && (right(row) < peak / 3 || Math.max(cell[start + 5]!, cell[start + 6]!) > peak / 10))
+      return false
+  }
+  return true
+}
+
 // If one side of a zero prints much more lightly than the other,
 // the dark stem alone can score as a confident one. Look for a
 // second stroke and a clear gap enclosed at both ends.
@@ -1351,17 +1370,18 @@ export function buildStampReader(training: StampExample[]) {
     const result = { fitted, start, end, digits: digits.join(''), adjacent: before.score >= 0.75 || after.score >= 0.75 || start < 0 || end > cells.length }
     // The margin compares full-cell scores before the stroke and center
     // checks. Index the final span, including any restored neighbors.
+    const wheels = [line.before, ...line.cells, line.after].slice(start + 1, end + 1)
     const checks = details
       ? [before, ...aligned, after].slice(start + 1, end + 1)
           .map(({ digit, second, margin, vector }, i) => ({
             position: i + 1, digit: digits[i]!, first: digit, second, margin,
+            ...(digit === 1 && digits[i] === 1 && raisedSix(wheels[i]!) && { raisedSix: true }),
             ...(digit === 1 && digits[i] === 1 && hollowOne(vector) && { hollowOne: true }),
             ...(margin < 0.02 && second === 0 && (digit === 6 || digit === 9)
               && brokenZeroSide(vector) && { brokenZero: true }),
           }))
           .sort((a, b) => a.margin - b.margin)
       : undefined
-    const wheels = [line.before, ...line.cells, line.after].slice(start + 1, end + 1)
     // A heavy correction can make the endpoint look like a weak digit
     // and get trimmed. Keep its position in the original fitted grid.
     const crossedDigit = crossedWheel(line.cells)
@@ -1464,6 +1484,12 @@ export function buildStampReader(training: StampExample[]) {
     const change = changes[0]!
     const best = group[0]!
     const clear = (s: Reading) => s.score > base.score && s.checks!.every(c => c.margin >= 0.02 && c.first === c.digit)
+    // A dark stem can have a large lead over every other digit.
+    // Require the entire group to move up and read the loop directly.
+    if (change.raisedSix && digits[change.position - 1] === '6'
+      && group.every(s => s.y <= base.y - 2 && s.fitted === digits && s.score >= 0.9
+        && s.checks!.every(c => c.first === c.digit && c.margin >= 0.05)))
+      return best
     if (!clear(best))
       return null
     const complete = group.filter(s => s.fitted === digits && clear(s))
@@ -1650,7 +1676,7 @@ export function buildStampReader(training: StampExample[]) {
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
     const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
     if (!invalid && !short && !split && close.length !== 1 && !crowded && !faint
-      && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne))
+      && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne || c.raisedSix))
       return base
     const samples = resample()
     const candidates = samples.flatMap((lines) => {

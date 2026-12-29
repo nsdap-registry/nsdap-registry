@@ -964,6 +964,12 @@ resolved as a zero. If the top and bottom strokes
 sit closer together, the gap must stay nearly blank for five consecutive
 rows with stronger ink on both sides.
 
+When a six sits high in the grid, its left stroke can look like a 1.
+`checks[].raisedSix` marks a separate tip above a gap and two sides
+of a lower loop. To change the 1 to a 6, four aligned fits at three
+or more spacings must move up at least two rows and read every digit
+directly with a margin of at least 0.05 and a grid score of at least 0.9.
+
 When a grid stops at five digits, two spacings may show a sixth
 and two more may show all seven. If the six digits match the start
 of the seven, the reader checks the full width again. Four distinct
