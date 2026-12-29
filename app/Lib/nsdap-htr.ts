@@ -222,6 +222,7 @@ export function isFilingVariant(a: string, b: string): boolean {
 export interface RollPageSurnameEntry {
   page: number
   surname: string
+  labeledGiven?: string
 }
 
 const ROLL_PAGE_STOP_WORDS = new Set([
@@ -249,14 +250,15 @@ function withFamilyRuns(entries: RollPageSurnameEntry[], ambiguous: LabeledPair[
   // A given-first form can repeat the same pair on many cards. Count
   // only distinct given names on independent pages of a local family
   // run. A page with two different pairs cannot be a deciding vote.
-  const pairs = new Map<string, Map<number, string | null>>()
-  for (const { page, surname, given } of ambiguous) {
+  const pairs = new Map<string, Map<number, LabeledPair | null>>()
+  for (const pair of ambiguous) {
+    const { page, surname, given } = pair
     let group = pairs.get(surname)
     if (!group) {
       group = new Map()
       pairs.set(surname, group)
     }
-    group.set(page, group.has(page) && group.get(page) !== given ? null : given)
+    group.set(page, group.has(page) && group.get(page)?.given !== given ? null : pair)
   }
 
   // Keep these entries out of typo absorption and singleton expansion.
@@ -267,17 +269,17 @@ function withFamilyRuns(entries: RollPageSurnameEntry[], ambiguous: LabeledPair[
       continue
     const prefix = filingKey(surname).slice(0, 3)
     const nearby = entries.filter(e => e.surname !== surname && filingKey(e.surname).startsWith(prefix))
-    for (const [page, given] of group) {
-      if (!given || entries.some(e => e.page === page && e.surname === surname)
+    for (const [page, pair] of group) {
+      if (!pair || entries.some(e => e.page === page && e.surname === surname)
         || !nearby.some(e => e.page !== page && Math.abs(e.page - page) <= 180))
         continue
       const names = new Set<string>()
       for (const [other, name] of group) {
         if (name && Math.abs(other - page) <= 180)
-          names.add(name)
+          names.add(name.given)
       }
       if (names.size >= 4)
-        extra.push({ page, surname })
+        extra.push(pair.labeledGiven ? { page, surname, labeledGiven: pair.labeledGiven } : { page, surname })
     }
   }
   return extra.length ? entries.concat(extra).sort((a, b) => a.page - b.page) : entries
@@ -342,8 +344,12 @@ export function extractRollSurnamesFromPages(
         // Some surnames are common forenames. Require a different
         // forename on this same line before considering one.
         const given = following.match(/^[, \t]+(\p{Lu}\p{Ll}{2,})(?=[\s.,;|]|$)/u)?.[1]
-        if (cand.length >= 5 && given && given !== cand && isKnownGivenName(given) && !/[\r\n]/.test(m[0].trimStart()))
-          ambiguous.push({ page: p.pageNumber, surname: cand, given })
+        if (cand.length >= 5 && given && given !== cand && isKnownGivenName(given) && !/[\r\n]/.test(m[0].trimStart())) {
+          // Only keep a complete first line with no competing Name label.
+          const single = m.index === 0 && /^Name[:;][ \t]+\p{Lu}\p{Ll}+[ \t]+\p{Lu}\p{Ll}+[ \t]*(?:\r?\n|$)/u.test(text)
+            && !/\b(?:zu)?name\b/i.test(text.slice(m[0].length))
+          ambiguous.push({ page: p.pageNumber, surname: cand, given, labeledGiven: single ? given : undefined })
+        }
         continue
       }
       add(p.pageNumber, cand)
@@ -2022,6 +2028,20 @@ export async function readSingleRollWithContext(
       if (!res.ok || res.confidence < 80 || first.confidence < 80 || !decodedTwice.has(idx))
         continue
       const [family, given, extra] = res.text.split(' ')
+      // The strip may start partway through the printed Name heading.
+      // Both raw passes must see the surname and the second must already
+      // contain the entire printed pair. Only remove a stray prefix.
+      if (family && given && extra && pages[idx] && res.text === res.rawText && first.text === first.rawText
+        && /^[A-Z][a-z]{2}$/.test(family) && family[0] === given[0]
+        && !PARTICLES.has(family.toLowerCase()) && !/^(?:Ing|Drs|Mag|Med|Jur|Agr|Ass)$/i.test(family)
+        && !isKnownGivenName(family) && !confirmedFamilies.has(family.toLowerCase())
+        && !rollSurnameSet.has(family) && !pageSurnameCounts.has(family) && rawSurnameHits.get(family) === 1
+        && res.text === family + ' ' + given + ' ' + extra
+        && pageSurnames.some(e => e.page === pages[idx] && e.surname === given && e.labeledGiven === extra)) {
+        const [prefix, surname, name, more] = first.text.split(' ')
+        if (!more && prefix === family && surname === given && name && editDist(name, extra) === 1 && !isKnownGivenName(name))
+          res.text = given + ' ' + extra
+      }
       if (!family || !given || extra)
         continue
       // An amended card can show two surnames above the same given

@@ -571,6 +571,33 @@ describe('HTR training safeguards', () => {
     expect(results.map(r => r.text)).toEqual(['Huber Ernst', 'Huber Franz', 'Huber Gustav', 'Huber Hans Karl', 'Huber Hans Karl'])
   })
 
+  test('drops a clipped heading only when the raw strip agrees with one printed pair', async () => {
+    async function read(line = 'Name; Albert Erwin', prefix = 'Ars', firstGiven = 'Eroin', confirmed: string[] = []) {
+      const pages = ['Name: Alberth Josef', 'Name: Albert Emil', 'Name: Albert Ernst',
+        'Name: Aldert Erich', 'Name: Aldert Erika', line, 'Name: Albert Franz', 'Name: Albert Georg']
+        .map((rawText, i) => ({ pageNumber: [1, 15, 22, 58, 59, 60, 61, 66][i]!, rawText }))
+      const pageSurnames = extractRollSurnamesFromPages(pages)
+      const [result] = await readSingleRollWithContext([{ path: '1-p60-name.png' }], {
+        pageSurnames, confirmedTranscriptions: confirmed,
+      }, async (batch, options) => batch.map((item) => {
+        const text = prefix + ' Albert ' + (options?.tta ? 'Erwin' : firstGiven)
+        return { ...item, ok: true, model: 'fixture', text, rawText: text, confidence: 89 }
+      }))
+      return result?.text
+    }
+    expect(await read()).toBe('Albert Erwin')
+    expect(await read('Name; Albert Ernst')).toBe('Ars Albert Erwin')
+    expect(await read('Name; Albert Erwin\nName: Albert Franz')).toBe('Ars Albert Erwin')
+    expect(await read('Name; Albert Erwin\nName: Meier Hans')).toBe('Ars Albert Erwin')
+    expect(await read(undefined, 'Dr.')).toBe('Dr. Albert Erwin')
+    expect(await read(undefined, 'Dipl.-Ing.')).toBe('Dipl.-Ing. Albert Erwin')
+    expect(await read(undefined, 'Max')).toBe('Max Albert Erwin')
+    expect(await read(undefined, 'Abt', 'Eroin', ['Abt Werner'])).toBe('Abt Albert Erwin')
+    expect(await read(undefined, 'Ars', 'Ernst')).toBe('Ars Albert Erwin')
+    expect(await read(undefined, 'Abt', 'Erwin')).toBe('Abt Albert Erwin')
+    expect(await read(undefined, 'Ass')).toBe('Ass Albert Erwin')
+  })
+
   test('uses agreement between raw lines to discard spurious titles and address-column names', async () => {
     const cases = [
       ['Dr. Ernst Huber', 'Dr. Ernst Huber', 'u Dr. Ernst Huber', 'Dr. Ernst Huber'],
