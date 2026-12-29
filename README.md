@@ -792,6 +792,15 @@ other card on the frame with the same full name. Check the original
 page for a misplaced crop or two people with the same name. These hints
 leave the counts, labels and review status unchanged.
 
+Use `./buddy nsdap:cards:names --differences` for a shorter private review
+file. It prints only `different` rows followed by the same full totals.
+Each row cites the PDF asset, checksum and page. Each eligible reading
+shows the differing span in `difference.strip` and `difference.card`
+after Unicode composition and removal of a shared prefix and suffix.
+An empty span on one side means the other side has extra text. Check
+the original page for punctuation, initials and marks on the printed
+guide line before changing either reading.
+
 To compare number stamps on separate rolls, put the source PDFs in a
 private directory as `<asset ID>.pdf`. Choose assets with located cards.
 For example, to train on assets 1 and 2 and evaluate on 3 and 4, run

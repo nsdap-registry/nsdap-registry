@@ -7,10 +7,13 @@ export default defineCommand({
   name: 'nsdap:cards:names',
   description: 'Compare completed name crops with readings at the same card position',
   options: {
+    '--differences': { description: 'Print only disagreements with PDF citations and differing text before the totals', default: false },
     '--details': { description: 'Print one JSON line per completed crop before the totals', default: false },
   },
   async handle(options) {
-    const { details, ...summary } = compareCardNames(getReadDatabase(), Boolean(options.details))
+    if (options.details && options.differences)
+      throw new Error('Choose either --details or --differences')
+    const { details, ...summary } = compareCardNames(getReadDatabase(), options.differences ? 'differences' : Boolean(options.details))
     for (const row of details ?? [])
       await printAsync(JSON.stringify(row))
     await printAsync(JSON.stringify(summary))

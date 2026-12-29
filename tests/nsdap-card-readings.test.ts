@@ -1160,6 +1160,34 @@ test('a matching partial name cannot certify a member or be mistaken for a diffe
   expect(mismatch?.otherPositions).toEqual([1])
 })
 
+test('name differences isolate literal ink for each cited reading and retain the totals', () => {
+  importCardReadings(db, [{ ...first, given_name: 'Inge' }, { ...second, given_name: 'Bärbel' }])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','a','done',1,'Beispiel Jnge'),
+      (8,'name','b','done',1,'Beispiel Inge.'),
+      (8,'name','c','done',1,'Beispiel Inge'),
+      (8,'name','d','done',1,'Beispiel'),
+      (8,'name','e','done',2,'Beispiel Bärbe'),
+      (8,'name','f','done',NULL,'Beispiel Bërbel');
+  `)
+  const before = db.query('SELECT total_changes()').get()
+  const report = compareCardNames(db, 'differences')
+  expect({ ...report, details: undefined }).toEqual(compareCardNames(db))
+  expect(report.details?.map(row => row.crop_key)).toEqual(['a', 'b', 'e', 'f'])
+  expect(report.details?.[0]).toMatchObject({
+    result: 'different', nara_asset_id: 1, page_number: 73, asset_sha256: first.asset_sha256,
+    readings: [{ position: 1, full: 'Beispiel Inge', difference: { strip: 'J', card: 'I' } }],
+  })
+  expect(report.details?.[1]?.readings?.[0]?.difference).toEqual({ strip: '.', card: '' })
+  expect(report.details?.[2]?.readings?.[0]?.difference).toEqual({ strip: '', card: 'l' })
+  expect(report.details?.[3]?.readings?.map(r => r.difference)).toEqual([
+    { strip: 'Bërbel', card: 'Inge' }, { strip: 'ë', card: 'ä' },
+  ])
+  expect(report.details?.[3]?.transcription).toBe('Beispiel Bërbel')
+  expect(db.query('SELECT total_changes()').get()).toEqual(before)
+})
+
 test('match a fully letterspaced surname without joining unrelated name parts', () => {
   importCardReadings(db, [first, { ...second, given_name: 'Bärbel' }])
   db.exec(`
