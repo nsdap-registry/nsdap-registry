@@ -62,6 +62,42 @@ test('original frames follow PDF order even without OCR, strips or registered pa
   expect(() => originalFrames(db, 1, 73, 5)).toThrow()
 })
 
+test('blind single-card review follows the roll and identifies only the opposite position', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=79;
+    INSERT INTO nara_assets(id,storage_key,sha256,page_count) SELECT 2,'other.pdf',sha256,80 FROM nara_assets WHERE id=1;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES
+      (19,1,74),(30,1,76),(4,1,78),(5,1,80),(6,2,77);
+  `)
+  importCardReadings(db, [first, ...([[19, 74], [30, 76], [4, 78], [5, 80], [6, 77]] as const).map(([id, page]) => ({
+    ...second, nara_page_id: id, page_number: page, membership_number: 1000000 + id,
+  }))])
+  db.exec(`
+    UPDATE nara_pages SET card_count=0;
+    INSERT INTO htr_samples(field,crop_key,nara_page_id,status,claimed_by) VALUES('name','other',19,'pending','reader');
+  `)
+  const before = db.query('SELECT total_changes()').get()
+  const select = (start: number, limit: number) => originalFrames(db, 1, start, limit, { single: true })
+  const frames = select(1, 50)
+  expect(frames).toEqual([
+    { nara_page_id: 8, page_number: 73, asset_sha256: first.asset_sha256, check_position: 2 },
+    { nara_page_id: 30, page_number: 76, asset_sha256: first.asset_sha256, check_position: 1 },
+    { nara_page_id: 4, page_number: 78, asset_sha256: first.asset_sha256, check_position: 1 },
+  ])
+  expect(select(73, 2)).toEqual(frames.slice(0, 2))
+  expect(select(74, 1)).toEqual(frames.slice(1, 2))
+  expect(select(79, 1)).toEqual([])
+  expect(() => originalFrames(db, 1, 73, 1, { single: true, pendingNames: true })).toThrow(/single/)
+  expect(db.query('SELECT total_changes()').get()).toEqual(before)
+  importCardReadings(db, [second])
+  expect(select(1, 50)).toEqual(frames.slice(1))
+  for (const column of ['repeat_of', 'cross_reference', 'crossed_out_card', 'partial_cards']) {
+    db.run(`UPDATE nara_pages SET ${column}='{}' WHERE id=30`)
+    expect(select(1, 1)).toEqual(frames.slice(2))
+    db.run(`UPDATE nara_pages SET ${column}=NULL WHERE id=30`)
+  }
+})
+
 test('pending name review walks each available PDF page once without opening any strips', () => {
   db.exec(`
     UPDATE nara_assets SET page_count=82;

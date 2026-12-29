@@ -178,7 +178,18 @@ Similar forms can still match, and faint or heavily shifted cards can
 be missed. Inspect both originals before recording
 a repeat in step 3. This check never skips pages or saves decisions.
 
-To revisit the pages with unclaimed name strips, add `--pending-names`.
+Use `--single` to check for a missed second card without seeing the
+first transcription. The reader walks the original PDF in page order
+and lists unclaimed frames with one located reading. It skips partial
+stamps, reference slips, repeats and crossed-out cards. Inspect the
+whole page. `check_position` points to the upper (1) or lower (2) half
+to check. It does not establish that another card exists.
+
+```sh
+./buddy nsdap:cards:frames --asset 28 --pdf /private/rolls/28.pdf --single --start 1 --limit 20
+```
+
+For a separate pass over pages with unclaimed name strips, use `--pending-names`.
 The reader opens the original PDF without reading the strip files or
 showing previous guesses. It lists each page once, even if both cards
 need review. `--start` is the first eligible page number to consider and

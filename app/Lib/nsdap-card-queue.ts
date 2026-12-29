@@ -4,9 +4,34 @@ import { pendingNamePages } from './nsdap-htr-review'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 interface FrameOptions {
+  single?: boolean
   pendingNames?: boolean
   field?: string
   unlocated?: boolean
+}
+
+interface FramePage {
+  id: number
+  page_number: number
+  check_position?: number
+}
+
+// A page count can be stale, and one member may have two corroborating
+// cards. Count physical readings and keep the located identity hidden.
+function singleCardPages(db: Database, asset: number, start: number, last: number, limit: number) {
+  return db.query<FramePage, [number, number, number, number]>(`
+    SELECT p.id, p.page_number, 3 - c.position AS check_position
+    FROM nara_pages p JOIN nara_card_readings c ON c.nara_page_id = p.id
+    WHERE p.nara_asset_id = ? AND p.page_number BETWEEN ? AND ?
+      AND p.partial_cards IS NULL AND p.repeat_of IS NULL
+      AND p.cross_reference IS NULL AND p.crossed_out_card IS NULL
+      AND c.position IN (1, 2)
+      AND NOT EXISTS (SELECT 1 FROM nara_card_readings other
+        WHERE other.nara_page_id = p.id AND other.id <> c.id)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples s
+        WHERE s.nara_page_id = p.id AND s.claimed_by IS NOT NULL)
+    ORDER BY p.page_number LIMIT ?
+  `).all(asset, start, last, limit)
 }
 
 /** Walk physical PDF pages, including gaps in extraction. Never expose guesses to a blind reader. */
@@ -17,6 +42,8 @@ export function originalFrames(db: Database, asset: number, start: number, limit
 export function originalFrameSelection(db: Database, asset: number, start: number, limit: number, options: FrameOptions = {}) {
   if (![asset, start, limit].every(n => Number.isSafeInteger(n) && n > 0))
     throw new Error('Expected positive integer asset, start and limit')
+  if (options.single && options.pendingNames)
+    throw new Error('Choose either --single or --pending-names')
   if (!options.pendingNames && (options.field !== undefined || options.unlocated))
     throw new Error('--field and --unlocated require --pending-names')
   return db.transaction(() => {
@@ -26,18 +53,28 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     if (!source || !/^[a-f0-9]{64}$/.test(source.sha256) || !Number.isSafeInteger(source.page_count) || source.page_count < 1)
       throw new Error('Expected a registered PDF with checksum and page count')
     const last = Math.min(source.page_count, start + limit - 1)
-    const pages = options.pendingNames ? pendingNamePages(db, asset, start, source.page_count, limit, options.field, options.unlocated) : db.query<{ id: number, page_number: number }, [number, number, number]>(`
-      SELECT id, page_number FROM nara_pages WHERE nara_asset_id = ? AND page_number BETWEEN ? AND ?
-    `).all(asset, start, last)
-    const ids = new Map(pages.map(page => [page.page_number, page.id]))
-    if (ids.size !== pages.length)
+    let pages: FramePage[]
+    if (options.single)
+      pages = singleCardPages(db, asset, start, source.page_count, limit)
+    else if (options.pendingNames)
+      pages = pendingNamePages(db, asset, start, source.page_count, limit, options.field, options.unlocated)
+    else
+      pages = db.query<FramePage, [number, number, number]>(`
+        SELECT id, page_number FROM nara_pages WHERE nara_asset_id = ? AND page_number BETWEEN ? AND ?
+      `).all(asset, start, last)
+    const byPage = new Map(pages.map(page => [page.page_number, page]))
+    if (byPage.size !== pages.length)
       throw new Error('Ambiguous PDF page registration')
-    const numbers = options.pendingNames ? [...ids.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
-    const frames = numbers.map(page => ({
-      nara_page_id: ids.get(page) ?? null,
-      page_number: page,
-      asset_sha256: source.sha256,
-    }))
+    const numbers = options.pendingNames || options.single ? [...byPage.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
+    const frames = numbers.map((page) => {
+      const row = byPage.get(page)
+      return {
+        nara_page_id: row?.id ?? null,
+        page_number: page,
+        asset_sha256: source.sha256,
+        ...(row?.check_position ? { check_position: row.check_position } : {}),
+      }
+    })
     return { frames, pageCount: source.page_count }
   })()
 }

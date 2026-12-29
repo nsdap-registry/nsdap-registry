@@ -30,6 +30,7 @@ export default defineCommand({
     '--pdf <file>': { description: 'Local copy of the original PDF' },
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
+    '--single': { description: 'Check the opposite position on unclaimed pages with one located card', default: false },
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
     '--field <field>': 'Select the pending field for --pending-names (name, geborene or verehelichte)',
     '--unlocated': { description: 'Only include pending strips without a recorded card position', default: false },
@@ -51,7 +52,7 @@ export default defineCommand({
     const db = getReadDatabase()
     const asset = Number(options.asset)
     const { frames, pageCount } = originalFrameSelection(db, asset, Number(options.start), Number(options.limit), {
-      pendingNames: options.pendingNames, field: options.field, unlocated: options.unlocated,
+      single: options.single, pendingNames: options.pendingNames, field: options.field, unlocated: options.unlocated,
     })
     if (!frames.length)
       return
