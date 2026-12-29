@@ -218,8 +218,9 @@ tell you whether two machines rendered a field the same way.
   On short name rows in the left column, the reader and sampler follow
   faint strokes crossing the top edge up to a clear margin. When the
   reader extends a field, `initialBounds` gives the earlier window and
-  `bounds` includes the extra ink. The bottom edge of a short row stays
-  fixed. On wide rows the close-up follows descending strokes below
+  `bounds` includes the extra ink. On short rows a loop below the edge
+  needs a continuous stroke back into the name and a clear gap below.
+  On wide rows the close-up follows descending strokes below
   the printed rule until it reaches a gap. Check the scan even when
   the page text and close-up agree. Both can miss a replacement.
 - `ocr.occupations` gives the text, position, bounds and confidence for

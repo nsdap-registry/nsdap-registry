@@ -209,3 +209,22 @@ test('reject specks, borders and rules above a narrow name row', () => {
   for (const bounds of [{ ...narrowRow, y: 0 }, { ...narrowRow, w: 1800 }, { ...narrowRow, h: 260 }])
     expect(nameStripBounds(bounds, page, () => { throw new Error('outside name row') })).toBe(bounds)
 })
+
+test('follow a loop from the name through the lower edge of a short row', () => {
+  // The occupation starts partway down the loop in a separate column.
+  const loop: [number, number, number, number] = [6, 96, 139, 330]
+  expect(narrowStrip([loop, [1, 122, 150, 600], [2, 120, 146, 800]]))
+    .toEqual({ ...narrowRow, h: 145 })
+  expect(narrowStrip([loop, [8, -4, 6, 300]]))
+    .toEqual({ ...narrowRow, y: 1467, h: 158 })
+})
+
+test('skip the next line, borders, shadow and unbroken rules below a short row', () => {
+  for (const strokes of [
+    [[6, 112, 141, 450]], [[4, 95, 129, 400]], [[0, 96, 140, 300]],
+    [[11, 96, 140, 300]], [[6, 96, 140, 3000]], [[6, 96, 190, 300]],
+    [[4, 96, 140, 250], [6, 96, 140, 250], [8, 96, 140, 250]],
+    [[6, 96, 139, 250], [6, 142, 188, 300]],
+  ] as [number, number, number, number][][])
+    expect(narrowStrip(strokes)).toBe(narrowRow)
+})
