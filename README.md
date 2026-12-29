@@ -859,6 +859,9 @@ For short readings that could fit another digit, the reader checks the
 same line at six other sampling pitches. A longer reading must preserve
 the original digits in place and agree across at least two grids. If
 two longer readings have support, the reader keeps the original.
+If only an inferred outer digit differs, four distinct spacings must
+fit every digit clearly with higher scores to change it. A competing
+aligned reading or an overlapping longer number stops this correction.
 If the same short reading repeatedly ends in a margin cell, the reader
 fits a longer grid on that side of the stamp. Three distinct spacings
 must separate every digit clearly and agree on the full number.

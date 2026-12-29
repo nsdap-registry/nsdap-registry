@@ -958,6 +958,26 @@ test('a short retry can stop on a second margin before the last digit', () => {
   expect(attempt(last, [])?.digits).toBe('345678')
 })
 
+test('full grids can correct a digit inferred outside a short fitted stamp', () => {
+  const reader = buildStampReader(samples)
+  const short = { ...run('34567'), after: cell(1) }
+  short.cells[1]![91] = 100
+  const full = [15.75, 16, 16.125, 16.25].map(pitch => ({ ...run('345678'), pitch }))
+  const retry = (fits = full, initial = short) => reader.read([initial], true, () => fits.map(row => [row]))
+  expect(retry()).toMatchObject({ digits: '345678', fitted: '345678', resampled: { original: '345671', support: 4 } })
+  expect(retry()?.checks).toHaveLength(6)
+  const left = { ...short, before: cell(1), after: cell() }
+  const prefix = full.map(({ pitch }) => ({ ...run('234567'), pitch, x: left.x - pitch }))
+  expect(retry(prefix, left)).toMatchObject({ digits: '234567', resampled: { original: '134567', support: 4 } })
+  expect(retry([...full.slice(0, 3), full[0]!])?.digits).toBe('345671')
+  for (const rival of ['345671', '345679', '3456789'])
+    expect(retry([...full, run(rival)])?.digits).toBe('345671')
+  for (const change of [{ x: 216 }, { y: 220 }, { cells: run('345688').cells }, { cells: run('34567').cells, after: cell(8) }])
+    expect(retry(full.map(row => ({ ...row, ...change })))?.digits).toBe('345671')
+  expect(retry(full, { ...run('34567'), after: cell(1) })?.digits).toBe('345671')
+  expect(retry(full, run('345671'))?.digits).toBe('345671')
+})
+
 test('a repeated inferred endpoint can hide another wheel beyond the sampled margin', () => {
   const reader = buildStampReader(samples)
   const short = { ...run('23456'), after: cell(7) }

@@ -1203,6 +1203,31 @@ export function buildStampReader(training: StampExample[]) {
     return { ...best, adjacent: true, resampled: { original: base.digits, support } }
   }
 
+  // A wheel inferred just outside the grid can be a clipped fragment.
+  // Keep all fitted wheels in place and require complete, clearer fits
+  // at four different spacings to replace only the inferred endpoint.
+  function refitMargin(base: Reading, candidates: Reading[]) {
+    const left = base.start === -1
+    const right = base.end > base.fitted.length
+    if (left === right || base.crossed || base.digits.length !== base.fitted.length + 1
+      || candidates.some(s => s.score >= 0.8 && s.digits.length > base.digits.length
+        && stampLeft(s) < stampRight(base) && stampRight(s) > stampLeft(base)))
+      return null
+    const groups = alignedGrids(base, candidates, true)
+    if (groups.size !== 1 || groups.has(base.digits))
+      return null
+    const group = [...groups.values()][0]!
+    if (group.some(s => s.crossed) || !group[0]!.digits.startsWith(base.fitted, left ? 1 : 0))
+      return null
+    const clear = group.filter(s => s.fitted === s.digits && s.score > base.score && s.score >= 0.9
+      && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
+    const support = new Set(clear.map(s => s.pitch)).size
+    if (support < 4)
+      return null
+    const best = clear.sort((a, b) => b.score - a.score)[0]!
+    return { ...best, adjacent: true, resampled: { original: base.digits, support } }
+  }
+
   // A fitted grid samples only one extra cell on each side. If several
   // pitches end at that same extra cell, ask the detector to fit the
   // entire longer span. Always return a fully fitted grid.
@@ -1264,7 +1289,8 @@ export function buildStampReader(training: StampExample[]) {
         return wider
     }
     if (short) {
-      const selected = longerStamp(base, candidates) ?? nestedStamp(base, candidates, resample) ?? base
+      const selected = longerStamp(base, candidates) ?? nestedStamp(base, candidates, resample)
+        ?? refitMargin(base, candidates) ?? base
       if (base.crossed || Number(selected.digits) * 10 > MAX_MEMBERSHIP_NUMBER)
         return selected
       return beyondMargin(selected, candidates, resample) ?? selected
