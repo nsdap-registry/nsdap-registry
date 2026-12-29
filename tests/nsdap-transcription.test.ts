@@ -151,6 +151,21 @@ describe('collaborative transcription leases', () => {
     expect(readTranscriptionSession(`${session}tampered`, { now, sessionSecret: inviteSecret })).toBeNull()
   })
 
+  test('machine labels cannot claim volunteer work or enter through a ground truth import', () => {
+    const token = crypto.randomUUID()
+    const row = { field: 'name', crop_key: 'crops/1.png', transcription: 'First', status: 'done' }
+    for (const name of ['visual-audit', ' htr:auto:zig-ocr ', 'HTR:Ensemble:vision', 'htr:auto:']) {
+      expect(createTranscriptionSession(inviteToken, name, { inviteSecret, now, sessionSecret: inviteSecret })).toBeNull()
+      expect(claimTranscription(token, name, { database, now })).toBeNull()
+      expect(() => importGroundTruth([row, { ...row, crop_key: 'crops/2.png', transcribed_by: name }], { database, now })).toThrow(/machine/i)
+    }
+    expect(confirmedSamples('name', database)).toEqual([])
+    expect(claimTranscription(token, 'Anna: OCR team', { database, now })?.uuid).toBe('sample-1')
+    database.run("UPDATE htr_samples SET claimed_by_name='htr:auto:vision' WHERE id=1")
+    expect(saveTranscription({ database, id: 'sample-1', now, status: 'done', text: 'Test', workerToken: token }).ok).toBe(false)
+    expect(database.query('SELECT status FROM htr_samples WHERE id=1').get()).toEqual({ status: 'pending' })
+  })
+
   test('uninvited visitors cannot claim or save training data', () => {
     const workerToken = crypto.randomUUID()
 

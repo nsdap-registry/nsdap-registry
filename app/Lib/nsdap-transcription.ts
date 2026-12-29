@@ -221,8 +221,19 @@ export function readTranscriptionSession(
   }
 }
 
+// These labels identify machine predictions throughout review and training.
+const MACHINE_READER = /^(?:visual-audit$|htr:(?:auto|ensemble):)/i
+
+function independentReader(column: 'claimed_by_name' | 'transcribed_by') {
+  const name = `TRIM(COALESCE(${column}, ''))`
+  return `LOWER(${name}) <> 'visual-audit'
+    AND ${name} NOT LIKE 'htr:auto:%'
+    AND ${name} NOT LIKE 'htr:ensemble:%'`
+}
+
 export function contributorName(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').slice(0, 80)
+  const name = value.trim().replace(/\s+/g, ' ').slice(0, 80)
+  return MACHINE_READER.test(name) ? '' : name
 }
 
 /**
@@ -311,6 +322,7 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
           AND status = 'pending'
           AND claimed_by = ?3
           AND claim_expires_at > ?2
+          AND ${independentReader('claimed_by_name')}
         RETURNING crop_key, status
       `).get(options.id, nowIso, options.workerToken, status, text, deferredUntil) ?? null
 
@@ -444,6 +456,8 @@ export function importGroundTruth(rows: GroundTruthJsonlRow[], options: Database
           throw new Error(`Conflicting labels for ${row.crop_key}`)
         seen.set(row.crop_key, row)
         const actor = row.transcribed_by?.trim() || 'import'
+        if (MACHINE_READER.test(actor))
+          throw new Error(`Machine readings cannot be imported as ground truth for ${row.crop_key}`)
         const at = row.transcribed_at || now
         if (insert.run(row.crop_key, row.field, row.transcription, actor, at, crypto.randomUUID()).changes)
           counts.created++
@@ -471,9 +485,7 @@ export function importGroundTruth(rows: GroundTruthJsonlRow[], options: Database
 const CONFIRMED_LABEL = `status = 'done'
   AND TRIM(COALESCE(transcription, '')) <> ''
   AND derived_from_membership IS NULL
-  AND LOWER(TRIM(COALESCE(transcribed_by, ''))) <> 'visual-audit'
-  AND TRIM(COALESCE(transcribed_by, '')) NOT LIKE 'htr:auto:%'
-  AND TRIM(COALESCE(transcribed_by, '')) NOT LIKE 'htr:ensemble:%'`
+  AND ${independentReader('transcribed_by')}`
 
 interface ConfirmedSample {
   crop_key: string
