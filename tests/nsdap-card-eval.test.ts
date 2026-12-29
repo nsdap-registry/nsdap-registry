@@ -30,3 +30,13 @@ test('same names and distinct dates match by number regardless of extraction ord
   expect(report.identities).toBe(2)
   expect(report.fields.birth_date.exact).toBe(2)
 })
+
+test('count missing and incorrect later events even with a correct identity', () => {
+  const reference = { ...top, resignation_date: '1931-05-01', readmission_approved_at: '1933-05-01', remarks: 'Nachtrag' }
+  const candidate = { ...top, readmission_approved_at: reference.resignation_date, remarks: reference.remarks }
+  const { fields } = evaluateCardParser([{ references: [reference], candidates: [candidate] }])
+  expect(fields.resignation_date).toEqual({ reference: 1, exact: 0, different: 0, missing: 1 })
+  expect(fields.readmission_approved_at).toEqual({ reference: 1, exact: 0, different: 1, missing: 0 })
+  expect(fields.remarks.exact).toBe(1)
+  expect(fields.died_at.reference).toBe(0)
+})

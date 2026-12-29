@@ -1,8 +1,8 @@
 import type { NormalizedNsdapMember } from './nsdap-normalize'
 import { parseCard, splitCards } from './nsdap-card-parse'
-import { normalizeNsdapRecord } from './nsdap-normalize'
+import { cardEventFields, normalizeNsdapRecord } from './nsdap-normalize'
 
-const keys = ['surname', 'given_name', 'birth_date', 'birth_place', 'admission_date', 'application_date', 'profession', 'residence', 'local_group'] as const
+const keys = ['surname', 'given_name', 'birth_date', 'birth_place', 'admission_date', 'application_date', 'profession', 'residence', 'local_group', 'remarks', ...cardEventFields] as const
 type Key = typeof keys[number]
 interface Counts {
   reference: number
