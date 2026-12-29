@@ -1499,10 +1499,9 @@ function consecutiveCards(parts: string[], numbers: (string | undefined)[]): boo
  * Cards per page.
  *
  * A frame usually holds one card (sometimes represented by two merged OCR
- * passes of that same card) and occasionally two distinct cards. Only split
- * when a repeated card header separates chunks carrying genuinely distinct
- * membership numbers (not OCR digit-drop variants of the same number) AND
- * never sever a leading `Name:` top half from its `Mitgl.-Nr.:` bottom half.
+ * passes of that same card) and occasionally two distinct cards. Look for
+ * distinct numbers or two different printed forms. Never sever a leading
+ * `Name:` top half from its `Mitgl.-Nr.:` bottom half.
  */
 export function splitCards(rawText: string): string[] {
   if (!rawText)
@@ -1520,6 +1519,12 @@ export function splitCards(rawText: string): string[] {
     const parts = rawText.split(boundary).filter(p => p.trim().length > 20)
     if (parts.length < 2)
       continue
+    // These headings belong to different layouts. A damaged stamp on
+    // the older form cannot disqualify a number on the application.
+    if (boundary === headingBoundary && parts.length === 2
+      && parts.some(p => /^Mitglieds[.\s-]*Nr\b[^\n|]{0,46}\bVor-?\s*und\s*Zuname\b/i.test(p))
+      && parts.some(p => /^Name\b/i.test(p) && /\bAufnahme\s+beantragt\b/i.test(p)))
+      return parts
     const partNumbers = parts.map(extractNumber)
     // Never sever an MFKL top half (`Name: ...` without a membership number) from
     // repeated `Mitgl.-Nr.:` OCR passes below it.

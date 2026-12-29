@@ -683,6 +683,19 @@ describe('parseCard', () => {
 })
 
 describe('splitCards', () => {
+  it('keeps a damaged old form separate from a typed application on the same frame', () => {
+    const old = 'Mitglieds Nr 254796% Vor und Zuname.\nGeboren 27.10.11\nEingetreten 1. Mai 1933'
+    const modern = 'Name: Alfons Adrian\nBeruf: Arbeiter\n6076242 az\nAufnahme beantragt am 16.4.38'
+    for (const page of [old + '\n' + modern, modern + '\n' + old]) {
+      const cards = splitCards(page)
+      expect(cards).toHaveLength(2)
+      const readings = cards.map(card => parseCard(card, 90, 'MFKL')).filter(Boolean)
+      expect(readings).toHaveLength(1)
+      expect(readings[0]).toMatchObject({ surname: 'Alfons', given_name: 'Adrian', membership_number: '6076242' })
+      expect(readings[0]?.birth_date).toBeUndefined()
+    }
+  })
+
   it('separates consecutive stamps with distinct births even when both names match', () => {
     const first = 'Name: Hoffmann Karl | Geb.-Datum: 3.9.24 | Nr.: 9184762'
     const second = 'Name: Hoffmann Karl | Geb.-Datum: 23.10.24 | Nr.: 9184761'
