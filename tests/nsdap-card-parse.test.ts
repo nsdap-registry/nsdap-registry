@@ -603,6 +603,16 @@ describe('parseCard', () => {
     expect(parseCard('Name: Becker Anna\nNr.: 19909 Aufn.:\nNr.: 71761) 4. Aufn.:', 92)).toBeNull()
   })
 
+  it('treats stray arcs and quotes before a new field as uncertain digits', () => {
+    const heading = 'Name: Becker Anna\nGeb.-Datum: 4.5.07\n'
+    for (const value of ['6 909 30 >) . Aufn:', '814954 “ Aufn.:', '814954 \'“ Aufn.:', '5410232 ( Aufn.:', '179960% Vor- und Zuname']) {
+      expect(parseCard(heading + 'Mitglieds Nr. ' + value, 92, 'MFKL')).toBeNull()
+    }
+    expect(parseCard(heading + '845542 { 1. Okt. 1940 Mitgl.-Nr. Aufn.', 92, 'MFKL')).toBeNull()
+    for (const suffix of [' - Aufn.:', ' | Aufn.:', ' (gestrichen)', ' Aufn.: 1. Mai 1937'])
+      expect(parseCard(heading + 'Nr.: 7214573' + suffix, 92)?.membership_number).toBe('7214573')
+  })
+
   it('requires a separator between a single M and a damaged number label', () => {
     expect(parseCard('Name: Albus August\nGeborene Dande\nmuu 4.40812 - Beuenhaus\nGeb.-Datum: ', 89)).toBeNull()
     for (const label of ['M.Nr.', 'M-Nr.', 'M Nr.', 'M.Ur.', 'MNr.', 'Mitgl.-Ur.'])

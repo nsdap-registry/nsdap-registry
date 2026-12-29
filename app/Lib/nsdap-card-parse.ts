@@ -1033,7 +1033,11 @@ function damagedStamp(text: string, match: RegExpMatchArray): boolean {
   if (raw.includes(')') && (!/\([ \t]*$/.test(before) || !/^[^)]*\)[.,\s]*$/.test(raw)))
     return true
   const rest = /[il]$/i.test(raw) ? raw.slice(-1) + tail : tail
-  if (/^[ \t]*[\p{L}(%?][ \t.,]*\d/u.test(rest) || /\d[ \t]*%[ \t]*$/.test(before))
+  if (/^[ \t]*[\p{L}\p{Ps}\p{Pe}%?][ \t.,]*\d/u.test(rest) || /\d[ \t]*%[ \t]*$/.test(before))
+    return true
+  // A faded last digit can leave only a quote or an arc before
+  // the next printed label. Exclude ordinary separators and notes.
+  if (/^[ \t]*[\p{Ps}\p{Pe}\p{Pi}\p{Pf}<>"'%?]+[ \t.,]*(?:aufn|eingetr|vor[ -]+und)/iu.test(tail))
     return true
   return /\d$/.test(raw) && (/^\p{L}(?=[\s.,]|$)/u.test(tail) || tail.startsWith(')'))
 }
