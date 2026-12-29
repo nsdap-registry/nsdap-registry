@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyNameReviews, nameReviewSources } from '../app/Lib/nsdap-htr-review'
+import { applyNameReviews, nameReviewSources, pendingFrameStrips } from '../app/Lib/nsdap-htr-review'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { confirmedSamples, transcriptionProgress } from '../app/Lib/nsdap-transcription'
 
@@ -310,3 +310,19 @@ test('review CLI applies a birth surname to its own queue', () => {
   expect(run('--field', 'geborene', '--file', file, '--apply')).toMatchObject({ applied: true, done: 1 })
   expect(run('--field', 'geborene')).toEqual([])
 }, 30000)
+
+test('original frame matching reads only eligible strips on this roll and page', () => {
+  const list = (asset: number, page: number, unlocated = false) => pendingFrameStrips(db, root, asset, page, 'name', unlocated)
+  expect(list(1, 8).map(s => s.id)).toEqual([1, 2])
+  expect(list(2, 8)).toEqual([])
+  expect(list(1, 7)).toEqual([])
+  const [one] = list(1, 8, true)
+  expect(one?.bytes.toString()).toBe('bytes1')
+  expect(one?.crop_sha256).toBe(nameReviewSources(db, root, 0, 1)[0]?.crop_sha256)
+  expect(one).not.toHaveProperty('machine_guess')
+  db.run("UPDATE htr_samples SET claimed_by='someone' WHERE id=1")
+  expect(list(1, 8, true)).toEqual([])
+  expect(list(1, 8).map(s => s.id)).toEqual([2])
+  db.run("UPDATE htr_samples SET crop_key='crops/../../outside.png' WHERE id=2")
+  expect(() => list(1, 8)).toThrow('Invalid name source')
+})

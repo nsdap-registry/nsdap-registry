@@ -39,17 +39,24 @@ function sources(mode: ReviewMode, field: string, asset?: number, unlocated = fa
     AND h.deferred_until IS NULL${unlocated ? ' AND h.card_position IS NULL' : ''}`
 }
 
-function evidence(root: string, { previous, field, ...source }: Source) {
+function readStrip(root: string, source: Source) {
   if (!source.uuid || !/^crops\/[\w.-]+\.png$/.test(source.crop_key) || !/^[a-f0-9]{64}$/.test(source.asset_sha256)
     || ![null, 1, 2].includes(source.card_position))
     throw new Error('Invalid name source ' + source.id)
   const bytes = readFileSync(join(root, source.crop_key.slice(6)))
   if (!bytes.length)
     throw new Error('Empty name crop ' + source.id)
+  const crop_sha256 = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+  return { id: source.id, bytes, crop_sha256 }
+}
+
+function evidence(root: string, row: Source) {
+  const { crop_sha256 } = readStrip(root, row)
+  const { previous, field, ...source } = row
   const revision = previous ? { revision_sha256: new Bun.CryptoHasher('sha256').update(previous).digest('hex') } : {}
   // Keep existing name review files valid. Optional surname rows must identify the field.
   const identity = field === 'name' ? source : { ...source, field }
-  return { ...identity, ...revision, crop_sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex') }
+  return { ...identity, ...revision, crop_sha256 }
 }
 
 // Use the same eligibility checks as blind review, including active
@@ -60,6 +67,12 @@ export function pendingNamePages(db: Database, asset: number, start: number, las
     WHERE page_number BETWEEN ?3 AND ?4
     ORDER BY page_number LIMIT ?5
   `).all(field, asset, start, last, limit)
+}
+
+// Recheck claims after rendering. Hash the very bytes used for matching.
+export function pendingFrameStrips(db: Database, root: string, asset: number, pageId: number, field = 'name', unlocated = false) {
+  return db.query<Source, [string, number, number]>(sources('pending', field, asset, unlocated) + ' AND p.id = ?3 ORDER BY h.id')
+    .all(field, asset, pageId).map(row => readStrip(root, row))
 }
 
 // Expose the strip and its identity without priming the reader with OCR.

@@ -7,11 +7,20 @@ import { OcrModel, projectInkRowsBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { originalFrameSelection } from '../Lib/nsdap-card-queue'
 import { frameInk, reviewFrames } from '../Lib/nsdap-card-repeat'
-import { extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
+import { cropDir, extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
+import { pendingFrameStrips } from '../Lib/nsdap-htr-review'
 import { availableLanguages, checkRollChecksum, ocrLanguages } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
+import { locateStrip, stripInk } from '../Lib/nsdap-strip-match'
 import { readRollPages } from '../Lib/nsdap-transcription'
+
+function matchingInk(bytes: Uint8Array, dpi: number) {
+  const size = readPngDimensionsFromBytes(bytes)
+  if (!size)
+    throw new Error('Invalid PNG for strip matching')
+  return stripInk(size, dpi, (area, bands) => projectInkRowsBytes(bytes, area, 230, bands))
+}
 
 export default defineCommand({
   name: 'nsdap:cards:frames',
@@ -24,6 +33,7 @@ export default defineCommand({
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
     '--field <field>': 'Select the pending field for --pending-names (name, geborene or verehelichte)',
     '--unlocated': { description: 'Only include pending strips without a recorded card position', default: false },
+    '--match-strips': { description: 'Locate pending samples on the original page by comparing ink', default: false },
     '--check-repeats': { description: 'Compare each frame with the two PDF pages on each side', default: false },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
@@ -36,6 +46,8 @@ export default defineCommand({
   async handle(options) {
     if (!options.pdf || !options.asset)
       throw new Error('Provide --asset and --pdf')
+    if (options.matchStrips && (!options.pendingNames || Number(options.dpi) < 100))
+      throw new Error('--match-strips requires --pending-names and at least 100 dpi')
     const db = getReadDatabase()
     const asset = Number(options.asset)
     const { frames, pageCount } = originalFrameSelection(db, asset, Number(options.start), Number(options.limit), {
@@ -54,7 +66,7 @@ export default defineCommand({
     if (output)
       await mkdir(output, { mode: 0o700 })
     const reviews = reviewFrames(frames, options.checkRepeats ? pageCount : undefined, async (page, frame) => {
-      const rendered = output || languages || options.checkRepeats
+      const rendered = output || languages || options.checkRepeats || options.matchStrips
         ? await readOriginalFrame(pdf, page, frame ? languages : null, Number(options.dpi), { readNames, readNumbers, pageSurnames, handwriting })
         : undefined
       let ink
@@ -66,6 +78,15 @@ export default defineCommand({
       }
       if (!frame)
         return { ink }
+      let stripMatches
+      if (options.matchStrips && frame.nara_page_id && rendered) {
+        const pageInk = matchingInk(rendered.bytes, rendered.dpi)
+        const samples = pendingFrameStrips(db, cropDir(), asset, frame.nara_page_id, options.field, options.unlocated)
+        stripMatches = samples.map(({ id, bytes, crop_sha256 }) => {
+          const strip = matchingInk(bytes, 600)
+          return { id, crop_sha256, match: pageInk && strip ? locateStrip(pageInk, strip, rendered.dpi) : null }
+        })
+      }
       const source = pathToFileURL(pdf)
       source.hash = 'page=' + page
       let image: string | undefined
@@ -77,7 +98,7 @@ export default defineCommand({
         ink,
         output: {
           ...frame, source: source.href, image, dpi: rendered?.dpi,
-          renderer: rendered?.renderer, pngSha256: rendered?.pngSha256, ocr: rendered?.ocr,
+          renderer: rendered?.renderer, pngSha256: rendered?.pngSha256, stripMatches, ocr: rendered?.ocr,
         },
       }
     })

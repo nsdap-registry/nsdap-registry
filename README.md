@@ -189,6 +189,24 @@ for birth surnames or `--field verehelichte` for married surnames. Add
 still needs a card position. Compare the actual line with the original
 page before assigning a position. Both cards can carry the same name.
 
+To find a stored line on the original page, add `--match-strips` to
+`--pending-names`. This opt-in check reads the selected strip files
+and renders the frame once in memory. It requires at least 100 dpi.
+For example, to check the next five pages with unlocated names, run
+
+```sh
+./buddy nsdap:cards:frames --asset 5 --pdf /private/rolls/5.pdf --pending-names --unlocated --match-strips --limit 5
+```
+
+Each `stripMatches` entry gives the sample ID, image digest and a
+`match`. Use `match.bounds` in page pixels to inspect the corresponding
+region. Bounds are approximate. The reader compares contrast across
+the writing at 100 dpi, then checks the whole region. The similarity
+score measures image agreement only. A null match can mean faint ink,
+competing locations or a different scan scale. The check assumes
+600 dpi samples. It never assigns positions, accepts text or saves images
+unless you separately request full pages with `--images`.
+
 For a second pass, add `--ocr` to the same command. It reads each full page
 in memory without creating strips or writing to the database. The private
 JSON includes `ocr.text`, all words with pixel coordinates and confidence,
