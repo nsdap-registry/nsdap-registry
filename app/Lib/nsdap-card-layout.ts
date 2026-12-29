@@ -496,6 +496,13 @@ export function handwritingRow(words: OcrWord[], field: NonNullable<FieldRegion[
   // stroke at the right edge, including a clipped final letter.
   if (right === width && field.x > width * 0.65)
     return field
+  // The address grid already excludes the printed label and retains
+  // the descenders. A second inset would cut into the surname.
+  if (field.h < height * 0.05) {
+    const portrait = addressPortrait(words, { width, height })?.bounds
+    if (portrait?.x === field.x && portrait.y === field.y && portrait.w === field.w)
+      return field
+  }
   const label = wide ? words.find(w => /^(?:z[uü]na|[bv]or[an])me[.:,-]*$/i.test(w.text)
     && w.left >= field.x - width * 0.04 && w.left < field.x + width * 0.10
     && w.top > field.y && w.top < field.y + field.h) : undefined
@@ -1778,6 +1785,55 @@ function transferCardName(words: OcrWord[], { width, height }: PngDimensions): F
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// When handwriting obscures both exit headings, the two remaining
+// address blocks still measure the line spacing on a short portrait.
+// Require a single column, the district row and both numeric rows
+// before projecting back to a damaged Name heading.
+function addressPortrait(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const address of words) {
+    if (!/^wohnung\b/i.test(address.text) || address.left < width * 0.18 || address.left > width * 0.32
+      || address.top < height * 0.58 || address.top > height * 0.68)
+      continue
+    const column = words.filter(w => Math.abs(w.left - address.left) < width * 0.012)
+    for (const last of column) {
+      const pitch = (last.top - address.top) / 2
+      if (pitch < height * 0.027 || pitch > height * 0.033 || !/^\p{L}{1,2}ohnung\b/iu.test(last.text))
+        continue
+      const at = (slot: number, pattern: RegExp) => {
+        const hits = column.filter(w => pattern.test(w.text) && Math.abs(w.top - address.top - pitch * slot) < pitch * 0.35)
+        return hits.length === 1 ? hits[0] : undefined
+      }
+      const district = at(1, /^[o0][.-]?g/i)
+      if (!district || !words.some(w => w.top === district.top && w.height === district.height && /^gau\b/i.test(w.text)
+        && Math.abs(w.left - district.left - width * 0.18) < width * 0.02))
+        continue
+      const label = at(-8, /\p{L}{2}/u)
+      const birth = at(-7, /\d.*\d/)
+      const member = at(-5.4, /\d{5,}/)
+      if (!label || !birth || !member || birth.top < label.top + label.height
+        || !words.some(w => w.top === member.top && w.height === member.height
+          && w.left > member.left + width * 0.18 && w.left < member.left + width * 0.3 && /(?:\d\D*){5}/.test(w.text)))
+        continue
+      const right = label.left + Math.round(width * 0.36)
+      if (words.some(w => w.top > height * 0.07 && w.top < height * 0.79 && /\p{L}{2}/u.test(w.text)
+        && (w.top < label.top - pitch * 0.5 || w.left < label.left - width * 0.02 || w.left >= right)))
+        continue
+      const x = label.left + label.width
+      const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= x && /\p{L}{2}/u.test(w.text))
+        .sort((a, b) => a.left - b.left)
+      if (row.length !== 2 || row[0]!.left > label.left + width * 0.14 || row[1]!.left < label.left + width * 0.16
+        || row[0]!.left + row[0]!.width >= row[1]!.left || row[1]!.left + row[1]!.width > right)
+        continue
+      // Cursive descenders can extend just into the next OCR box.
+      const y = label.top - Math.round(pitch * 0.4)
+      const bottom = Math.min(birth.top + Math.round(pitch * 0.16), label.top + Math.round(pitch))
+      matches.push({ label, position: 1, bounds: { x, y, w: right - x, h: bottom - y } })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // The short portrait form has three addresses below Ausgetr. and
 // Wiedereingetr. A wide card has similar headings but its names are
 // on the right. Measure the last address to distinguish the forms.
@@ -2718,6 +2774,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const column = cancellationColumn(words, size, !!center)
     if (column)
       return [column]
+  }
+  if (!found.size) {
+    const portrait = addressPortrait(words, size)
+    if (portrait)
+      return [portrait]
   }
   if (center && center.rank > Math.max(upper?.rank ?? -1, lower?.rank ?? -1))
     return [center.region]

@@ -2678,6 +2678,33 @@ test('a complete cancellation column locates a damaged name even when the addres
   expect(find(...line, ...grid.map(w => w.text === 'wegen:' ? { ...w, top: w.top + 28 } : w))).toEqual([])
 })
 
+test('a damaged short portrait needs the address grid and both numeric rows above it', () => {
+  const row = [box('sme', 311, 647), box('Klein', 391, 647), box('Anna', 601, 647)]
+  const grid = [box('1.3.12', 314, 685), box('mm91237', 313, 765), box('143437', 600, 765),
+    box('Wohnung', 312, 1018), box('O-G/', 315, 1059), box('Gau', 528, 1059), box('SIohnung', 310, 1112)]
+  const words = [...row, ...grid]
+  const find = (items: typeof words) => frameOcrEvidence(items, size).names
+  const names = find(words.toReversed())
+  expect(names).toHaveLength(1)
+  const field = names[0]!
+  expect(field.position).toBe(1)
+  expect(field.text).toBeNull()
+  for (const area of [field.bounds, handwritingRow(words, field.bounds, size)]) {
+    expect(area.x).toBeLessThan(391)
+    expect(area.x + area.w).toBeGreaterThan(646)
+    expect(area.y).toBeLessThan(647)
+    expect(area.y + area.h).toBeGreaterThan(672)
+    expect(area.y + area.h).toBeLessThanOrEqual(693)
+  }
+  for (const missing of words)
+    expect(find(words.filter(w => w !== missing))).toEqual([])
+  expect(find([...words, box('Ort', 925, 794)])).toEqual([])
+  expect(find([...words, box('Anna', 420, 546)])).toEqual([])
+  expect(find([...words, box('12.9.', 312, 694)])).toEqual([])
+  expect(find(words.map(w => w.text === 'Gau' ? { ...w, top: 1072 } : w))).toEqual([])
+  expect(find(words.map(w => w.text === 'SIohnung' ? { ...w, top: 1145 } : w))).toEqual([])
+})
+
 test('a short single portrait has repeated addresses below the exit pair and names on the left', () => {
   const pair = [box('Anna', 307, 602), box('Klein', 534, 602)]
   const grid = [box('Ausgetr.', 223, 823), box('Wiedereingetr.', 222, 862),
