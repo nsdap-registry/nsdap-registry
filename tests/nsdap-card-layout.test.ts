@@ -3253,6 +3253,18 @@ test('a residence card keeps Nr. with the grouped number for both close-ups', ()
     expect(read(row.map(w => w.text === '705' ? { ...w, ...change } : w))).toEqual([])
   expect(read([...row, box('2', 749, 1000)])).toEqual([])
   expect(read(row.map(w => w.text === '1.4.33' ? { ...w, text: '31.2.33' } : w))).toEqual([])
+
+  // A reduced scan can close the e in Name. Require the whole
+  // membership line before accepting that heading on this form.
+  const reduced = row.map(w => w.text === 'Name:' ? { ...w, text: 'Namo:', conf: 96 } : w)
+  expect(frameOcrEvidence(reduced, size).names).toEqual(frameOcrEvidence(row, size).names)
+  expect(read(reduced)).toEqual(read(row))
+  expect(locateNameRegions(reduced, size, pattern)).toEqual([])
+  expect(nameHeading.test('Namo:')).toBeFalse()
+  for (const word of reduced.filter(w => w.top === 1000 || ['geb.', 'Beruf:', 'Wohnort:'].includes(w.text)))
+    expect(frameOcrEvidence(reduced.filter(w => w !== word), size).names).toEqual([])
+  for (const change of [{ text: 'Namo' }, { conf: 60 }])
+    expect(frameOcrEvidence([{ ...reduced[0]!, ...change }, ...reduced.slice(1)], size).names).toEqual([])
 })
 
 test('locates the name above aligned birth, occupation and residence lines on a centered card', () => {

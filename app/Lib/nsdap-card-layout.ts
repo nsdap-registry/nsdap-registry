@@ -2231,7 +2231,10 @@ function residenceNumber(words: OcrWord[], entry: OcrWord, width: number): Numbe
 function residenceCardName(words: OcrWord[], { width, height }: PngDimensions, pattern: RegExp): FieldRegion | undefined {
   for (const label of words) {
     if (label.left < width * 0.21 || label.left > width * 0.36
-      || label.top < height * 0.34 || label.top > height * 0.45 || !pattern.test(label.text))
+      || label.top < height * 0.34 || label.top > height * 0.45)
+      continue
+    const damaged = !pattern.test(label.text)
+    if (damaged && (pattern !== nameHeading || label.conf < 90 || !/^namo[.:]$/i.test(label.text)))
       continue
     const column = words.filter(w => Math.abs(w.left - label.left) < width * 0.018 && w.top > label.top)
     const address = column.find(w => /^wohnort[.:]$/i.test(w.text))
@@ -2245,7 +2248,8 @@ function residenceCardName(words: OcrWord[], { width, height }: PngDimensions, p
       || !column.some(w => /^beruf[.:]$/i.test(w.text) && Math.abs(w.top - address.top + pitch) < pitch * 0.25))
       continue
     const entry = column.find(w => /^mitgl\.?seit$/i.test(w.text) && w.top > address.top + 2 * pitch && w.top < address.top + 8 * pitch)
-    if (!entry || !words.some(w => /^nr[.:]$/i.test(w.text) && w.top === entry.top && w.height === entry.height
+    if (!entry || (damaged && !residenceNumber(words, entry, width))
+      || !words.some(w => /^nr[.:]$/i.test(w.text) && w.top === entry.top && w.height === entry.height
       && w.left > entry.left + entry.width && w.left < entry.left + width * 0.3))
       continue
     const row = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width)
