@@ -1378,6 +1378,23 @@ test('early serials can precede a joined Vor-und heading and a dotted rule', () 
   expect(read([...prefix.map(w => ({ ...w, conf: 96 })), ...joined])).toEqual([])
 })
 
+test('a six-digit serial can occupy less of the heading when centered between clear labels', () => {
+  const paper = { width: 2374, height: 3040 }
+  const label = { ...box('Mitglieds', 477, 1509), width: 118, conf: 98 }
+  const nr = { ...box('Nr.', 616, 1509), width: 54 }
+  const number = { ...box('764149', 729, 1509), width: 163, conf: 96 }
+  const first = { ...box('Vor-', 947, 1509), width: 55, conf: 98 }
+  const and = { ...box('und', 1022, 1509), width: 38, conf: 100 }
+  const last = { ...box('Zuname.', 1081, 1509), width: 97, conf: 94 }
+  const read = (value = number, head = first, end = last) =>
+    frameOcrEvidence([end, and, head, value, nr, label], paper).numbers
+  expect(read()).toEqual([{ position: 2, digits: '764149', confidence: 96, bounds: { x: 729, y: 1509, w: 163, h: 25 } }])
+  for (const change of [{ left: 706 }, { left: 753 }, { width: 124 }, { conf: 89 }, { text: '76414' }, { text: '7641492' }])
+    expect(read({ ...number, ...change })).toEqual([])
+  expect(read(number, { ...first, conf: 57 })).toEqual([])
+  expect(read(number, first, { ...last, text: 'Zuname.X' })).toEqual([])
+})
+
 test('older cards put the serial before the name on the same heading line', () => {
   const header = (digits: string, top: number) => [
     box('Mitglieds', 194, top), box('Nr.', 260, top),

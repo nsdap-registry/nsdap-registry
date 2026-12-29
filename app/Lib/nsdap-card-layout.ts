@@ -134,8 +134,18 @@ function headingNumbers(words: OcrWord[], { width, height }: PngDimensions): Num
     // Faint end digits in these headers can vanish into the rule.
     // Require a high-confidence reading spanning the number box.
     const digits = number.text.replace(/\.$/, '')
-    if (number.conf < 97 || number.width < (first.left - nr.left - nr.width) * 0.6 || number.left < nr.left + nr.width
-      || number.left + number.width > first.left || !/^[1-9]\d{4,7}$/.test(digits)
+    const gap = first.left - nr.left - nr.width
+    const left = number.left - nr.left - nr.width
+    const right = first.left - number.left - number.width
+    // A centered six-wheel stamp leaves about two blank cells at each
+    // end. Losing one digit would shift the margins by a full cell.
+    const pitch = number.width / 6
+    const centered = digits.length === 6 && number.conf >= 95 && number.width >= gap * 0.55
+      && pitch >= width * 0.01 && pitch <= width * 0.013 && Math.abs(left - right) <= pitch / 2
+      && label.conf >= 90 && nr.conf >= 80 && first.conf >= 90 && next.conf >= 90
+      && third && third.conf >= 90 && /^und$/i.test(next.text)
+    if ((!centered && (number.conf < 97 || number.width < gap * 0.6)) || left < 0 || right < 0
+      || !/^[1-9]\d{4,7}$/.test(digits)
       || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits))
       continue
     found.push({
