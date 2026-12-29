@@ -563,6 +563,17 @@ describe('parseCard', () => {
     expect(profGarbage?.residence).toBeUndefined()
   })
 
+  it('never fills gaps in a supplied membership reading with OCR or strips the uncertainty', () => {
+    const text = 'Name: Becker Karl\nNr.: 6310369 Aufn.: 1.5.37'
+    for (const membership of ['727068?', '?12345', '83?82?3', '1234 I', '123456l', '1.5.1937', '6/310/369', '10500001']) {
+      for (const page of ['', text])
+        expect(parseCardWithHtr(page, 95, { name: 'Becker Karl', membership })).toBeNull()
+    }
+    for (const membership of ['6 310 369', '6.310.369', '6310369'])
+      expect(parseCardWithHtr('', 40, { name: 'Becker Karl', membership })?.membership_number).toBe('6310369')
+    expect(parseCardWithHtr(text, 95, { name: 'Becker Karl' })?.membership_number).toBe('6310369')
+  })
+
   it('rejects a partial number ending at a damaged interior digit', () => {
     for (const value of ['7 9 9 I 9 1 4', '73326 l 2', '9384L17', '923100 I.2', '7 9 9 I', '73326 L', '73326 i']) {
       const text = 'Name: Albrecht Paul\nMitgl.-Nr.: ' + value + ' Aufn.: 1. Mai 1940'

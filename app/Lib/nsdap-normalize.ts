@@ -236,8 +236,11 @@ export const MAX_MEMBERSHIP_NUMBER = 10_500_000
 
 export function normalizeMembershipNumber(value: number | string | undefined): number {
   const digits = String(value ?? '').trim()
-  const n = /^\d+(?:[.\s]+\d+)*$/.test(digits) && (typeof value !== 'number' || Number.isSafeInteger(value))
-    ? Number(digits.replace(/[.\s]/g, ''))
+  // Separators mark groups of thousands. A date or a second line of
+  // numbers must never become a membership number by concatenation.
+  const n = typeof value === 'number' ? value
+    : /^(?:\d+|\d{1,3}(?:(?:\.|\p{Zs}+)\d{3}){1,2})$/u.test(digits)
+    ? Number(digits.replace(/[.\p{Zs}]/gu, ''))
     : Number.NaN
   if (!Number.isSafeInteger(n) || n < 1 || n > MAX_MEMBERSHIP_NUMBER)
     throw new Error(`Invalid membership number: ${value}`)

@@ -1,7 +1,7 @@
 import type { RawNsdapRecord } from './nsdap-normalize'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { cleanHtrNameReading } from './nsdap-htr'
-import { expandCardYear, isValidCalendarDay, MAX_MEMBERSHIP_NUMBER, normalizeGermanDate, parseGermanMonth } from './nsdap-normalize'
+import { expandCardYear, isValidCalendarDay, MAX_MEMBERSHIP_NUMBER, normalizeGermanDate, normalizeMembershipNumber, parseGermanMonth } from './nsdap-normalize'
 import { OCCUPATION_NOUNS, VALID_PROFESSION_ABBR_RE } from './nsdap-occupations'
 
 /**
@@ -1324,7 +1324,17 @@ export function parseCardWithHtr(
 
   const frame = (rawText || '').replace(/\u00A0/g, ' ')
   const primary = resolvePrimaryProfile(frame, profile)
-  const htrMembership = htr.membership ? digits(htr.membership) : undefined
+  // A supplied reading containing a gap must remain unresolved. Neither
+  // OCR character repair nor the other card's number can fill that gap.
+  let htrMembership: string | undefined
+  if (htr.membership?.trim()) {
+    try {
+      htrMembership = String(normalizeMembershipNumber(htr.membership))
+    }
+    catch {
+      return null
+    }
+  }
   const membership_number = htrMembership || extractBestMembershipNumber(frame, primary)
   if (!membership_number)
     return null
