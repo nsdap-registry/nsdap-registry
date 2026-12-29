@@ -864,13 +864,29 @@ export function buildStampReader(training: StampExample[]) {
     return support >= 2 ? { ...best, resampled: { original: base.digits, support } } : null
   }
 
+  // A faint wheel can fall outside the first two guesses at one pitch.
+  // Require three spacings to repeat the entire number. At two of them
+  // every wheel must be clear, including the one that changes.
+  function clearPitches(base: Reading, group: Reading[]) {
+    if (base.crossed || new Set(group.map(s => s.pitch)).size < 3 || group.some(s => s.crossed))
+      return false
+    const digits = group[0]!.digits
+    const changes = base.checks!.filter(c => digits[c.position - 1] !== base.digits[c.position - 1])
+    if (changes.length !== 1 || changes[0]!.margin >= 0.02)
+      return false
+    const clear = group.filter(s => s.score > base.score && s.fitted === digits
+      && s.checks!.every(c => c.margin >= 0.02 && c.first === c.digit))
+    return clear.includes(group[0]!) && new Set(clear.map(s => s.pitch)).size >= 2
+  }
+
   function retry(base: Reading, resample: () => StampRun[][]): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
     const close = base.checks!.filter(c => c.margin < 0.02)
     const crowded = base.adjacent && close.length > 1
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
-    if (!invalid && !short && !split && close.length !== 1 && !crowded)
+    const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
+    if (!invalid && !short && !split && close.length !== 1 && !crowded && !faint)
       return base
     const candidates = resample().flatMap((lines) => {
       const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)
@@ -894,9 +910,11 @@ export function buildStampReader(training: StampExample[]) {
     if (!group)
       return base
     const best = group[0]!
-    if (!invalid) {
-      // For an otherwise plausible number, only resolve one near tie.
-      // Two better grids must independently separate the alternatives.
+    if (!invalid && !clearPitches(base, group)) {
+      // With weaker support, only resolve a single near tie between
+      // the two original guesses.
+      if (close.length !== 1)
+        return base
       const change = close[0]!
       const alternative = base.digits.slice(0, change.position - 1) + change.second + base.digits.slice(change.position)
       if (change.first !== change.digit || best.digits !== alternative)

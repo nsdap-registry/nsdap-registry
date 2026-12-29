@@ -793,6 +793,26 @@ test('only a strong majority over the same wheels can resolve a close digit', ()
   expect(read(clear)?.digits).toBe('1234567')
 })
 
+test('a different wheel outside the first two guesses needs several clear pitches', () => {
+  const reader = buildStampReader(samples)
+  const base = run('1234567')
+  base.cells[6]![101] = 199
+  const fits = [15.5, 15.75, 16.25, 16.5].map(pitch => ({ ...run('1234563'), pitch }))
+  const retry = (lines: typeof fits) => reader.read([base], true, () => lines.map(line => [line]))
+  expect(reader.read([base], true)?.checks?.[0]).toMatchObject({ position: 7, first: 7, second: 8, digit: 7 })
+  expect(retry(fits)).toMatchObject({ digits: '1234563', resampled: { original: '1234567', support: 4 } })
+  expect(retry(fits.slice(1))?.digits).toBe('1234567')
+  expect(retry(fits.map((line, i) => ({ ...line, x: line.x + i, pitch: i % 2 ? 16 : 15.75 })))?.digits).toBe('1234567')
+  expect(retry(fits.map(line => ({ ...line, cells: run('1234553').cells })))?.digits).toBe('1234567')
+  const faint = fits.map(line => ({ ...line, cells: run('1234563').cells }))
+  for (const line of faint.slice(1))
+    line.cells[2]![61] = 199
+  expect(retry(faint)?.digits).toBe('1234567')
+  base.cells[5]![91] = 199
+  expect(retry(fits)?.digits).toBe('1234563')
+  expect(retry(fits.map(line => ({ ...line, cells: run('1234543').cells })))?.digits).toBe('1234567')
+})
+
 test('unconfirmed close digits at a crowded edge stay visible for review', () => {
   const reader = buildStampReader(samples)
   const base = { ...run('1234567'), before: cell(0) }

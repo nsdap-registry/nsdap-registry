@@ -686,6 +686,13 @@ two longer readings have support, the reader keeps the original.
 When a weak grid splits wide digits into runs of three or more ones,
 the reader checks wider spacings on the same line. At least two distinct
 wider pitches must agree on the complete number and its physical edges.
+
+For a faint digit, even the two closest guesses can be wrong. To go
+beyond them the reader requires four aligned grids at three or more
+spacings to agree on the full number. Two different spacings must
+separate every digit clearly and improve on the original score.
+Only one closely matched digit can change.
+
 A changed prediction includes `resampled.original` and `resampled.support`.
 Its coordinates and `fitted` describe the selected grid. The totals count
 these changes in `resampled`. For `recovered` and `lost`, the comparison
