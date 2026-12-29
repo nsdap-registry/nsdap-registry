@@ -1503,6 +1503,37 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// On the compact form the name is about six line spacings above
+// Gestrichen. Confirm the scale from the monthly report and the next
+// address in the other column before following a damaged Name label.
+function compactCancellation(words: OcrWord[], { width, height }: PngDimensions) {
+  for (const strike of words) {
+    if (strike.top < height * 0.41 || strike.top > height * 0.52 || strike.left < width * 0.12 || strike.left > width * 0.23
+      || !/^[gs]e[sſf]tr\p{L}{1,4}en\b/iu.test(strike.text)
+      || !words.some(w => w.top === strike.top && /^wegen\b/i.test(w.text)
+        && Math.abs(w.left - strike.left - width * 0.048) < width * 0.005))
+      continue
+    const restored = words.find(w => /^[zsb]urü(?:ck?|d)genommen/i.test(w.text)
+      && Math.abs(w.left - strike.left) < width * 0.009 && Math.abs((w.top - strike.top) / height - 0.044) < 0.005)
+    if (!restored)
+      continue
+    const report = words.find(w => /^monatsmeld/i.test(w.text)
+      && Math.abs((w.left - strike.left) / width - 0.317) < 0.012 && Math.abs((w.top - strike.top) / height - 0.03) < 0.006)
+    if (!report || !words.some(w => /^wohnung\b/i.test(w.text) && Math.abs(w.left - report.left) < width * 0.007
+      && Math.abs((w.top - report.top) / height - 0.027) < 0.005))
+      continue
+    const label = words.find(w => /^\p{L}ame\b/iu.test(w.text) && Math.abs(w.left - strike.left) < width * 0.02
+      && Math.abs((strike.top - w.top) / height - 0.165) < 0.009)
+    if (!label)
+      continue
+    const line = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width
+      && w.left + w.width < report.left - width * 0.015 && /\p{L}{2}/u.test(w.text))
+    if (line.some(w => w.left < label.left + width * 0.14 && line.some(v => v.left >= w.left + w.width
+      && v.left > label.left + width * 0.17)))
+      return { label, divider: report.left / width }
+  }
+}
+
 // On centered application cards the cancellation reason and the
 // withdrawal heading survive even when OCR joins the entire name.
 // Check the opposite column and row spacing before projecting a field.
@@ -3149,7 +3180,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
   }
   const lower = found.get('lower')
   if (!found.has('upper') && (!found.size || (lower && lower.rank < 5 && !found.get('center')?.rank))) {
-    const line = centeredCancellation(words, size)
+    const line = centeredCancellation(words, size) ?? (!found.size ? compactCancellation(words, size) : undefined)
     if (line) {
       // A fragment in the address column can resemble Zuname. Require
       // repeated addresses aligned with that fragment before moving it.

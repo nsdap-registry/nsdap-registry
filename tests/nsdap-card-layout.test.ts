@@ -3552,3 +3552,25 @@ test('overlapping cursive rows on a short portrait need a measured address colum
     expect(find(words.map(w => w.text === 'Berg' ? { ...w, top: 690 } : w))).toEqual([])
   }
 })
+
+test('a compact cancellation card needs both columns to recover a damaged heading', () => {
+  const row = [box('Rame-', 220, 477), box('Meier', 293, 477), box('Else', 468, 477)]
+  const grid = [box('Geſtrihen', 206, 742), box('wegen', 264, 742), box('Burüdgenommen', 203, 812),
+    box('Monatsmeldg.', 586, 790), box('Wohnung-', 587, 833)]
+  const find = (items: typeof row) => frameOcrEvidence(items, size).names
+  const names = find([...grid, ...row].toReversed())
+  expect(names).toHaveLength(1)
+  const field = names[0]!
+  expect(field.position).toBe(1)
+  expect(field.text).toBeNull()
+  expect(field.bounds.x).toBeLessThan(255)
+  expect(field.bounds.x + field.bounds.w).toBeGreaterThan(540)
+  expect(field.bounds.x + field.bounds.w).toBeLessThan(586)
+  expect(field.bounds.y).toBeLessThan(465)
+  expect(field.bounds.y + field.bounds.h).toBeGreaterThan(520)
+  for (const missing of [...row, ...grid])
+    expect(find([...row, ...grid].filter(w => w !== missing))).toEqual([])
+  for (const change of [{ left: 657 }, { top: 887 }, { text: 'Anschrift' }])
+    expect(find([...row, ...grid.slice(0, -1), { ...grid[4]!, ...change }])).toEqual([])
+  expect(find([...row, ...grid, box('Name:', 200, 150)]).map(r => r.bounds.y)).toEqual([120])
+})
