@@ -1,5 +1,5 @@
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
-import { includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from './nsdap-card-divider'
+import { correctionAboveStrike, includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
@@ -1782,7 +1782,8 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
           }, check)
         }
       }
-      const heading = name.initialBounds && raisedHeadingBounds(name.initialBounds, name.bounds, size, project)
+      const expanded = name.initialBounds && raisedHeadingBounds(name.initialBounds, name.bounds, size, project)
+      const heading = expanded ?? correctionAboveStrike(name.bounds, bounds, size, (area, bands, cutoff) => projectInkRowsBytes(bytes, area, cutoff, bands))
       if (heading)
         name.handwriting.headingCheck = await readHeading(pdf, page, dpi, heading, options.handwriting, options.pageSurnames)
     }

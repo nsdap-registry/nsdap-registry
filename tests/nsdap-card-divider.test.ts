@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from '../app/Lib/nsdap-card-divider'
+import { correctionAboveStrike, includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from '../app/Lib/nsdap-card-divider'
 
 const page = { width: 2100, height: 3000 }
 const row = { x: 1100, y: 300, w: 800, h: 140 }
@@ -253,6 +253,58 @@ test('read the raised word separately from the printed heading and crossed-out l
   expect(raisedHeadingBounds(narrowRow, { ...raised, y: narrowRow.y }, page, skip)).toBeUndefined()
   expect(raisedHeadingBounds(initial, { ...initial, h: 245 }, page, skip)).toBeUndefined()
   expect(raisedHeadingBounds(initial, { ...initial, y: 200, h: 242 }, page, skip)).toBeUndefined()
+})
+
+const tall = { x: 405, y: 310, w: 680, h: 225 }
+const line = { x: 465, y: 418, w: 590, h: 140 }
+
+function correctedRow(options: { scale?: number, strike?: number, strikeX?: number, bottom?: number, left?: number, right?: number, lower?: boolean, solid?: boolean } = {}) {
+  const { scale = 1, strike = 130, strikeX = 120, bottom = 104, left = 100, right = 360, lower = true, solid = false } = options
+  const scaled = (area: typeof tall) => ({ x: area.x * scale, y: area.y * scale, w: area.w * scale, h: area.h * scale })
+  const size = { width: page.width * scale, height: page.height * scale }
+  return correctionAboveStrike(scaled(tall), scaled(line), size, ({ width, height }, bands, cutoff) => {
+    expect(bands).toBe(width)
+    expect(cutoff).toBe(210)
+    const ink = new Uint32Array(height * width)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = Math.floor(x / scale)
+        const j = Math.floor(y / scale)
+        if (j >= 56 && j < bottom && i >= left && i < right && (solid || (i + j) % 11 < 3))
+          ink[y * width + x] = 46
+        if (lower && j >= 114 && j < 170 && i >= 95 && i < 340 && i % 20 < 4)
+          ink[y * width + x] = 120
+        if (i >= strikeX && i < strikeX + strike && j === 142)
+          ink[y * width + x] = 90
+      }
+    }
+    return ink
+  })
+}
+
+test('isolate a raised word inside the field when the name below is struck through', () => {
+  for (const scale of [1, 2]) {
+    const note = correctedRow({ scale })!
+    expect(note.x).toBeLessThan((tall.x + 100) * scale)
+    expect(note.x + note.w).toBeGreaterThan((tall.x + 359) * scale)
+    expect(note.y).toBeLessThan((tall.y + 56) * scale)
+    expect(note.y + note.h).toBeGreaterThan((tall.y + 103) * scale)
+    expect(note.y + note.h).toBeLessThanOrEqual((tall.y + 114) * scale)
+  }
+})
+
+test('a separate word and a struck line are both required for an internal correction', () => {
+  for (const options of [
+    { strike: 0 }, { strike: 14 }, { lower: false }, { left: 185, right: 224 },
+    { bottom: 117 }, { bottom: 62 }, { right: 550 }, { solid: true },
+    { strikeX: 85, strike: 85, left: 210, right: 345 },
+  ])
+    expect(correctedRow(options)).toBeUndefined()
+  const skip = () => { throw new Error('unexpected projection') }
+  expect(correctionAboveStrike(tall, { ...line, y: 320 }, page, skip)).toBeUndefined()
+  expect(correctionAboveStrike({ ...tall, x: 900 }, line, page, skip)).toBeUndefined()
+  expect(correctionAboveStrike({ ...tall, y: 2990 }, line, page, skip)).toBeUndefined()
+  expect(correctionAboveStrike(narrowRow, line, page, skip)).toBeUndefined()
 })
 
 function narrowStrip(strokes: [number, number, number, number][], bounds = narrowRow) {

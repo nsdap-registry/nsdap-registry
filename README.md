@@ -288,9 +288,14 @@ It leaves the printed suggestions unchanged. A high confidence score
 can still accompany an incorrect name. Inspect overwritten surnames,
 the ends of long names and the row below before recording a reading.
 
-When a raised word extends the left margin, check
-`handwriting.headingCheck` for its bounds and separate readings at
-300 and 600 dpi. Compare `rawText` and `cleaned.rawText` with the scan at
+Check `handwriting.headingCheck` for a raised word and its separate
+readings at 300 and 600 dpi. The reader looks for words that extend
+the left margin and for corrections entirely inside a tall name field.
+Inside the field it requires clear space above a crossed-out line
+and a strike through the same column. Check the original page for
+touching letters or faint strokes the reader can miss.
+
+Compare `rawText` and `cleaned.rawText` with the scan at
 each scale. The cleaned pass runs without a dictionary. With
 `--roll-context`, a spelling suggestion in `headingCheck.contextText`
 requires agreement at both scales and support from at least six other

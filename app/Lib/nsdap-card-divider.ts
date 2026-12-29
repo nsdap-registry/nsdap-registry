@@ -231,6 +231,91 @@ function includeWideCorrection(field: Bounds, page: PngDimensions, first: number
   return { ...field, x: field.x - left, w: field.w + left }
 }
 
+// On a tall Name field a new surname can sit entirely within the original
+// margins. Require a separate word above a struck line in the same column.
+export function correctionAboveStrike(field: Bounds, row: Bounds, page: PngDimensions, project: StripProject): Bounds | undefined {
+  const px = (fraction: number) => Math.round(page.height * fraction)
+  const width = Math.round(page.width * 0.22)
+  const height = Math.min(field.h, px(0.065))
+  if (page.height < 500 || width < 100 || field.x < 0 || field.y < 0 || field.x > page.width * 0.30
+    || field.x + field.w > page.width || field.y + field.h > page.height || field.w < width
+    || field.h < px(0.056) || field.h > px(0.08) || row.y - field.y < px(0.017))
+    return
+
+  const ink = project({ x: field.x, y: field.y, width, height }, width, 210)
+  const left = Math.round(page.width * 0.074)
+  const right = Math.round(page.width * 0.158)
+  const rows: { first: number, last: number }[] = []
+  // Measure the middle of the surname so that a handwritten "geb."
+  // on the left cannot bridge the gap between the lines.
+  for (let y = 0; y < height; y++) {
+    let sum = 0
+    for (let x = left; x < right; x++)
+      sum += ink[y * width + x]!
+    if (sum < (right - left) / 2)
+      continue
+    const previous = rows.at(-1)
+    if (!previous || y - previous.last > Math.max(2, px(0.0007)))
+      rows.push({ first: y, last: y })
+    else
+      previous.last = y
+  }
+
+  // Follow the horizontal stroke inside the older line. Allow a slight
+  // slope, but leave the underline and printed baseline out of the search.
+  function crossed(first: number, last: number, start: number, end: number) {
+    const radius = Math.max(1, px(0.0004))
+    for (let y = first + px(0.002); y < Math.min(first + px(0.018), last - px(0.002)); y++) {
+      let run = 0
+      for (let x = Math.round(page.width * 0.038); x < Math.round(page.width * 0.178); x++) {
+        let dark = false
+        for (let j = y - radius; j <= y + radius; j++)
+          dark ||= ink[j * width + x]! > 24
+        run = dark ? run + 1 : 0
+        if (run >= page.width * 0.03 && Math.min(x + 1, end + 1) - Math.max(x + 1 - run, start) >= page.width * 0.012)
+          return true
+      }
+    }
+    return false
+  }
+
+  for (const [i, upper] of rows.entries()) {
+    const lower = rows[i + 1]
+    const depth = upper.last - upper.first + 1
+    if (!lower || depth < px(0.009) || depth > px(0.024) || upper.last > row.y - field.y + px(0.014)
+      || lower.first > px(0.055) || lower.last - lower.first < px(0.007))
+      continue
+
+    // Separate a prefix from the surname and require clear margins.
+    let start = 0
+    let last = -width
+    let columns = 0
+    for (let x = 0; x < width; x++) {
+      let hits = 0
+      for (let y = upper.first; y <= upper.last; y++) {
+        if (ink[y * width + x]! >= 12)
+          hits++
+      }
+      if (hits < 2 || hits > depth * 0.9)
+        continue
+      if (x - last > page.width * 0.009) {
+        start = x
+        columns = 0
+      }
+      last = x
+      columns++
+    }
+    const pad = Math.round(page.width * 0.006)
+    if (start < pad || start > page.width * 0.12 || last + pad >= width
+      || columns < page.width * 0.042 || columns < (last - start) * 0.60
+      || !crossed(lower.first, lower.last, start, last))
+      continue
+    const top = Math.max(0, upper.first - px(0.003))
+    const end = Math.min(lower.first, upper.last + 1 + px(0.003))
+    return { x: field.x + start - pad, y: field.y + top, w: last - start + 1 + pad * 2, h: end - top }
+  }
+}
+
 /** Isolate the writing that made the strip wider. Do not feed the
  * printed heading or the old surname into the same handwriting line. */
 export function raisedHeadingBounds(initial: Bounds, field: Bounds, page: PngDimensions, project: Project): Bounds | undefined {
