@@ -463,6 +463,45 @@ test('only ambiguous stamp positions need full-frame line segmentation', () => {
   expect(splitStampRuns([run('1234567', 440)], 1000, unexpected)[1]).toEqual([])
 })
 
+test('cancellation strokes withhold a stamp even when both readers agree', () => {
+  function printed(digits: string) {
+    const line = run(digits)
+    for (const [i, pixels] of line.cells.entries()) {
+      const row = Number(digits[i]) + 2
+      pixels.fill(200, row * 10 + 2, row * 10 + 8)
+      pixels[62] = 150
+    }
+    return line
+  }
+  const reader = buildStampReader(samples.map(({ number }) => ({ number, runs: [printed(String(number))] })))
+  function marked(...strokes: [number, number, number?][]) {
+    const line = printed('234567')
+    for (const [start, end, faded = 0] of strokes) {
+      for (let x = 0; x < 60; x++) {
+        const row = Math.round(start + (end - start) * x / 59)
+        const pixels = line.cells[Math.floor(x / 10)]!
+        const index = row * 10 + x % 10
+        pixels[index] = Math.max(pixels[index]!, x < faded ? 9 : 24)
+      }
+    }
+    return reader.read([line])!
+  }
+  const size = { width: 800, height: 1000 }
+  const word = { left: 200, top: 170, width: 96, height: 20, text: '234567', conf: 97 }
+  const page = { size, words: [word], numbers: [], possible_reference: false }
+  for (const stamp of [marked([2, 11], [11, 2]), marked([6, 0], [13, 7]), marked([6, 0, 10], [13, 7, 10])]) {
+    expect(stamp).toMatchObject({ digits: '234567', crossed: true })
+    expect(stampEvidence(1, stamp, size, page)).toMatchObject({
+      source: 'conflict', digits: null, comparison: { result: 'agree' },
+    })
+    expect(stampEvidence(1, stamp, size, { ...page, possible_reference: true }).source).toBe('reference')
+  }
+  for (const stamp of [marked(), marked([11, 2]), marked([1, 1], [11, 11]), marked([3, 10], [4, 11]), marked([6, 0, 60], [13, 7, 60])]) {
+    expect(stamp).not.toHaveProperty('crossed')
+    expect(stampEvidence(1, stamp, size, page).source).toBe('both')
+  }
+})
+
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
   const size = { width: 1200, height: 1650 }
   const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }

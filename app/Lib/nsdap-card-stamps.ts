@@ -70,7 +70,7 @@ type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof
 
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
-export function stampEvidence(position: number, stamp: (StampSpan & { score: number, unstable?: boolean }) | null, size: PngDimensions,
+export function stampEvidence(position: number, stamp: (StampSpan & { score: number, unstable?: boolean, crossed?: boolean }) | null, size: PngDimensions,
   page: StampPage & { numbers: NumberField[] }) {
   const span = stamp && !page.possible_reference ? stampWord(stamp, size, page) : null
   const comparison = stamp && span ? compareStampWord(stamp, span, page) : null
@@ -94,7 +94,7 @@ export function stampEvidence(position: number, stamp: (StampSpan & { score: num
       && y >= n.bounds.y && y <= n.bounds.y + n.bounds.h && n.text?.split(/\P{L}+/u).includes(token)))
       return { field, comparison, source: 'conflict', digits: null, nameOverlap: word } as const
   }
-  if (fields.length > 1 || field?.check?.comparison === 'conflict'
+  if (stamp?.crossed || fields.length > 1 || field?.check?.comparison === 'conflict'
     || comparison?.result === 'different' || (stamp && field && stamp.digits !== field.digits))
     return { field, comparison, source: 'conflict', digits: null } as const
   // Keep the raw grid prediction in the scan output. Apply the same
@@ -361,6 +361,73 @@ function repeatedStamp<T extends StampSpan & { score: number }>(groups: Map<stri
     || Math.abs(stampRight(s) - stampRight(best)) >= best.pitch / 2 || Math.abs(s.y - best.y) >= best.pitch * 0.75))
     return null
   return group
+}
+
+// Cancellation marks cross the white space between adjacent wheels.
+// Look for an X or two separated parallel slashes. A single diagonal
+// or a horizontal form rule cannot establish cancellation.
+function crossedStamp(cells: number[][]) {
+  const width = cells.length * 10
+  if (!width)
+    return false
+  // Sample either side of the projected line. Compare against nearby
+  // ink to avoid counting a solid dark band as a pen stroke.
+  function continuous(start: number, end: number) {
+    let visible = 0
+    let clear = 0
+    let total = 0
+    let gap = 0
+    for (let x = 0; x < width; x++) {
+      const cell = cells[Math.floor(x / 10)]!
+      const column = x % 10
+      const y = start + (end - start) * x / (width - 1)
+      if (y < 0 || y > 13)
+        continue
+      total++
+      const row = Math.round(y)
+      const ink = Math.max(cell[Math.floor(y) * 10 + column]!, cell[Math.ceil(y) * 10 + column]!)
+      const background = Math.min(cell[Math.max(row - 2, 0) * 10 + column]!, cell[Math.min(row + 2, 13) * 10 + column]!)
+      // A faded segment can bridge a short break. Most of each
+      // stroke still needs clear contrast against the background.
+      if (ink > background + 12)
+        clear++
+      if (ink > background + 6) {
+        visible++
+        gap = 0
+      }
+      else if (++gap > 3) {
+        return false
+      }
+    }
+    return total >= width * 0.6 && visible >= total * 0.9 && clear >= total * 0.75
+  }
+
+  let rising = false
+  let falling = false
+  for (let slope = -13; slope <= 13; slope++) {
+    if (Math.abs(slope) < 5)
+      continue
+    let first: number | undefined
+    // A slash can continue above or below the sampled cells.
+    for (let start = -4; start <= 17; start++) {
+      const end = start + slope
+      if (!continuous(start, end))
+        continue
+      if (first === undefined)
+        first = start
+      else if (start - first >= 5)
+        return true
+      if (start < 0 || start > 13 || end < 0 || end > 13)
+        continue
+      if (start >= 9 && end <= 4)
+        rising = true
+      if (start <= 4 && end >= 9)
+        falling = true
+      if (rising && falling)
+        return true
+    }
+  }
+  return false
 }
 
 // On older forms the next field starts with "Vor-". Its short V
@@ -639,7 +706,8 @@ export function buildStampReader(training: StampExample[]) {
           .map(({ digit, second, margin }, i) => ({ position: i + 1, digit: digits[i]!, first: digit, second, margin }))
           .sort((a, b) => a.margin - b.margin)
       : undefined
-    return { ...result, ...(checks && { checks }) }
+    const crossed = crossedStamp([line.before, ...line.cells, line.after].slice(start + 1, end + 1))
+    return { ...result, ...(crossed && { crossed }), ...(checks && { checks }) }
   }
 
   function readGrid(runs: StampRun[], details = false) {
