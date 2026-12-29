@@ -481,6 +481,28 @@ function gradients(vector: Float32Array) {
   return normalize(changes)
 }
 
+// An overlapping date can supply the apparent diagonal of a four.
+// Check the unshifted cell for a straight lower stem without a bar
+// extending to the left. A worn four can also pass this shape check.
+function narrowStem(cell: number[]) {
+  const peak = Math.max(...cell)
+  if (!peak)
+    return false
+  for (const x of [4, 5, 6]) {
+    let straight = true
+    for (let y = 5; y <= 9; y++) {
+      const row = y * 10
+      if (cell[row + x]! < peak / 2 || Math.max(...cell.slice(row + 1, row + x - 1)) > peak / 6) {
+        straight = false
+        break
+      }
+    }
+    if (straight)
+      return true
+  }
+  return false
+}
+
 // A six high in the grid can look like a one. Look for a detached
 // tip, white space below it, then two sides of the lower loop.
 function brokenSix(cell: number[], offset: number) {
@@ -1501,6 +1523,7 @@ export function buildStampReader(training: StampExample[]) {
           .map(({ digit, second, margin, vector }, i) => ({
             position: i + 1, digit: digits[i]!, first: digit, second, margin,
             ...(i === digits.length - 1 && band !== undefined && { aboveBand: band }),
+            ...(digit === 4 && second === 1 && digits[i] === 4 && narrowStem(wheels[i]!) && { narrowFour: true }),
             ...(digit === 1 && digits[i] === 1 && brokenSix(wheels[i]!, 0) && { raisedSix: true }),
             ...(digit === 1 && digits[i] === 1 && brokenSix(wheels[i]!, 1) && { lowerSix: true }),
             ...(digit === 1 && digits[i] === 1 && hollowOne(vector) && { hollowOne: true }),
@@ -1859,10 +1882,12 @@ export function buildStampReader(training: StampExample[]) {
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
     const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
     const band = base.checks!.find(c => c.aboveBand !== undefined)
+    const narrow = !invalid && !short && !base.crossed && !close.length && base.digits === base.fitted
+      && base.checks!.some(c => c.narrowFour)
     const weakPrefix = !invalid && !short && !base.crossed && base.adjacent && base.score < 0.85
       && base.digits.length >= 7 && base.fitted === base.digits
       && base.checks!.slice(0, 2).every(c => c.position <= 2 && c.margin < 0.05)
-    if (!weakPrefix && !band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
+    if (!narrow && !weakPrefix && !band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
       && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne || c.raisedSix || c.lowerSix))
       return base
     const samples = resample()
@@ -1915,6 +1940,17 @@ export function buildStampReader(training: StampExample[]) {
       return extended ?? selected
     }
     const groups = alignedGrids(base, candidates, !invalid)
+    if (narrow) {
+      for (const { position, narrowFour } of base.checks!) {
+        if (!narrowFour)
+          continue
+        const rival = base.digits.slice(0, position - 1) + '1' + base.digits.slice(position)
+        const fits = groups.get(rival)?.filter(s => s.pitch !== base.pitch && s.score >= 0.85
+          && !s.crossed && s.fitted === rival && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
+        if (fits && new Set(fits.map(s => s.pitch)).size >= 2)
+          return { ...base, unstable: true }
+      }
+    }
     if (band && !invalid && !base.crossed && base.digits === base.fitted) {
       const digits = base.digits.slice(0, -1) + band.aboveBand
       const higher = [...groups.values()].flat().filter(s => s.y <= base.y - 2)

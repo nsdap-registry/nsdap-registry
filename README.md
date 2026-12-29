@@ -1007,6 +1007,12 @@ lead is under 0.05. Every supporting grid must cover the full number,
 read that six or nine directly and improve on the original score.
 The strongest grid must also separate the disputed digit more clearly.
 
+A date touching a 1 can make it look like a 4. When 1 is the runner-up,
+the reader checks for five rows of straight stem with no crossbar on
+the left. If two other spacings clearly read the entire number with a
+1 in that position, the reader keeps the original digits and flags
+the stamp as unstable. The number then needs independent confirmation.
+
 A 1 with a visible second stroke and an enclosed gap can also be
 resolved as a zero. If the top and bottom strokes
 sit closer together, the gap must stay nearly blank for five consecutive

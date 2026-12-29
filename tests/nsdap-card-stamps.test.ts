@@ -2178,3 +2178,39 @@ test('a repeated alternative needs confirmation when the next digit also varies'
   expect(read(first, second, third, { ...fourth, x: 225 })).not.toHaveProperty('unstable')
   expect(read(first, second, third, fourth, run('5683633'))).not.toHaveProperty('unstable')
 })
+
+test('a narrow four needs confirmation when two other spacings see a one', () => {
+  function stamp(digits: string, pitch: number) {
+    const line = { ...run(digits), pitch }
+    for (const [i, digit] of [...digits].entries()) {
+      if (digit !== '1' && digit !== '4')
+        continue
+      const ink = cell()
+      for (let y = 2; y <= 10; y++)
+        ink[y * 10 + 5] = 200
+      if (digit === '1')
+        ink.fill(200, 103, 108)
+      else
+        ink.fill(200, 43, 46)
+      line.cells[i] = ink
+    }
+    return line
+  }
+  const reader = buildStampReader(samples.map(({ number }) => ({ number, runs: [stamp(String(number), 16)] })))
+  const base = stamp('5432987', 16)
+  const first = stamp('5132987', 15.75)
+  const second = stamp('5132987', 16.25)
+  const read = (...lines: typeof base[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  expect(reader.read([base], true)?.checks?.find(c => c.position === 2)).toMatchObject({ first: 4, second: 1 })
+  const prediction = read(first, second)
+  expect(prediction).toMatchObject({ digits: '5432987', unstable: true })
+  const size = { width: 800, height: 1000 }
+  expect(stampEvidence(1, prediction, size, { size, numbers: [], words: [], possible_reference: false })).toMatchObject({ source: 'weak', digits: null })
+  expect(read(first, { ...second, pitch: first.pitch })).not.toHaveProperty('unstable')
+  expect(read(first, { ...second, pitch: base.pitch })).not.toHaveProperty('unstable')
+  expect(read(first, { ...second, x: 215 })).not.toHaveProperty('unstable')
+  expect(read(first, { ...second, y: 205 })).not.toHaveProperty('unstable')
+  expect(read(first, stamp('5132957', second.pitch))).not.toHaveProperty('unstable')
+  base.cells[1]![72] = 200
+  expect(read(first, second)).not.toHaveProperty('unstable')
+})
