@@ -136,6 +136,21 @@ stay outside this mode. The names `visual-audit`, `htr:auto:*` and
 `htr:ensemble:*` are reserved for machine readings. Contributor sessions
 and ground truth imports reject these labels.
 
+Use `./buddy nsdap:htr:review --complete-names` to check older contributor
+readings that contain just a surname. The export requires a matching
+surname and a given name on the same PDF, page and card position. It hides
+both readings. Enter the complete visible line as `transcription`, preserving
+letter spacing and punctuation. Omit clipped strips, uncertain spellings
+and forms where the strip covers only the surname field.
+
+Validate with `./buddy nsdap:htr:review --complete-names --file reviewed.json`.
+The validator checks every letter and given name against the cited card.
+Disputes, changed evidence or a different spelling stop the batch. Back
+up the database before repeating with `--apply`. The previous surname,
+contributor and timestamp remain in the audit note. The new full line is
+attributed to `htr:auto:visual-audit` and excluded from human training.
+This command leaves the card reading and membership record unchanged.
+
 Use `--locate` throughout a position-only review of completed legacy strips.
 This mode accepts only `observed_position` alongside the exported evidence.
 It preserves the original transcription, reader and reading time, including

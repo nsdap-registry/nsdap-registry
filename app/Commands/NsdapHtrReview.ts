@@ -16,15 +16,17 @@ export default defineCommand({
     '--limit <n>': { description: 'Maximum crops to list', type: [Number], default: 50 },
     '--file <path>': 'Validate a JSON array of reviewed crops',
     '--recheck': { description: 'Revisit completed AI readings with revision checks', default: false },
+    '--complete-names': { description: 'Complete a contributor surname from a full line confirmed by the same card', default: false },
     '--locate': { description: 'Locate completed legacy strips without changing the label or reader', default: false },
     '--locate-pending': { description: 'Locate legacy strips while leaving the text pending', default: false },
     '--apply': { description: 'Commit the validated file in one transaction', default: false },
   },
   async handle(options) {
-    if ([options.locate, options.locatePending, options.recheck].filter(Boolean).length > 1)
-      throw new Error('Choose only one of --locate, --locate-pending or --recheck')
+    if ([options.locate, options.locatePending, options.recheck, options.completeNames].filter(Boolean).length > 1)
+      throw new Error('Choose only one of --locate, --locate-pending, --recheck or --complete-names')
     const asset = options.asset === undefined ? undefined : Number(options.asset)
-    const mode = options.locatePending ? 'locate-pending' : options.locate ? 'locate' : options.recheck ? 'recheck' : 'pending'
+    const mode = options.completeNames ? 'complete'
+      : options.locatePending ? 'locate-pending' : options.locate ? 'locate' : options.recheck ? 'recheck' : 'pending'
     if (!options.file) {
       if (options.apply)
         throw new Error('Provide --file to apply reviews')

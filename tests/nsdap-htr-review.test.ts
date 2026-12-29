@@ -452,6 +452,19 @@ test('review CLI distinguishes rechecking a reading from locating it', () => {
   expect(() => run('--locate', '--recheck')).toThrow()
 }, 30000)
 
+test('review CLI completes a positioned surname only through explicit completion review', () => {
+  partialLabels()
+  const { run, file } = reviewCli()
+  const [row] = run('--complete-names', '--asset', '1', '--limit', '1')
+  expect(row).toEqual(nameReviewSources(db, root, 0, 1, 'complete')[0])
+  writeFileSync(file, JSON.stringify([{ ...row, transcription: 'Bär Peter' }]))
+  expect(() => run('--complete-names', '--recheck')).toThrow('Choose')
+  expect(() => run('--recheck', '--file', file)).toThrow('Unavailable')
+  expect(run('--complete-names', '--file', file)).toEqual({ applied: false, done: 1, bad_crop: 0 })
+  expect(run('--complete-names', '--file', file, '--apply')).toEqual({ applied: true, done: 1, bad_crop: 0 })
+  expect(run('--complete-names').map((r: { id: number }) => r.id)).toEqual([2])
+}, 30000)
+
 test('review CLI separates pending positions from completed readings', () => {
   legacyReview()
   const { run, file } = reviewCli()
