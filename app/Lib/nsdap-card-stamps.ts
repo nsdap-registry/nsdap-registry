@@ -481,6 +481,29 @@ function gradients(vector: Float32Array) {
   return normalize(changes)
 }
 
+// If one side of a zero prints much more lightly than the other,
+// the dark stem alone can score as a confident one. Look for a
+// second stroke and a clear gap enclosed at both ends.
+function hollowOne(ink: Float32Array) {
+  for (const x of [2, 3, 4, 5, 6]) {
+    const cap = (row: number) => Math.max(ink[row * 10 + x]!, ink[row * 10 + x + 1]!)
+    if (Math.min(cap(2), cap(11)) < 0.08)
+      continue
+    let row = 4
+    for (; row < 10; row++) {
+      const i = row * 10 + x
+      const left = Math.max(ink[i - 2]!, ink[i - 1]!)
+      const right = Math.max(ink[i + 2]!, ink[i + 3]!)
+      const gap = cap(row)
+      if (gap > 0.025 || Math.min(left, right) <= gap + 0.01 || Math.max(left, right) < 0.15)
+        break
+    }
+    if (row === 10)
+      return true
+  }
+  return false
+}
+
 // A single break in the outline can leave a zero looking like a
 // six or nine. Require a longer clear path between the caps, with
 // a strong opposite edge even where the outline breaks.
@@ -1200,6 +1223,7 @@ export function buildStampReader(training: StampExample[]) {
       ? [before, ...aligned, after].slice(start + 1, end + 1)
           .map(({ digit, second, margin, vector }, i) => ({
             position: i + 1, digit: digits[i]!, first: digit, second, margin,
+            ...(digit === 1 && digits[i] === 1 && hollowOne(vector) && { hollowOne: true }),
             ...(margin < 0.02 && second === 0 && (digit === 6 || digit === 9)
               && brokenZeroSide(vector) && { brokenZero: true }),
           }))
@@ -1272,7 +1296,10 @@ export function buildStampReader(training: StampExample[]) {
       return false
     const digits = group[0]!.digits
     const changes = base.checks!.filter(c => digits[c.position - 1] !== base.digits[c.position - 1])
-    if (changes.length !== 1 || changes[0]!.margin >= 0.02)
+    if (changes.length !== 1)
+      return false
+    const change = changes[0]!
+    if (change.margin >= 0.02 && !(change.hollowOne && digits[change.position - 1] === '0'))
       return false
     const clear = group.filter(s => s.score > base.score && s.fitted === digits
       && s.checks!.every(c => c.margin >= 0.02 && c.first === c.digit))
@@ -1399,7 +1426,8 @@ export function buildStampReader(training: StampExample[]) {
     const crowded = base.adjacent && close.length > 1
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
     const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
-    if (!invalid && !short && !split && close.length !== 1 && !crowded && !faint)
+    if (!invalid && !short && !split && close.length !== 1 && !crowded && !faint
+      && !base.checks!.some(c => c.hollowOne))
       return base
     const candidates = resample().flatMap((lines) => {
       const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)

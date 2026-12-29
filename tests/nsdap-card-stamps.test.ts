@@ -1188,6 +1188,47 @@ test('a different wheel outside the first two guesses needs several clear pitche
   expect(retry(fits.map(line => ({ ...line, cells: run('1234543').cells })))?.digits).toBe('1234567')
 })
 
+test('a second stroke beside a one needs clear zero readings at several pitches', () => {
+  function stem(side: number) {
+    const ink = cell()
+    ink[25] = ink[115] = 130
+    for (let y = 3; y <= 10; y++) {
+      ink[y * 10 + 3] = 180
+      ink[y * 10 + 7] = side
+    }
+    return ink
+  }
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    if (number === 123450)
+      line.cells[0] = stem(0)
+    line.cells[5] = stem(180)
+    return { number, runs: [line] }
+  }))
+  const base = run('2341567')
+  const fits = [15.5, 15.75, 16.25, 16.5].map((pitch) => {
+    const line = run('2340567')
+    line.cells[3] = stem(180)
+    return { ...line, pitch }
+  })
+  function read(lines: typeof fits) {
+    return reader.read([base], true, () => lines.map(line => [line]))
+  }
+  base.cells[3] = stem(50)
+  expect(reader.read([base])?.digits).toBe('2341567')
+  expect(read(fits)).toMatchObject({ digits: '2340567', resampled: { original: '2341567', support: 4 } })
+  expect(read(fits.slice(1))?.digits).toBe('2341567')
+  expect(read(fits.map(line => ({ ...line, cells: run('2344567').cells })))?.digits).toBe('2341567')
+  expect(read(fits.map((line, i) => ({ ...line, x: line.x + i, pitch: 16 })))?.digits).toBe('2341567')
+  for (const index of [25, 115, 67]) {
+    base.cells[3] = stem(50)
+    base.cells[3]![index] = 0
+    expect(read(fits)?.digits).toBe('2341567')
+  }
+  base.cells[3] = stem(0)
+  expect(reader.read([base], false, () => { throw new Error('unexpected retry') })?.digits).toBe('2341567')
+})
+
 test('a repeated alternative identifies the disputed wheel without replacing the stamp', () => {
   const reader = buildStampReader(samples)
   const base = run('1234567')

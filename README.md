@@ -898,7 +898,9 @@ For a faint digit, even the two closest guesses can be wrong. To go
 beyond them the reader requires four aligned grids at three or more
 spacings to agree on the full number. Two different spacings must
 separate every digit clearly and improve on the original score.
-Only one closely matched digit can change.
+Only one digit can change. It must be a close call, with one exception
+for a 1 that has a visible second stroke and an enclosed gap. The same
+checks can then resolve it as a zero.
 
 When a grid stops at five digits, two spacings may show a sixth
 and two more may show all seven. If the six digits match the start
