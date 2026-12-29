@@ -2055,3 +2055,29 @@ test('a disputed extra wheel needs confirmation even on a strong short stamp', (
   expect(read({ ...base, after: cell(7) }, inferred)).not.toHaveProperty('unstable')
   expect(read(whole, { ...inferred, after: cell(7) })).toMatchObject({ digits: '3710207' })
 })
+
+test('two competing resampled digits can expose a single unstable wheel', () => {
+  const reader = buildStampReader(samples)
+  const base = run('5683633')
+  base.cells[5]![91] = 199
+  const read = (...lines: ReturnType<typeof run>[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  const first = { ...run('5683603'), pitch: 15.75 }
+  const second = { ...run('5683603'), pitch: 15.875 }
+  const third = run('5683693')
+  const result = read(first, second, third)
+  expect(result).toMatchObject({ digits: '5683633', unstable: true })
+  const size = { width: 800, height: 1000 }
+  const page = { numbers: [], words: [], size, possible_reference: false }
+  expect(stampEvidence(1, result, size, page)).toMatchObject({ source: 'weak', digits: null })
+  const alternate = run('5683673')
+  expect(read(first, second, alternate, { ...alternate, pitch: 16.25 })).toMatchObject({
+    unstable: true, alternative: { position: 6, digits: '5683673', support: 2 },
+  })
+  const clear = [15.5, 15.75, 16.25, 16.5].map(pitch => ({ ...first, pitch }))
+  expect(read(...clear, third)).toMatchObject({ digits: '5683603', resampled: { original: '5683633', support: 4 } })
+  expect(read(first, second, run('5683633'))).not.toHaveProperty('unstable')
+  expect(read(first, { ...first, y: 181 }, third)).not.toHaveProperty('unstable')
+  expect(read(first, second, run('5683694'))).not.toHaveProperty('unstable')
+  expect(read(first, second, { ...third, y: 220 })).not.toHaveProperty('unstable')
+  expect(read(first, second, { ...third, x: 225 })).not.toHaveProperty('unstable')
+})

@@ -1898,10 +1898,15 @@ export function buildStampReader(training: StampExample[]) {
         return { ...best, resampled: { original: base.digits, support } }
       }
     }
+    const group = repeatedStamp(groups, !invalid)
+    const confirmed = invalid || !group ? null : clearPitches(base, group, groups.size === 1)
     // A faded stroke can yield three different digits as the grid
     // moves. If a clear alternative repeats and a third fit supports
     // neither reading, require confirmation even if the original repeats.
-    if (!invalid && !base.crossed && base.fitted === base.digits && close.length > 1 && groups.size >= 3) {
+    // With one close wheel the original can be the only vote for
+    // itself. Keep a correction already confirmed at distinct pitches.
+    const disputed = close.length === 1 ? !confirmed && groups.size >= 2 : close.length > 1 && groups.size >= 3
+    if (disputed && !invalid && !base.crossed && base.fitted === base.digits) {
       for (const change of close) {
         const i = change.position - 1
         const rivals = [...groups.entries()].filter(([digits, fits]) => digits !== base.digits
@@ -1913,7 +1918,7 @@ export function buildStampReader(training: StampExample[]) {
           const clear = fits.filter(s => !s.crossed && s.fitted === s.digits && s.score > base.score
             && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
           if (new Set(clear.map(s => s.pitch)).size >= 2)
-            return { ...base, unstable: true }
+            return { ...unresolved(), unstable: true }
         }
       }
     }
@@ -1936,10 +1941,8 @@ export function buildStampReader(training: StampExample[]) {
         return base
       return { ...base, alternative: { position, digits, support: fits.length } }
     }
-    const group = repeatedStamp(groups, !invalid)
     if (!group)
       return unresolved()
-    const confirmed = invalid ? null : clearPitches(base, group, groups.size === 1)
     const best = confirmed ?? group[0]!
     if (!invalid && !confirmed) {
       // With weaker support, only resolve a single near tie between
