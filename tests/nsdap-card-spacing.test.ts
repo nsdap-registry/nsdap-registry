@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { hasPrintedHook, measureNameSpacing, measureStripBands, measureStripSpacing } from '../app/Lib/nsdap-card-spacing'
+import { hasPrintedHook, measureCommaSpacing, measureNameSpacing, measureStripBands, measureStripSpacing } from '../app/Lib/nsdap-card-spacing'
 
 const entries = [9, 11].map(page => ({ page, surname: 'Bauer' }))
 function profile(start: number, count = 5, pitch = 40) {
@@ -59,6 +59,26 @@ test('preserve punctuation, titles and competing longer spellings', () => {
   expect(read('Bauer Anna', ink, 'Bauer, Anna')).toBeUndefined()
   expect(read('Bauer Anna', ink, null, 'Bauer Anna,')).toBeUndefined()
   expect(read('Bauer Anna', ink, null, 'Bauern Anna')).toBeUndefined()
+})
+
+test('keep a printed surname and comma when the page and tight row agree', () => {
+  const ink = profile(110)
+  ink.fill(620, 305, 315)
+  ink.fill(1200, 350, 430)
+  const line = (text: string, rawText = text, confidence = 96) => ({ text, rawText, confidence })
+  const check = (whole = 'Bauer, artha', wide = line('Bauer, artho', 'Bauer, artho |'), tight = line(whole), suggestion = 'Baur artho') =>
+    measureCommaSpacing(suggestion, wide, whole, { text: whole, line: tight }, 2000, () => ink)?.text
+  expect(check()).toBe('B a u e r , artha')
+  expect(check('Bauer, Anna', line('Bauer, Anna'), undefined, 'Bauer Anna')).toBe('B a u e r , Anna')
+  expect(check('Bauer, Martha', line('Bauer, Martho'), undefined, 'Bauer Martho')).toBeUndefined()
+  for (const wide of [line('Bauer artho'), line('Baur, artho'), line('Bauer, arth'), line('Bauer, artha', 'Bauer, artha Jr.'), line('Bauer, artha', undefined, 89)])
+    expect(check(undefined, wide)).toBeUndefined()
+  for (const tight of [line('Bauer, artho'), line('Bauer, artha', 'Bauer artha'), line('Bauer, artha', undefined, 89)])
+    expect(check(undefined, undefined, tight)).toBeUndefined()
+  for (const suggestion of ['Bauer Dr. artha', 'Bauer Martha', 'Bauer artha Marie'])
+    expect(check(undefined, undefined, undefined, suggestion)).toBeUndefined()
+  ink.fill(100, 305, 315)
+  expect(check()).toBeUndefined()
 })
 
 test('require different supporting pages or literal agreement with the page', () => {

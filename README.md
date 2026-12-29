@@ -426,6 +426,14 @@ also support the surname and the rest of the given name. When the
 reader restores surname spacing, `spacingCheck.text` can also preserve a
 printed J if the full page, close-up and raw letters confirm the pair.
 
+For a spaced surname followed by a comma, compare `spacingCheck.text`
+with `spacingCheck.initialContextText`. The printed suggestion can keep
+the spelling on the page when both close-ups show the same surname and
+the comma occupies its own typewriter cell. A lowercase fragment after
+the comma still needs review. If only its last letter differs in the
+wider close-up, the suggestion keeps the ending visible on both the
+page and the tight row. Check the original for a faded initial.
+
 A final comma can disappear during cleanup. When the whole page and
 the raw close-up agree on the given name and comma, check
 `ocr.names[].commaCheck` for the earlier and revised suggestions.

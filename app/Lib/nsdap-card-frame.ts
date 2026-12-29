@@ -3,7 +3,7 @@ import { correctionAboveStrike, includeHeadingNote, locateNameDivider, nameStrip
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
-import { hasPrintedHook, measureNameSpacing } from './nsdap-card-spacing'
+import { hasPrintedHook, measureCommaSpacing, measureNameSpacing } from './nsdap-card-spacing'
 import { editDistance1, levenshtein } from './nsdap-card-parse'
 import { buildFamilyLexicon, cleanHtrNameReading, isFilingVariant, literalGivenNames, readSingleRollWithContext, type RollPageSurnameEntry } from './nsdap-htr'
 import { isSliverDimensions, type PngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
@@ -1625,6 +1625,9 @@ function compareInkSpacing(bytes: Uint8Array, size: { width: number, height: num
     const retry = reading.surnameCheck
     const split = retry?.selected && retry.initialContextText.split(' ').length === 3
     const result = measureNameSpacing(reading.contextText, reading.line, name.text, page, entries, size.width, project, split)
+      ?? (reading === name && !name.atFilmEdge && name.typedRow && !name.typedRow.selected && !name.typedCheck?.selected
+        ? measureCommaSpacing(reading.contextText, reading.line, name.text, name.typedRow, size.width, project)
+        : undefined)
     if (result) {
       const { center, pitch, contrast, cutoff, text } = result
       reading.spacingCheck = { initialContextText: reading.contextText, text, ink: { x: x + center, pitch, contrast, cutoff } }

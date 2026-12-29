@@ -350,6 +350,29 @@ function missingPrefix(whole: string | null, literal: string[], family: string, 
     && close(given) && close(literal[1]!)
 }
 
+// A roll spelling can displace a literal surname and its comma. Require
+// both close-ups to see the punctuation and a separate cell for it.
+export function measureCommaSpacing(text: string, wide: Reading, whole: string | null, row: { text: string, line: Reading }, width: number, project: (cutoff: 225) => Uint32Array) {
+  if (!whole || row.text !== whole || row.line.text !== whole || row.line.rawText.trim() !== whole
+    || row.line.confidence < 90 || wide.confidence < 90 || !wide.text || wide.rawText.trim().replace(/ \|$/, '') !== wide.text)
+    return
+  const pair = /^(\p{Lu}\p{Ll}{4,11}), (\p{L}\p{Ll}{3,})$/u.exec(whole)
+  const suggestion = /^\p{Lu}\p{Ll}+,? (\p{L}+)$/u.exec(text)
+  if (!pair || !suggestion)
+    return
+  const family = pair[1]!
+  const given = pair[2]!
+  // A lowercase fragment stays incomplete. Only resolve a disputed
+  // ending of that fragment, never substitute a different full name.
+  if (wide.text !== whole && (!/^\p{Ll}/u.test(given) || wide.text.slice(0, -1) !== whole.slice(0, -1) || !/\p{Ll}$/u.test(wide.text)))
+    return
+  if (suggestion[1] !== given && suggestion[1] !== wide.text.split(' ')[1])
+    return
+  const run = measureRun(project(225), width, family.length, true, given, { comma: true })
+  if (run && run.contrast >= 0.55)
+    return { ...run, cutoff: 225, text: [...family].join(' ') + ' , ' + given }
+}
+
 /** Add spaces to an existing suggestion. Measure the original page only
  * when the same surname is visible at two scales or recurs on the roll. */
 export function measureNameSpacing(text: string, line: Reading, whole: string | null, page: number, entries: readonly RollPageSurnameEntry[], width: number, project: (cutoff: 225 | 155) => Uint32Array, verifiedSplit = false) {
