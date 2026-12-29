@@ -1331,12 +1331,22 @@ export function buildStampReader(training: StampExample[]) {
     if (!strongest)
       return null
     // Earlier forms put the admission date several lines below the number,
-    // sometimes at the same pitch. Only break close calls when the upper
-    // grid is comparable and clear enough to qualify as a training example.
-    // A small change in render scale can invert the detector scores.
-    const best = readings.find(r => r.rank >= strongest.rank * 0.9
-      && r.line.score >= minimumGridScore && r.line.score >= strongest.line.score * 0.9
-      && r.line.y < strongest.line.y - 2 * strongest.line.pitch) ?? strongest
+    // sometimes at the same pitch. In a close call, prefer the upper
+    // row if it qualifies for training and has a comparable grid score.
+    const best = readings.find((r) => {
+      const lower = strongest.line
+      if (r.rank < strongest.rank * 0.9 || r.line.y >= lower.y - 2 * lower.pitch)
+        return false
+      if (r.line.score >= minimumGridScore && r.line.score >= lower.score * 0.9)
+        return true
+      // Wide spaces in a date can outweigh the clearer digits above.
+      // For two weak grids, require a longer stamp in the same column
+      // with stronger digit evidence and a much better detector score.
+      return lower.cells.length === 5 && strongest.score < 0.8 && lower.score < minimumGridScore
+        && r.line.cells.length >= 7 && Math.abs(r.line.x - lower.x) < lower.pitch / 2
+        && r.line.score >= Math.max(minimumGridScore * 0.75, 1.5 * lower.score)
+        && r.score >= 0.8 && r.digits.every(d => d.margin >= 0.02)
+    }) ?? strongest
     const { x, y, pitch } = best.line
     return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits, details) }
   }

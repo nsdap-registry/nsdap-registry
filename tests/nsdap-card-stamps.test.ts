@@ -172,6 +172,29 @@ test('a clearer date below a stronger stamp grid does not win a close call', () 
     expect(model.read([date, { ...number, ...alternative }])).toEqual(model.read([date]))
 })
 
+test('a wide five-cell date cannot win on spacing alone against a clearer stamp', () => {
+  const reader = buildStampReader(samples)
+  const date = { ...run('14444', 360), pitch: 18.5, score: 10 }
+  const stamp = { ...run('3444445', 220), pitch: 15.5, score: 17 }
+  for (const line of [date, stamp]) {
+    for (const pixels of line.cells) {
+      if (pixels[61])
+        pixels[71] = line === date ? 195 : 185
+    }
+  }
+  const lower = reader.read([date])!
+  const upper = reader.read([stamp])!
+  expect(lower.score).toBeLessThan(upper.score)
+  expect(lower.score * Math.sqrt(lower.pitch)).toBeGreaterThan(upper.score * Math.sqrt(upper.pitch))
+  for (const runs of [[date, stamp], [stamp, date]])
+    expect(reader.read(runs)).toEqual(upper)
+  for (const change of [{ x: 240 }, { y: 345 }, { score: 13 }, { cells: stamp.cells.slice(1) }])
+    expect(reader.read([date, { ...stamp, ...change }])).toEqual(lower)
+  expect(reader.read([{ ...date, score: 5 }, { ...stamp, score: 10 }])).toEqual(lower)
+  const clear = { ...date, cells: run('14444').cells }
+  expect(reader.read([clear, stamp])).toEqual(reader.read([clear]))
+})
+
 test('the stamp reader still accepts short numbers and rejects weak wide bands', () => {
   const model = buildStampReader(samples)
   const short = { ...run('15723'), pitch: 12 }

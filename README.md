@@ -873,6 +873,13 @@ edges). The adjusted span runs from `start` inclusive to `end` exclusive,
 in cells relative to the fitted left edge. A negative start includes the
 preceding cell.
 
+On earlier forms, widely spaced digits in an admission date can outrank
+the number above it. When both grids are weak and their ranks are close,
+the reader compares a five-cell lower row with a row of at least seven
+cells in the same column. The upper row must have clear digits, a
+stronger reading and at least 50% more detector support. Its detector
+score must reach three quarters of the training threshold.
+
 For short readings that could fit another digit, the reader checks the
 same line at six other sampling pitches. A longer reading must preserve
 the original digits in place and agree across at least two grids. If
