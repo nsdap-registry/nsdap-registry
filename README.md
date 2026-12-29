@@ -43,7 +43,10 @@ Run `./buddy nsdap:htr:review --limit 50` for a JSON array of pending
 strips without OCR guesses. Continue with `--after <last-sample-id>`.
 To review one roll, pass `--asset <id>` when listing, validating and
 applying. The command filters by roll before the limit and rejects the
-entire file if any sample belongs to another roll.
+entire file if any sample belongs to another roll. Use `--unlocated` at
+each step to focus on strips without a recorded card position. This
+matches the filter on the original page export. A file containing a
+positioned strip will fail validation with this option.
 
 Keep the files private. Read the image at each `crop_key` and preserve
 the spelling and punctuation. Add `transcription` to each clear strip.

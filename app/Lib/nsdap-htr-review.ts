@@ -16,7 +16,7 @@ interface Source {
 
 type ReviewMode = 'pending' | 'recheck' | 'locate'
 
-function sources(mode: ReviewMode, field: string, asset?: number) {
+function sources(mode: ReviewMode, field: string, asset?: number, unlocated = false) {
   if (asset !== undefined && (!Number.isSafeInteger(asset) || asset < 1))
     throw new Error('Expected a positive asset ID')
   if (!['name', 'geborene', 'verehelichte'].includes(field))
@@ -36,7 +36,7 @@ function sources(mode: ReviewMode, field: string, asset?: number) {
   JOIN nara_assets a ON a.id = p.nara_asset_id
   WHERE h.field = ? AND (?2 IS NULL OR p.nara_asset_id = ?2) AND ${filter} AND h.derived_from_membership IS NULL
     AND h.claimed_by IS NULL AND h.claimed_by_name IS NULL AND h.claim_expires_at IS NULL
-    AND h.deferred_until IS NULL`
+    AND h.deferred_until IS NULL${unlocated ? ' AND h.card_position IS NULL' : ''}`
 }
 
 function evidence(root: string, { previous, field, ...source }: Source) {
@@ -56,23 +56,23 @@ function evidence(root: string, { previous, field, ...source }: Source) {
 // leases. Pagination counts physical pages even when both cards are open.
 export function pendingNamePages(db: Database, asset: number, start: number, last: number, limit: number, field = 'name', unlocated = false) {
   return db.query<{ id: number, page_number: number }, [string, number, number, number, number]>(`
-    SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources('pending', field, asset)})
-    WHERE page_number BETWEEN ?3 AND ?4 ${unlocated ? 'AND card_position IS NULL' : ''}
+    SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources('pending', field, asset, unlocated)})
+    WHERE page_number BETWEEN ?3 AND ?4
     ORDER BY page_number LIMIT ?5
   `).all(field, asset, start, last, limit)
 }
 
 // Expose the strip and its identity without priming the reader with OCR.
-export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending', field = 'name', asset?: number) {
+export function nameReviewSources(db: Database, root: string, after: number, limit: number, mode: ReviewMode = 'pending', field = 'name', asset?: number, unlocated = false) {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
-  return db.query<Source, [string, number | null, number, number]>(sources(mode, field, asset) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
+  return db.query<Source, [string, number | null, number, number]>(sources(mode, field, asset, unlocated) + ' AND h.id > ? ORDER BY h.id LIMIT ?')
     .all(field, asset ?? null, after, limit).map(row => evidence(root, row))
 }
 
 // AI readings stay separate from volunteer labels, even when they agree.
 // The write lock keeps claims and sample publication out of the validation gap.
-export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, mode: ReviewMode = 'pending', field = 'name', asset?: number) {
+export function applyNameReviews(db: Database, root: string, input: unknown, dryRun: boolean, mode: ReviewMode = 'pending', field = 'name', asset?: number, unlocated = false) {
   if (!Array.isArray(input) || !input.length)
     throw new Error('Expected a nonempty array of name reviews')
   const counts = { done: 0, bad_crop: 0 }
@@ -81,7 +81,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
     const now = new Date().toISOString()
-    const find = db.query<Source, [string, number | null, number]>(sources(mode, field, asset) + ' AND h.id = ?')
+    const find = db.query<Source, [string, number | null, number]>(sources(mode, field, asset, unlocated) + ' AND h.id = ?')
     // Only the original, unnumbered strip can be located during review.
     // Account for older imports keyed by filename without a page citation.
     const available = db.query(`

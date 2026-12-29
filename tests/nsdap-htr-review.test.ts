@@ -273,6 +273,24 @@ test('review CLI reads a single file path and requires explicit apply', () => {
   expect(run('--after', '1')).toEqual([])
 }, 30000)
 
+test('unlocated reviews skip positioned cards before pagination and reject mixed files', () => {
+  const review = legacyReview()
+  db.run('UPDATE htr_samples SET id=3 WHERE id=1')
+  const [known, unknown] = nameReviewSources(db, root, 0, 2)
+  const { run, file } = reviewCli()
+  expect(run('--unlocated', '--asset', '1', '--limit', '1')).toEqual([unknown])
+  expect(nameReviewSources(db, root, 3, 1, 'pending', 'name', 1, true)).toEqual([])
+  const input = [{ ...review, id: 3 }]
+  const mixed = [...input, { ...known, transcription: 'Bär Eva' }]
+  writeFileSync(file, JSON.stringify(mixed))
+  expect(() => run('--unlocated', '--file', file, '--apply')).toThrow('Unavailable name sample 2')
+  expect(run()).toEqual([known, unknown])
+  expect(() => applyNameReviews(db, root, mixed, true, 'pending', 'name', 1, true)).toThrow('Unavailable name sample 2')
+  expect(applyNameReviews(db, root, input, false, 'pending', 'name', 1, true)).toEqual({ done: 1, bad_crop: 0 })
+  expect(nameReviewSources(db, root, 0, 2, 'recheck', 'name', 1, true)).toEqual([])
+  expect(nameReviewSources(db, root, 0, 2, 'recheck')).toMatchObject([{ id: 3, card_position: 1 }])
+}, 30000)
+
 test('review CLI distinguishes rechecking a reading from locating it', () => {
   applyNameReviews(db, root, [{ ...nameReviewSources(db, root, 1, 1)[0], transcription: 'Bär Anna' }], false)
   const { run } = reviewCli()
