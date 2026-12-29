@@ -1245,6 +1245,31 @@ test('whole-page OCR locates grouped number fields without joining cards or date
   expect(frameOcrEvidence(top, { width: 1600, height: 1200 }).numbers).toEqual([])
 })
 
+test('typewritten thousands may lose one space between two printed headings', () => {
+  const label = box('Nr-', 205, 300)
+  const admission = box('Aufn', 405, 300)
+  const first = { ...box('9243', 275, 300), conf: 100, width: 53 }
+  const last = { ...box('434', 344, 300), conf: 100, width: 31 }
+  const read = (...words: typeof label[]) => frameOcrEvidence(words, size).numbers
+  expect(read(last, label, admission, first)).toEqual([{
+    position: 1, digits: '9243434', confidence: 100, bounds: { x: 275, y: 300, w: 100, h: 25 },
+  }])
+  expect(read(label, { ...first, text: '9', width: 10 }, { ...last, text: '243434', left: 301, width: 74 }, admission)[0]?.digits).toBe('9243434')
+  const dotted = { ...first, text: '5.519112', width: 100 }
+  expect(read(label, dotted, admission)[0]?.digits).toBe('5519112')
+  expect(read(label, { ...dotted, text: '5.51.9112' }, admission)).toEqual([])
+  expect(read(label, { ...dotted, text: '55.19112' }, admission)).toEqual([])
+  expect(read(label, { ...dotted, text: '5..519112' }, admission)).toEqual([])
+  expect(read(label, { ...first, text: '92' }, { ...last, text: '43434' }, admission)).toEqual([])
+  expect(read(label, { ...first, text: '9.2434' }, last, admission)).toEqual([])
+  expect(read(label, { ...first, conf: 89 }, last, admission)).toEqual([])
+  expect(read(label, first, { ...last, left: 360 }, admission)).toEqual([])
+  expect(read(label, first, { ...last, top: 301 }, admission)).toEqual([])
+  expect(read(label, { ...first, text: 'Nr.9243' }, last, admission)).toEqual([])
+  expect(read(box('Name:', 220, 200), first, last, admission)).toEqual([])
+  expect(read(label, first, last)).toEqual([])
+})
+
 test('damaged number labels need independent layout evidence on the same card', () => {
   const value = { ...box('7213198', 314, 300), width: 79, conf: 96 }
   const row = [box('N', 224, 300), value, box('Aufn.', 450, 300)]

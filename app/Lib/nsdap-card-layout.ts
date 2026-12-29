@@ -192,7 +192,15 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
       || last.left + last.width > label.left || field.some((w, i) => w.conf < 90 || w.width <= 0
         || (i > 0 && field[i - 1]!.left + field[i - 1]!.width > w.left)))
       continue
-    const digits = membershipDigits(field.map(w => w.text).join(' '))
+    const text = field.map(w => w.text).join(' ')
+    let digits = membershipDigits(text)
+    // The page recognizer can merge either pair of adjacent groups in
+    // a typed 1 234 567. Require separate printed labels and exactly one
+    // remaining thousands separator. Keep free text strict.
+    if (!digits && nr >= 0 && row[nr]!.left + row[nr]!.width <= first.left
+      && (field.length === 1 || last.left - first.left - first.width <= first.height)
+      && /^(?:\d{4}[. ]\d{3}|\d[. ]\d{6})$/.test(text))
+      digits = membershipDigits(text.replace(/[. ]/, ''))
     if (!digits)
       continue
     found.push({
