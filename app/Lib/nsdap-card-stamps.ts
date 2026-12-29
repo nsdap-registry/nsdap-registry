@@ -373,6 +373,7 @@ function crossedStamp(cells: number[][]) {
   // Sample either side of the projected line. Compare against nearby
   // ink to avoid counting a solid dark band as a pen stroke.
   function continuous(start: number, end: number) {
+    let contrast = 0
     let visible = 0
     let clear = 0
     let total = 0
@@ -386,7 +387,16 @@ function crossedStamp(cells: number[][]) {
       total++
       const row = Math.round(y)
       const ink = Math.max(cell[Math.floor(y) * 10 + column]!, cell[Math.ceil(y) * 10 + column]!)
-      const background = Math.min(cell[Math.max(row - 2, 0) * 10 + column]!, cell[Math.min(row + 2, 13) * 10 + column]!)
+      const above = cell[Math.max(row - 2, 0) * 10 + column]!
+      const below = cell[Math.min(row + 2, 13) * 10 + column]!
+      const background = Math.min(above, below)
+      // A real pen stroke peaks along its center. Following one edge
+      // of a thick printed rule leaves darker ink on the other side.
+      const difference = cell[row * 10 + column]! - Math.max(above, below)
+      if (difference > 6)
+        contrast++
+      if (difference < -6)
+        contrast--
       // A faded segment can bridge a short break. Most of each
       // stroke still needs clear contrast against the background.
       if (ink > background + 12)
@@ -399,7 +409,8 @@ function crossedStamp(cells: number[][]) {
         return false
       }
     }
-    return total >= width * 0.6 && visible >= total * 0.9 && clear >= total * 0.75
+    return total >= width * 0.6 && visible >= total * 0.9
+      && clear >= total * 0.75 && contrast >= total * 0.1
   }
 
   let rising = false

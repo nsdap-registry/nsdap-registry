@@ -496,7 +496,9 @@ test('cancellation strokes withhold a stamp even when both readers agree', () =>
     })
     expect(stampEvidence(1, stamp, size, { ...page, possible_reference: true }).source).toBe('reference')
   }
-  for (const stamp of [marked(), marked([11, 2]), marked([1, 1], [11, 11]), marked([3, 10], [4, 11]), marked([6, 0, 60], [13, 7, 60])]) {
+  // The borders of broad printed rules can support apparent diagonals.
+  const ruled = marked([1, 1], [2, 2], [3, 3], [7, 7], [8, 8], [9, 9])
+  for (const stamp of [marked(), marked([11, 2]), marked([1, 1], [11, 11]), marked([3, 10], [4, 11]), marked([6, 0, 60], [13, 7, 60]), ruled]) {
     expect(stamp).not.toHaveProperty('crossed')
     expect(stampEvidence(1, stamp, size, page).source).toBe('both')
   }
