@@ -118,7 +118,11 @@ completed AI readings. Keep `revision_sha256` unchanged. It guards against
 stale edits while hiding the earlier reading. Submit a clear transcription
 only when correcting the text or adding a verified position. Position-only
 updates keep the original reader and time. Each change records the previous
-reading in an applied note. Volunteer readings stay outside this mode.
+reading in an applied note. For vision and ensemble promotions, the
+stored machine guess must still match the saved text. Volunteer readings
+stay outside this mode. The names `visual-audit`, `htr:auto:*` and
+`htr:ensemble:*` are reserved for machine readings. Contributor sessions
+and ground truth imports reject these labels.
 
 Use `--locate` throughout a position-only review of completed legacy strips.
 This mode accepts only `observed_position` alongside the exported evidence.

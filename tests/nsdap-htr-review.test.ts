@@ -178,6 +178,30 @@ test('blind rechecks preserve the previous AI reading and exclude volunteer work
   expect(() => applyNameReviews(db, root, input, false, 'recheck')).toThrow()
 })
 
+test('blind rechecks include promoted vision and ensemble readings with matching machine evidence', () => {
+  db.run("UPDATE htr_samples SET status='done', transcription='Alt Anna', machine_guess='Alt Anna', transcribed_at='2026-05-01'")
+  db.run("UPDATE htr_samples SET transcribed_by='htr:auto:vision-v2' WHERE id=1")
+  db.run("UPDATE htr_samples SET transcribed_by='htr:ensemble:vision-v3' WHERE id=2")
+  const list = () => nameReviewSources(db, root, 0, 2, 'recheck')
+  const rows = list()
+  expect(rows.map(r => r.id)).toEqual([1, 2])
+  expect(JSON.stringify(rows)).not.toMatch(/vision-v|Alt Anna/)
+  expect(confirmedSamples('name', db)).toEqual([])
+  const edits = rows.map(row => ({ ...row, transcription: 'Neu Anna' }))
+  db.run("UPDATE htr_samples SET machine_guess='Other' WHERE id=2")
+  expect(list()).toEqual(rows.slice(0, 1))
+  expect(() => applyNameReviews(db, root, edits, false, 'recheck')).toThrow(/Unavailable/)
+  db.run("UPDATE htr_samples SET machine_guess='Alt Anna' WHERE id=2")
+  for (const reader of ['htr:auto:', 'htr:ensemble:', 'HTR:AUTO:vision', 'htr:automatic:vision', 'Anna']) {
+    db.run('UPDATE htr_samples SET transcribed_by=? WHERE id=2', [reader])
+    expect(list()).toEqual(rows.slice(0, 1))
+  }
+  db.run("UPDATE htr_samples SET transcribed_by='htr:ensemble:vision-v3' WHERE id=2")
+  expect(applyNameReviews(db, root, edits, false, 'recheck')).toEqual({ done: 2, bad_crop: 0 })
+  expect(list().map(r => r.id)).toEqual([1, 2])
+  expect(confirmedSamples('name', db)).toEqual([])
+})
+
 test('a location alone retains the reader and timestamp', () => {
   legacyReview()
   db.run("UPDATE htr_samples SET status='done', transcription='Alt Anna', transcribed_by='htr:auto:zig-ocr', transcribed_at='2026-03-01' WHERE id=1")

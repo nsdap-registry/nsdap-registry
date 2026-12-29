@@ -23,10 +23,15 @@ function sources(mode: ReviewMode, field: string, asset?: number, unlocated = fa
     throw new Error('Expected name, geborene or verehelichte')
   const pending = `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`
   const completed = `h.status = 'done' AND h.transcribed_at IS NOT NULL AND length(trim(h.transcription)) BETWEEN 1 AND 500`
+  // Earlier zig-ocr labels and visual corrections can differ from the original
+  // guess. Other providers promote the exact guess in saveMachineReading.
+  const machine = `(h.transcribed_by IN ('htr:auto:zig-ocr', 'htr:auto:visual-audit')
+    OR (h.machine_guess = h.transcription
+      AND (h.transcribed_by GLOB 'htr:auto:?*' OR h.transcribed_by GLOB 'htr:ensemble:?*')))`
   const legacy = `h.card_position IS NULL AND h.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-' || h.field || '.png'`
   const filter = {
     pending,
-    recheck: `${completed} AND h.transcribed_by IN ('htr:auto:zig-ocr', 'htr:auto:visual-audit')`,
+    recheck: `${completed} AND ${machine}`,
     locate: `${completed} AND ${legacy}`,
     'locate-pending': `${pending} AND ${legacy}`,
   }[mode]
