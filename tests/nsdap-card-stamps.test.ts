@@ -430,6 +430,23 @@ test('only ambiguous stamp positions need full-frame line segmentation', () => {
   expect(splitStampRuns([run('1234567', 440)], 1000, unexpected)[1]).toEqual([])
 })
 
+test('a name printed at stamp pitch cannot double as a membership number', () => {
+  const size = { width: 1200, height: 1600 }
+  const stamp = { x: 200, y: 650, pitch: 12, start: 0, end: 7, digits: '4120001', score: 0.83 }
+  const name = { position: 1 as const, text: 'Alscher Franz', bounds: { x: 260, y: 1220, w: 780, h: 144 } }
+  const word = { text: '.‚Alscher', conf: 86, left: 384, top: 1268, width: 190, height: 60 }
+  const page = { numbers: [], words: [word], names: [name], size: { width: 2400, height: 3200 }, possible_reference: false }
+  expect(stampEvidence(1, stamp, size, page)).toMatchObject({ source: 'conflict', digits: null, nameOverlap: word })
+  expect(stampEvidence(1, stamp, size, { ...page, possible_reference: true }).source).toBe('reference')
+  expect(stampEvidence(2, stamp, size, page).source).toBe('stamp')
+  expect(stampEvidence(1, stamp, size, { ...page, names: [] }).source).toBe('stamp')
+  expect(stampEvidence(1, stamp, size, { ...page, names: [{ ...name, text: 'Walscher Franz' }] }).source).toBe('stamp')
+  for (const other of [{ ...word, conf: 60 }, { ...word, text: 'ALSCH3R' }, { ...word, width: 88 }, { ...word, top: 1330 }])
+    expect(stampEvidence(1, stamp, size, { ...page, words: [other] }).source).toBe('stamp')
+  const below = { ...stamp, y: 750 }
+  expect(stampEvidence(1, below, size, { ...page, words: [{ ...word, top: 1468 }] }).source).toBe('stamp')
+})
+
 test('weak stamp scores need corroboration and never hide a disagreement', () => {
   const size = { width: 800, height: 1000 }
   const page = { numbers: [], words: [], size, possible_reference: false }

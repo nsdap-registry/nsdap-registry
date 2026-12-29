@@ -724,6 +724,11 @@ second reading there. Inspect `comparison.digits` and its `bounds` on the
 For unequal lengths it is null. Check both ends on the original even
 when the readings agree. Both readers can miss the same faint digit.
 
+A stamp detector can mistake evenly spaced letters for digits. If the
+stamp spans a word in the name field on the same card, the evidence
+reports a conflict and includes the matching OCR word in `nameOverlap`.
+Check the number row below the name on the original page.
+
 For either scan or evaluation, `--details` adds `prediction.checks` in
 order of increasing margin. Inspect the closest calls first. Each
 `position` inside this list counts digits from 1 at the left of the

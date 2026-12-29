@@ -1,7 +1,6 @@
 import type { SegmentationResult, StampRun } from 'zig-ocr'
 import type { compareNumberReadings } from './nsdap-card-frame'
 import type { PngDimensions } from './nsdap-htr-preprocess'
-import type { OcrWord } from './nsdap-ocr'
 import { type frameOcrEvidence, membershipDigits } from './nsdap-card-layout'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
 
@@ -22,15 +21,10 @@ function stampRight(s: StampSpan) {
   return s.x + s.pitch * s.end
 }
 
-// Compare the ink at the adjusted stamp span, even when the small printed
-// labels are illegible. Never search the page for the predicted string.
-export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, ocr: {
-  size: PngDimensions
-  possible_reference: boolean
-  words: OcrWord[]
-}) {
-  if (!stamp || ocr.possible_reference)
-    return null
+type PageEvidence = ReturnType<typeof frameOcrEvidence>
+type StampPage = Pick<PageEvidence, 'words' | 'size' | 'possible_reference'> & { names?: PageEvidence['names'] }
+
+function stampWord(stamp: StampSpan, size: PngDimensions, ocr: StampPage) {
   const scale = ocr.size.width / size.width
   const pitch = stamp.pitch * scale
   const left = stampLeft(stamp) * scale
@@ -41,8 +35,19 @@ export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, oc
   const candidates = ocr.words.filter(w => w.top <= y && w.top + w.height >= y
     && w.height <= pitch * 4 && Math.abs(w.left - left) <= pitch * 1.25
     && Math.abs(w.left + w.width - right) <= pitch * 1.25)
-  const word = candidates[0]
-  if (candidates.length !== 1 || !word || word.conf < 90
+  return { left, right, y, pitch, word: candidates.length === 1 ? candidates[0] : undefined }
+}
+
+// Compare the ink at the adjusted stamp span, even when the small printed
+// labels are illegible. Never search the page for the predicted string.
+export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, ocr: StampPage) {
+  if (!stamp || ocr.possible_reference)
+    return null
+  return compareStampWord(stamp, stampWord(stamp, size, ocr), ocr)
+}
+
+function compareStampWord(stamp: StampSpan, { word, pitch }: ReturnType<typeof stampWord>, ocr: StampPage) {
+  if (!word || word.conf < 90
     || !/^[1-9](?:\d{4,7}|\d?\.\d{3}\.\d{3})\.?$/.test(word.text))
     return null
   const digits = word.text.replaceAll('.', '')
@@ -61,18 +66,28 @@ export function compareStampOcr(stamp: StampSpan | null, size: PngDimensions, oc
   }
 }
 
-type PageEvidence = ReturnType<typeof frameOcrEvidence>
 type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof compareNumberReadings> }
 
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
 export function stampEvidence(position: number, stamp: (StampSpan & { score: number, unstable?: boolean }) | null, size: PngDimensions,
-  page: Pick<PageEvidence, 'words' | 'size' | 'possible_reference'> & { numbers: NumberField[] }) {
-  const comparison = compareStampOcr(stamp, size, page)
+  page: StampPage & { numbers: NumberField[] }) {
+  const span = stamp && !page.possible_reference ? stampWord(stamp, size, page) : null
+  const comparison = stamp && span ? compareStampWord(stamp, span, page) : null
   const fields = page.numbers.filter(n => n.position === position)
   const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
   if (page.possible_reference)
     return { field, comparison, source: 'reference', digits: null } as const
+  // Spaced type can look like a row of stamp wheels. OCR also misreads
+  // real stamps as letters, so require a literal word inside the name
+  // field on the same card before flagging the overlap.
+  if (span?.word && span.word.conf >= 80) {
+    const { word, left, right, y } = span
+    const token = word.text.match(/^\p{P}*(\p{L}{4,})\p{P}*$/u)?.[1]
+    if (token && page.names?.some(n => n.position === position && left >= n.bounds.x && right <= n.bounds.x + n.bounds.w
+      && y >= n.bounds.y && y <= n.bounds.y + n.bounds.h && n.text?.split(/\P{L}+/u).includes(token)))
+      return { field, comparison, source: 'conflict', digits: null, nameOverlap: word } as const
+  }
   if (fields.length > 1 || field?.check?.comparison === 'conflict'
     || comparison?.result === 'different' || (stamp && field && stamp.digits !== field.digits))
     return { field, comparison, source: 'conflict', digits: null } as const
