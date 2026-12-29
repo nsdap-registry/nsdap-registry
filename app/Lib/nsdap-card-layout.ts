@@ -2464,16 +2464,26 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         if (shifted) {
           // Confirm this is the only column on the film, not the address
           // half of a two-column form with a missing name heading.
-          if (top < 0.34 || top > 0.42 || !at(extended ? 8 : 4, /^ausge/i) || !at(extended ? 3 : 8, /^wohnung/i))
+          if (top < 0.33 || top > 0.42 || !at(extended ? 3 : 8, /^wohnung/i))
+            continue
+          // The film can cut through both the given name and entry
+          // date. Confirm the surviving digits beside the stamp and
+          // the local group and district headings between addresses.
+          const beside = (slot: number, left: RegExp, right: RegExp, offset: number) => column.some(w =>
+            left.test(w.text) && Math.abs((w.top - label.top) / height / pitch - slot) < 0.43
+            && words.some(v => v.top === w.top && right.test(v.text)
+              && Math.abs((v.left - w.left) / width - offset) < 0.015))
+          const clippedStamp = atFilmEdge && !extended && at(2, /\p{L}{2}/u) && at(4, /^usgetr/i)
+            && at(10, /^wo[hb]nung/i) && beside(3, /^\p{L}?\d{5,8}$/u, /^\d{3,4}$/, 0.22)
+            && beside(9, /^o\.?g/i, /^g\p{L}?au/iu, 0.18)
+          if (!clippedStamp && (top < 0.34 || !at(extended ? 8 : 4, /^ausge/i)))
             continue
           // When even the birth label is lost, require the occupation,
           // membership and entry headings plus a fragment at the edge.
-          edgeFragment = atFilmEdge && !extended && at(2, /^stand/i)
+          edgeFragment = clippedStamp || (atFilmEdge && !extended && at(2, /^stand/i)
             && words.some(w => Math.abs(w.left - label.left) < width * 0.017
               && Math.abs((w.top - label.top) / height / pitch - 1) < 0.43 && /[\p{L}\d]/u.test(w.text))
-            && column.some(w => /^mitgl/i.test(w.text) && Math.abs((w.top - label.top) / height / pitch - 3) < 0.43
-              && words.some(v => v.top === w.top && /^eingetr/i.test(v.text)
-                && Math.abs((v.left - w.left) / width - 0.175) < 0.015))
+            && beside(3, /^mitgl/i, /^eingetr/i, 0.175))
           if (!edgeFragment && (top < 0.35 || !at(1, /^[g6]\.d/i)))
             continue
         }

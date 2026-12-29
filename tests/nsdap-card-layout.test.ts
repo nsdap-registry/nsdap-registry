@@ -3387,6 +3387,25 @@ test('a portrait without birth details needs the local group and membership grid
   expect(find(...words.map(w => w.text === 'Stand' ? { ...w, top: 689 } : w))).toEqual([])
 })
 
+test('a clipped portrait with damaged headings needs a stamp and both address rows', () => {
+  const line = [box('vn', 842, 542), box('Bauer', 917, 542), { ...box('Fri', 1131, 542), width: 64 }]
+  const form = [box('en', 852, 637), box('z02998', 852, 674), box('1088', 1115, 674),
+    box('usgetr', 857, 757), box('Wiedereingetr.', 848, 797), box('Wohnung', 852, 944),
+    box('OG', 852, 984), box('GOau', 1075, 984), box('Wobnung', 857, 1041)]
+  const words = [...line, ...form]
+  const find = (...more: typeof words) => frameOcrEvidence(more, size).names
+  const [field] = find(...words)
+  expect(field?.position).toBe(1)
+  expect(field?.text).toBeNull()
+  expect(field?.atFilmEdge).toBe(true)
+  expect(field!.bounds.x + field!.bounds.w).toBe(size.width)
+  for (const missing of words)
+    expect(find(...words.filter(w => w !== missing))).toEqual([])
+  expect(find(...words, box('Beruf', 420, 606))).toEqual([])
+  expect(find(...words.map(w => w.text === 'Fri' ? { ...w, left: 1080 } : w))).toEqual([])
+  expect(find(...words.map(w => w.text === 'Wobnung' ? { ...w, top: 994 } : w))).toEqual([])
+})
+
 test('a short portrait cut by the film edge needs the membership row and a visible fragment', () => {
   const line = [box('u.', 886, 556), box('Meier', 974, 556), { ...box('3', 1180, 556), width: 10 }]
   const form = [box('s', 881, 605), box('Stand', 880, 680), box('Mitgl.-Mr.', 878, 711), box('Eingetr.', 1086, 711),
