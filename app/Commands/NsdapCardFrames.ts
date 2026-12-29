@@ -5,7 +5,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
 import { OcrModel, projectInkRowsBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
-import { originalFrameSelection } from '../Lib/nsdap-card-queue'
+import { frameNameReviewMode, originalFrameSelection } from '../Lib/nsdap-card-queue'
 import { frameInkGrid, frameInkLayout, repeatInk, reviewFrames } from '../Lib/nsdap-card-repeat'
 import { cropDir, extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
@@ -33,6 +33,7 @@ export default defineCommand({
     '--single': { description: 'Check the opposite position on unclaimed pages with one located card', default: false },
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
     '--recheck-names': { description: 'Revisit original pages with completed AI name readings', default: false },
+    '--complete-names': { description: 'Review original pages with positioned surname-only readings', default: false },
     '--field <field>': 'Select the field for name review (name, geborene or verehelichte)',
     '--unlocated': { description: 'Only include strips without a recorded card position', default: false },
     '--match-strips': { description: 'Locate samples on the original page by comparing ink', default: false },
@@ -49,14 +50,16 @@ export default defineCommand({
   async handle(options) {
     if (!options.pdf || !options.asset)
       throw new Error('Provide --asset and --pdf')
-    if (options.matchStrips && (!(options.pendingNames || options.recheckNames) || Number(options.dpi) < 100))
+    const selection = {
+      single: options.single, pendingNames: options.pendingNames, recheckNames: options.recheckNames,
+      completeNames: options.completeNames, field: options.field, unlocated: options.unlocated,
+    }
+    const mode = frameNameReviewMode(selection)
+    if (options.matchStrips && (!mode || Number(options.dpi) < 100))
       throw new Error('--match-strips requires a name review mode and at least 100 dpi')
     const db = getReadDatabase()
     const asset = Number(options.asset)
-    const { frames, pageCount } = originalFrameSelection(db, asset, Number(options.start), Number(options.limit), {
-      single: options.single, pendingNames: options.pendingNames, recheckNames: options.recheckNames,
-      field: options.field, unlocated: options.unlocated,
-    })
+    const { frames, pageCount } = originalFrameSelection(db, asset, Number(options.start), Number(options.limit), selection)
     if (!frames.length)
       return
     const pdf = resolve(String(options.pdf))
@@ -90,7 +93,7 @@ export default defineCommand({
       let stripMatches
       if (options.matchStrips && frame.nara_page_id && rendered) {
         const pageInk = matchingInk(rendered.bytes, rendered.dpi)
-        const samples = frameReviewStrips(db, cropDir(), asset, frame, options.field, options.unlocated, options.recheckNames ? 'recheck' : 'pending')
+        const samples = frameReviewStrips(db, cropDir(), asset, frame, options.field, options.unlocated, mode)
         stripMatches = samples.map(({ id, bytes, crop_sha256, review }) => {
           const strip = matchingInk(bytes, 600)
           return { id, crop_sha256, review, match: pageInk && strip ? locateStrip(pageInk, strip, rendered.dpi) : null }

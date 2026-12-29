@@ -17,6 +17,7 @@ interface Source {
 }
 
 type ReviewMode = 'pending' | 'recheck' | 'locate' | 'locate-pending' | 'complete'
+type FrameMode = Extract<ReviewMode, 'pending' | 'recheck' | 'complete'>
 
 function sources(mode: ReviewMode, field: string, asset?: number, unlocated = false) {
   if (asset !== undefined && (!Number.isSafeInteger(asset) || asset < 1))
@@ -94,7 +95,7 @@ function evidence(row: Source, crop_sha256: string) {
 
 // Use the same eligibility checks as blind review, including active
 // leases. Pagination counts physical pages even when both cards are open.
-export function nameReviewPages(db: Database, asset: number, start: number, last: number, limit: number, field = 'name', unlocated = false, mode: 'pending' | 'recheck' = 'pending') {
+export function nameReviewPages(db: Database, asset: number, start: number, last: number, limit: number, field = 'name', unlocated = false, mode: FrameMode = 'pending') {
   return db.query<{ id: number, page_number: number }, [string, number, number, number, number]>(`
     SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources(mode, field, asset, unlocated)})
     WHERE page_number BETWEEN ?3 AND ?4
@@ -103,7 +104,7 @@ export function nameReviewPages(db: Database, asset: number, start: number, last
 }
 
 // Recheck claims after rendering. Hash the very bytes used for matching.
-export function frameReviewStrips(db: Database, root: string, asset: number, frame: Pick<Source, 'page_number' | 'asset_sha256'> & { nara_page_id: number | null }, field = 'name', unlocated = false, mode: 'pending' | 'recheck' = 'pending') {
+export function frameReviewStrips(db: Database, root: string, asset: number, frame: Pick<Source, 'page_number' | 'asset_sha256'> & { nara_page_id: number | null }, field = 'name', unlocated = false, mode: FrameMode = 'pending') {
   if (!frame.nara_page_id)
     return []
   return db.query<Source, [string, number, number]>(sources(mode, field, asset, unlocated) + ' AND p.id = ?3 ORDER BY h.id')

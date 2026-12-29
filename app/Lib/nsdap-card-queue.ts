@@ -7,6 +7,7 @@ interface FrameOptions {
   single?: boolean
   pendingNames?: boolean
   recheckNames?: boolean
+  completeNames?: boolean
   field?: string
   unlocated?: boolean
 }
@@ -40,14 +41,19 @@ export function originalFrames(db: Database, asset: number, start: number, limit
   return originalFrameSelection(db, asset, start, limit, options).frames
 }
 
+export function frameNameReviewMode(options: FrameOptions) {
+  if ([options.single, options.pendingNames, options.recheckNames, options.completeNames].filter(Boolean).length > 1)
+    throw new Error('Choose one of --single, --pending-names, --recheck-names or --complete-names')
+  const mode = options.completeNames ? 'complete' : options.recheckNames ? 'recheck' : options.pendingNames ? 'pending' : undefined
+  if (!mode && (options.field !== undefined || options.unlocated))
+    throw new Error('--field and --unlocated require --pending-names or --recheck-names')
+  return mode
+}
+
 export function originalFrameSelection(db: Database, asset: number, start: number, limit: number, options: FrameOptions = {}) {
   if (![asset, start, limit].every(n => Number.isSafeInteger(n) && n > 0))
     throw new Error('Expected positive integer asset, start and limit')
-  const mode = options.recheckNames ? 'recheck' : options.pendingNames ? 'pending' : undefined
-  if ((options.single && mode) || (options.recheckNames && options.pendingNames))
-    throw new Error('Choose one of --single, --pending-names or --recheck-names')
-  if (!mode && (options.field !== undefined || options.unlocated))
-    throw new Error('--field and --unlocated require --pending-names or --recheck-names')
+  const mode = frameNameReviewMode(options)
   return db.transaction(() => {
     const source = db.query<{ sha256: string, page_count: number }, [number]>(
       'SELECT sha256, page_count FROM nara_assets WHERE id = ?',

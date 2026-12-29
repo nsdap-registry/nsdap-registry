@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { originalFrames } from '../app/Lib/nsdap-card-queue'
 import { applyNameReviews, nameReviewSources, frameReviewStrips } from '../app/Lib/nsdap-htr-review'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { confirmedSamples, transcriptionProgress } from '../app/Lib/nsdap-transcription'
@@ -176,6 +177,24 @@ function partialLabels() {
     [id, 123456 + id, id === 1 ? 'Peter' : 'Eva Maria', 'a'.repeat(64), crypto.randomUUID()])
   }
 }
+
+test('original PDF completion review matches both positions without exposing the card text', () => {
+  partialLabels()
+  db.run('UPDATE nara_assets SET page_count=80')
+  const options = { completeNames: true }
+  const frames = originalFrames(db, 1, 1, 5, options)
+  expect(frames).toEqual([{ nara_page_id: 8, page_number: 73, asset_sha256: 'a'.repeat(64) }])
+  const strips = () => frameReviewStrips(db, root, 1, frames[0]!, 'name', false, 'complete').map(r => r.review)
+  const expected = nameReviewSources(db, root, 0, 2, 'complete')
+  expect(strips()).toEqual(expected)
+  db.run("UPDATE htr_samples SET claimed_by='busy' WHERE id=1")
+  expect(strips()).toEqual(expected.slice(1))
+  db.run("DELETE FROM nara_card_readings WHERE position=2")
+  expect(strips()).toEqual([])
+  expect(originalFrames(db, 1, 1, 5, options)).toEqual([])
+  for (const flag of ['single', 'pendingNames', 'recheckNames', 'unlocated'])
+    expect(() => originalFrames(db, 1, 1, 5, { ...options, [flag]: true })).toThrow()
+})
 
 test('completion checks the whole line against the same position and retains contributor history', () => {
   partialLabels()

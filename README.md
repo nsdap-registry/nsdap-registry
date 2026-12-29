@@ -247,15 +247,19 @@ one. This read-only list does not reserve work. Check for new claims
 before saving a review.
 
 Use `--recheck-names` for a blind second pass over completed AI readings.
-This skips volunteer transcriptions. Choose one of the two name modes.
-Both default to the `name` field. Use `--field geborene`
+This skips volunteer transcriptions. Both pending and recheck modes
+default to the `name` field. Use `--field geborene`
 for birth surnames or `--field verehelichte` for married surnames. Add
 `--unlocated` to see only pages where an eligible strip for that field
 still needs a card position. Compare the actual line with the original
 page before assigning a position. Both cards can carry the same name.
 
+Use `--complete-names` to see the original pages for the surname completion
+queue. Check the entire name lies inside the matched strip on the cited
+card before submitting a line to `nsdap:htr:review --complete-names`.
+
 To find a stored line on the original page, add `--match-strips` to
-either name mode. This opt-in check reads the selected strip files
+any one name mode. This opt-in check reads the selected strip files
 and renders the frame once in memory. It requires at least 100 dpi.
 For example, to check the next five pages with unlocated names, run
 
