@@ -45,6 +45,10 @@ These are lookups. Do not load a catalog, a lock file, or a model snapshot whole
   around here.
 - **Quote globs for the program** (`--include='*.ts'`): zsh, the macOS default, stops the whole
   command at an unquoted one. Never name a shell variable `path` there; it is `$PATH`.
+- **Clean up production database copies.** Every `pre-*.sqlite` taken before a
+  review or a fix is a whole database on a shared disk. After taking one, delete
+  the older `pre-*` copies past `backups.retain` in `config/database.ts`, with
+  their `-wal` and `-shm` files. Never delete the copy you just made.
 - Conventional commit messages (`fix:`, `feat:`, `chore:`), header at most 72 characters.
 - Only commit or push when asked.
 
