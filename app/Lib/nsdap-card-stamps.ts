@@ -270,6 +270,18 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
   const otherRow = span && stamp && stamp.digits.length < 7 && otherStampRow(position, span.y, page)
   if (otherRow)
     return { field, comparison, source: 'conflict', digits: null, otherRow } as const
+  // On older forms the final wheel can include ink from the V in
+  // "Vor- und Zuname". OCR can read the overlapping strokes as a W.
+  if (span) {
+    const { right, pitch, y } = span
+    const labelOverlap = page.words.find(w => w.top <= y && w.top + w.height >= y && w.height <= 4 * pitch
+      && w.left >= right - pitch && w.left <= right - pitch / 3 && w.left + w.width > right
+      && w.conf >= 85 && /^[vw]or-?$/i.test(w.text)
+      && page.words.some(next => next.top === w.top && next.height === w.height && next.conf >= 85
+        && next.left >= w.left + w.width && next.left <= w.left + w.width + pitch && /^und$/i.test(next.text)))
+    if (labelOverlap)
+      return { field, comparison, source: 'conflict', digits: null, labelOverlap } as const
+  }
   // Spaced type can look like a row of stamp wheels. OCR also misreads
   // real stamps as letters, so require a literal word inside the name
   // field on the same card before flagging the overlap.

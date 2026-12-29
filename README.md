@@ -961,6 +961,10 @@ Either close-up can flag a conflict, even if a whole-page word agrees
 with the stamp. In that case the combined number is withheld. Inspect
 both ends and the disputed digit on the original before deciding.
 
+On older cards the final digit may touch the printed "Vor- und Zuname"
+heading. If the heading overlaps that digit, `labelOverlap` shows the
+first word and the reader withholds the number for inspection.
+
 A stamp detector can mistake evenly spaced letters for digits. If the
 stamp spans a word in the name field on the same card, the evidence
 reports a conflict and includes the matching OCR word in `nameOverlap`.

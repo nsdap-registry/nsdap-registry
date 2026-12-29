@@ -702,6 +702,21 @@ test('a misread month on the admission line cannot supply a stamp number', () =>
     expect(read(date, { ...label, ...change }).source).toBe('stamp')
 })
 
+test('a printed name heading intruding into the final stamp wheel needs review', () => {
+  const size = { width: 1150, height: 1550 }
+  const grid = { x: 350, y: 840, pitch: 17, start: 0, end: 6, digits: '889416', score: 0.82 }
+  const label = { text: 'Wor-', conf: 98, left: 886, top: 1643, width: 58, height: 76 }
+  const next = { ...label, text: 'und', left: 966 }
+  const page = { size: { width: 2300, height: 3100 }, numbers: [], possible_reference: false }
+  const read = (word = label, other = next) => stampEvidence(2, grid, size, { ...page, words: [word, other] })
+  expect(read()).toMatchObject({ source: 'conflict', digits: null, labelOverlap: label })
+  expect(read({ ...label, text: 'Vor' }).source).toBe('conflict')
+  for (const change of [{ text: 'Ort' }, { top: 1681 }, { conf: 70 }, { left: 905 }, { left: 862 }, { width: 14 }])
+    expect(read({ ...label, ...change }).source).toBe('stamp')
+  for (const change of [{ text: 'aus' }, { conf: 70 }, { top: 1642 }, { height: 60 }, { left: 980 }, { left: 932 }])
+    expect(read(label, { ...next, ...change }).source).toBe('stamp')
+})
+
 test('a split calendar date cannot supply a stamp number', () => {
   const size = { width: 1150, height: 1550 }
   const grid = { x: 425, y: 977, pitch: 18, start: 0, end: 5, digits: '70000', score: 0.87 }
