@@ -1331,19 +1331,31 @@ export function buildStampReader(training: StampExample[]) {
   // A faint wheel can fall outside the first two guesses at one pitch.
   // Require three spacings to repeat the entire number. At two of them
   // every wheel must be clear, including the one that changes.
-  function clearPitches(base: Reading, group: Reading[]) {
+  function clearPitches(base: Reading, group: Reading[], unopposed: boolean) {
     if (base.crossed || new Set(group.map(s => s.pitch)).size < 3 || group.some(s => s.crossed))
-      return false
+      return null
     const digits = group[0]!.digits
     const changes = base.checks!.filter(c => digits[c.position - 1] !== base.digits[c.position - 1])
     if (changes.length !== 1)
-      return false
+      return null
     const change = changes[0]!
     if (change.margin >= 0.02 && !(change.hollowOne && digits[change.position - 1] === '0'))
-      return false
-    const clear = group.filter(s => s.score > base.score && s.fitted === digits
-      && s.checks!.every(c => c.margin >= 0.02 && c.first === c.digit))
-    return clear.includes(group[0]!) && new Set(clear.map(s => s.pitch)).size >= 2
+      return null
+    const best = group[0]!
+    const clear = (s: Reading) => s.score > base.score && s.checks!.every(c => c.margin >= 0.02 && c.first === c.digit)
+    if (!clear(best))
+      return null
+    const complete = group.filter(s => s.fitted === digits && clear(s))
+    const pitches = new Set(complete.map(s => s.pitch))
+    if (best.fitted === digits)
+      return pitches.size >= 2 ? best : null
+    // An inferred edge can leave the strongest fit one wheel short.
+    // Require three complete fits, no competing reading, and a direct
+    // reading of the disputed digit. Keep the strongest complete grid.
+    const index = best.start + change.position - 1
+    if (!unopposed || pitches.size < 3 || index < 0 || index >= best.fitted.length)
+      return null
+    return complete[0]!
   }
 
   type Resample = (minCells?: number) => StampRun[][]
@@ -1522,8 +1534,9 @@ export function buildStampReader(training: StampExample[]) {
     const group = repeatedStamp(groups, !invalid)
     if (!group)
       return unresolved()
-    const best = group[0]!
-    if (!invalid && !clearPitches(base, group)) {
+    const confirmed = invalid ? null : clearPitches(base, group, groups.size === 1)
+    const best = confirmed ?? group[0]!
+    if (!invalid && !confirmed) {
       // With weaker support, only resolve a single near tie between
       // the two original guesses.
       if (close.length !== 1)

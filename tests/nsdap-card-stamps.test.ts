@@ -1221,6 +1221,28 @@ test('a different wheel outside the first two guesses needs several clear pitche
   expect(retry(fits.map(line => ({ ...line, cells: run('1234543').cells })))?.digits).toBe('1234567')
 })
 
+test('three complete spacings can confirm a stronger fit with an inferred edge', () => {
+  const reader = buildStampReader(samples)
+  const base = run('1234567')
+  base.cells[3]![71] = 199
+  const edge = { ...run('123656'), after: cell(7) }
+  const full = [15.5, 15.75, 16.25].map((pitch) => {
+    const line = run('1236567')
+    line.cells[2]![41] = 80
+    return { ...line, pitch }
+  })
+  const retry = (...lines: typeof full) => reader.read([base], true, () => lines.map(line => [line]))
+  expect(reader.read([edge])).toMatchObject({ digits: '1236567', fitted: '123656' })
+  expect(retry(edge, ...full)).toMatchObject({
+    digits: '1236567', fitted: '1236567', resampled: { original: '1234567', support: 4 },
+  })
+  expect(retry(...full, edge)).toEqual(retry(edge, ...full))
+  expect(retry(edge, ...full.slice(1), { ...edge, pitch: 15.5 })?.digits).toBe('1234567')
+  expect(retry(edge, ...full, run('1234567'))?.digits).toBe('1234567')
+  expect(retry(edge, ...full, run('1236568'))?.digits).toBe('1234567')
+  expect(retry(edge, ...full.map((line, i) => ({ ...line, pitch: 16, x: 200 + i })))?.digits).toBe('1234567')
+})
+
 test('a second stroke beside a one needs clear zero readings at several pitches', () => {
   function stem(side: number) {
     const ink = cell()

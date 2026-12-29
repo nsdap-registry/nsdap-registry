@@ -905,6 +905,11 @@ For a faint digit, even the two closest guesses can be wrong. To go
 beyond them the reader requires four aligned grids at three or more
 spacings to agree on the full number. Two different spacings must
 separate every digit clearly and improve on the original score.
+If the strongest grid infers an outer digit, three complete grids at
+different spacings must meet those checks. No aligned grid can disagree,
+and the strongest grid must directly cover the disputed digit. The
+reader then uses the strongest complete grid.
+
 Only one digit can change. It must be a close call, with one exception
 for a 1 that has a visible second stroke and an enclosed gap. The same
 checks can then resolve it as a zero. If the top and bottom strokes
