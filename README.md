@@ -424,6 +424,15 @@ shortened reading, `ocr.names[].trailingLetters` keeps both letters and
 the two initial suggestions. Both `contextText` values are then null.
 Compare the raw lines with the scan before filling in the missing text.
 
+The two models can agree on the end of a rare name and still suggest
+an unrelated common name. When both raw readings share at least four
+final letters and differ by at most the initial, the reader checks
+distant replacements against the page and focused readings. It restores
+a literal spelling only when both models read the same final word and
+the page and a raw reading support the full pair. Otherwise it withholds
+unsupported replacements. `ocr.names[].endingCheck` preserves the shared
+ending and both previous suggestions for review.
+
 A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.

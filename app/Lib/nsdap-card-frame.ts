@@ -35,6 +35,7 @@ type ComparedName = FrameName & NameSuggestion & {
   commaCheck?: { initialContextText: string, text: string }
   markCheck?: { initialContextText: string, text: string, bounds: FrameName['bounds'] }
   contextOnlyAgreement?: boolean
+  endingCheck?: { suffix: string, initialPrint: string, initialHandwriting: string }
   trailingLetters?: { print: string, handwriting: string, initialPrint: string, initialHandwriting: string }
   handwriting?: HandwritingReading & {
     headingCheck?: Awaited<ReturnType<typeof readHeading>>
@@ -1603,6 +1604,54 @@ export function compareHandwritingRows(initial: HandwritingReading, aligned: Han
   }
 }
 
+// The two models may disagree about an initial while both preserve
+// the rest of a rare name. A shared dictionary can discard that evidence.
+export function checkNameEnding(name: ComparedName): ComparedName {
+  const initialPrint = name.contextText
+  const hand = name.handwriting
+  const initialHandwriting = hand?.contextText
+  if (name.atFilmEdge || !name.line || !hand?.line || !initialPrint || !initialHandwriting
+    || name.line.confidence < 85 || hand.line.confidence < 85)
+    return name
+  const finalWord = /(?:^|\s)(\p{L}{4,})$/u
+  const print = name.line.rawText.trim().match(finalWord)?.[1]
+  const writing = hand.line.rawText.trim().match(finalWord)?.[1]
+  if (!print || !writing || Math.abs(print.length - writing.length) > 1)
+    return name
+  const suffix = print === writing ? print : (print.length >= writing.length ? print : writing).slice(1)
+  if (suffix.length < 4 || !print.endsWith(suffix) || !writing.endsWith(suffix))
+    return name
+
+  const whole = name.text?.match(/(?:^|\s)(\p{Lu}\p{Ll}{2,})[.,]? (\p{Lu}\p{Ll}+)[.,]?$/u)
+  const literal = print === writing && whole?.[2] === print && [name.line, hand.line].some(line =>
+    line?.rawText.trim() === whole[1] + ' ' + print)
+  const checked = (text: string, verified?: boolean) => {
+    const word = text.match(/ (\p{Lu}\p{Ll}+)$/u)?.[1]
+    if (!word || verified || levenshtein(word, print) <= 1 || levenshtein(word, writing) <= 1
+      || [name.text, name.typedRow?.text, name.typedRow?.line.text, name.typedCheck?.line.text]
+        .some(source => source?.replace(/[.,]$/, '').split(' ').at(-1) === word))
+      return text
+    const family = text.slice(0, -word.length - 1)
+    return literal && family.replaceAll(' ', '') === whole?.[1] ? family + ' ' + print : null
+  }
+  const contextText = checked(initialPrint, name.typedCheck?.selected || name.typedRow?.selected || name.wordCheck?.selected)
+  const handwriting = checked(initialHandwriting, hand.surnameCheck?.selected || hand.unfilteredCheck?.selected)
+  if (contextText === initialPrint && handwriting === initialHandwriting)
+    return name
+  // A lowercase fragment with a missing initial cannot stand on its
+  // own when the competing interpretation has just been withheld.
+  const missingInitial = print.length !== writing.length && /^\p{Ll}+$/u.test(suffix)
+  return {
+    ...name,
+    contextText: !handwriting && missingInitial && print === suffix && contextText?.endsWith(' ' + suffix) ? null : contextText,
+    handwriting: {
+      ...hand,
+      contextText: !contextText && missingInitial && writing === suffix && handwriting?.endsWith(' ' + suffix) ? null : handwriting,
+    },
+    endingCheck: { suffix, initialPrint, initialHandwriting },
+  }
+}
+
 function trailingLetter(raw: string, prefix: string) {
   const text = raw.trim().replace(/\s+/g, ' ')
   const match = / (\p{L})$/u.exec(text)
@@ -1882,7 +1931,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         }
       }
       if (name.handwriting) {
-        const checked = checkTrailingLetters(name)
+        const checked = checkNameEnding(checkTrailingLetters(name))
         names[index] = checked
         checked.contextOnlyAgreement = contextOnlyAgreement(checked)
         if (checked.contextOnlyAgreement) {

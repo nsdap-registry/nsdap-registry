@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -809,6 +809,54 @@ test('preserve the stronger handwriting reading and keep both sets of evidence',
   expect(selected.dividerCheck.alternate).toBe(initial)
   expect(compareHandwritingRows(initial, { ...aligned, line: null }, check).dividerCheck.selected).toBe(false)
   expect(compareHandwritingRows({ ...initial, line: null }, aligned, check).dividerCheck.selected).toBe(true)
+})
+
+test('two raw readings protect a shared ending against distant dictionary guesses', () => {
+  const bounds = { x: 80, y: 45, w: 320, h: 55 }
+  const line = (rawText: string, confidence = 95) => ({ text: rawText, rawText, confidence, dpi: 600 })
+  const pair = {
+    position: 1 as const, bounds, text: null,
+    line: line('Sommer einulf'), contextText: 'Sommer einulf',
+    handwriting: { bounds, line: line('Sommer Feinulf'), contextText: 'S o m m e r Helmut' },
+  }
+  const result = checkNameEnding(pair)
+  expect(result.contextText).toBeNull()
+  expect(result.handwriting?.contextText).toBeNull()
+  expect(result.endingCheck).toEqual({ suffix: 'einulf', initialPrint: 'Sommer einulf', initialHandwriting: 'S o m m e r Helmut' })
+  expect(result.handwriting?.line).toEqual(pair.handwriting.line)
+  expect(pair.handwriting.contextText).toBe('S o m m e r Helmut')
+  const close = { ...pair, line: line('Sommer Teendert'), contextText: 'Sommer Leendert',
+    handwriting: { bounds, line: line('Sommer Beendert'), contextText: 'Sommer Leendert' } }
+  expect(checkNameEnding(close)).toBe(close)
+  const supported = { ...pair, text: 'Sommer Helmut' }
+  expect(checkNameEnding(supported)).toBe(supported)
+  const partial = { ...pair, handwriting: { ...pair.handwriting, contextText: 'Sommer Reinulf' } }
+  expect(checkNameEnding(partial)).toBe(partial)
+  for (const other of ['Sommer Harald', 'Sommer Feinulf H.', 'Sommer einulf.', 'Sommer XFeinulf', 'Sommer Abelf'])
+    expect(checkNameEnding({ ...pair, handwriting: { ...pair.handwriting, line: line(other) } }).endingCheck).toBeUndefined()
+  expect(checkNameEnding({ ...pair, line: line('Sommer einulf', 84) }).endingCheck).toBeUndefined()
+  expect(checkNameEnding({ ...pair, handwriting: undefined }).endingCheck).toBeUndefined()
+  expect(checkNameEnding({ ...pair, atFilmEdge: true }).endingCheck).toBeUndefined()
+})
+
+test('keep a literal final word when both models and the page support the same pair', () => {
+  const bounds = { x: 80, y: 45, w: 320, h: 55 }
+  const line = (rawText: string) => ({ text: rawText, rawText, confidence: 96, dpi: 600 })
+  const pair = {
+    position: 1 as const, bounds, text: 'Näme- Sommer. Hilla',
+    line: line('Sormer, Hilla'), contextText: 'Sommer Willi',
+    handwriting: { bounds, line: line('Sommer Hilla'), contextText: 'Sommer Willi' },
+  }
+  const result = checkNameEnding(pair)
+  expect(result.contextText).toBe('Sommer Hilla')
+  expect(result.handwriting?.contextText).toBe('Sommer Hilla')
+  expect(result.endingCheck?.initialPrint).toBe('Sommer Willi')
+  const uncertain = checkNameEnding({ ...pair, text: 'Sommer Hilda' })
+  expect(uncertain.contextText).toBeNull()
+  expect(uncertain.handwriting?.contextText).toBeNull()
+  const different = checkNameEnding({ ...pair, contextText: 'Sander Willi' })
+  expect(different.contextText).toBeNull()
+  expect(different.handwriting?.contextText).toBe('Sommer Hilla')
 })
 
 test('two raw trailing letters prevent a shared shortened name from looking complete', () => {
