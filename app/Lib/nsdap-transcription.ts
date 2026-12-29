@@ -65,7 +65,7 @@ function databasePath(): string {
   return isAbsolute(configured) ? configured : projectPath(configured)
 }
 
-function useDatabase<T>(provided: SqliteDatabase | undefined, operation: (database: SqliteDatabase) => T): T {
+export function withTranscriptionDatabase<T>(provided: SqliteDatabase | undefined, operation: (database: SqliteDatabase) => T): T {
   const database = provided ?? new Database(databasePath(), { readwrite: true, create: false })
 
   if (!provided)
@@ -260,7 +260,7 @@ export function claimTranscription(
   const nowIso = now.toISOString()
   const expiresAt = isoAfter(now, TRANSCRIPTION_LEASE_MINUTES)
 
-  return useDatabase(options.database, database => database.query<TranscriptionSample, [string, string, string, string]>(`
+  return withTranscriptionDatabase(options.database, database => database.query<TranscriptionSample, [string, string, string, string]>(`
     UPDATE htr_samples
     SET claimed_by = ?1,
         claimed_by_name = ?2,
@@ -302,7 +302,7 @@ export function saveTranscription(options: SaveTranscriptionOptions): SaveTransc
   const nowIso = now.toISOString()
   const deferredUntil = isoAfter(now, TRANSCRIPTION_DEFER_MINUTES)
 
-  const saved = useDatabase(options.database, (database) => {
+  const saved = withTranscriptionDatabase(options.database, (database) => {
     const commit = database.transaction(() => {
       const row = database.query<{ crop_key: string, status: string }, [string, string, string, string, string, string]>(`
         UPDATE htr_samples
@@ -394,7 +394,7 @@ export function saveMachineReading(
   if (promotion !== null && (!text?.trim() || isPartialNameReference(sample.field, text) || !/^htr:(?:auto|ensemble):.+$/.test(promotion)))
     return false
   const now = (options.now ?? new Date()).toISOString()
-  return useDatabase(options.database, database => database.query(`
+  return withTranscriptionDatabase(options.database, database => database.query(`
     UPDATE htr_samples
     SET machine_guess = ?1,
         transcription = CASE WHEN ?2 IS NULL THEN transcription ELSE ?1 END,
@@ -421,7 +421,7 @@ export function saveMachineGuesses(
 ): number {
   if (!guesses.length)
     return 0
-  return useDatabase(options.database, database => database.transaction(() => {
+  return withTranscriptionDatabase(options.database, database => database.transaction(() => {
     let saved = 0
     for (const { sample, text } of guesses) {
       if (saveMachineReading(sample, text, null, { database, now: options.now }) && text)
@@ -436,7 +436,7 @@ export function importGroundTruth(rows: GroundTruthJsonlRow[], options: Database
   const now = (options.now ?? new Date()).toISOString()
   const counts = { created: 0, updated: 0, skipped: 0 }
   const rollback = new Error('Dry run')
-  return useDatabase(options.database, (db) => {
+  return withTranscriptionDatabase(options.database, (db) => {
     const apply = db.transaction(() => {
       const seen = new Map<string, GroundTruthJsonlRow>()
       const insert = db.query(`
