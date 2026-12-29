@@ -344,6 +344,14 @@ pages' OCR once per command. Each card keeps its own page and position.
 ./buddy nsdap:cards:frames --asset 11 --pdf /private/rolls/11.pdf --start 233 --limit 1 --roll-context
 ```
 
+Some surnames, such as Albert, are also common given names. The
+reader can recognize a family run when four separate pages pair the
+surname with four different given names on the Name line. It checks
+up to 180 pages on either side for those pairs and another surname
+with the same first three filing letters. A page with conflicting
+pairs for the same surname cannot supply a vote. These entries help
+with spelling only. Check the given name on the individual card.
+
 Compare `ocr.names[].contextText` with the scan. The reader first
 checks whether both scales support the literal name on the card.
 For example, when the family names match, the full page can supply

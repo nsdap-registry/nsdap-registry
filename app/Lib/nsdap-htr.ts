@@ -243,6 +243,46 @@ const foldGermanSortKeyGlobal = (s: string): string =>
     .replace(/ß/g, 'ss')
     .replace(/[éèê]/g, 'e')
 
+type LabeledPair = RollPageSurnameEntry & { given: string }
+
+function withFamilyRuns(entries: RollPageSurnameEntry[], ambiguous: LabeledPair[]) {
+  // A given-first form can repeat the same pair on many cards. Count
+  // only distinct given names on independent pages of a local family
+  // run. A page with two different pairs cannot be a deciding vote.
+  const pairs = new Map<string, Map<number, string | null>>()
+  for (const { page, surname, given } of ambiguous) {
+    let group = pairs.get(surname)
+    if (!group) {
+      group = new Map()
+      pairs.set(surname, group)
+    }
+    group.set(page, group.has(page) && group.get(page) !== given ? null : given)
+  }
+
+  // Keep these entries out of typo absorption and singleton expansion.
+  // A frequent Albert must never swallow Alberth or match a lone given name.
+  const extra: RollPageSurnameEntry[] = []
+  for (const [surname, group] of pairs) {
+    if (group.size < 4)
+      continue
+    const prefix = filingKey(surname).slice(0, 3)
+    const nearby = entries.filter(e => e.surname !== surname && filingKey(e.surname).startsWith(prefix))
+    for (const [page, given] of group) {
+      if (!given || entries.some(e => e.page === page && e.surname === surname)
+        || !nearby.some(e => e.page !== page && Math.abs(e.page - page) <= 180))
+        continue
+      const names = new Set<string>()
+      for (const [other, name] of group) {
+        if (name && Math.abs(other - page) <= 180)
+          names.add(name)
+      }
+      if (names.size >= 4)
+        extra.push({ page, surname })
+    }
+  }
+  return extra.length ? entries.concat(extra).sort((a, b) => a.page - b.page) : entries
+}
+
 /**
  * Harvest clean, alphabetically monotonic printed surnames (and their page numbers)
  * directly from already-extracted `nara_pages.raw_text` on the same microfilm roll.
@@ -253,7 +293,7 @@ export function extractRollSurnamesFromPages(
   pages: ReadonlyArray<{ pageNumber: number, rawText: string }>,
 ): RollPageSurnameEntry[] {
   const raw: RollPageSurnameEntry[] = []
-  const ambiguous: (RollPageSurnameEntry & { given: string })[] = []
+  const ambiguous: LabeledPair[] = []
   const splitFields: RollPageSurnameEntry[] = []
   const fragments = new Set<string>()
   const labelPages = new Map<string, Set<number>>()
@@ -302,7 +342,7 @@ export function extractRollSurnamesFromPages(
         // Some surnames are common forenames. Require a different
         // forename on this same line before considering one.
         const given = following.match(/^[, \t]+(\p{Lu}\p{Ll}{2,})(?=[\s.,;|]|$)/u)?.[1]
-        if (cand.length >= 5 && /f$/.test(cand) && given && given !== cand && isKnownGivenName(given))
+        if (cand.length >= 5 && given && given !== cand && isKnownGivenName(given) && !/[\r\n]/.test(m[0].trimStart()))
           ambiguous.push({ page: p.pageNumber, surname: cand, given })
         continue
       }
@@ -313,6 +353,8 @@ export function extractRollSurnamesFromPages(
   // labeled pages with the ph spelling and a second distinct pair.
   // Neither a duplicate card nor its neighbour on the frame can vote.
   const witnessed = ambiguous.filter(({ page, surname }) => {
+    if (!surname.endsWith('f'))
+      return false
     const pages = labelPages.get(surname.slice(0, -1) + 'ph')
     return pages && [...pages].filter(p => p !== page && Math.abs(p - page) <= 90).length >= 2
   })
@@ -328,9 +370,10 @@ export function extractRollSurnamesFromPages(
   })
   for (const { page, surname } of supported)
     add(page, surname)
+
   raw.sort((a, b) => a.page - b.page)
   if (raw.length <= 4)
-    return raw
+    return withFamilyRuns(raw, ambiguous)
 
   // Enforce roll alphabetical monotonicity AND require >= 2 attestations across the roll
   // (counting both `Name:` lines and standalone word hits on other pages for already-seen
@@ -467,9 +510,10 @@ export function extractRollSurnamesFromPages(
     }
   }
 
-  return filtered
+  const entries = filtered
     .filter(e => canonicalMap.has(e.surname))
     .map(e => ({ page: e.page, surname: canonicalMap.get(e.surname)! }))
+  return withFamilyRuns(entries, ambiguous)
 }
 
 const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GERMAN_GIVEN_NAMES])

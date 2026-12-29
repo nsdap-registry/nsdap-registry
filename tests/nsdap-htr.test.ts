@@ -265,6 +265,29 @@ describe('HTR training safeguards', () => {
     expect(read(first, last, form(6, 'Adolf Emil'), ...evidence)).toEqual([5, 6, 8])
   })
 
+  test('learns a common given name as a surname from independent local pairs', () => {
+    const form = (pageNumber: number, pair: string) => ({ pageNumber, rawText: 'Name: ' + pair })
+    const nearby = [form(31, 'Alberth Lotte'), form(34, 'Alberth Josef')]
+    const pairs = [form(3, 'Albert Alfred'), form(7, 'Albert, Alois'), form(22, 'Albert Anton')]
+    const read = (...items: typeof pairs) => extractRollSurnamesFromPages(items)
+      .filter(r => r.surname === 'Albert').map(r => r.page)
+    const fourth = form(40, 'Albert Arthur')
+    expect(read(fourth, ...nearby, ...pairs, fourth)).toEqual([3, 7, 22, 40])
+    expect(read(...pairs, fourth)).toEqual([])
+    expect(read(...pairs, fourth, form(33, 'Altmann Josef'))).toEqual([])
+    for (const other of [
+      form(8, 'Albert Alfred'), form(7, 'Albert Arthur'), form(500, 'Albert Arthur'),
+      form(8, 'Albert Wohnung'), form(8, 'Albert Albert'), form(8, 'Albert\nArthur'),
+      form(8, '\nAlbert Arthur'), form(8, 'Albert Arthur\nName: Albert Karl'),
+    ])
+      expect(read(...nearby, ...pairs, other)).toEqual([])
+    expect(read(...nearby, ...pairs, fourth, form(500, 'Albert Emil'))).toEqual([3, 7, 22, 40])
+    const run = Array.from({ length: 12 }, (_, i) => form(45 + i, 'Albert Hans'))
+    const found = extractRollSurnamesFromPages([...pairs, ...nearby, fourth, ...run])
+    expect(found.filter(r => r.surname === 'Alberth').map(r => r.page)).toEqual([31, 34])
+    expect(found.filter(r => r.surname === 'Albert')).toHaveLength(16)
+  })
+
   test('keeps separately attested k, ck and kk spellings filed together', () => {
     const surnames = [...Array<string>(12).fill('Adamek'), 'Adameck', 'Adameck', 'Adamekk', 'Adamekk']
     const pages = surnames.map((surname, pageNumber) => ({ pageNumber, rawText: `Name: ${surname} Werner` }))
