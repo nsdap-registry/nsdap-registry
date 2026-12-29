@@ -5,6 +5,7 @@ import { searchEngine } from '@stacksjs/config'
 import { projectPath } from '@stacksjs/path'
 import { useSearchEngine } from '@stacksjs/search-engine'
 import { Database } from 'bun:sqlite'
+import { cardEventFields } from './nsdap-normalize'
 
 export const NSDAP_SEARCH_COLLECTION = 'nsdap_members'
 const DEFAULT_SEARCHHQ_POOL_URL = 'https://pool.searchhq.org'
@@ -241,6 +242,7 @@ const CSV_EXPORT_COLUMNS = [
   'review_status',
   'extraction_confidence',
   'nara_source',
+  ...cardEventFields,
 ] as const
 
 function escapeCsvCell(raw: unknown): string {
@@ -387,6 +389,12 @@ export function toSearchDocument(row: Record<string, unknown>): Record<string, u
   const profession = row.profession ? String(row.profession).trim() : ''
   const birthPlace = row.birth_place ? String(row.birth_place).trim() : ''
   const localGroup = row.local_group ? String(row.local_group).trim() : ''
+  const events: Record<string, string> = {}
+  for (const key of cardEventFields) {
+    const value = String(row[key] ?? '').trim()
+    if (value)
+      events[key] = value
+  }
 
   return {
     id: String(row.id ?? validMembershipNumber),
@@ -407,6 +415,7 @@ export function toSearchDocument(row: Record<string, unknown>): Record<string, u
     birth_place_lc: birthPlace.toLowerCase(),
     admission_date: row.admission_date ? String(row.admission_date) : '',
     admission_year: admissionYear ?? 0,
+    ...events,
     application_date: row.application_date ? String(row.application_date) : '',
     residence: row.residence ? String(row.residence) : '',
     local_group: localGroup,

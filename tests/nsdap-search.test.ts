@@ -368,3 +368,28 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(byNumber[0]?.surname).toBe('Adami')
   })
 })
+
+test('carry later events through search and CSV without exposing the source payload', () => {
+  const events = {
+    readmission_requested_at: '1932-04-02', readmission_approved_at: '1932-05-01',
+    resignation_date: '1931-05-01', membership_deleted_at: '1931-06-01',
+    expulsion_date: '1934-10-11', annulled_at: '1934-12-03',
+    struck_off_reason: '+Nachtrag', withdrawn_at: '1935-01-12',
+    wehrmacht_departure_at: '1939-08-01', arrival_from: 'Berlin', died_at: '1944-10-19',
+  }
+  const other = { id: 8, membership_number: 1234568, review_status: 'unreviewed', surname: 'Test' }
+  const row = { ...other, id: 7, membership_number: 1234567, admission_date: '1931-01-01', source_raw: 'private', ...events }
+  const doc = toSearchDocument(row)
+  expect(doc).toMatchObject(events)
+  expect(doc).not.toHaveProperty('source_raw')
+  const csv = formatMembersCsv([doc, toSearchDocument(other)])
+  expect(csv).toBe(formatMembersCsv([row, other]))
+  expect(csv).not.toContain('private')
+  const [columns, values, empty] = csv.trim().split('\r\n').map(line => line.split(','))
+  for (const [key, value] of Object.entries(events)) {
+    const index = columns.indexOf(key)
+    expect(index).toBeGreaterThan(columns.indexOf('nara_source'))
+    expect(values[index]).toBe(key === 'struck_off_reason' ? "'+Nachtrag" : value)
+    expect(empty[index]).toBe('')
+  }
+})

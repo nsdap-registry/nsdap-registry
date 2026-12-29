@@ -122,6 +122,13 @@ export interface NormalizedNsdapMember {
   nara_source: string | null
 }
 
+// Additional events transcribed from the card and shown on the member page.
+export const cardEventFields = [
+  'readmission_requested_at', 'readmission_approved_at',
+  'resignation_date', 'membership_deleted_at', 'expulsion_date', 'annulled_at',
+  'struck_off_reason', 'withdrawn_at', 'wehrmacht_departure_at', 'arrival_from', 'died_at',
+] as const satisfies readonly (keyof NormalizedNsdapMember)[]
+
 /**
  * Parse German card dates like `16.2.12`, `1. 5. 37`, `7.4.89`, `1. Sept. 1942`
  * into ISO `YYYY-MM-DD` when the day and month are valid.

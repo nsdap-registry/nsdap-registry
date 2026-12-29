@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import type { NormalizedNsdapMember } from './nsdap-normalize'
-import { isValidCalendarDay, normalizeGermanDate, normalizeNsdapRecord } from './nsdap-normalize'
+import { cardEventFields, isValidCalendarDay, normalizeGermanDate, normalizeNsdapRecord } from './nsdap-normalize'
 
 interface Identity {
   membership_number: number
@@ -74,9 +74,7 @@ const readingKeys = new Set<keyof Reading>([
 ])
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
-  'residence', 'local_group', 'remarks', 'readmission_requested_at', 'readmission_approved_at',
-  'resignation_date', 'membership_deleted_at', 'expulsion_date', 'annulled_at',
-  'struck_off_reason', 'withdrawn_at', 'wehrmacht_departure_at', 'arrival_from', 'died_at',
+  'residence', 'local_group', 'remarks', ...cardEventFields,
 ])
 
 function validLine(value: unknown, max: number): value is string {
