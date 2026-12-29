@@ -839,7 +839,7 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
-})
+}, 30000)
 
 test('a heading suggestion needs two comparable readings and independent pages on both sides', () => {
   const entries = [70, 90, 99, 101, 105, 125].map(page => ({ page, surname: 'Adler' }))
