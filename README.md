@@ -511,6 +511,12 @@ the comma still needs review. If only its last letter differs in the
 wider close-up, the suggestion keeps the ending visible on both the
 page and the tight row. Check the original for a faded initial.
 
+When a suggestion takes the surname from one reading and the given
+name from another, both may show a comma after the surname. The
+reader keeps it if the two words align on the page and each spelling
+matches one reading exactly and differs by at most one letter from
+the other. Check `ocr.names[].commaCheck` for the change.
+
 A final comma can disappear during cleanup. When the whole page and
 the raw close-up agree on the given name and comma, check
 `ocr.names[].commaCheck` for the earlier and revised suggestions.

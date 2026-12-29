@@ -88,6 +88,29 @@ test('skip a different family, conflicting given names, extra words and uneven t
   expect(read('cross', 'Bauer Ottoe', line, 'Bauer Otto', [words[0]!, { ...words[1]!, width: 80 }])).toBeUndefined()
 })
 
+test('keep an agreed surname comma when the roll combines two literal spellings', () => {
+  const field = { x: 160, y: 1000, w: 570, h: 120 }
+  const boxes = [
+    { text: 'Schneider,', left: 255, top: 1050, width: 184, height: 60, conf: 84 },
+    { text: 'Gorhard', left: 479, top: 1050, width: 126, height: 60, conf: 87 },
+  ]
+  const row = { text: 'Schneidex, Gerhard', rawText: 'Schneidex, Gerhard ', confidence: 91 }
+  const read = (items = boxes, close = row, suggestion = 'Schneider Gerhard') =>
+    finalNameComma(items, field, items.map(w => w.text).join(' '), close, suggestion)
+  expect(read()).toBe('Schneider, Gerhard')
+  const title = { ...boxes[0]!, text: 'Dr.', left: 174, width: 60 }
+  expect(finalNameComma([title, ...boxes], field, 'Schneider, Gorhard', row, 'Schneider Gerhard')).toBeUndefined()
+  expect(read(boxes, row, 'Schneider Gerhart')).toBeUndefined()
+  expect(read(boxes, row, 'Schneiter Gerhard')).toBeUndefined()
+  expect(read(boxes, row, 'Schneider, Gerhard')).toBeUndefined()
+  for (const text of ['Schneidex Gerhard', 'Schneidex. Gerhard', 'Schneidex, Gerhard II', 'Schreiber, Gerhard'])
+    expect(read(boxes, { ...row, text, rawText: text })).toBeUndefined()
+  expect(read(boxes, { ...row, rawText: 'Schneidex Gerhard' })).toBeUndefined()
+  expect(read(boxes, { ...row, confidence: 78 })).toBeUndefined()
+  for (const change of [{ text: 'Schneider' }, { text: 'Schneider.' }, { left: 120 }, { top: 1051 }, { conf: 77 }])
+    expect(read([{ ...boxes[0]!, ...change }, boxes[1]!])).toBeUndefined()
+})
+
 test('retain a trailing comma when the page and raw close-up both show it', () => {
   const focused = { ...line, rawText: 'Bauer Otto,', confidence: 97 }
   const given = { ...words[1]!, text: 'Otto,', conf: 95 }

@@ -188,21 +188,41 @@ function hasCommaTail(ink: Uint32Array, width: number, height: number) {
     && spans.every((s, i) => !i || (s.left <= spans[i - 1]!.right + 1 && s.right >= spans[i - 1]!.left - 1))
 }
 
-/** A final comma is normally removed with noise around the strip.
- * Keep it in the suggestion when both scales agree on the given name
- * and its punctuation, even if the heading swallowed the surname. */
+/** Preserve a comma after the surname or given name when the page
+ * and the original close-up agree on its placement. */
 export function finalNameComma(words: readonly OcrWord[], field: { x: number, y: number, w: number, h: number },
   whole: string | null, line: { text: string | null, rawText: string, confidence: number }, suggestion: string,
   project?: (area: Area) => Uint32Array) {
-  if (line.confidence < 90 || line.text !== suggestion || !whole)
+  if (line.confidence < 90 || !line.text || !whole)
     return
   const pair = /^(\p{Lu}\p{Ll}{2,}) (\p{Lu}\p{Ll}{2,})$/u.exec(suggestion)
   if (!pair)
     return
   const family = pair[1]!
   const given = pair[2]!
-  const inside = (word: OcrWord) => word.conf >= 90 && word.left >= field.x && word.left + word.width <= field.x + field.w
+  const contained = (word: OcrWord) => word.left >= field.x && word.left + word.width <= field.x + field.w
     && word.top >= field.y && word.top + word.height <= field.y + field.h
+  if (line.text !== suggestion) {
+    // A combined suggestion can take one intact word from each
+    // reading and lose their shared punctuation in the process.
+    const pattern = /^(\p{Lu}\p{Ll}{2,}), (\p{Lu}\p{Ll}{2,})$/u
+    const page = pattern.exec(whole)
+    const close = pattern.exec(line.text)
+    if (!page || !close || line.rawText.trim() !== line.text)
+      return
+    const supported = (text: string, a: string, b: string) =>
+      (text === a || text === b) && a.length === b.length && (a === b || editDistance1(a, b))
+    if (!supported(family, page[1]!, close[1]!) || !supported(given, page[2]!, close[2]!))
+      return
+    const left = words.find(w => w.text === page[1] + ',' && w.conf >= 80 && contained(w))
+    if (!left)
+      return
+    const [right, extra] = words.filter(w => w !== left && contained(w) && w.top === left.top && w.height === left.height)
+    if (right && !extra && right.text === page[2] && right.conf >= 80 && right.left > left.left + left.width)
+      return family + ', ' + given
+    return
+  }
+  const inside = (word: OcrWord) => word.conf >= 90 && contained(word)
   if (line.rawText === suggestion + ',' && (whole === given + ',' || whole === line.rawText)
     && words.some(word => inside(word) && word.text === given + ','))
     return line.rawText
