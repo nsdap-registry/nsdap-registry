@@ -3574,3 +3574,26 @@ test('a compact cancellation card needs both columns to recover a damaged headin
     expect(find([...row, ...grid.slice(0, -1), { ...grid[4]!, ...change }])).toEqual([])
   expect(find([...row, ...grid, box('Name:', 200, 150)]).map(r => r.bounds.y)).toEqual([120])
 })
+
+test('a faint fused pair near the edge needs the address beside it and two more below', () => {
+  const name = box('Name', 117, 641)
+  const merged = { ...box('eRTER', 269, 641), width: 221, conf: 32 }
+  const first = box('Wohnungs', 585, 641)
+  const next = box('Wahnung:', 584, 767)
+  const last = box('Wohnung:', 582, 894)
+  const find = (...words: typeof name[]) => frameOcrEvidence([name, ...words], size).names[0]!
+  const baseline = find(merged)
+  const result = find(last, merged, next, first)
+  expect(result.text).toBeNull()
+  expect(result.bounds.x + result.bounds.w).toBeGreaterThan(530)
+  expect(result.bounds.x + result.bounds.w).toBeLessThan(585)
+  expect(result.bounds.y).toBeLessThan(603)
+  for (const omit of [first, next, last])
+    expect(find(merged, ...[first, next, last].filter(w => w !== omit))).toEqual(baseline)
+  for (const change of [{ top: 940 }, { left: 690 }, { text: 'Ortsgruppe' }])
+    expect(find(merged, first, next, { ...last, ...change })).toEqual(baseline)
+  for (const change of [{ width: 161 }, { text: 'Klein', conf: 95 }]) {
+    const single = { ...merged, ...change }
+    expect(find(single, first, next, last)).toEqual(find(single))
+  }
+})

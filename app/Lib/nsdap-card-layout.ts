@@ -1235,6 +1235,27 @@ function hyphenatedNameEnd(words: OcrWord[], x: number, y: number, end: number, 
   return end
 }
 
+// A faded name can merge with the rule, leaving one long box that
+// finishes at the crop edge. Use the address column to find the true
+// margin and leave room above the rule for a handwritten correction.
+function faintNameMargin(words: OcrWord[], label: OcrWord, end: number, size: PngDimensions) {
+  const { width } = size
+  if (!/^name[.:]?$/i.test(label.text))
+    return
+  const line = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width
+    && w.left < label.left + width * 0.36 && /\p{L}{2}/u.test(w.text))
+  const pair = line[0]
+  if (line.length !== 1 || !pair || pair.conf >= 50 || pair.width < width * 0.16
+    || Math.abs((pair.left + pair.width) / width - end) > 0.01)
+    return
+  const side = words.find(w => w.top === label.top && /^wohnung/i.test(w.text)
+    && Math.abs((w.left - label.left) / width - 0.39) < 0.012)
+  if (!side)
+    return
+  const addresses = words.filter(w => /^w[ao]hnung/i.test(w.text) && Math.abs(w.left - side.left) < width * 0.01)
+  return addressDivider(addresses, label.left, label.top, size, true)
+}
+
 // An unusually long given name or final particle can reach
 // the gutter. Measure two later address rows, allowing for skew
 // and for the typist to start above the printed Name heading.
@@ -2861,6 +2882,12 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         const extended = extendToAddress(words, word, x, y, end, size)
         end = extended.end
         partial = extended.partial
+        const margin = !partial && faintNameMargin(words, word, end, size)
+        if (margin) {
+          end = margin / width - 0.016
+          raisedBy = Math.max(raisedBy, 0.032)
+          partial = true
+        }
       }
     }
     // When the address and name touch, the combined word box extends
