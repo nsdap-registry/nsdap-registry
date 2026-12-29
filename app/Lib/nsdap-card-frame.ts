@@ -1,5 +1,5 @@
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
-import { includeHeadingNote, locateNameDivider, nameStripBounds } from './nsdap-card-divider'
+import { includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
@@ -36,6 +36,7 @@ type ComparedName = FrameName & NameSuggestion & {
   markCheck?: { initialContextText: string, text: string, bounds: FrameName['bounds'] }
   contextOnlyAgreement?: boolean
   handwriting?: HandwritingReading & {
+    headingCheck?: Awaited<ReturnType<typeof readHeading>>
     dividerCheck?: ReturnType<typeof compareHandwritingRows>['dividerCheck']
   }
   spacingRetry?: { bounds: FrameName['bounds'], lines: NameReading[] }
@@ -1504,6 +1505,61 @@ function handwritingSupport(reading: HandwritingReading) {
   return 1
 }
 
+type HeadingReading = Pick<NameReading, 'rawText' | 'confidence' | 'dpi'> & {
+  cleaned?: Pick<NameReading, 'rawText' | 'confidence'>
+}
+
+// Keep a marginal word separate from the name on the original line.
+// Never resolve conflicting spellings by overwriting either raw reading.
+export function headingSuggestion(low: HeadingReading, high: HeadingReading, candidate: string, page: number, entries: readonly RollPageSurnameEntry[]) {
+  if (low.dpi !== 300 || high.dpi !== 600 || !/^\p{Lu}\p{Ll}{4,}$/u.test(candidate))
+    return
+  // A second spelling consistent across both cleaned images is evidence
+  // against the dictionary, even if that spelling is absent on this roll.
+  const cleaned = low.cleaned?.rawText
+  if (cleaned && cleaned === high.cleaned?.rawText && cleaned !== candidate
+    && cleaned !== low.rawText && cleaned !== high.rawText)
+    return
+  const close = otherPages(entries, page)
+  for (const { rawText, confidence } of [low, high]) {
+    if (confidence < 85 || !/^\p{Lu}\p{Ll}+$/u.test(rawText)
+      || rawText[0] !== candidate[0] || rawText.at(-1) !== candidate.at(-1)
+      || substitutions(rawText, candidate) > 1
+      || (rawText !== candidate && (isFilingVariant(rawText, candidate) || close.some(e => e.surname.toLowerCase() === rawText.toLowerCase()))))
+      return
+  }
+  const local = close.filter(e => Math.abs(e.page - page) <= 30)
+  if (nearbySurname(local, page, candidate.toLowerCase(), 6) === candidate)
+    return candidate
+}
+
+async function readHeading(pdf: string, page: number, dpi: number, bounds: FrameName['bounds'], model: OcrModel, entries?: readonly RollPageSurnameEntry[]) {
+  const terms = entries && [...new Set(otherPages(entries, page).map(e => e.surname))]
+  using lexicon = terms?.length ? buildFamilyLexicon(terms) : undefined
+  async function read(resolution: number) {
+    const bytes = await renderFieldBytes(pdf, page, bounds, dpi, resolution)
+    if (!bytes)
+      throw new Error('Failed to render handwriting above the name on page ' + page)
+    const settings = { mode: 'line', threads: 1, beamWidth: 10, tta: true } as const
+    const result = recognizeBytesWithModels([model], bytes, { ...settings, preprocess: 'none', lexicon, lexiconWeight: 0.65 })
+    const cleaned = recognizeBytesWithModels([model], bytes, { ...settings, preprocess: 'cardStrip' })
+    const reading = {
+      dpi: resolution,
+      pngSha256: Bun.SHA256.hash(bytes, 'hex'),
+      rawText: result.rawText,
+      confidence: result.confidence,
+      cleaned: { rawText: cleaned.rawText, confidence: cleaned.confidence },
+    }
+    return { reading, candidate: result.rejectedSliver ? null : result.text }
+  }
+  const low = await read(300)
+  const high = await read(600)
+  const contextText = entries && lexicon && low.candidate && low.candidate === high.candidate
+    ? headingSuggestion(low.reading, high.reading, low.candidate, page, entries)
+    : undefined
+  return { bounds, readings: [low.reading, high.reading], contextText }
+}
+
 export function compareHandwritingRows(initial: HandwritingReading, aligned: HandwritingReading, check: ReturnType<typeof includeHeadingNote>) {
   const selected = handwritingSupport(aligned) >= handwritingSupport(initial)
   return {
@@ -1712,19 +1768,23 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
       name.handwriting = initial
       if (name.atFilmEdge)
         continue
-      const divider = locateNameDivider(name.bounds, bounds, size, (area, bands) => projectInkRowsBytes(bytes, area, 160, bands))
-      if (!divider)
-        continue
-      const check = includeHeadingNote(name.bounds, divider, size, area => projectInkBytes(bytes, area, 170))
-      const [aligned] = await readFrameNames(pdf, page, dpi, [{ position: name.position, bounds: check.bounds, text: null }], options.pageSurnames, options.handwriting)
-      if (aligned) {
-        name.handwriting = compareHandwritingRows(initial, {
-          bounds: aligned.bounds,
-          line: aligned.line ?? null,
-          contextText: aligned.contextText,
-          surnameCheck: aligned.surnameCheck,
-        }, check)
+      const project = (area: PngDimensions & { x: number, y: number }, bands: number) => projectInkRowsBytes(bytes, area, 160, bands)
+      const divider = locateNameDivider(name.bounds, bounds, size, project)
+      if (divider) {
+        const check = includeHeadingNote(name.bounds, divider, size, area => projectInkBytes(bytes, area, 170))
+        const [aligned] = await readFrameNames(pdf, page, dpi, [{ position: name.position, bounds: check.bounds, text: null }], options.pageSurnames, options.handwriting)
+        if (aligned) {
+          name.handwriting = compareHandwritingRows(initial, {
+            bounds: aligned.bounds,
+            line: aligned.line ?? null,
+            contextText: aligned.contextText,
+            surnameCheck: aligned.surnameCheck,
+          }, check)
+        }
       }
+      const heading = name.initialBounds && raisedHeadingBounds(name.initialBounds, name.bounds, size, project)
+      if (heading)
+        name.handwriting.headingCheck = await readHeading(pdf, page, dpi, heading, options.handwriting, options.pageSurnames)
     }
   }
   if (options.pageSurnames?.length) {

@@ -288,6 +288,16 @@ It leaves the printed suggestions unchanged. A high confidence score
 can still accompany an incorrect name. Inspect overwritten surnames,
 the ends of long names and the row below before recording a reading.
 
+When a raised word extends the left margin, check
+`handwriting.headingCheck` for its bounds and separate readings at
+300 and 600 dpi. Compare `rawText` and `cleaned.rawText` with the scan at
+each scale. The cleaned pass runs without a dictionary. With
+`--roll-context`, a spelling suggestion in `headingCheck.contextText`
+requires agreement at both scales and support from at least six other
+pages within 30 pages, including pages before and after this one.
+This check leaves the main name line intact. A note may be a correction
+or an alternative filing name.
+
 On wide forms, the printed divider can reveal a clipped name. When
 the reader finds the divider in at least six of eight sections and
 adjusts the window, inspect `handwriting.dividerCheck`. Compare

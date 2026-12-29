@@ -231,6 +231,30 @@ function includeWideCorrection(field: Bounds, page: PngDimensions, first: number
   return { ...field, x: field.x - left, w: field.w + left }
 }
 
+/** Isolate the writing that made the strip wider. Do not feed the
+ * printed heading or the old surname into the same handwriting line. */
+export function raisedHeadingBounds(initial: Bounds, field: Bounds, page: PngDimensions, project: Project): Bounds | undefined {
+  if (field.x >= initial.x || field.x < 0 || field.x + field.w !== initial.x + initial.w)
+    return
+  if (initial.x <= page.width * 0.30) {
+    if (field.y >= initial.y)
+      return
+    return { x: field.x, y: field.y, w: Math.round(page.width * 0.15), h: Math.round(page.height * 0.026) }
+  }
+  const rule = measureDivider(initial, initial, page, project)
+  if (!rule)
+    return
+  // A detached word usually ends near the original margin. When just
+  // its capital crossed that margin, leave space for the next letters.
+  const leading = initial.x - field.x
+  const extra = leading > page.width * 0.05 ? 0.03 : 0.065
+  const y = Math.max(field.y, rule.first - rule.px(0.044))
+  const bottom = rule.first - rule.px(0.017)
+  if (bottom <= y)
+    return
+  return { x: field.x, y, w: leading + Math.round(page.width * extra), h: bottom - y }
+}
+
 /** Keep all of the sampled field, including corrections above the heading.
  * A low rule or a short stroke crossing the cut needs extra space below. */
 export function nameStripBounds(field: Bounds, page: PngDimensions, project: StripProject, purpose: 'sample' | 'reading' = 'sample') {

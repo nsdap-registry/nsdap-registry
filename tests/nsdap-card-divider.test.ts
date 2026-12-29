@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { includeHeadingNote, locateNameDivider, nameStripBounds } from '../app/Lib/nsdap-card-divider'
+import { includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from '../app/Lib/nsdap-card-divider'
 
 const page = { width: 2100, height: 3000 }
 const row = { x: 1100, y: 300, w: 800, h: 140 }
@@ -235,6 +235,25 @@ test('a stray mark, separate rows or a dark edge cannot bridge the heading', () 
 })
 
 const narrowRow = { x: 430, y: 1480, w: 696, h: 129 }
+
+test('read the raised word separately from the printed heading and crossed-out line', () => {
+  const initial = { x: 980, y: 225, w: 840, h: 217 }
+  const scan = (left: number, rule = 425) => raisedHeadingBounds(initial, { ...initial, x: initial.x - left, w: initial.w + left }, page, ({ y, height }, count) => {
+    const ink = new Uint32Array(height * count)
+    for (let band = 0; band < count; band++)
+      ink[(rule - y) * count + band] = 9100
+    return ink
+  })
+  expect(scan(67)).toEqual({ x: 913, y: 293, w: 204, h: 81 })
+  expect(scan(200)).toEqual({ x: 780, y: 293, w: 263, h: 81 })
+  expect(scan(67, 0)).toBeUndefined()
+  const skip = () => { throw new Error('unexpected projection') }
+  const raised = { x: 390, y: 1465, w: 736, h: 144 }
+  expect(raisedHeadingBounds(narrowRow, raised, page, skip)).toEqual({ x: 390, y: 1465, w: 315, h: 78 })
+  expect(raisedHeadingBounds(narrowRow, { ...raised, y: narrowRow.y }, page, skip)).toBeUndefined()
+  expect(raisedHeadingBounds(initial, { ...initial, h: 245 }, page, skip)).toBeUndefined()
+  expect(raisedHeadingBounds(initial, { ...initial, y: 200, h: 242 }, page, skip)).toBeUndefined()
+})
 
 function narrowStrip(strokes: [number, number, number, number][], bounds = narrowRow) {
   return nameStripBounds(bounds, page, ({ y, height }, count, cutoff) => {

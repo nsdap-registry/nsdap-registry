@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -762,6 +762,30 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('a heading suggestion needs two comparable readings and independent pages on both sides', () => {
+  const entries = [70, 90, 99, 101, 105, 125].map(page => ({ page, surname: 'Adler' }))
+  const low = { rawText: 'Adher', confidence: 96, dpi: 300 }
+  const high = { ...low, dpi: 600 }
+  expect(headingSuggestion(low, high, 'Adler', 100, entries)).toBe('Adler')
+  expect(headingSuggestion(low, high, 'Adler', 100, [...entries, { page: 100, surname: 'Adher' }])).toBe('Adler')
+  for (const other of [
+    entries.slice(1), entries.map((e, i) => ({ ...e, page: 105 + i })),
+    entries.map(e => ({ ...e, page: 99 })), [...entries.slice(1), { page: 100, surname: 'Adler' }],
+    [...entries, { page: 105, surname: 'Adlar' }], [...entries, { page: 111, surname: 'Adher' }],
+  ])
+    expect(headingSuggestion(low, high, 'Adler', 100, other)).toBeUndefined()
+  for (const patch of [
+    { dpi: 300 }, { rawText: 'Adler Emil' }, { rawText: 'Adbar' }, { rawText: 'Alder' },
+    { rawText: 'Abler.' }, { rawText: 'Edler' }, { confidence: 77 },
+  ])
+    expect(headingSuggestion(low, { ...high, ...patch }, 'Adler', 100, entries)).toBeUndefined()
+  const cleaned = { rawText: 'Adlar', confidence: 92 }
+  expect(headingSuggestion({ ...low, cleaned }, { ...high, cleaned }, 'Adler', 100, entries)).toBeUndefined()
+  const same = { rawText: 'Adher', confidence: 95 }
+  expect(headingSuggestion({ ...low, cleaned: same }, { ...high, cleaned: same }, 'Adler', 100, entries)).toBe('Adler')
+  expect(headingSuggestion(low, high, 'Adlar', 100, entries)).toBeUndefined()
 })
 
 test('preserve the stronger handwriting reading and keep both sets of evidence', () => {
