@@ -702,6 +702,21 @@ test('a misread month on the admission line cannot supply a stamp number', () =>
     expect(read(date, { ...label, ...change }).source).toBe('stamp')
 })
 
+test('a split calendar date cannot supply a stamp number', () => {
+  const size = { width: 1150, height: 1550 }
+  const grid = { x: 425, y: 977, pitch: 18, start: 0, end: 5, digits: '70000', score: 0.87 }
+  const day = { text: '4.Mai', conf: 96, left: 862, top: 1930, width: 83, height: 52 }
+  const year = { ...day, text: '1933', conf: 100, left: 969, width: 55 }
+  const page = { size: { width: 2300, height: 3100 }, numbers: [], possible_reference: false }
+  const read = (first = day, last = year) => stampEvidence(2, grid, size, { ...page, words: [last, first] })
+  expect(read()).toMatchObject({ source: 'conflict', digits: null, dateOverlap: day, dateYear: year })
+  expect(read({ ...day, text: '29.Febr.' }, { ...year, text: '1936' }).source).toBe('conflict')
+  for (const change of [{ text: '29.Febr.' }, { text: '4.MaiX' }, { conf: 70 }, { left: 900 }, { top: 1929 }, { height: 51 }])
+    expect(read({ ...day, ...change }).source).toBe('stamp')
+  for (const change of [{ text: '33' }, { text: '19335' }, { conf: 70 }, { left: 940 }, { left: 982 }, { width: 25 }])
+    expect(read(day, { ...year, ...change }).source).toBe('stamp')
+})
+
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
   const size = { width: 1200, height: 1650 }
   const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }

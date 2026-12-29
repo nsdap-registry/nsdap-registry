@@ -231,6 +231,22 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
     && /^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(w.text) ?? ''))
   if (dateOverlap)
     return { field, comparison, source: 'conflict', digits: null, dateOverlap } as const
+  // A space before the year can split a single date into two boxes.
+  // Require the pair to span the grid on one OCR line.
+  if (span) {
+    const { left, right, y, pitch } = span
+    for (const day of page.words) {
+      if (day.conf < 80 || day.top > y || day.top + day.height < y || day.height > 4 * pitch
+        || Math.abs(day.left - left) > 0.75 * pitch || !/^\d{1,2}\.\p{L}{3,9}\.?$/u.test(day.text))
+        continue
+      const end = day.left + day.width
+      const dateYear = page.words.find(w => w.top === day.top && w.height === day.height && w.conf >= 80
+        && w.left >= end && w.left <= end + pitch && Math.abs(w.left + w.width - right) <= 0.75 * pitch
+        && /^(?:18|19)\d{2}$/.test(w.text) && /^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(day.text + w.text) ?? ''))
+      if (dateYear)
+        return { field, comparison, source: 'conflict', digits: null, dateOverlap: day, dateYear } as const
+    }
+  }
   // OCR can damage a spelled-out month. The day and year beside
   // the admission label still identify the row, never the date itself.
   if (span && stamp && stamp.digits.length < 7) {
