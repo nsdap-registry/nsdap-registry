@@ -2081,3 +2081,29 @@ test('two competing resampled digits can expose a single unstable wheel', () => 
   expect(read(first, second, { ...third, y: 220 })).not.toHaveProperty('unstable')
   expect(read(first, second, { ...third, x: 225 })).not.toHaveProperty('unstable')
 })
+
+test('a repeated alternative needs confirmation when the next digit also varies', () => {
+  const reader = buildStampReader(samples)
+  const base = run('5683633')
+  base.cells[5]![91] = 199
+  const read = (...lines: ReturnType<typeof run>[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  const first = { ...run('5683673'), pitch: 15.75 }
+  const second = { ...first, pitch: 15.875 }
+  const third = run('5683674')
+  const fourth = { ...run('5683676'), pitch: 16.25 }
+  const result = read(first, second, third, fourth)
+  expect(result).toMatchObject({
+    digits: '5683633', unstable: true, alternative: { position: 6, digits: '5683673', support: 2 },
+  })
+  const size = { width: 800, height: 1000 }
+  expect(stampEvidence(1, result, size, { size, numbers: [], words: [], possible_reference: false }))
+    .toMatchObject({ source: 'weak', digits: null })
+  expect(read(first, second, run('5683773'), run('5683873'))).toHaveProperty('unstable', true)
+  expect(read(first, second, third)).not.toHaveProperty('unstable')
+  expect(read(first, { ...first, y: 181 }, third, fourth)).not.toHaveProperty('unstable')
+  expect(read(first, second, third, run('5683606'))).not.toHaveProperty('unstable')
+  expect(read(first, second, third, run('5683773'))).not.toHaveProperty('unstable')
+  expect(read(first, second, third, { ...fourth, y: 220 })).not.toHaveProperty('unstable')
+  expect(read(first, second, third, { ...fourth, x: 225 })).not.toHaveProperty('unstable')
+  expect(read(first, second, third, fourth, run('5683633'))).not.toHaveProperty('unstable')
+})

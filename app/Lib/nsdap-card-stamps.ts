@@ -1939,7 +1939,23 @@ export function buildStampReader(training: StampExample[]) {
       const fits = groups.get(digits)
       if (!fits || fits.length < Math.max(2, groups.get(base.digits)?.length ?? 0) || fits.some(s => s.crossed))
         return base
-      return { ...base, alternative: { position, digits, support: fits.length } }
+      const alternative = { position, digits, support: fits.length }
+      // After a close call, every stronger grid can favor the runner-up
+      // yet disagree on its neighbor. A check of one wheel cannot settle
+      // both. Keep the original and require evidence for the whole stamp.
+      const stronger = (s: Reading) => !s.crossed && s.digits === s.fitted && s.score > base.score
+      if (!groups.has(base.digits) && new Set(fits.filter(stronger).map(s => s.pitch)).size >= 2) {
+        for (const i of [position - 2, position]) {
+          if (i < 0 || i >= digits.length)
+            continue
+          const variants = [...groups.entries()].filter(([number, readings]) =>
+            number.slice(0, i) === digits.slice(0, i) && number.slice(i + 1) === digits.slice(i + 1)
+            && readings.some(stronger))
+          if (variants.length >= 3)
+            return { ...base, alternative, unstable: true }
+        }
+      }
+      return { ...base, alternative }
     }
     if (!group)
       return unresolved()

@@ -1008,8 +1008,11 @@ The reader flags a stamp when a crowded edge leaves several digits
 uncertain and separate grids repeat a different reading. It also flags
 unresolved disagreement over three readings of one digit, or over the
 value of an extra digit at the same end of a short number.
-Both categories withhold the number and preserve
-the raw prediction for inspection. `fieldOnly` counts number fields located without a stamp.
+A repeated alternative can also leave the neighboring digit uncertain.
+If stronger grids at two spacings repeat an alternative, no aligned grid
+confirms the original and the neighboring digit has three readings with
+the rest fixed, the stamp needs confirmation. The raw prediction stays
+available for inspection. `fieldOnly` counts number fields located without a stamp.
 `agreed` counts matching reader outputs and `agreedWrong` counts those
 that differ from the stored transcription. Inspect the original to
 resolve these cases. The two readers use the same source image.
