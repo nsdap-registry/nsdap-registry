@@ -739,6 +739,18 @@ test('number checks preserve disagreement across both close-ups', () => {
   }
 })
 
+test('trailing dots from the printed rule cannot mask a different first digit', () => {
+  const first = { rawText: '#601372-', confidence: 91 }
+  const compare = (rawText: string, confidence = 92) => compareNumberReadings('4601372', first, { rawText, confidence })
+  const conflict = compare('7601372..')
+  expect(conflict.comparison).toBe('conflict')
+  expect(conflict.readings[1]).toMatchObject({ digits: '7601372', rawText: '7601372..', confidence: 92 })
+  expect(compare('4601372...').comparison).toBe('inconclusive')
+  expect(compare('7601372..', 89).readings[1]?.digits).toBeNull()
+  for (const raw of ['..7601372', '7601..372', '760137..', '7.60.1372..', '7601372..8', '760I372..'])
+    expect(compare(raw).readings[1]?.digits).toBeNull()
+})
+
 test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('number checks read the original PDF without changing page evidence or saving strips', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nsdap-numbers-'))
   try {

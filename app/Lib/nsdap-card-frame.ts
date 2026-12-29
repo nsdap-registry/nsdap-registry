@@ -1492,7 +1492,9 @@ type NumberReading = { pngSha256?: string, rawText: string, confidence: number, 
 export function compareNumberReadings(pageDigits: string, first: NumberReading, second: NumberReading) {
   const readings = [first, second].map(({ rawText, confidence, rejectedSliver, pngSha256 }, i) => ({
     dpi: i === 0 ? 300 : 600, rawText, confidence, pngSha256,
-    digits: rejectedSliver || confidence < 90 ? null : membershipDigits(rawText),
+    // The close-up includes a margin of dotted rule. Ignore its trailing
+    // dots only after an intact long number, never inside a digit group.
+    digits: rejectedSliver || confidence < 90 ? null : membershipDigits(rawText.replace(/^(\d{7,8})\.{2,}$/, '$1')),
   }))
   const conflict = readings.some(r => r.digits && r.digits !== pageDigits)
   const match = readings.every(r => r.digits === pageDigits)
