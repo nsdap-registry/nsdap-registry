@@ -748,6 +748,22 @@ test('a short reading needs two separate grids with matching digits and physical
     expect(reread([bad, bad])?.digits).toBe('23456')
 })
 
+test('a short retry can stop on a second margin before the last digit', () => {
+  const reader = buildStampReader(samples)
+  const initial = run('34567')
+  const partial = [15.75, 16].map(pitch => ({ ...initial, pitch, after: cell(8) }))
+  const full = [15.75, 16].map(pitch => ({ ...run('3456789'), pitch }))
+  const last = { ...run('345678'), after: cell(9), pitch: 16.25 }
+  const attempt = (edge = last, complete = full) => reader.read([initial], true, (min = 5) =>
+    (min === 5 ? [...partial, edge] : complete).map(row => [row]))
+  expect(attempt()).toMatchObject({ digits: '3456789', fitted: '3456789', resampled: { original: '34567', support: 3 } })
+  expect(attempt({ ...last, after: cell(0) })?.digits).toBe('345678')
+  expect(attempt({ ...last, pitch: 16 })?.digits).toBe('345678')
+  expect(attempt({ ...last, x: last.x + 16 })?.digits).toBe('345678')
+  expect(attempt(last, [full[0]!, full[0]!])?.digits).toBe('345678')
+  expect(attempt(last, [])?.digits).toBe('345678')
+})
+
 test('a repeated inferred endpoint can hide another wheel beyond the sampled margin', () => {
   const reader = buildStampReader(samples)
   const short = { ...run('23456'), after: cell(7) }
