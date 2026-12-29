@@ -660,6 +660,21 @@ test('a weak grid over a joined birth date label yields to a checked membership 
     expect(stampEvidence(1, grid, size, { ...page, numbers: [{ ...number, ...change }] }).source).toBe('conflict')
 })
 
+test('a misread month on the admission line cannot supply a stamp number', () => {
+  const size = { width: 1150, height: 1550 }
+  const stamp = { x: 442, y: 585, pitch: 16.5, start: 0, end: 5, digits: '20000', score: 0.81 }
+  const label = { text: 'Aufn.:', conf: 83, left: 782, top: 1138, width: 79, height: 62 }
+  const date = { ...label, left: 906, width: 111, text: '20.Anil1943.', conf: 81 }
+  const page = { size: { width: 2300, height: 3100 }, numbers: [], possible_reference: false }
+  const read = (word = date, prefix = label) => stampEvidence(1, stamp, size, { ...page, words: [prefix, word] })
+  expect(read()).toMatchObject({ source: 'conflict', digits: null, dateOverlap: date })
+  expect(read({ ...date, text: '1.Mrz.1939' }, { ...label, text: 'Aufnahme:' }).source).toBe('conflict')
+  for (const change of [{ text: '32.Anil1943' }, { text: '20.Anil194' }, { text: '201943' }, { conf: 70 }, { left: 1110 }])
+    expect(read({ ...date, ...change }).source).toBe('stamp')
+  for (const change of [{ text: 'Ort:' }, { left: 591 }, { left: 874 }, { top: 1114 }, { conf: 70 }])
+    expect(read(date, { ...label, ...change }).source).toBe('stamp')
+})
+
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
   const size = { width: 1200, height: 1650 }
   const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }

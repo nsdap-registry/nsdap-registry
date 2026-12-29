@@ -231,6 +231,17 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
     && /^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(w.text) ?? ''))
   if (dateOverlap)
     return { field, comparison, source: 'conflict', digits: null, dateOverlap } as const
+  // OCR can damage a spelled-out month. The day and year beside
+  // the admission label still identify the row, never the date itself.
+  if (span && stamp && stamp.digits.length < 7) {
+    const date = span.candidates.find(w => w.conf >= 80
+      && /^(?:0?[1-9]|[12]\d|3[01])\.\p{L}{3,9}\.?19\d{2}\.?$/u.test(w.text)
+      && page.words.some(label => label.top === w.top && label.height === w.height
+        && label.conf >= 80 && /^aufn(?:ahme)?[.:]*$/i.test(label.text)
+        && label.left + label.width <= w.left && label.left + label.width >= w.left - 2 * span.pitch))
+    if (date)
+      return { field, comparison, source: 'conflict', digits: null, dateOverlap: date } as const
+  }
   if (field?.check?.comparison === 'agree' && field.confidence >= 90 && field.digits.length === 7
     && span && stamp && !stamp.crossed && stamp.score < 0.8 && stamp.digits.length < 7) {
     const birthDate = birthDateGrid(span, page, field)
