@@ -1756,6 +1756,13 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     // Never feed printed text into the handwriting pass or let either
     // decoder replace the other's suggestion.
     const rows = names.map(({ position, bounds, initialBounds, atFilmEdge }) => {
+      // A high label fixes both edges of the row. Skip the printed
+      // heading without moving the lower edge back to the occupation.
+      if (initialBounds && bounds.y + bounds.h < initialBounds.y + initialBounds.h) {
+        const left = Math.round(size.width * 0.04)
+        const line = { ...bounds, x: bounds.x + left, w: bounds.w - left - Math.round(size.width * 0.011) }
+        return { position, bounds: line, text: null, atFilmEdge }
+      }
       const row = handwritingRow(ocr.words, initialBounds ?? bounds, size)
       // Preserve the handwriting baseline when a faint stroke raised the field.
       const extra = initialBounds && bounds.y < initialBounds.y ? Math.max(0, row.y - bounds.y) : 0

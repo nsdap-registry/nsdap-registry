@@ -67,6 +67,63 @@ function measureDivider(field: Bounds, row: Bounds, page: PngDimensions, project
 
 type StripProject = (area: Parameters<Project>[0], bands: number, cutoff: number) => Uint32Array
 
+// A displaced Name heading puts the cut through both words and the
+// occupation inside the field. Use the printed label as a baseline
+// only when a substantial part of the surname crosses the top edge.
+function recoverHighRow(field: Bounds, page: PngDimensions, project: StripProject, sample: boolean) {
+  const { x, y, w, h } = field
+  const px = (fraction: number) => Math.round(page.height * fraction)
+  const col = (fraction: number) => Math.round(page.width * fraction)
+  const above = px(0.024)
+  const below = px(0.03)
+  if (page.height < 500 || page.width < 400 || x < 0 || x + w > page.width || y < above
+    || y + h > page.height || w < col(0.33) || w > col(0.37) || h > px(0.063))
+    return field
+  const ink = project({ x, y: y - above, width: w, height: above + below }, w, 210)
+  function hits(line: number, left: number, right: number) {
+    let count = 0
+    const offset = (line + above) * w
+    const end = col(right)
+    for (let i = col(left); i < end; i++) {
+      if (ink[offset + i]! >= 16)
+        count++
+    }
+    return count
+  }
+  for (let line = -px(0.004); line <= px(0.006); line++) {
+    const count = hits(line, 0.05, 0.18)
+    if (count < col(0.004) || count > col(0.08))
+      return field
+  }
+  let first = below
+  let last = -1
+  for (let line = 0; line < below; line++) {
+    if (hits(line, 0, 0.04) >= col(0.009)) {
+      first = Math.min(first, line)
+      last = line
+    }
+  }
+  if (first < px(0.008) || last > px(0.026) || last - first < px(0.004) || last - first > px(0.011))
+    return field
+  let given = 0
+  for (let line = 0; line <= last; line++) {
+    if (hits(line, 0.19, 0.32) >= col(0.007))
+      given++
+  }
+  if (given < px(0.004))
+    return field
+
+  // Include the taller of the two capitals. Leave the original lower
+  // margin for review samples, but read only the line by the heading.
+  let gap = 0
+  for (let line = -1; line >= -above; line--) {
+    gap = hits(line, 0.04, 0.326) < col(0.0015) ? gap + 1 : 0
+    if (gap >= px(0.004))
+      return { x, y: y + line, w, h: (sample ? h : last + 1 + px(0.003)) - line }
+  }
+  return field
+}
+
 // A handwritten replacement above a typed name can be too faint for
 // page OCR. A loop can reach below the dotted line. Follow only strokes
 // that cross the edge of the field and stop at clear paper.
@@ -343,8 +400,11 @@ export function raisedHeadingBounds(initial: Bounds, field: Bounds, page: PngDim
 /** Keep all of the sampled field, including corrections above the heading.
  * A low rule or a short stroke crossing the cut needs extra space below. */
 export function nameStripBounds(field: Bounds, page: PngDimensions, project: StripProject, purpose: 'sample' | 'reading' = 'sample') {
-  if (field.x <= page.width * 0.30)
+  if (field.x <= page.width * 0.30) {
+    if (field.h >= Math.round(page.height * 0.056))
+      return recoverHighRow(field, page, project, purpose === 'sample')
     return expandShortRow(field, page, project)
+  }
   const rule = measureDivider(field, field, page, (area, count) => project(area, count, 160))
   if (!rule)
     return field

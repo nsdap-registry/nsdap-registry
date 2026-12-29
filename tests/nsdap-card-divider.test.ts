@@ -416,3 +416,46 @@ test('skip the next line, borders, shadow and unbroken rules below a short row',
   ] as [number, number, number, number][][])
     expect(narrowStrip(strokes)).toBe(narrowRow)
 })
+
+const shifted = { ...narrowRow, h: 177 }
+
+function clippedTop(mode: 'sample' | 'reading', flaw = '') {
+  return nameStripBounds(shifted, page, ({ width, height, y }, bands, cutoff) => {
+    expect(bands).toBe(width)
+    expect(cutoff).toBe(210)
+    const ink = new Uint32Array(height * width)
+    for (let j = 0; j < height; j++) {
+      const dy = y + j - shifted.y
+      const span = (x: number, end: number) => ink.fill(84, j * width + x, j * width + end)
+      if (dy >= 40 && dy <= (flaw === 'rule' ? 41 : 63) && flaw !== 'no label')
+        span(8, 61)
+      if (dy >= (flaw === 'speck' ? -3 : -26) && dy <= 51)
+        span(184, flaw === 'thin' ? 187 : 212)
+      if (dy >= -43 && dy <= 56 && flaw !== 'no given')
+        span(494, 512)
+      if (dy < 7 && flaw === 'border')
+        span(0, width)
+      if (dy < -19 && flaw === 'no gap')
+        span(225, 264)
+    }
+    return ink
+  }, mode)
+}
+
+test('use the high Name label to recover clipped capitals above a tall field', () => {
+  const sample = clippedTop('sample')
+  const reading = clippedTop('reading')
+  expect(sample.y).toBeLessThan(shifted.y - 43)
+  expect(sample.y + sample.h).toBe(shifted.y + shifted.h)
+  expect(reading.y).toBe(sample.y)
+  expect(reading.y + reading.h).toBeGreaterThan(shifted.y + 63)
+  expect(reading.y + reading.h).toBeLessThan(shifted.y + 80)
+})
+
+test('ignore film edges and isolated ink above a tall field', () => {
+  for (const flaw of ['border', 'thin', 'no gap', 'no label', 'rule', 'speck', 'no given'])
+    expect(clippedTop('reading', flaw)).toBe(shifted)
+  const skip = () => { throw new Error('unexpected projection') }
+  const nearEdge = { ...shifted, y: 40 }
+  expect(nameStripBounds(nearEdge, page, skip)).toBe(nearEdge)
+})

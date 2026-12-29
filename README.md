@@ -227,6 +227,10 @@ tell you whether two machines rendered a field the same way.
   reader extends a field, `initialBounds` gives the earlier window and
   `bounds` includes the extra ink. On short rows a loop below the edge
   needs a continuous stroke back into the name and a clear gap below.
+  On taller rows a high printed Name label can reveal a misplaced
+  field. If the surname crosses the upper edge and the given name is
+  visible, the reader follows both capitals up to clear paper and
+  stops just below the label. The review sample keeps its lower margin.
   On wide rows the close-up follows descending strokes below
   the printed rule until it reaches a gap. Check the scan even when
   the page text and close-up agree. Both can miss a replacement.
