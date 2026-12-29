@@ -1,5 +1,5 @@
 <script server>
-const { getReadDatabase } = require('~/app/Lib/nsdap-search')
+const { archiveHoldings, getReadDatabase } = require('~/app/Lib/nsdap-search')
 
 // `t` injected per request by stx-serve (locale-prefixed routes)
 const pageTitle = t('registry.home.meta.title')
@@ -53,19 +53,11 @@ let membersTotal = 0
 
 try {
   const database = getReadDatabase()
-  const row = database.query(`
-    SELECT
-      COUNT(*) AS total,
-      SUM(CASE WHEN collection = 'MFKL' THEN 1 ELSE 0 END) AS zk,
-      SUM(CASE WHEN collection = 'MFOK' THEN 1 ELSE 0 END) AS ok,
-      COALESCE(SUM(object_count), 0) AS scans,
-      SUM(CASE WHEN harvest_status = 'stored' THEN 1 ELSE 0 END) AS stored
-    FROM nara_rolls
-  `).get()
+  const row = archiveHoldings(database)
   const memberRow = database.query('SELECT COUNT(*) AS total FROM nsdap_members').get()
   rollsTotal = Number(row?.total ?? 0)
-  rollsZk = Number(row?.zk ?? 0)
-  rollsOk = Number(row?.ok ?? 0)
+  rollsZk = Number(row?.zentralkartei ?? 0)
+  rollsOk = Number(row?.ortsgruppenkartei ?? 0)
   scansTotal = Number(row?.scans ?? 0)
   rollsIndexed = Number(row?.stored ?? 0)
   membersTotal = Number(memberRow?.total ?? 0)

@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { claimRoll, finishHarvest, planHarvest, renewHarvest } from '../app/Lib/nara-harvest'
+import { archiveHoldings } from '../app/Lib/nsdap-search'
 
 let db: Database
 const url = 'https://catalog.archives.gov/medialz/dc-metro/rg-242/12044361/A3340-MFOK/A3340-MFOK-Z0082/A3340-MFOK-Z0082.pdf'
@@ -50,4 +51,11 @@ test('an asset added during the transfer cannot be replaced or registered twice'
   expect(() => finishHarvest(db, lease, 'archive', proof)).toThrow()
   expect(db.query('SELECT storage_key FROM nara_assets').all()).toEqual([{ storage_key: 'preserved.pdf' }])
   expect(renewHarvest(db, lease)).toBe(true)
+})
+
+test('holdings count TIFF scans once, including rolls without PDFs', () => {
+  db.run('UPDATE nara_rolls SET object_count=2959')
+  db.run(`INSERT INTO nara_rolls (na_id, collection, roll_label, object_count, harvest_status)
+    VALUES (581685829, 'MFKL', 'A0147', 2964, 'failed')`)
+  expect(archiveHoldings(db)).toEqual({ total: 2, zentralkartei: 1, ortsgruppenkartei: 1, stored: 0, scans: 5922 })
 })

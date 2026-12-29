@@ -37,11 +37,13 @@ collections:
 
 | Collection | Rolls | Page scans | PDF bytes | What it is |
 | --- | --- | --- | --- | --- |
-| `A3340-MFKL` | **3,168** | 9,545,093 | 907 GB | **NSDAP Zentralkartei**, the central alphabetical membership registry (~4.3M members). What this app indexes today. |
-| `A3340-MFOK` | 2,275 | 6,726,060 | 625 GB | NSDAP Ortsgruppenkartei, the local-group geographical registry (~6.6M cards). Different card layout, so it needs its own extraction profile. |
+| `A3340-MFKL` | **3,168** | 9,541,927 | 907 GB | **NSDAP Zentralkartei**, the central alphabetical membership registry (~4.3M members). What this app indexes today. |
+| `A3340-MFOK` | 2,275 | 6,723,785 | 625 GB | NSDAP Ortsgruppenkartei, the local-group geographical registry (~6.6M cards). Different card layout, so it needs its own extraction profile. |
 
-Both collections are in scope. Every figure above is counted from
-`nara_rolls` after a verified-complete catalog walk.
+Both collections are in scope. A full catalog walk on 2026-12-29 counted
+TIFF objects separately from the 5,441 PDF bundles. The scan count includes
+5,906 TIFFs from the two rolls without PDFs. It does not establish how many
+physical cards appear on those scans.
 
 ### Digital objects per roll
 
@@ -56,8 +58,8 @@ page counts multiplied by the sampled average frame size.
 
 | Target | Files | Volume |
 | --- | --- | --- |
-| All TIFFs, whole series | 16,271,153 | ~244 TB |
-| All TIFFs, Zentralkartei only | 9,545,093 | ~143 TB |
+| All TIFFs, whole series | 16,265,712 | ~244 TB |
+| All TIFFs, Zentralkartei only | 9,541,927 | ~143 TB |
 | **All PDFs, whole series** | **5,441** | **1.53 TB** |
 | **All PDFs, Zentralkartei only** | 3,166 | 907 GB |
 

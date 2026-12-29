@@ -1378,3 +1378,21 @@ export async function suggestMembers(
 
   return suggestMembersViaDatabase(fieldKey, trimmed, limit, options)
 }
+
+/** A roll PDF bundles the TIFF frames and is not an additional scan. */
+export function archiveHoldings(db: SqliteDatabase) {
+  return db.query<{
+    total: number
+    zentralkartei: number
+    ortsgruppenkartei: number
+    stored: number
+    scans: number
+  }, []>(`
+    SELECT COUNT(*) AS total,
+      COUNT(*) FILTER (WHERE collection = 'MFKL') AS zentralkartei,
+      COUNT(*) FILTER (WHERE collection = 'MFOK') AS ortsgruppenkartei,
+      COUNT(*) FILTER (WHERE harvest_status = 'stored') AS stored,
+      COALESCE(SUM(MAX(0, object_count - CASE WHEN pdf_url IS NOT NULL THEN 1 ELSE 0 END)), 0) AS scans
+    FROM nara_rolls
+  `).get()!
+}

@@ -1,6 +1,6 @@
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
-import { activeSearchDriver, getReadDatabase } from '../../Lib/nsdap-search'
+import { activeSearchDriver, archiveHoldings, getReadDatabase } from '../../Lib/nsdap-search'
 
 /**
  * Public read-only summary of catalog, extraction, HTR, and index progress.
@@ -13,22 +13,7 @@ export default new Action({
   handle() {
     const database = getReadDatabase()
 
-    const rolls = database.query<{
-      total: number
-      zentralkartei: number
-      ortsgruppenkartei: number
-      stored: number
-      scans: number
-    }, []>(`
-      SELECT
-        COUNT(*) AS total,
-        SUM(CASE WHEN collection = 'MFKL' THEN 1 ELSE 0 END) AS zentralkartei,
-        SUM(CASE WHEN collection = 'MFOK' THEN 1 ELSE 0 END) AS ortsgruppenkartei,
-        SUM(CASE WHEN harvest_status = 'stored' THEN 1 ELSE 0 END) AS stored,
-        COALESCE(SUM(object_count), 0) AS scans
-      FROM nara_rolls
-    `).get()
-
+    const rolls = archiveHoldings(database)
     const pages = database.query<{ total: number }, []>('SELECT COUNT(*) AS total FROM nara_pages').get()
     const members = database.query<{ total: number }, []>('SELECT COUNT(*) AS total FROM nsdap_members').get()
     const htr = database.query<{
@@ -49,13 +34,7 @@ export default new Action({
     const disputes = database.query<{ open: number }, []>(`SELECT COUNT(*) AS open FROM nsdap_disputes WHERE status = 'open'`).get()
 
     return response.json({
-      rolls: {
-        total: Number(rolls?.total ?? 0),
-        zentralkartei: Number(rolls?.zentralkartei ?? 0),
-        ortsgruppenkartei: Number(rolls?.ortsgruppenkartei ?? 0),
-        stored: Number(rolls?.stored ?? 0),
-        scans: Number(rolls?.scans ?? 0),
-      },
+      rolls,
       pages: Number(pages?.total ?? 0),
       members: Number(members?.total ?? 0),
       htr: {
