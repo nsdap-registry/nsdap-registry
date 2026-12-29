@@ -23,6 +23,7 @@ export default defineCommand({
     '--pdf <file>': { description: 'Local copy of the original PDF' },
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
+    '--missing-readings': { description: 'Find positioned name labels without a reading on the same card', default: false },
     '--single': { description: 'Check the opposite position on unclaimed pages with one located card', default: false },
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
     '--recheck-names': { description: 'Revisit original pages with completed AI name readings', default: false },
@@ -44,7 +45,8 @@ export default defineCommand({
     if (!options.pdf || !options.asset)
       throw new Error('Provide --asset and --pdf')
     const selection = {
-      single: options.single, pendingNames: options.pendingNames, recheckNames: options.recheckNames,
+      single: options.single, missingReadings: options.missingReadings,
+      pendingNames: options.pendingNames, recheckNames: options.recheckNames,
       completeNames: options.completeNames, field: options.field, unlocated: options.unlocated,
     }
     const mode = frameNameReviewMode(selection)

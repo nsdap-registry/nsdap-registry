@@ -269,6 +269,20 @@ card. Inspect `centered` and `unclear` pages too. Faint print, enlarged
 forms and card backs can be misleading. The hint never removes a page
 or changes the position of a reading.
 
+To check completed names against cards that have no reading yet, run
+
+```sh
+./buddy nsdap:cards:frames --asset 27 --pdf /private/rolls/27.pdf --missing-readings --start 1 --limit 20
+```
+
+Each page appears once. `check_positions` lists the physical positions
+with a completed name strip and no reading on that card. This includes
+both contributor and machine labels. The list hides the text, skips
+claimed pages, and leaves partial cards, references, repeats and
+crossed-out cards to their own queues. Read each name and number from
+the original before comparing it to the stored label. Resume with
+`--start` set to the last page number plus one.
+
 For a separate pass over pages with unclaimed name strips, use `--pending-names`.
 The reader opens the original PDF without reading the strip files or
 showing previous guesses. It lists each page once, even if both cards

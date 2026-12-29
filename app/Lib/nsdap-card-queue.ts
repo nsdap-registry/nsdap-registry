@@ -5,6 +5,7 @@ import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 interface FrameOptions {
   single?: boolean
+  missingReadings?: boolean
   pendingNames?: boolean
   recheckNames?: boolean
   completeNames?: boolean
@@ -16,6 +17,29 @@ interface FramePage {
   id: number
   page_number: number
   check_position?: number
+  check_positions?: number[]
+}
+
+// A completed name strip is evidence to check against its original
+// card. Only reveal which positions still need an independent reading.
+function missingReadingPages(db: Database, asset: number, start: number, last: number, limit: number): FramePage[] {
+  const pages = db.query<{ id: number, page_number: number, first: number, last: number }, [number, number, number, number]>(`
+    SELECT p.id, p.page_number, MIN(s.card_position) AS first, MAX(s.card_position) AS last
+    FROM nara_pages p JOIN htr_samples s ON s.nara_page_id = p.id
+    WHERE p.nara_asset_id = ? AND p.page_number BETWEEN ? AND ?
+      AND p.partial_cards IS NULL AND p.repeat_of IS NULL
+      AND p.cross_reference IS NULL AND p.crossed_out_card IS NULL
+      AND s.field = 'name' AND s.status = 'done' AND s.card_position IN (1, 2)
+      AND length(trim(s.transcription)) > 0
+      AND NOT EXISTS (SELECT 1 FROM nara_card_readings c
+        WHERE c.nara_page_id = p.id AND c.position = s.card_position)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples claimed
+        WHERE claimed.nara_page_id = p.id AND claimed.claimed_by IS NOT NULL)
+    GROUP BY p.id ORDER BY p.page_number LIMIT ?
+  `).all(asset, start, last, limit)
+  return pages.map(({ id, page_number, first, last }) => ({
+    id, page_number, check_positions: first === last ? [first] : [first, last],
+  }))
 }
 
 // A page count can be stale, and one member may have two corroborating
@@ -42,8 +66,8 @@ export function originalFrames(db: Database, asset: number, start: number, limit
 }
 
 export function frameNameReviewMode(options: FrameOptions) {
-  if ([options.single, options.pendingNames, options.recheckNames, options.completeNames].filter(Boolean).length > 1)
-    throw new Error('Choose one of --single, --pending-names, --recheck-names or --complete-names')
+  if ([options.single, options.missingReadings, options.pendingNames, options.recheckNames, options.completeNames].filter(Boolean).length > 1)
+    throw new Error('Choose one of --single, --missing-readings, --pending-names, --recheck-names or --complete-names')
   const mode = options.completeNames ? 'complete' : options.recheckNames ? 'recheck' : options.pendingNames ? 'pending' : undefined
   if (!mode && (options.field !== undefined || options.unlocated))
     throw new Error('--field and --unlocated require --pending-names or --recheck-names')
@@ -64,6 +88,8 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     let pages: FramePage[]
     if (options.single)
       pages = singleCardPages(db, asset, start, source.page_count, limit)
+    else if (options.missingReadings)
+      pages = missingReadingPages(db, asset, start, source.page_count, limit)
     else if (mode)
       pages = nameReviewPages(db, asset, start, source.page_count, limit, options.field, options.unlocated, mode)
     else
@@ -73,13 +99,14 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     const byPage = new Map(pages.map(page => [page.page_number, page]))
     if (byPage.size !== pages.length)
       throw new Error('Ambiguous PDF page registration')
-    const numbers = mode || options.single ? [...byPage.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
+    const numbers = mode || options.single || options.missingReadings ? [...byPage.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
     const frames = numbers.map((page) => {
       const row = byPage.get(page)
       return {
         nara_page_id: row?.id ?? null,
         page_number: page,
         asset_sha256: source.sha256,
+        ...(row?.check_positions ? { check_positions: row.check_positions } : {}),
         ...(row?.check_position ? { check_position: row.check_position } : {}),
       }
     })

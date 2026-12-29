@@ -62,6 +62,46 @@ test('original frames follow PDF order even without OCR, strips or registered pa
   expect(() => originalFrames(db, 1, 73, 5)).toThrow()
 })
 
+test('blind missing readings cover each unclaimed page and only absent physical positions', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=82;
+    INSERT INTO nara_assets(id,storage_key,sha256,page_count) SELECT 2,'other.pdf',sha256,82 FROM nara_assets WHERE id=1;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES
+      (19,1,74),(30,1,76),(4,1,78),(6,2,77),(31,1,79),(32,1,80),(33,1,81),(34,1,82),(35,1,83);
+  `)
+  importCardReadings(db, [first])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','a','done',1,'Located'),(8,'name','b','done',2,'Hidden'),
+      (19,'name','c','done',2,'Lower'),(19,'name','d','done',1,'Upper'),
+      (19,'name','e','done',1,'Duplicate'),(30,'name','f','pending',1,NULL),
+      (30,'name','g','done',NULL,'Unplaced'),(30,'profession','h','done',2,'Other');
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription)
+      SELECT id,'name','strip-' || id,'done',1,'Label' FROM nara_pages WHERE id NOT IN (8,19,30);
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,claimed_by) VALUES (31,'name','claim','pending','reader');
+    UPDATE nara_pages SET partial_cards='[]' WHERE id=32;
+    UPDATE nara_pages SET cross_reference='{}' WHERE id=33;
+    UPDATE nara_pages SET crossed_out_card='{}' WHERE id=34;
+  `)
+  const before = db.query('SELECT total_changes()').get()
+  const mode = { missingReadings: true }
+  const select = (start: number, limit: number) => originalFrames(db, 1, start, limit, mode)
+  const frames = select(1, 10)
+  expect(frames).toEqual([
+    { nara_page_id: 8, page_number: 73, asset_sha256: first.asset_sha256, check_positions: [2] },
+    { nara_page_id: 19, page_number: 74, asset_sha256: first.asset_sha256, check_positions: [1, 2] },
+    { nara_page_id: 4, page_number: 78, asset_sha256: first.asset_sha256, check_positions: [1] },
+  ])
+  expect(select(74, 1)).toEqual(frames.slice(1, 2))
+  expect(select(75, 2)).toEqual(frames.slice(2))
+  expect(select(79, 1)).toEqual([])
+  for (const opt of [{ single: true }, { recheckNames: true }, { completeNames: true }, { pendingNames: true }, { unlocated: true }, { field: 'name' }])
+    expect(() => originalFrames(db, 1, 1, 2, { ...mode, ...opt })).toThrow()
+  expect(db.query('SELECT total_changes()').get()).toEqual(before)
+  db.run("UPDATE nara_pages SET repeat_of='{}' WHERE id=4")
+  expect(select(75, 2)).toEqual([])
+})
+
 test('blind single-card review follows the roll and identifies only the opposite position', () => {
   db.exec(`
     UPDATE nara_assets SET page_count=79;
