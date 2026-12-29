@@ -905,7 +905,9 @@ opening.
 
 A zero with a break in one side can resemble a six or a nine.
 In a close call, `checks[].brokenZero` flags an open center between
-intact top and bottom strokes. When the usual score comparison is
+intact top and bottom strokes. One row of faint ink beside the break
+is allowed on the same side. The opposite stroke must stay strong
+throughout the gap. When the usual score comparison is
 inconclusive, the reader can use that shape only if four aligned
 fits repeat the same number. At least three distinct spacings must
 favor zero before stroke correction, including the best fit, and

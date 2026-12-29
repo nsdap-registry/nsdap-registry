@@ -526,7 +526,9 @@ function brokenZeroSide(ink: Float32Array) {
       const top = start * 10 + x
       if (Math.max(ink[top - 10]!, ink[top - 20]!) < 0.05 || Math.max(ink[top + 70]!, ink[top + 80]!) < 0.05)
         continue
-      let broken = false
+      let gap = -1
+      let taper = -1
+      let leftGap = false
       let row = 0
       for (; row < 7; row++) {
         const i = top + row * 10
@@ -536,13 +538,24 @@ function brokenZeroSide(ink: Float32Array) {
         const right = Math.max(ink[i + 1]!, ink[i + 2]!, ink[i + 3]!)
         if (Math.max(left, right) < 0.1)
           break
-        if (Math.min(left, right) < 0.04) {
-          if (broken || row === 0 || row === 6 || Math.min(left, right) > 0.015)
-            break
-          broken = true
-        }
+        const side = Math.min(left, right)
+        if (side >= 0.04)
+          continue
+        if (row === 0 || row === 6)
+          break
+        // A stroke may fade in the row immediately beside a break.
+        // The faint ink must be on the same side as the gap.
+        if ((gap >= 0 || taper >= 0) && leftGap !== (left < right))
+          break
+        leftGap = left < right
+        if (side <= 0.015 && gap < 0)
+          gap = row
+        else if (side >= 0.025 && taper < 0)
+          taper = row
+        else
+          break
       }
-      if (row === 7 && broken)
+      if (row === 7 && gap >= 0 && (taper < 0 || Math.abs(gap - taper) === 1))
         return true
     }
   }

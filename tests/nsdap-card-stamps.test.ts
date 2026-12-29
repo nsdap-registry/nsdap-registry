@@ -1496,6 +1496,21 @@ test('one broken side needs an open center and repeated zero readings', () => {
     expect(reader.read([line], true, () => fits.slice(0, 3))?.digits).toBe('1293457')
     expect(reader.read([line], true, () => fits)?.digits).toBe(ink === broken ? '1203457' : '1293457')
   }
+  // Ink can taper on one side immediately beside the break.
+  const tapered = broken.slice()
+  tapered[63] = 28
+  const distant = broken.slice()
+  distant[43] = 28
+  const twice = tapered.slice()
+  twice[83] = 28
+  const opposite = broken.slice()
+  opposite[66] = 28
+  for (const ink of [tapered, distant, twice, opposite]) {
+    line.cells[2] = ink
+    expect(reader.read([line])?.digits).toBe('1293457')
+    expect(reader.read([line], true, () => fits.slice(1))?.digits).toBe('1293457')
+    expect(reader.read([line], true, () => fits)?.digits).toBe(ink === tapered ? '1203457' : '1293457')
+  }
   line.cells[2] = broken
   const samePitch = fits.map(([fit], i) => [{ ...fit!, x: 200 + i, pitch: 16 }])
   expect(reader.read([line], true, () => samePitch)?.digits).toBe('1293457')
