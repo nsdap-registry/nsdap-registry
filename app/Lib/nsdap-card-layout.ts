@@ -1276,6 +1276,42 @@ function extendToAddress(words: OcrWord[], word: OcrWord, x: number, y: number, 
   return end
 }
 
+// A horizontal rule can merge with Wohnung and move its left edge.
+// Follow the right edge through four address rows before isolating a
+// typed pair. Keep the page spelling even when the given name is noisy.
+function ruledAddressName(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  for (const label of words) {
+    if (label.left < width * 0.075 || label.left > width * 0.16 || label.top < height * 0.34 || label.top > height * 0.45
+      || !/^(?:[gs]t|[nm])[ae]me[.:-]?$/i.test(label.text) || label.height < height * 0.01 || label.height > height * 0.027)
+      continue
+    const row = words.filter(w => w.top === label.top && w.height === label.height && w.left > label.left)
+      .sort((a, b) => a.left - b.left)
+    const address = row.find(w => Math.abs((w.left - label.left) / width - 0.38) < 0.015 && /ng[e.:]?$/i.test(w.text))
+    if (!address || address.width < width * 0.05 || address.width > width * 0.075)
+      continue
+    const aligned = (w: OcrWord, slot: number) => Math.abs((w.top - label.top) / height - slot * 0.079) < 0.007
+      && Math.abs(w.left + w.width - address.left - address.width) < width * 0.008
+    if (!words.some(w => aligned(w, 1) && Math.abs(w.left - address.left) < width * 0.008 && /ng[e.:]?$/i.test(w.text))
+      || !words.some(w => aligned(w, 2) && w.left < address.left - width * 0.015 && /^\P{L}+[mw]ohnung[.:]$/iu.test(w.text))
+      || !words.some(w => aligned(w, 3) && Math.abs(w.left - address.left) < width * 0.008 && /^[mw]ohnung[.:]$/i.test(w.text)))
+      continue
+    const [family, given, extra] = row.filter(w => w.left < address.left && !(w.conf < 40 && /^[*,]$/.test(w.text)))
+    const mx = Math.round(width * 0.016)
+    const my = Math.round(height * 0.005)
+    if (!family || !given || extra || family.conf < 90 || given.conf < 90
+      || !/^\p{Lu}\p{Ll}{3,}$/u.test(family.text) || !/^\p{Lu}\p{Ll}{2,}[.,]?$/u.test(given.text)
+      || family.left - mx <= label.left + label.width || given.left < family.left + family.width + mx
+      || given.left + given.width + mx > address.left
+      || words.some(w => !row.includes(w) && w.left >= label.left + label.width && w.left < address.left
+        && w.top >= label.top - my && w.top < label.top + label.height / 2 && /[\p{L}\d]/u.test(w.text)))
+      continue
+    return {
+      label, position: 1, fieldOcr: family.text + ' ' + given.text,
+      bounds: { x: family.left - mx, y: label.top - my, w: given.left + given.width - family.left + 2 * mx, h: label.height + 2 * my },
+    }
+  }
+}
+
 // A wide or off-center form may put every address outside the
 // expected column. Follow three successive rows back to the heading,
 // checking both the vertical pitch and the horizontal drift.
@@ -2941,7 +2977,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       register(line.label, line.x, line.y, false, 3, line.fused, line.divider, 'center')
   }
   if (!found.size) {
-    const region = residenceCardName(words, size, pattern) ?? singleColumnName(words, size) ?? applicationName(words, size) ?? enlargedColumn(words, size)
+    const region = residenceCardName(words, size, pattern) ?? singleColumnName(words, size) ?? applicationName(words, size)
+      ?? enlargedColumn(words, size) ?? ruledAddressName(words, size)
     if (region)
       return [region]
   }

@@ -2476,6 +2476,34 @@ test('a drifting outer address column must have repeated rows on the same slope'
   expect(find(address, ...later.map(w => ({ ...w, left: w.left + 35 })))).toEqual([])
 })
 
+test('aligned right edges identify the address grid when a rule joins a later label', () => {
+  const heading = box('gteme', 115, 650)
+  const surname = { ...box('Schneider', 213, 650), width: 123, conf: 95 }
+  const first = { ...box('Fritz,', 363, 650), width: 65, conf: 96 }
+  const column = [
+    { ...box('aefnng', 573, 650), width: 71 },
+    { ...box('aebmunge', 573, 780), width: 76 },
+    { ...box('(Wohnung:', 535, 900), width: 111 },
+    { ...box('Wohnung:', 572, 1030), width: 76, conf: 98 },
+  ]
+  const words = [heading, { ...box('*', 166, 650), conf: 22 }, surname, first, ...column]
+  const read = (row: typeof words) => frameOcrEvidence(row, size).names
+  const [field] = read(words.toReversed())
+  expect(field?.text).toBe('Schneider Fritz,')
+  expect(field!.bounds.x).toBeGreaterThan(heading.left + heading.width)
+  expect(field!.bounds.x).toBeLessThan(213)
+  expect(field!.bounds.x + field!.bounds.w).toBeGreaterThan(428)
+  expect(field!.bounds.x + field!.bounds.w).toBeLessThan(535)
+  for (const word of words.filter(w => w.text !== '*'))
+    expect(read(words.filter(w => w !== word))).toEqual([])
+  for (const change of [{ width: 83 }, { top: 934 }, { text: '(Ortsgr:' }])
+    expect(read(words.map(w => w === column[2] ? { ...w, ...change } : w))).toEqual([])
+  for (const text of ['J.', 'Frau', 'II', '1', '*'])
+    expect(read([...words, box(text, 474, 650)])).toEqual([])
+  expect(read([...words, box('Dr.', 474, 646)])).toEqual([])
+  expect(read([{ ...surname, conf: 60 }, ...words.filter(w => w !== surname)])).toEqual([])
+})
+
 test('a drifting grid of later addresses anchors a name outside the usual centered column', () => {
   const label = { ...box('Name-', 77, 610), conf: 98 }
   const pair = [box('Weber', 156, 610), box('Hanna', 365, 610)]
