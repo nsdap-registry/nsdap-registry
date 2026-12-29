@@ -397,7 +397,7 @@ export default function (cli: CLI) {
                 const cropPath = join(staging, 'strip.png')
                 const strip = await readFieldStrip(localPdf, page, label, {
                   bounds: options.field === 'name' && bounds && size && image
-                    ? nameStripBounds(bounds, size, (area, bands) => projectInkRowsBytes(image, area, 160, bands))
+                    ? nameStripBounds(bounds, size, (area, bands, cutoff) => projectInkRowsBytes(image, area, cutoff, bands))
                     : bounds,
                   detectDpi,
                   readDpi: 600,

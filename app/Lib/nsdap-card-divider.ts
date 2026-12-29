@@ -65,10 +65,56 @@ function measureDivider(field: Bounds, row: Bounds, page: PngDimensions, project
   return { first, last, hits, y, end, mean, px, bottom }
 }
 
+type StripProject = (area: Parameters<Project>[0], bands: number, cutoff: number) => Uint32Array
+
+// A handwritten replacement above a typed name can be too faint for
+// the page OCR. Follow only strokes that cross the top of a short row
+// in the left column. Stop at clear paper before the previous card.
+export function includeNameAscenders(field: Bounds, page: PngDimensions, project: StripProject) {
+  const { x, y, w, h } = field
+  const px = (fraction: number) => Math.round(page.height * fraction)
+  const above = px(0.02)
+  const depth = Math.max(2, px(0.001))
+  if (page.height < 500 || x < 0 || x > page.width * 0.30 || x + w > page.width
+    || w < page.width * 0.27 || w > page.width * 0.37 || h < px(0.04) || h > px(0.052)
+    || y < above || y + h > page.height)
+    return field
+
+  const sections = 12
+  const ink = project({ x, y: y - above, width: w, height: above + depth }, sections, 210)
+  const mean = (line: number, section: number) => ink[(above + line) * sections + section]! * sections / w
+  const crossing: number[] = []
+  // Exclude the printed heading and the address divider at the edges.
+  for (let section = 1; section < sections - 1; section++) {
+    let line = -depth
+    for (; line < depth; line++) {
+      const darkness = mean(line, section)
+      if (darkness < 0.5 || darkness > 30)
+        break
+    }
+    if (line === depth)
+      crossing.push(section)
+  }
+  if (!crossing.length || crossing.length > 3)
+    return field
+
+  let gap = 0
+  for (let line = -depth - 1; line >= -above; line--) {
+    if (crossing.some(section => mean(line, section) > 30))
+      return field
+    gap = crossing.some(section => mean(line, section) >= 0.5) ? 0 : gap + 1
+    if (gap >= px(0.003))
+      return { ...field, y: y + line, h: h - line }
+  }
+  return field
+}
+
 /** Keep all of the sampled field, including corrections above the heading.
  * A low rule or a short stroke crossing the cut needs extra space below. */
-export function nameStripBounds(field: Bounds, page: PngDimensions, project: Project) {
-  const rule = measureDivider(field, field, page, project)
+export function nameStripBounds(field: Bounds, page: PngDimensions, project: StripProject) {
+  if (field.x <= page.width * 0.30)
+    return includeNameAscenders(field, page, project)
+  const rule = measureDivider(field, field, page, (area, count) => project(area, count, 160))
   if (!rule)
     return field
   const { last, bottom, mean, px, end } = rule

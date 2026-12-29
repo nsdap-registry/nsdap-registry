@@ -121,3 +121,35 @@ test('leave clear margins, isolated dots, vertical edges and older high rules al
   expect(nameStripBounds(narrow, page, () => { throw new Error('unexpected projection') })).toBe(narrow)
   expect(nameStripBounds(field, page, ({ height }, bands) => new Uint32Array(height * bands))).toBe(field)
 })
+
+const narrowRow = { x: 430, y: 1480, w: 696, h: 129 }
+
+function narrowStrip(strokes: [number, number, number, number][], bounds = narrowRow) {
+  return nameStripBounds(bounds, page, ({ y, height }, count, cutoff) => {
+    expect(cutoff).toBe(210)
+    const ink = new Uint32Array(height * count)
+    for (const [section, start, end, darkness] of strokes) {
+      for (let line = start; line <= end; line++)
+        ink[(bounds.y - y + line) * count + section] = darkness
+    }
+    return ink
+  })
+}
+
+test('keep faint capitals and a detached stroke over a replacement name', () => {
+  expect(narrowStrip([[4, -3, 4, 115]])).toEqual({ ...narrowRow, y: 1468, h: 141 })
+  expect(narrowStrip([[10, -17, -10, 170], [10, -4, 7, 410], [7, -6, 5, 40]]))
+    .toEqual({ ...narrowRow, y: 1454, h: 155 })
+  expect(narrowStrip([[4, -3, 4, 115], [6, -20, -16, 410]])).toEqual({ ...narrowRow, y: 1468, h: 141 })
+})
+
+test('reject specks, borders and rules above a narrow name row', () => {
+  for (const strokes of [
+    [[4, -1, 0, 420]], [[4, -9, -1, 200]], [[4, 0, 6, 200]], [[0, -5, 3, 250]],
+    [[11, -5, 3, 250]], [[4, -60, 4, 110]], [[4, -5, 4, 6000]],
+    [[3, -4, 4, 150], [4, -4, 4, 150], [5, -4, 4, 150], [6, -4, 4, 150]],
+  ] as [number, number, number, number][][])
+    expect(narrowStrip(strokes)).toBe(narrowRow)
+  for (const bounds of [{ ...narrowRow, y: 0 }, { ...narrowRow, w: 1800 }, { ...narrowRow, h: 260 }])
+    expect(nameStripBounds(bounds, page, () => { throw new Error('outside name row') })).toBe(bounds)
+})
