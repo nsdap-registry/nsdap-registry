@@ -1980,3 +1980,35 @@ test('a rising stamp needs a consistent slope and three clear fits anchored by t
   expect(read(fits.map(line => ({ ...line, cells: run('651234').cells })))).toEqual(initial)
   expect(read([...fits, { ...fits[0]!, cells: run('654322').cells }])).toEqual(initial)
 })
+
+test('a printed N inside an impossible number requires the adjoining lowercase r', () => {
+  const letter = cell()
+  for (let i = 0; i < 5; i++) {
+    const row = (4 + i) * 10
+    letter[row + 4] = letter[row + 8] = 50
+    letter[row + 4 + i] = 130
+  }
+  letter[94] = 50
+  const joined = cell()
+  joined[26] = joined[106] = 200
+  joined[71] = joined[81] = joined[91] = 110
+  function printed(digits: string) {
+    const line = run(digits)
+    line.cells = Array.from(digits, d => d === '8' ? letter.slice() : d === '3' ? joined.slice() : cell(Number(d)))
+    return line
+  }
+  const reader = buildStampReader(samples.map(({ number }) => ({ number, runs: [printed(String(number))] })))
+  const line = printed('83411866')
+  expect(reader.read([line])).toMatchObject({ digits: '3411866', start: 1, fitted: '83411866' })
+  // A plausible eight-digit reading and a shorter line stay intact.
+  expect(reader.read([printed('10341186')])?.digits).toBe('10341186')
+  expect(reader.read([printed('8341186')])?.digits).toBe('8341186')
+  expect(reader.read([printed('85411866')])?.digits).toBe('85411866')
+  for (const pixel of [44, 55, 66, 77, 88, 94, 48]) {
+    const broken = printed('83411866')
+    broken.cells[0]![pixel] = 0
+    expect(reader.read([broken])?.digits).toHaveLength(8)
+  }
+  line.cells[1]![81] = 0
+  expect(reader.read([line])?.digits).toHaveLength(8)
+})

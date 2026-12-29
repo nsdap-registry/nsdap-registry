@@ -1046,6 +1046,46 @@ function onlyRule(cell: number[]) {
   return false
 }
 
+function peakColumn(cell: number[], row: number) {
+  let peak = 0
+  for (let x = 1; x < 10; x++) {
+    if (cell[row * 10 + x]! > cell[row * 10 + peak]!)
+      peak = x
+  }
+  return peak
+}
+
+// A stamp touching "Nr." can fit the N as a full wheel and the r
+// inside the next wheel. Look for both letters before shortening an
+// impossible eight-digit reading. The short r must start below the N.
+function fittedNumberLabel(cell: number[], first: number[]) {
+  const { total, top, bottom } = cellExtent(cell)
+  const next = cellExtent(first)
+  if (top <= next.top || bottom - top > 7 || next.bottom - next.top < 8)
+    return false
+  // Five diagonal rows followed by the foot must fit in the cell.
+  for (let y = top; y <= Math.min(8, bottom - 4); y++) {
+    const start = peakColumn(cell, y)
+    if (start < 3 || start > 5 || y < next.top + 2)
+      continue
+    const axis = y * 10 + start
+    // The right upright and the foot of the left upright distinguish
+    // the N from a diagonal stroke or a clipped digit.
+    if (cell[axis + 50]! < total / 100
+      || cell[axis + 4]! < total / 60 || cell[axis + 14]! < total / 60)
+      continue
+    if (![0, 1, 2, 3, 4].every(i => peakColumn(cell, y + i) === start + i && cell[axis + 11 * i]! > total / 20))
+      continue
+    for (let x = 0; x <= 2; x++) {
+      const stem = (y + 3) * 10 + x
+      if (Math.min(first[stem]!, first[stem + 10]!, first[stem + 20]!) > next.total / 30
+        && first[stem - 20]! < next.total / 100 && first[stem - 30]! < next.total / 100)
+        return true
+    }
+  }
+  return false
+}
+
 // The N in "Nr." sometimes occupies the cell before the first wheel.
 // Its short diagonal descends to the right. Compare it with two full
 // wheels so a single tall stroke cannot make a neighbor look small.
@@ -1061,11 +1101,7 @@ function leadingLabel(cell: number[], first: number[], second: number[]) {
   let previous = -1
   let start = 0
   for (let y = bottom - 4; y <= bottom; y++) {
-    let peak = 0
-    for (let x = 1; x < 10; x++) {
-      if (cell[y * 10 + x]! > cell[y * 10 + peak]!)
-        peak = x
-    }
+    const peak = peakColumn(cell, y)
     if (previous < 0)
       start = peak
     else if (peak < previous || peak > previous + 2)
@@ -1367,7 +1403,8 @@ export function buildStampReader(training: StampExample[]) {
       }
       return Math.min(upper, total - upper) >= total * 0.2 && middle >= total * 0.6 && peak < total * 0.5
     }
-    const left = weak(0, leftLabels)
+    const left = weak(0, leftLabels) || (cells.length === 8 && Number(fitted) > MAX_MEMBERSHIP_NUMBER
+      && membershipDigits(fitted.slice(1)) === fitted.slice(1) && fittedNumberLabel(line.cells[0]!, line.cells[1]!))
     const right = weak(cells.length - 1, rightLabels)
     if (cells.length > 5 && left !== right) {
       if (left) {
