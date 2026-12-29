@@ -123,7 +123,14 @@ function measureRun(ink: Uint32Array, pageWidth: number | undefined, letters: nu
         if (connected)
           outer = far
       }
-      if (faintest - gap < 65 || contrast < minimumContrast || outer > limit) {
+      // A faded initial can leave much less ink than the rest of the
+      // type. On a strip, require five strong following letters, clear
+      // gaps and an independently measurable word at ordinary pitch.
+      const faintInitial = !pageWidth && first && !comma && letters >= 6 && weakest === x
+        && contrast < minimumContrast && contrast >= 0.05 && faintest - gap >= 80
+        && second - gap >= mean * 0.4 && gap <= mean * 0.16
+        && ordinaryWord(Math.round(x + span + pitch), ink.length, pitch / 2, gap + (mean - gap) * 0.18)
+      if (faintest - gap < 65 || (contrast < minimumContrast && !faintInitial) || outer > limit) {
         // In a raised, letter-spaced row the printed heading can reach
         // into the previous cell. Require continuous heading ink from
         // the left edge, a clear gap and all but one strong letter.
@@ -193,6 +200,13 @@ export function measureStripSpacing(text: string, ink: Uint32Array, rollInitial?
   const run = measureRun(ink, undefined, family.length, first, given, { stripWidth, comma })
   if (!run)
     return
+  // Check for a faded capital one cell before a strong suffix. A
+  // complete longer run makes the proposed letter count ambiguous.
+  if (first && !comma && family.length >= 5 && run.center >= run.pitch * 2) {
+    const longer = measureRun(ink, undefined, family.length + 1, first, given, { stripWidth })
+    if (longer && Math.abs(longer.center + longer.pitch - run.center) <= run.pitch * 0.3)
+      return
+  }
   const spaced = [...family].join(' ') + (comma ? ' ,' : '')
   return { ...run, count: family.length + Number(comma), text: first ? spaced + ' ' + given : given + ' ' + spaced }
 }

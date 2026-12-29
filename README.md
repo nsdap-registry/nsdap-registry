@@ -79,7 +79,10 @@ When it detects that pattern, the name stays pending with a spaced
 suggestion. For three-letter surnames, two gaps alone can also come
 from connected handwriting. The check compares the ink in those gaps
 with the space outside the word and verifies the given name at normal
-typewriter spacing. On original pages, the page and close-up readings
+typewriter spacing. For a faded initial, the strip check requires at
+least five clear letters after it and a separate given name at normal
+spacing. It also checks for a longer surname before accepting a shorter
+sequence of letters. On original pages, the page and close-up readings
 must also agree on the full name in order.
 
 The strip check accepts one or two given names. If the first

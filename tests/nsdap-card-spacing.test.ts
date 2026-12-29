@@ -156,6 +156,19 @@ test('check the ink before accepting a compact surname from a stored strip', () 
     expect(measureStripSpacing(text, ink)).toBeUndefined()
 })
 
+test('a faint capital needs a regular surname run and a separate word at half pitch', () => {
+  const ink = profile(110, 6).fill(220, 102, 118).fill(900, 390, 490)
+  const check = (pixels: Uint32Array) => measureStripSpacing('Albert Erika', pixels, 'A')
+  expect(check(ink)?.text).toBe('A l b e r t Erika')
+  expect(check(ink.slice().fill(100, 102, 118))).toBeUndefined()
+  expect(check(ink.slice().fill(220, 182, 198))).toBeUndefined()
+  expect(check(ink.slice().fill(100, 390, 430))).toBeUndefined()
+  expect(check(ink.slice().fill(900, 342, 358))).toBeUndefined()
+  expect(check(ink.slice().fill(400, 124, 136))).toBeUndefined()
+  expect(measureStripSpacing('Alber Erika', ink, 'A')).toBeUndefined()
+  expect(read('Albert Erika', ink, 'Albert Erika')).toBeUndefined()
+})
+
 test('require a complete ordinary word beside a three-letter spaced surname', () => {
   const ink = profile(110, 3)
   const full = ink.slice().fill(1200, 345, 465)
