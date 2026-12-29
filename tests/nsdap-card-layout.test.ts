@@ -1270,6 +1270,18 @@ test('typewritten thousands may lose one space between two printed headings', ()
   expect(read(label, first, last)).toEqual([])
 })
 
+test('a printed rule can bridge one thousands gap inside a labelled number', () => {
+  const read = (text: string, heading = 'Nr*') => frameOcrEvidence([
+    box('Name:', 222, 220), box(heading, 225, 300),
+    { ...box(text, 278, 300), width: 94, conf: 93 }, box('Aufn.', 407, 300),
+  ], size).numbers
+  expect(read('7.719-496')[0]?.digits).toBe('7719496')
+  expect(read('7-719.496')[0]?.digits).toBe('7719496')
+  expect(read('7.719-496', 'N')).toEqual([])
+  for (const invalid of ['7-719-496', '77.19-496', '7719-496', '7.719--496', '7.719-1946'])
+    expect(read(invalid)).toEqual([])
+})
+
 test('damaged number labels need independent layout evidence on the same card', () => {
   const value = { ...box('7213198', 314, 300), width: 79, conf: 96 }
   const row = [box('N', 224, 300), value, box('Aufn.', 450, 300)]
