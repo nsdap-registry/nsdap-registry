@@ -483,15 +483,15 @@ function gradients(vector: Float32Array) {
 
 // A six high in the grid can look like a one. Look for a detached
 // tip, white space below it, then two sides of the lower loop.
-function raisedSix(cell: number[]) {
+function brokenSix(cell: number[], offset: number) {
   const peak = Math.max(...cell)
   if (!peak)
     return false
-  const right = (row: number) => Math.max(cell[row * 10 + 7]!, cell[row * 10 + 8]!)
+  const right = (row: number) => Math.max(cell[(row + offset) * 10 + 7]!, cell[(row + offset) * 10 + 8]!)
   if (right(1) < peak / 3 || right(3) > peak / 10 || right(4) > peak / 5)
     return false
   for (let row = 2; row <= 8; row++) {
-    const start = row * 10
+    const start = (row + offset) * 10
     if (Math.max(cell[start + 3]!, cell[start + 4]!) < peak / 3)
       return false
     if (row >= 6 && (right(row) < peak / 3 || Math.max(cell[start + 5]!, cell[start + 6]!) > peak / 10))
@@ -1501,7 +1501,8 @@ export function buildStampReader(training: StampExample[]) {
           .map(({ digit, second, margin, vector }, i) => ({
             position: i + 1, digit: digits[i]!, first: digit, second, margin,
             ...(i === digits.length - 1 && band !== undefined && { aboveBand: band }),
-            ...(digit === 1 && digits[i] === 1 && raisedSix(wheels[i]!) && { raisedSix: true }),
+            ...(digit === 1 && digits[i] === 1 && brokenSix(wheels[i]!, 0) && { raisedSix: true }),
+            ...(digit === 1 && digits[i] === 1 && brokenSix(wheels[i]!, 1) && { lowerSix: true }),
             ...(digit === 1 && digits[i] === 1 && hollowOne(vector) && { hollowOne: true }),
             ...(margin < 0.02 && second === 0 && (digit === 6 || digit === 9)
               && brokenZeroSide(vector) && { brokenZero: true }),
@@ -1600,7 +1601,7 @@ export function buildStampReader(training: StampExample[]) {
   // A faint wheel can fall outside the first two guesses at one pitch.
   // Require three spacings to repeat the entire number. At two of them
   // every wheel must be clear, including the one that changes.
-  function clearPitches(base: Reading, group: Reading[], unopposed: boolean) {
+  function clearPitches(base: Reading, group: Reading[], groups: Map<string, Reading[]>) {
     if (base.crossed || new Set(group.map(s => s.pitch)).size < 3 || group.some(s => s.crossed))
       return null
     const digits = group[0]!.digits
@@ -1620,6 +1621,12 @@ export function buildStampReader(training: StampExample[]) {
       return null
     const complete = group.filter(s => s.fitted === digits && clear(s))
     const pitches = new Set(complete.map(s => s.pitch))
+    // One row lower, the loop can be clear at the original height.
+    // Require five stronger complete spacings and no competing full fit.
+    if (change.lowerSix && digits[change.position - 1] === '6' && base.digits === base.fitted
+      && pitches.size >= 5 && complete.length === group.length
+      && [...groups].every(([number, fits]) => number === digits || fits.every(s => s.fitted !== number)))
+      return best
     if (change.margin >= 0.02 && !(change.hollowOne && digits[change.position - 1] === '0')) {
       // A faded loop can leave a zero ahead even after alignment.
       // Only its runner-up may replace it. Every grid must read the
@@ -1637,7 +1644,7 @@ export function buildStampReader(training: StampExample[]) {
     // Require three complete fits, no competing reading, and a direct
     // reading of the disputed digit. Keep the strongest complete grid.
     const index = best.start + change.position - 1
-    if (!unopposed || pitches.size < 3 || index < 0 || index >= best.fitted.length)
+    if (groups.size !== 1 || pitches.size < 3 || index < 0 || index >= best.fitted.length)
       return null
     return complete[0]!
   }
@@ -1856,7 +1863,7 @@ export function buildStampReader(training: StampExample[]) {
       && base.digits.length >= 7 && base.fitted === base.digits
       && base.checks!.slice(0, 2).every(c => c.position <= 2 && c.margin < 0.05)
     if (!weakPrefix && !band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
-      && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne || c.raisedSix))
+      && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne || c.raisedSix || c.lowerSix))
       return base
     const samples = resample()
     const candidates = samples.flatMap((lines) => {
@@ -1919,7 +1926,7 @@ export function buildStampReader(training: StampExample[]) {
       }
     }
     const group = repeatedStamp(groups, !invalid)
-    const confirmed = invalid || !group ? null : clearPitches(base, group, groups.size === 1)
+    const confirmed = invalid || !group ? null : clearPitches(base, group, groups)
     // A faded stroke can yield three different digits as the grid
     // moves. If a clear alternative repeats and a third fit supports
     // neither reading, require confirmation even if the original repeats.

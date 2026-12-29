@@ -993,6 +993,13 @@ of a lower loop. To change the 1 to a 6, four aligned fits at three
 or more spacings must move up at least two rows and read every digit
 directly with a margin of at least 0.05 and a grid score of at least 0.9.
 
+A broken loop one row lower can be legible at the original height.
+For a confident 1 marked `checks[].lowerSix`, the reader requires five
+distinct spacings to fit the entire number with a 6 in that position.
+Each supporting grid must beat the original score and read every digit
+directly with a margin of at least 0.02. A competing complete fit
+prevents the change.
+
 When a grid stops at five digits, two spacings may show a sixth
 and two more may show all seven. If the six digits match the start
 of the seven, the reader checks the full width again. Four distinct

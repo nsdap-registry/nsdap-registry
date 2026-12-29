@@ -1890,6 +1890,36 @@ test('a high stem needs a lower loop and four higher fits to read a six', () => 
   }
 })
 
+test('a broken six one row lower needs five stronger complete spacings', () => {
+  const stem = cell()
+  for (let row = 2; row <= 10; row++)
+    stem[row * 10 + 3] = 160
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    if (number === 123450)
+      line.cells[0] = stem
+    return { number, runs: [line] }
+  }))
+  const faded = stem.slice()
+  faded[28] = faded[78] = faded[88] = faded[98] = 80
+  const base = run('3548721')
+  base.cells[6] = faded
+  const fits = [15.75, 15.875, 16.125, 16.25, 16.375].map(pitch => ({ ...run('3548726'), pitch }))
+  const read = (lines: typeof fits) => reader.read([base], false, () => lines.map(line => [line]))
+  expect(reader.read([base])?.digits).toBe('3548721')
+  expect(read(fits)).toMatchObject({ digits: '3548726', resampled: { original: '3548721', support: 5 } })
+  expect(read(fits.slice(1))?.digits).toBe('3548721')
+  expect(read([...fits.slice(1), fits[1]!])?.digits).toBe('3548721')
+  expect(read([...fits, { ...run('3548721'), pitch: 15.625 }])?.digits).toBe('3548721')
+  expect(read(fits.map(line => ({ ...line, cells: run('3548728').cells })))?.digits).toBe('3548721')
+  expect(read(fits.map(line => ({ ...line, x: 223 })))?.digits).toBe('3548721')
+  for (const index of [28, 78, 98, 48, 85]) {
+    base.cells[6] = faded.slice()
+    base.cells[6]![index] = faded[index] ? 0 : 80
+    expect(read(fits)?.digits).toBe('3548721')
+  }
+})
+
 test('a detached band under one weak endpoint needs three higher complete grids', () => {
   const reader = buildStampReader(samples)
   const base = run('6666456')
