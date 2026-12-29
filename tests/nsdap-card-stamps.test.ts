@@ -404,14 +404,14 @@ test('a longer number extending past a short grid requires review even at a high
   expect(verify({})).toMatchObject({ source: 'conflict', digits: null, comparison: null, longerWord: word })
   expect(verify({ text: 'B391470', conf: 55 }).source).toBe('conflict')
   expect(verify({ text: 'B397370', conf: 55 }).source).toBe('conflict')
-  expect(verify({ text: 'B397070', conf: 55 }).source).toBe('stamp')
+  expect(verify({ text: 'B397070', conf: 55 }).source).toBe('weak')
   expect(verify({ text: '139130', width: 153, conf: 81 }).source).toBe('conflict')
   expect(verify({ text: '913913', left: 608, width: 168, conf: 82 }).source).toBe('conflict')
   for (const change of [
     { text: '1391300', width: 132 }, { text: '13913' }, { text: '2388819' }, { text: '1.3.1913' },
     { text: 'Nr1391119' }, { conf: 40 }, { top: 433 }, { left: 810 }, { width: 440 }, { height: 182 },
   ])
-    expect(verify(change).source).toBe('stamp')
+    expect(verify(change).source).toBe('weak')
   expect(stampEvidence(1, grid, size, { ...page, possible_reference: true }).source).toBe('reference')
 })
 
@@ -437,9 +437,11 @@ test('a separate digit beside a matched short stamp keeps the whole span open', 
   const read = (extra: typeof last, main = word) => stampEvidence(2, stamp, size, { ...page, words: [main, extra] })
   expect(read(last)).toMatchObject({ source: 'conflict', digits: null, adjacentDigit: last })
   expect(read({ ...last, left: 315 }).source).toBe('conflict')
-  for (const change of [{ text: '9.' }, { text: '?' }, { left: 431 }, { top: 805 }, { width: 25 }, { conf: 64 }])
-    expect(read({ ...last, ...change }).digits).toBe(stamp.digits)
-  expect(read(last, { ...word, conf: 69 }).digits).toBe(stamp.digits)
+  for (const change of [{ left: 431 }, { top: 805 }])
+    expect(read({ ...last, ...change })).toMatchObject({ source: 'both', digits: stamp.digits })
+  for (const change of [{ text: '9.' }, { text: '?' }, { width: 25 }, { conf: 64 }])
+    expect(read({ ...last, ...change }).source).toBe('weak')
+  expect(read(last, { ...word, conf: 69 }).source).toBe('weak')
 })
 
 test('a faded end digit needs distributed ink, clear neighbors and separation from form labels', () => {
@@ -631,15 +633,15 @@ test('a short grid beside a separate membership row needs review', () => {
     .toMatchObject({ source: 'conflict', otherRow: label })
   expect(read([heading, { ...number, text: '8.737.632.' }])).toMatchObject({ source: 'conflict', otherRow: heading })
   expect(read([label, number], 750).source).toBe('conflict')
-  expect(read([label, number], 723).source).toBe('stamp')
-  expect(read([label, number], 634).source).toBe('stamp')
-  expect(read([label]).source).toBe('stamp')
-  expect(read([label, { ...number, text: '87376' }]).source).toBe('stamp')
-  expect(read([label, { ...number, top: 712 }]).source).toBe('stamp')
-  expect(read([{ ...label, text: 'Ort:' }, number]).source).toBe('stamp')
-  expect(read([label, { ...number, text: '8.7.1937' }]).source).toBe('stamp')
-  expect(read([label, { ...number, text: '18.7.1937' }]).source).toBe('stamp')
-  expect(read([{ ...label, text: 'Nrw' }, number]).source).toBe('stamp')
+  expect(read([label, number], 723).source).toBe('weak')
+  expect(read([label, number], 634).source).toBe('weak')
+  expect(read([label]).source).toBe('weak')
+  expect(read([label, { ...number, text: '87376' }]).source).toBe('weak')
+  expect(read([label, { ...number, top: 712 }]).source).toBe('weak')
+  expect(read([{ ...label, text: 'Ort:' }, number]).source).toBe('weak')
+  expect(read([label, { ...number, text: '8.7.1937' }]).source).toBe('weak')
+  expect(read([label, { ...number, text: '18.7.1937' }]).source).toBe('weak')
+  expect(read([{ ...label, text: 'Nrw' }, number]).source).toBe('weak')
 })
 
 test('an entry date on a serial form needs the aligned withdrawal label below', () => {
@@ -652,10 +654,10 @@ test('an entry date on a serial form needs the aligned withdrawal label below', 
   const read = (...words: typeof page.words) => stampEvidence(1, stamp, size, { ...page, words })
   expect(read(entry, exit)).toMatchObject({ source: 'conflict', digits: null, otherRow: entry })
   expect(read({ ...entry, text: 'Eingeiretenu1.0.00' }, exit).source).toBe('conflict')
-  expect(read(entry).source).toBe('stamp')
-  expect(read(entry, { ...exit, left: 320 }).source).toBe('stamp')
-  expect(read(entry, { ...exit, top: 631 }).source).toBe('stamp')
-  expect(stampEvidence(2, stamp, size, page).source).toBe('stamp')
+  expect(read(entry).source).toBe('weak')
+  expect(read(entry, { ...exit, left: 320 }).source).toBe('weak')
+  expect(read(entry, { ...exit, top: 631 }).source).toBe('weak')
+  expect(stampEvidence(2, stamp, size, page).source).toBe('weak')
 })
 
 test('a weak grid on the admission label cannot displace a checked membership field', () => {
@@ -741,9 +743,9 @@ test('a misread month on the admission line cannot supply a stamp number', () =>
   expect(read()).toMatchObject({ source: 'conflict', digits: null, dateOverlap: date })
   expect(read({ ...date, text: '1.Mrz.1939' }, { ...label, text: 'Aufnahme:' }).source).toBe('conflict')
   for (const change of [{ text: '32.Anil1943' }, { text: '20.Anil194' }, { text: '201943' }, { conf: 70 }, { left: 1110 }])
-    expect(read({ ...date, ...change }).source).toBe('stamp')
+    expect(read({ ...date, ...change }).source).toBe('weak')
   for (const change of [{ text: 'Ort:' }, { left: 591 }, { left: 874 }, { top: 1114 }, { conf: 70 }])
-    expect(read(date, { ...label, ...change }).source).toBe('stamp')
+    expect(read(date, { ...label, ...change }).source).toBe('weak')
 })
 
 test('a printed name heading intruding into the final stamp wheel needs review', () => {
@@ -771,9 +773,9 @@ test('a split calendar date cannot supply a stamp number', () => {
   expect(read()).toMatchObject({ source: 'conflict', digits: null, dateOverlap: day, dateYear: year })
   expect(read({ ...day, text: '29.Febr.' }, { ...year, text: '1936' }).source).toBe('conflict')
   for (const change of [{ text: '29.Febr.' }, { text: '4.MaiX' }, { conf: 70 }, { left: 900 }, { top: 1929 }, { height: 51 }])
-    expect(read({ ...day, ...change }).source).toBe('stamp')
+    expect(read({ ...day, ...change }).source).toBe('weak')
   for (const change of [{ text: '33' }, { text: '19335' }, { conf: 70 }, { left: 940 }, { left: 982 }, { width: 25 }])
-    expect(read(day, { ...year, ...change }).source).toBe('stamp')
+    expect(read(day, { ...year, ...change }).source).toBe('weak')
 })
 
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
@@ -837,11 +839,25 @@ test('a name printed at stamp pitch cannot double as a membership number', () =>
   expect(stampEvidence(1, below, size, { ...page, words: [{ ...word, top: 1468 }] }).source).toBe('stamp')
 })
 
+test('minimum-length grids need independent evidence even at a perfect score', () => {
+  const size = { width: 800, height: 1000 }
+  const page = { numbers: [], words: [], size, possible_reference: false }
+  const stamp = { x: 120, y: 200, pitch: 16, start: 0, end: 5, digits: '61859', score: 1 }
+  expect(stampEvidence(1, stamp, size, page)).toMatchObject({ source: 'weak', digits: null })
+  const word = { text: stamp.digits, conf: 96, left: 120, top: 190, width: 80, height: 25 }
+  expect(stampEvidence(1, stamp, size, { ...page, words: [word] })).toMatchObject({ source: 'both', digits: stamp.digits })
+  const full = { ...word, left: 104, width: 96, text: '861859' }
+  expect(stampEvidence(1, stamp, size, { ...page, words: [full] })).toMatchObject({ source: 'conflict', digits: null })
+  const field = { position: 1 as const, digits: stamp.digits, confidence: 96, requiresCheck: true as const, bounds: { x: 120, y: 190, w: 80, h: 25 } }
+  expect(stampEvidence(1, stamp, size, { ...page, numbers: [field] }).source).toBe('weak')
+  expect(stampEvidence(1, stamp, size, { ...page, numbers: [{ ...field, check: { comparison: 'agree', readings: [] } }] }).source).toBe('both')
+})
+
 test('weak stamp scores need corroboration and never hide a disagreement', () => {
   const size = { width: 800, height: 1000 }
   const page = { numbers: [], words: [], size, possible_reference: false }
   const report = stampEvidenceReport()
-  for (const digits of ['54457', '964454', '2222622', '10234567']) {
+  for (const digits of ['964454', '2222622', '10234567']) {
     const limit = digits.length < 7 ? 0.8 : 0.7
     const stamp = { x: 120, y: 200, pitch: 16, start: 0, end: digits.length, digits, score: limit - 0.001 }
     const result = stampEvidence(1, stamp, size, page)
@@ -854,7 +870,7 @@ test('weak stamp scores need corroboration and never hide a disagreement', () =>
     const field = { position: 1 as const, digits: '7015305', confidence: 97, bounds: { x: 120, y: 190, w: 112, h: 25 } }
     expect(stampEvidence(1, stamp, size, { ...page, numbers: [field] })).toMatchObject({ source: 'conflict', digits: null })
   }
-  expect(report.totals).toMatchObject({ weak: 4, missing: 0, invalid: 0, exact: 0, different: 0 })
+  expect(report.totals).toMatchObject({ weak: 3, missing: 0, invalid: 0, exact: 0, different: 0 })
 })
 
 test('combined evidence withholds implausible stamps while retaining raw readings for review', () => {

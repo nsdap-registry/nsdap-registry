@@ -907,9 +907,12 @@ Add `--ocr` to evaluate each page with both readers. The top-level totals
 still measure stamps alone. In `combined`, each position counts once as
 `exact`, `different`, `missing`, `conflict`, `reference`, `invalid` or `weak`.
 Disagreement and possible reference slips take precedence. An `invalid`
-stamp fails the membership number rules. A `weak` stamp lacks a matching
-page reading and either has an `unstable` flag or scores below 0.80 for
-five or six digits or below 0.70 for seven or eight. The flag means a
+stamp fails the membership number rules. Five digits are the shortest
+grid the detector fits. Even a perfect score can miss wheels outside it,
+so a five-digit stamp without a matching page reading counts as `weak`.
+Other uncorroborated stamps count as `weak` if flagged `unstable` or if
+they score below 0.80 for six digits or 0.70 for seven or eight.
+The flag means a
 crowded edge coincides with multiple close digits and separate grids
 repeat a different reading without confirming the original.
 Both categories withhold the number and preserve

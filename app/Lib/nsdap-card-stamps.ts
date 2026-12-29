@@ -330,10 +330,10 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
   // plausibility check as the page reader before offering a number.
   if (stamp && membershipDigits(stamp.digits) !== stamp.digits)
     return { field, comparison, source: 'invalid', digits: null } as const
-  // Short fits often cover part of a number or a nearby date. Require
-  // the same similarity as a supporting grid unless page OCR agrees.
+  // Five wheels are the detector minimum. Even a perfect match can be
+  // a fragment because the score only measures the sampled wheels.
   const supportsStamp = field?.requiresCheck ? field.check?.comparison === 'agree' : field || comparison
-  if (stamp && !supportsStamp && (stamp.unstable || stamp.score < (stamp.digits.length < 7 ? 0.8 : 0.7)))
+  if (stamp && !supportsStamp && (stamp.digits.length === 5 || stamp.unstable || stamp.score < (stamp.digits.length === 6 ? 0.8 : 0.7)))
     return { field, comparison, source: 'weak', digits: null } as const
   if (stamp)
     return { field, comparison, source: supportsStamp ? 'both' : 'stamp', digits: stamp.digits } as const
