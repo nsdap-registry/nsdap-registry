@@ -9,7 +9,7 @@ import { originalFrameSelection } from '../Lib/nsdap-card-queue'
 import { frameInkGrid, frameInkLayout, repeatInk, reviewFrames } from '../Lib/nsdap-card-repeat'
 import { cropDir, extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
-import { pendingFrameStrips } from '../Lib/nsdap-htr-review'
+import { frameReviewStrips } from '../Lib/nsdap-htr-review'
 import { availableLanguages, checkRollChecksum, ocrLanguages } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
 import { locateStrip, stripInk } from '../Lib/nsdap-strip-match'
@@ -32,9 +32,10 @@ export default defineCommand({
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
     '--single': { description: 'Check the opposite position on unclaimed pages with one located card', default: false },
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
-    '--field <field>': 'Select the pending field for --pending-names (name, geborene or verehelichte)',
-    '--unlocated': { description: 'Only include pending strips without a recorded card position', default: false },
-    '--match-strips': { description: 'Locate pending samples on the original page by comparing ink', default: false },
+    '--recheck-names': { description: 'Revisit original pages with completed AI name readings', default: false },
+    '--field <field>': 'Select the field for name review (name, geborene or verehelichte)',
+    '--unlocated': { description: 'Only include strips without a recorded card position', default: false },
+    '--match-strips': { description: 'Locate samples on the original page by comparing ink', default: false },
     '--check-layout': { description: 'Estimate whether the original frame shows centered or stacked forms', default: false },
     '--check-repeats': { description: 'Compare each frame with the two PDF pages on each side', default: false },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
@@ -48,12 +49,13 @@ export default defineCommand({
   async handle(options) {
     if (!options.pdf || !options.asset)
       throw new Error('Provide --asset and --pdf')
-    if (options.matchStrips && (!options.pendingNames || Number(options.dpi) < 100))
-      throw new Error('--match-strips requires --pending-names and at least 100 dpi')
+    if (options.matchStrips && (!(options.pendingNames || options.recheckNames) || Number(options.dpi) < 100))
+      throw new Error('--match-strips requires a name review mode and at least 100 dpi')
     const db = getReadDatabase()
     const asset = Number(options.asset)
     const { frames, pageCount } = originalFrameSelection(db, asset, Number(options.start), Number(options.limit), {
-      single: options.single, pendingNames: options.pendingNames, field: options.field, unlocated: options.unlocated,
+      single: options.single, pendingNames: options.pendingNames, recheckNames: options.recheckNames,
+      field: options.field, unlocated: options.unlocated,
     })
     if (!frames.length)
       return
@@ -88,7 +90,7 @@ export default defineCommand({
       let stripMatches
       if (options.matchStrips && frame.nara_page_id && rendered) {
         const pageInk = matchingInk(rendered.bytes, rendered.dpi)
-        const samples = pendingFrameStrips(db, cropDir(), asset, frame, options.field, options.unlocated)
+        const samples = frameReviewStrips(db, cropDir(), asset, frame, options.field, options.unlocated, options.recheckNames ? 'recheck' : 'pending')
         stripMatches = samples.map(({ id, bytes, crop_sha256, review }) => {
           const strip = matchingInk(bytes, 600)
           return { id, crop_sha256, review, match: pageInk && strip ? locateStrip(pageInk, strip, rendered.dpi) : null }

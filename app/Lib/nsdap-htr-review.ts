@@ -62,19 +62,19 @@ function evidence(row: Source, crop_sha256: string) {
 
 // Use the same eligibility checks as blind review, including active
 // leases. Pagination counts physical pages even when both cards are open.
-export function pendingNamePages(db: Database, asset: number, start: number, last: number, limit: number, field = 'name', unlocated = false) {
+export function nameReviewPages(db: Database, asset: number, start: number, last: number, limit: number, field = 'name', unlocated = false, mode: 'pending' | 'recheck' = 'pending') {
   return db.query<{ id: number, page_number: number }, [string, number, number, number, number]>(`
-    SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources('pending', field, asset, unlocated)})
+    SELECT DISTINCT nara_page_id AS id, page_number FROM (${sources(mode, field, asset, unlocated)})
     WHERE page_number BETWEEN ?3 AND ?4
     ORDER BY page_number LIMIT ?5
   `).all(field, asset, start, last, limit)
 }
 
 // Recheck claims after rendering. Hash the very bytes used for matching.
-export function pendingFrameStrips(db: Database, root: string, asset: number, frame: Pick<Source, 'page_number' | 'asset_sha256'> & { nara_page_id: number | null }, field = 'name', unlocated = false) {
+export function frameReviewStrips(db: Database, root: string, asset: number, frame: Pick<Source, 'page_number' | 'asset_sha256'> & { nara_page_id: number | null }, field = 'name', unlocated = false, mode: 'pending' | 'recheck' = 'pending') {
   if (!frame.nara_page_id)
     return []
-  return db.query<Source, [string, number, number]>(sources('pending', field, asset, unlocated) + ' AND p.id = ?3 ORDER BY h.id')
+  return db.query<Source, [string, number, number]>(sources(mode, field, asset, unlocated) + ' AND p.id = ?3 ORDER BY h.id')
     .all(field, asset, frame.nara_page_id).map((row) => {
       if (row.page_number !== frame.page_number || row.asset_sha256 !== frame.asset_sha256)
         throw new Error('Original page changed during review ' + frame.page_number)

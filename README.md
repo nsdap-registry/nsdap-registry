@@ -215,26 +215,31 @@ need review. `--start` is the first eligible page number to consider and
 one. This read-only list does not reserve work. Check for new claims
 before saving a review.
 
-With `--pending-names`, the default field is `name`. Use `--field geborene`
+Use `--recheck-names` for a blind second pass over completed AI readings.
+This skips volunteer transcriptions. Choose one of the two name modes.
+Both default to the `name` field. Use `--field geborene`
 for birth surnames or `--field verehelichte` for married surnames. Add
-`--unlocated` to see only pages where a pending strip for that field
+`--unlocated` to see only pages where an eligible strip for that field
 still needs a card position. Compare the actual line with the original
 page before assigning a position. Both cards can carry the same name.
 
 To find a stored line on the original page, add `--match-strips` to
-`--pending-names`. This opt-in check reads the selected strip files
+either name mode. This opt-in check reads the selected strip files
 and renders the frame once in memory. It requires at least 100 dpi.
 For example, to check the next five pages with unlocated names, run
 
 ```sh
 ./buddy nsdap:cards:frames --asset 5 --pdf /private/rolls/5.pdf --pending-names --unlocated --match-strips --limit 5
+./buddy nsdap:cards:frames --asset 5 --pdf /private/rolls/5.pdf --recheck-names --match-strips --limit 5
 ```
 
 Each `stripMatches` entry includes the sample ID, image digest, a
 `review` object and a `match`. For each line you verify on the original,
 copy its `review` object into a private JSON array for `nsdap:htr:review`.
 It contains the same blind evidence as the separate export, including
-the digest of the exact bytes compared. Add your reading or verified
+the digest of the exact bytes compared. For `--recheck-names`, keep the
+revision digest and use `nsdap:htr:review --recheck` for validation and
+application. This protects any newer edits. Add your reading or verified
 position as described above. The command checks for new claims after
 rendering and stops if the page number or roll digest changed for a sample.
 

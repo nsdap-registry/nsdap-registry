@@ -1,11 +1,12 @@
 import type { Database } from 'bun:sqlite'
 import { partialEvidence, repeatMatches, validateReference } from './nsdap-card-readings'
-import { pendingNamePages } from './nsdap-htr-review'
+import { nameReviewPages } from './nsdap-htr-review'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 interface FrameOptions {
   single?: boolean
   pendingNames?: boolean
+  recheckNames?: boolean
   field?: string
   unlocated?: boolean
 }
@@ -42,10 +43,11 @@ export function originalFrames(db: Database, asset: number, start: number, limit
 export function originalFrameSelection(db: Database, asset: number, start: number, limit: number, options: FrameOptions = {}) {
   if (![asset, start, limit].every(n => Number.isSafeInteger(n) && n > 0))
     throw new Error('Expected positive integer asset, start and limit')
-  if (options.single && options.pendingNames)
-    throw new Error('Choose either --single or --pending-names')
-  if (!options.pendingNames && (options.field !== undefined || options.unlocated))
-    throw new Error('--field and --unlocated require --pending-names')
+  const mode = options.recheckNames ? 'recheck' : options.pendingNames ? 'pending' : undefined
+  if ((options.single && mode) || (options.recheckNames && options.pendingNames))
+    throw new Error('Choose one of --single, --pending-names or --recheck-names')
+  if (!mode && (options.field !== undefined || options.unlocated))
+    throw new Error('--field and --unlocated require --pending-names or --recheck-names')
   return db.transaction(() => {
     const source = db.query<{ sha256: string, page_count: number }, [number]>(
       'SELECT sha256, page_count FROM nara_assets WHERE id = ?',
@@ -56,8 +58,8 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     let pages: FramePage[]
     if (options.single)
       pages = singleCardPages(db, asset, start, source.page_count, limit)
-    else if (options.pendingNames)
-      pages = pendingNamePages(db, asset, start, source.page_count, limit, options.field, options.unlocated)
+    else if (mode)
+      pages = nameReviewPages(db, asset, start, source.page_count, limit, options.field, options.unlocated, mode)
     else
       pages = db.query<FramePage, [number, number, number]>(`
         SELECT id, page_number FROM nara_pages WHERE nara_asset_id = ? AND page_number BETWEEN ? AND ?
@@ -65,7 +67,7 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     const byPage = new Map(pages.map(page => [page.page_number, page]))
     if (byPage.size !== pages.length)
       throw new Error('Ambiguous PDF page registration')
-    const numbers = options.pendingNames || options.single ? [...byPage.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
+    const numbers = mode || options.single ? [...byPage.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
     const frames = numbers.map((page) => {
       const row = byPage.get(page)
       return {

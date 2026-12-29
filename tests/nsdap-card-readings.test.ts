@@ -126,6 +126,30 @@ test('pending name review walks each available PDF page once without opening any
   expect(db.query('SELECT total_changes()').get()).toEqual(before)
 })
 
+test('blind rechecks paginate completed AI pages without opening strips or including volunteers', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=77;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(11,1,74),(12,1,75),(13,1,76),(14,1,77);
+    INSERT INTO htr_samples(id,nara_page_id,field,status,crop_key,card_position) VALUES
+      (1,8,'name','done','human',1),(2,11,'name','done','upper',1),(3,11,'name','done','lower',2),
+      (4,12,'name','done','busy',NULL),(5,13,'geborene','done','birth',1),(6,14,'name','done','legacy',NULL);
+    UPDATE htr_samples SET transcription='Hidden', transcribed_by='htr:auto:zig-ocr', transcribed_at='2026-05-01';
+    UPDATE htr_samples SET transcribed_by='volunteer' WHERE id=1;
+    UPDATE htr_samples SET claimed_by='busy' WHERE id=4;
+    UPDATE htr_samples SET transcribed_by='htr:auto:visual-audit' WHERE id=6;
+  `)
+  const options = { recheckNames: true }
+  const frames = originalFrames(db, 1, 73, 2, options)
+  expect(frames).toEqual([74, 77].map((page_number, i) => ({
+    nara_page_id: i ? 14 : 11, page_number, asset_sha256: first.asset_sha256,
+  })))
+  expect(originalFrames(db, 1, 75, 1, options)).toEqual(frames.slice(1))
+  expect(originalFrames(db, 1, 73, 1, { ...options, unlocated: true })).toEqual(frames.slice(1))
+  expect(originalFrames(db, 1, 73, 1, { ...options, field: 'geborene' })[0]?.page_number).toBe(76)
+  expect(() => originalFrames(db, 1, 73, 1, { ...options, single: true })).toThrow(/single/)
+  expect(() => originalFrames(db, 1, 73, 1, { ...options, pendingNames: true })).toThrow(/pending-names/)
+})
+
 test('pending originals can be restricted to one surname field or unknown card positions', () => {
   db.exec(`
     UPDATE nara_assets SET page_count=77;

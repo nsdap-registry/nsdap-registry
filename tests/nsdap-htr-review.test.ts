@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyNameReviews, nameReviewSources, pendingFrameStrips } from '../app/Lib/nsdap-htr-review'
+import { applyNameReviews, nameReviewSources, frameReviewStrips } from '../app/Lib/nsdap-htr-review'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { confirmedSamples, transcriptionProgress } from '../app/Lib/nsdap-transcription'
 
@@ -355,7 +355,7 @@ test('review CLI applies a birth surname to its own queue', () => {
 }, 30000)
 
 test('original frame matching reads only eligible strips on this roll and page', () => {
-  const list = (asset: number, page: number, unlocated = false) => pendingFrameStrips(db, root, asset, {
+  const list = (asset: number, page: number, unlocated = false) => frameReviewStrips(db, root, asset, {
     nara_page_id: page, page_number: 73, asset_sha256: 'a'.repeat(64),
   }, 'name', unlocated)
   expect(list(1, 8).map(s => s.id)).toEqual([1, 2])
@@ -373,9 +373,28 @@ test('original frame matching reads only eligible strips on this roll and page',
   expect(() => list(1, 8)).toThrow('Invalid name source')
 })
 
+test('original frame rechecks bind the same blind revision and reject edits after rendering', () => {
+  const frame = { nara_page_id: 8, page_number: 73, asset_sha256: 'a'.repeat(64) }
+  const list = () => frameReviewStrips(db, root, 1, frame, 'name', false, 'recheck')
+  db.run("UPDATE htr_samples SET status='done', transcription='Hidden', transcribed_at='2026-05-01', transcribed_by='htr:auto:zig-ocr'")
+  db.run("UPDATE htr_samples SET transcribed_by='volunteer' WHERE id=1")
+  const reviews = list().map(s => s.review)
+  expect(reviews).toEqual(nameReviewSources(db, root, 0, 2, 'recheck'))
+  expect(reviews).toHaveLength(1)
+  expect(reviews[0]?.id).toBe(2)
+  expect(reviews[0]?.revision_sha256).toMatch(/^[a-f0-9]{64}$/)
+  expect(JSON.stringify(reviews)).not.toMatch(/Hidden|Wrong|zig-ocr/)
+  const correction = [{ ...reviews[0], transcription: 'Bär Anna' }]
+  expect(applyNameReviews(db, root, correction, true, 'recheck')).toMatchObject({ done: 1 })
+  db.run("UPDATE htr_samples SET transcription='Changed' WHERE id=2")
+  expect(() => applyNameReviews(db, root, correction, false, 'recheck')).toThrow(/Mismatched/)
+  db.run("UPDATE htr_samples SET claimed_by='busy' WHERE id=2")
+  expect(list()).toEqual([])
+})
+
 test('a rendered page cannot supply review evidence after a roll or page change', () => {
   const frame = { nara_page_id: 8, page_number: 73, asset_sha256: 'a'.repeat(64) }
-  const list = () => pendingFrameStrips(db, root, 1, frame, 'geborene')
+  const list = () => frameReviewStrips(db, root, 1, frame, 'geborene')
   expect(list()).toEqual([])
   db.run("UPDATE htr_samples SET field='geborene' WHERE id=2")
   const review = list()[0]!.review
