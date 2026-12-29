@@ -1,15 +1,24 @@
-import type { StampExample } from '../Lib/nsdap-card-stamps'
+import type { ReadStampNumber, StampExample } from '../Lib/nsdap-card-stamps'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '@stacksjs/cli/output'
 import { segmentBytes, segmentStampBytes } from 'zig-ocr'
-import { readOriginalFrame } from '../Lib/nsdap-card-frame'
+import { readFrameNumbers, readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { stampPlan } from '../Lib/nsdap-card-stamp-plan'
-import { buildStampReader, splitStampRuns, stampEvidence, stampEvidenceReport } from '../Lib/nsdap-card-stamps'
+import { buildStampReader, splitStampRuns, stampEvidenceReport, verifyStampEvidence } from '../Lib/nsdap-card-stamps'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { availableLanguages, checkRollChecksum, ocrLanguages, renderPageBytes } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
+
+const pageDpi = 200
+
+function checkNumber(file: string, page: number): ReadStampNumber {
+  return async (field) => {
+    const [result] = await readFrameNumbers(file, page, pageDpi, [field])
+    return result!.check
+  }
+}
 
 async function readSlots(file: string, asset: number, page: number) {
   const bytes = await renderPageBytes(file, page, { longEdge: 1550 })
@@ -66,10 +75,10 @@ export default defineCommand({
         await checkRollChecksum(file, sources.get(asset)!.sha256)
         for (const { id, page } of frames.filter(f => f.asset === asset)) {
           const { slots, size, resample } = await readSlots(file, asset, page)
-          const ocr = readText && languages ? (await readOriginalFrame(file, page, languages, 200, { readNumbers: true })).ocr : undefined
+          const ocr = readText && languages ? (await readOriginalFrame(file, page, languages, pageDpi, { readNumbers: true })).ocr : undefined
           for (const card of byPage.get(id)!) {
             const position = Number(JSON.parse(card.source_raw).position)
-            yield { asset, page, position, size, ocr, resample, number: card.membership_number, runs: slots[position - 1] ?? [] }
+            yield { asset, file, page, position, size, ocr, resample, number: card.membership_number, runs: slots[position - 1] ?? [] }
           }
         }
       }
@@ -87,12 +96,13 @@ export default defineCommand({
         const source = pathToFileURL(file)
         source.hash = 'page=' + frame.page_number
         const { slots, size, resample } = await readSlots(file, asset, frame.page_number)
-        const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages, 200, { readNumbers: true })).ocr : undefined
-        const stamps = slots.map((runs, index) => {
+        const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages, pageDpi, { readNumbers: true })).ocr : undefined
+        const stamps = []
+        for (const [index, runs] of slots.entries()) {
           const prediction = reader.read(runs, options.details, () => resample(index))
-          const evidence = ocr ? stampEvidence(index + 1, prediction, size, ocr) : undefined
-          return { position: index + 1, prediction, comparison: evidence?.comparison, evidence }
-        })
+          const evidence = ocr ? await verifyStampEvidence(index + 1, prediction, size, ocr, checkNumber(file, frame.page_number)) : undefined
+          stamps.push({ position: index + 1, prediction, comparison: evidence?.comparison, evidence })
+        }
         await printAsync(JSON.stringify({ ...frame, source: source.href, asset, train, stamps, stampSize: ocr ? size : undefined, ocr }))
       }
       return
@@ -103,10 +113,10 @@ export default defineCommand({
       train, evaluate, training: training.length, used: reader.used,
       cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0, resampled: 0, adjusted: 0, recovered: 0, lost: 0,
     }
-    for await (const { runs, size, ocr, resample, ...card } of examples(evaluate, true)) {
+    for await (const { file, runs, size, ocr, resample, ...card } of examples(evaluate, true)) {
       const prediction = reader.read(runs, options.details, () => resample(card.position - 1))
       const result = !prediction ? 'missing' : prediction.digits === String(card.number) ? 'exact' : 'different'
-      const evidence = ocr ? stampEvidence(card.position, prediction, size, ocr) : undefined
+      const evidence = ocr ? await verifyStampEvidence(card.position, prediction, size, ocr, checkNumber(file, card.page)) : undefined
       if (evidence)
         combined?.count(evidence, card.number)
       report.cards++

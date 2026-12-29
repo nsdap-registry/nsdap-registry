@@ -1523,8 +1523,8 @@ export function numberCheckBounds({ x, y, w, h }: FrameNumber['bounds'],
     : padded
 }
 
-export async function readFrameNumbers(pdf: string, page: number, dpi: number, numbers: FrameNumber[], pageBytes?: Uint8Array) {
-  const results: (FrameNumber & { check: ReturnType<typeof compareNumberReadings> })[] = []
+export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
+  const results: (T & { check: ReturnType<typeof compareNumberReadings> })[] = []
   if (!numbers.length)
     return results
   const models = loadResidentModels('deu')

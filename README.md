@@ -750,6 +750,14 @@ second reading there. Inspect `comparison.digits` and its `bounds` on the
 For unequal lengths it is null. Check both ends on the original even
 when the readings agree. Both readers can miss the same faint digit.
 
+When a stamp has a competing reading, `--ocr` checks the whole adjusted
+number at 300 and 600 dpi unless the page reader already checked the
+field or withheld the number. `evidence.stampCheck` includes the box on
+the 200 dpi page, the raw readings and their comparison with the stamp.
+Either close-up can flag a conflict, even if a whole-page word agrees
+with the stamp. In that case the combined number is withheld. Inspect
+both ends and the disputed digit on the original before deciding.
+
 A stamp detector can mistake evenly spaced letters for digits. If the
 stamp spans a word in the name field on the same card, the evidence
 reports a conflict and includes the matching OCR word in `nameOverlap`.

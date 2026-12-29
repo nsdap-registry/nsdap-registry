@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { compareNumberReadings } from '../app/Lib/nsdap-card-frame'
-import { buildStampReader, compareStampOcr, splitStampRuns, stampEvidence, stampEvidenceReport, stampGroups } from '../app/Lib/nsdap-card-stamps'
+import { buildStampReader, compareStampOcr, splitStampRuns, stampEvidence, stampEvidenceReport, stampGroups, verifyStampEvidence } from '../app/Lib/nsdap-card-stamps'
 
 function cell(digit?: number) {
   const pixels = Array(140).fill(0)
@@ -834,6 +834,41 @@ test('a repeated alternative identifies the disputed wheel without replacing the
     expect(retry(line, { ...line, x: 201 })).not.toHaveProperty('alternative')
   }
   expect(retry(alt, second, { ...alt, x: 202 }, { ...alt, x: 203 })).not.toHaveProperty('alternative')
+})
+
+test('a disputed wheel triggers two checks of the adjusted span on its original frame', async () => {
+  const size = { width: 1000, height: 1550 }
+  const page = { size: { width: 2000, height: 3255 }, words: [], numbers: [], possible_reference: false }
+  const stamp = {
+    digits: '5118684', score: 0.9, x: 220, y: 950, pitch: 15, start: -1, end: 6,
+    alternative: { position: 5, digits: '5118084', support: 3 },
+  }
+  const bounds = { x: 410, y: 1964, w: 210, h: 63 }
+  const read = (rawText: string, confidence = 99) => ({ rawText, confidence })
+  const verify = (first: string, second: string, confidence = 99) =>
+    verifyStampEvidence(2, stamp, size, page, async (field) => {
+      expect(field).toEqual({ digits: stamp.digits, bounds })
+      return compareNumberReadings(field.digits, read(first, confidence), read(second))
+    })
+  const result = await verify('5118081', '5118081')
+  expect(result).toMatchObject({ digits: null, source: 'conflict', stampCheck: { bounds, comparison: 'conflict' } })
+  expect(stamp.digits).toBe('5118684')
+  expect(await verify('5118084', stamp.digits)).toMatchObject({ digits: null, source: 'conflict' })
+  expect(await verify('5118084', stamp.digits, 75)).toMatchObject({ digits: stamp.digits, source: 'stamp', stampCheck: { comparison: 'inconclusive' } })
+  expect(await verify(stamp.digits, stamp.digits)).toMatchObject({ digits: stamp.digits, source: 'stamp', stampCheck: { comparison: 'agree' } })
+  const word = { text: stamp.digits, conf: 95, left: 410, top: 1980, width: 210, height: 42 }
+  const agreed = await verifyStampEvidence(2, stamp, size, { ...page, words: [word] },
+    async field => compareNumberReadings(field.digits, read(stamp.digits), read('5118084')))
+  expect(agreed).toMatchObject({ digits: null, source: 'conflict', comparison: { result: 'agree' } })
+  const skip = async (): Promise<never> => { throw new Error('unnecessary focused reading') }
+  const checked = { position: 2 as const, bounds, confidence: 95, digits: stamp.digits,
+    check: compareNumberReadings(stamp.digits, read(stamp.digits), read(stamp.digits)) }
+  expect((await verifyStampEvidence(2, stamp, size, { ...page, numbers: [checked] }, skip)).source).toBe('both')
+  expect((await verifyStampEvidence(2, stamp, size, { ...page, possible_reference: true }, skip)).source).toBe('reference')
+  expect((await verifyStampEvidence(2, null, size, page, skip)).source).toBe('missing')
+  expect((await verifyStampEvidence(2, { ...stamp, alternative: undefined }, size, page, skip)).source).toBe('stamp')
+  expect((await verifyStampEvidence(2, { ...stamp, crossed: true }, size, page, skip)).source).toBe('conflict')
+  expect((await verifyStampEvidence(2, { ...stamp, score: 0.6 }, size, page, skip)).source).toBe('weak')
 })
 
 test('unconfirmed close digits at a crowded edge stay visible for review', () => {

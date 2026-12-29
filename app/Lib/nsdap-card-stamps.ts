@@ -73,6 +73,9 @@ function compareStampWord(stamp: StampSpan, { word, pitch }: ReturnType<typeof s
 }
 
 type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof compareNumberReadings> }
+type StampPrediction = StampSpan & { score: number, unstable?: boolean, crossed?: boolean, alternative?: StampAlternative }
+type StampOcr = StampPage & { numbers: NumberField[] }
+export type ReadStampNumber = (field: Pick<NumberField, 'bounds' | 'digits'>) => Promise<ReturnType<typeof compareNumberReadings>>
 
 // A short grid can cover a birth or application date whose punctuation
 // vanished in OCR. Check for a separate number row on this card. Use the
@@ -119,8 +122,7 @@ function otherStampRow(position: number, y: number, { names, words, size }: Stam
 
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
-export function stampEvidence(position: number, stamp: (StampSpan & { score: number, unstable?: boolean, crossed?: boolean }) | null, size: PngDimensions,
-  page: StampPage & { numbers: NumberField[] }) {
+export function stampEvidence(position: number, stamp: StampPrediction | null, size: PngDimensions, page: StampOcr) {
   const span = stamp && !page.possible_reference ? stampWord(stamp, size, page) : null
   const comparison = stamp && span ? compareStampWord(stamp, span, page) : null
   const fields = page.numbers.filter(n => n.position === position)
@@ -164,6 +166,26 @@ export function stampEvidence(position: number, stamp: (StampSpan & { score: num
   if (field?.check?.comparison === 'agree')
     return { field, comparison, source: 'field', digits: field.digits } as const
   return { field, comparison, source: 'missing', digits: null } as const
+}
+
+// Even a matching page word can repeat a worn wheel. If the page
+// reader did not already check the field, read the full adjusted
+// span directly from the PDF. Never substitute the competing number.
+export async function verifyStampEvidence(position: number, stamp: StampPrediction | null, size: PngDimensions, page: StampOcr, read: ReadStampNumber) {
+  const evidence = stampEvidence(position, stamp, size, page)
+  if (!stamp?.alternative || !evidence.digits || evidence.field?.check)
+    return evidence
+  const sx = page.size.width / size.width
+  const sy = page.size.height / size.height
+  const x = Math.round(stampLeft(stamp) * sx)
+  const y = Math.round((stamp.y - stamp.pitch) * sy)
+  const w = Math.round(stampRight(stamp) * sx) - x
+  const h = Math.round((stamp.y + stamp.pitch) * sy) - y
+  const bounds = { x, y, w, h }
+  const stampCheck = { bounds, ...await read({ bounds, digits: stamp.digits }) }
+  if (stampCheck.comparison === 'conflict')
+    return { ...evidence, source: 'conflict', digits: null, stampCheck } as const
+  return { ...evidence, stampCheck }
 }
 
 export function stampEvidenceReport() {
