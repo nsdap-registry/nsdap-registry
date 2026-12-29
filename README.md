@@ -295,6 +295,9 @@ suggestions. An empty list leaves the field open for visual review.
 Use `--read-numbers` to compare each located number against close-ups
 from the original PDF at 300 and 600 dpi. It includes `--ocr` and uses
 `pdftoppm` and the German `deu` model. It works alongside `--read-names`.
+Set `--limit 1` to read one original page. A page can contain two cards.
+The reader keeps their positions separate and renders the close-ups in
+memory. You can leave the roll intact.
 
 ```sh
 ./buddy nsdap:cards:frames --asset 22 --pdf /private/rolls/22.pdf --start 32 --limit 10 --read-numbers
@@ -306,6 +309,13 @@ usable reading differs from the page, `agree` if both match, and
 `inconclusive` otherwise. A reading below 90 confidence or without a
 complete plausible number contributes no digits. Check the scan even
 when both readings agree. The original page digits remain unchanged.
+
+On typed cards with damaged headings, `requiresCheck: true` marks a
+tentative number box. The stamp reader only counts that box as support
+when the page and both close-ups agree. Check the entire row, especially
+the first digit of a number typed in groups. The reader keeps the side
+margins and can omit vertical padding when a neighboring row enters the
+margin and both edges of the number box are clear.
 
 To compare a second reading without saving crops, use `--read-names`.
 It includes `--ocr` and requires `pdftoppm` and the German `deu` model.
