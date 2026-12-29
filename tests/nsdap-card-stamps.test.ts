@@ -1048,20 +1048,40 @@ test('keep disagreements visible without choosing whichever reader matches a lab
   expect(stampEvidence(2, stamp, size, { ...page, words: [word] })).toMatchObject({ source: 'conflict', digits: null, comparison: { result: 'different' } })
 })
 
-test('a short reading needs two separate grids with matching digits and physical edges', () => {
+test('a short reading needs two distinct spacings with matching digits and physical edges', () => {
   const model = buildStampReader(samples)
   const middle = run('23456')
   const extra = { ...run('1234567'), x: middle.x - middle.pitch }
   const original = model.read([middle])
   const reread = (lines: ReturnType<typeof run>[]) => model.read([middle], true, () => lines.map(line => [line]))
-  const restored = reread([extra, extra])
+  const wider = { ...extra, pitch: extra.pitch + 0.25 }
+  expect(reread([extra, { ...extra }])?.digits).toBe(original?.digits)
+  expect(reread([extra, { ...extra, y: extra.y + 1 }])?.digits).toBe(original?.digits)
+  const restored = reread([extra, wider, { ...extra }])
   expect(restored).toMatchObject({ digits: '1234567', adjacent: true, resampled: { original: '23456', support: 2 } })
   expect(restored?.checks).toHaveLength(7)
   expect(reread([extra])?.digits).toBe(original?.digits)
   const conflict = { ...extra, cells: run('1234568').cells }
-  expect(reread([extra, extra, conflict, conflict])?.digits).toBe('23456')
+  expect(reread([extra, wider, conflict, { ...conflict, pitch: wider.pitch }])?.digits).toBe('23456')
   for (const bad of [{ ...extra, x: middle.x }, { ...extra, y: 250 }, { ...extra, cells: run('1239567').cells }])
-    expect(reread([bad, bad])?.digits).toBe('23456')
+    expect(reread([bad, { ...bad, pitch: wider.pitch }])?.digits).toBe('23456')
+})
+
+test('a full grid and an inferred edge at one spacing need fresh complete fits', () => {
+  const reader = buildStampReader(samples)
+  const short = run('345678')
+  const whole = run('3456789')
+  const partial = { ...run('456789'), x: whole.x + whole.pitch, before: cell(3) }
+  const fits = [15.75, 16, 16.25].map(pitch => ({ ...whole, pitch }))
+  const retry = (complete = fits, initial = [whole, partial]) => reader.read([short], true, (min = 5) =>
+    (min === 5 ? initial : min === 7 ? complete : []).map(row => [row]))
+  expect(reader.read([partial])?.digits).toBe('3456789')
+  expect(retry()).toMatchObject({ digits: '3456789', fitted: '3456789', resampled: { original: '345678', support: 3 } })
+  expect(retry([...fits.slice(0, 2), whole])?.digits).toBe('345678')
+  expect(retry(fits, [whole, whole])?.digits).toBe('345678')
+  expect(retry([...fits, run('3456780')])?.digits).toBe('345678')
+  expect(retry(fits.map(row => ({ ...row, x: row.x + row.pitch })))?.digits).toBe('345678')
+  expect(retry(fits.map(row => ({ ...row, cells: run('3456780').cells })))?.digits).toBe('345678')
 })
 
 test('nested partial and complete stamp fits require a fresh full-width confirmation', () => {
@@ -1506,15 +1526,16 @@ test('resampling respects the registry range and never extends a complete large 
   }
   expect(model.read([], false, unexpected)).toBeNull()
   expect(model.read([run('1234567')], false, unexpected)?.digits).toBe('1234567')
+  const resample = (grid: ReturnType<typeof run>) => () => [[grid], [{ ...grid, pitch: grid.pitch + 0.25 }]]
   const line = run('1016765')
   for (const digits of ['10167651', '10167659']) {
     const extra = run(digits)
-    expect(model.read([line], false, () => [[extra], [extra]])?.digits).toBe(digits)
+    expect(model.read([line], false, resample(extra))?.digits).toBe(digits)
   }
   const invalid = run('10500001')
-  expect(model.read([run('1050000')], false, () => [[invalid], [invalid]])?.digits).toBe('1050000')
+  expect(model.read([run('1050000')], false, resample(invalid))?.digits).toBe('1050000')
   const repeated = { ...run('1123456'), x: 184 }
-  expect(model.read([run('123456')], false, () => [[repeated], [repeated]])?.digits).toBe('1123456')
+  expect(model.read([run('123456')], false, resample(repeated))?.digits).toBe('1123456')
 })
 
 function checkZeroExample(reference: 'solid' | 'faded' | 'one-sided') {

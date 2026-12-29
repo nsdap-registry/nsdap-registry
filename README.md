@@ -888,8 +888,13 @@ the same digits. It keeps the original grid score for row selection.
 
 For short readings that could fit another digit, the reader checks the
 same line at six other sampling pitches. A longer reading must preserve
-the original digits in place and agree across at least two grids. If
-two longer readings have support, the reader keeps the original.
+the original digits in place and agree at two or more distinct digit
+spacings. Repeated fits at the same spacing count once, even if the
+row shifts slightly. A repeated competing span still blocks the
+change, even at one spacing. When a complete grid and an inferred
+endpoint agree at only one spacing, the reader checks the full span
+again. Three distinct spacings must read every digit clearly and
+agree with the proposed number.
 If only an inferred outer digit differs, four distinct spacings must
 fit every digit clearly with higher scores to change it. A competing
 aligned reading or an overlapping longer number stops this correction.

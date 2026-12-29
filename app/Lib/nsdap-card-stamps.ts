@@ -743,7 +743,11 @@ export interface StampExample {
 // A clipped grid can look convincing because the missing digit never
 // reached the classifier. Compare the span in page coordinates across
 // different sampling pitches. Every existing digit must stay in place.
-export function longerStamp<T extends StampSpan & { score: number, fitted: string }>(base: T, candidates: T[]) {
+export function longerStamp<T extends StampSpan & { score: number, fitted: string, crossed?: boolean }>(
+  base: T,
+  candidates: T[],
+  confirm?: (full: T) => { best: T, support: number } | null,
+) {
   const groups = new Map<string, T[]>()
   for (const other of candidates) {
     const extra = other.digits.length - base.digits.length
@@ -761,18 +765,35 @@ export function longerStamp<T extends StampSpan & { score: number, fitted: strin
     group.push(other)
     groups.set(key, group)
   }
+  // Different requests can land on the same spacing. A small shift
+  // along the same line does not independently confirm an extra digit.
+  const pitches = (group: T[]) => new Set(group.map(s => s.pitch)).size
+  // Keep the veto from repeated competing spans even at one pitch.
   const supported = [...groups.values()].filter(group => group.length >= 2)
   if (supported.length !== 1)
     return null
   const group = supported[0]!
-  const best = group.sort((a, b) => b.score - a.score)[0]!
+  let support = pitches(group)
+  let best = group.sort((a, b) => b.score - a.score)[0]!
   // Inferred neighbors alone need two strong reads. A complete fitted
   // grid can support a fainter reading at another spacing.
-  if (best.score < 0.85 || (!group.some(s => s.fitted === s.digits) && group[1]!.score < 0.9))
+  if (best.score < 0.85 || (!group.some(s => s.fitted === s.digits) && pitches(group.filter(s => s.score >= 0.9)) < 2))
     return null
   if (group.some(s => !s.digits.startsWith(base.digits, Math.round((stampLeft(base) - stampLeft(s)) / base.pitch))))
     return null
-  return { ...best, adjacent: true, resampled: { original: base.digits, support: group.length } }
+  if (support < 2) {
+    // A full fit and a shorter grid that inferred the same number
+    // locate the extra wheel, but cannot confirm it at one spacing.
+    const full = group.find(s => s.fitted === s.digits)
+    if (!full || base.crossed || group.some(s => s.crossed) || !group.some(s => s.fitted.length < s.digits.length))
+      return null
+    const fresh = confirm?.(full)
+    if (!fresh)
+      return null
+    best = fresh.best
+    support = fresh.support
+  }
+  return { ...best, adjacent: true, resampled: { original: base.digits, support } }
 }
 
 // Several pitch requests can yield exactly the same grid. Count each
@@ -1635,7 +1656,18 @@ export function buildStampReader(training: StampExample[]) {
         return wider
     }
     if (short) {
-      const selected = longerStamp(base, candidates) ?? nestedStamp(base, candidates, resample)
+      const longer = longerStamp(base, candidates, (full) => {
+        const fits = completeFits(full, full.digits.length, full.x, resample)
+        if (fits.some(s => s.crossed))
+          return null
+        const clear = fits.filter(s => s.checks!.every(c => c.digit === c.first && c.margin >= 0.02))
+        const support = new Set(clear.map(s => s.pitch)).size
+        const best = clear.sort((a, b) => b.score - a.score)[0]
+        if (!best || best.score < 0.85 || support < 3 || clear.some(s => s.digits !== full.digits))
+          return null
+        return { best, support }
+      })
+      const selected = longer ?? nestedStamp(base, candidates, resample)
         ?? refitMargin(base, candidates) ?? base
       if (base.crossed || Number(selected.digits) * 10 > MAX_MEMBERSHIP_NUMBER)
         return selected
