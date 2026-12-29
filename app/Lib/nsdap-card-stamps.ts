@@ -364,6 +364,39 @@ function repeatedStamp<T extends StampSpan & { score: number }>(groups: Map<stri
   return group
 }
 
+// A handwritten correction sometimes covers just one digit. Look for
+// a bar at least two samples thick that is darker than the other wheels.
+// Check the space above and below it to exclude solid patches of ink.
+function crossedWheel(cells: number[][]) {
+  const peaks = cells.map(cell => Math.max(...cell)).sort((a, b) => a - b)
+  const typical = peaks[Math.floor(peaks.length / 2)]
+  if (!typical || typical + 40 > peaks.at(-1)!)
+    return undefined
+  const threshold = Math.max(140, typical + 40)
+  for (const [index, cell] of cells.entries()) {
+    if (Math.max(...cell) < threshold)
+      continue
+    for (let y = 3; y <= 9; y++) {
+      let width = 0
+      let distinct = 0
+      for (let x = 0; x < 10; x++) {
+        const i = y * 10 + x
+        const ink = Math.min(cell[i]!, cell[i + 10]!)
+        if (ink < threshold) {
+          width = 0
+          distinct = 0
+          continue
+        }
+        width++
+        if (ink > Math.max(cell[i - 20]!, cell[i + 30]!) + 40)
+          distinct++
+        if (width >= 7 && distinct >= 6)
+          return index + 1
+      }
+    }
+  }
+}
+
 // Cancellation marks cross the white space between adjacent wheels.
 // Look for an X or two separated parallel slashes. A single diagonal
 // or a horizontal form rule cannot establish cancellation.
@@ -730,8 +763,12 @@ export function buildStampReader(training: StampExample[]) {
           .map(({ digit, second, margin }, i) => ({ position: i + 1, digit: digits[i]!, first: digit, second, margin }))
           .sort((a, b) => a.margin - b.margin)
       : undefined
-    const crossed = crossedStamp([line.before, ...line.cells, line.after].slice(start + 1, end + 1))
-    return { ...result, ...(crossed && { crossed }), ...(checks && { checks }) }
+    const wheels = [line.before, ...line.cells, line.after].slice(start + 1, end + 1)
+    // A heavy correction can make the endpoint look like a weak digit
+    // and get trimmed. Keep its position in the original fitted grid.
+    const crossedDigit = crossedWheel(line.cells)
+    const crossed = crossedDigit !== undefined || crossedStamp(wheels)
+    return { ...result, ...(crossed && { crossed }), ...(crossedDigit && { crossedDigit }), ...(checks && { checks }) }
   }
 
   function readGrid(runs: StampRun[], details = false) {
@@ -828,7 +865,7 @@ export function buildStampReader(training: StampExample[]) {
 
   function read(runs: StampRun[], details = false, resample?: () => StampRun[][]): Reading | null {
     const base = readGrid(runs, details || !!resample)
-    const result = base && resample ? retry(base, resample) : base
+    const result = base && resample && !base.crossedDigit ? retry(base, resample) : base
     if (result && !details)
       delete result.checks
     return result

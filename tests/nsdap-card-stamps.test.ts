@@ -504,6 +504,27 @@ test('cancellation strokes withhold a stamp even when both readers agree', () =>
   }
 })
 
+test('a dark pen stroke through a single wheel withholds the entire number', () => {
+  const reader = buildStampReader(samples)
+  const mark = (level = 210, span = 8, rows = 2, background = 0) => {
+    const line = run('1234567')
+    const wheel = line.cells[6]!
+    for (const [i, pixels] of line.cells.entries())
+      pixels[(i + 1) * 10 + 21] = 100
+    for (let y = 5; y < 5 + rows; y++)
+      wheel.fill(level, y * 10 + 1, y * 10 + 1 + span)
+    wheel.fill(background, 81, 89)
+    return reader.read([line], true, () => [])!
+  }
+  const stamp = mark()
+  expect(stamp).toMatchObject({ crossed: true, crossedDigit: 7, end: 6 })
+  const size = { width: 800, height: 1000 }
+  expect(stampEvidence(1, stamp, size, { words: [], numbers: [], size, possible_reference: false }))
+    .toMatchObject({ source: 'conflict', digits: null })
+  for (const clean of [mark(120), mark(210, 5), mark(210, 8, 1), mark(210, 8, 2, 200)])
+    expect(clean).not.toHaveProperty('crossedDigit')
+})
+
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
   const size = { width: 1200, height: 1650 }
   const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }

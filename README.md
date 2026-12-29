@@ -747,6 +747,10 @@ When an X or two diagonal lines cross a stamp, `prediction.crossed` flags
 a possible cancellation. The raw stamp stays visible. Combined evidence
 reports a conflict even when both readers agree on the crossed-out digits.
 Check the surrounding page for a handwritten replacement.
+For a heavy pen stroke over one digit, `prediction.crossedDigit` gives
+its position in `prediction.fitted`, starting at 1. A corrected digit
+at the end can fall outside the final span. Check above it for a
+handwritten correction even when the shorter number looks plausible.
 
 For either scan or evaluation, `--details` adds `prediction.checks` in
 order of increasing margin. Inspect the closest calls first. Each
