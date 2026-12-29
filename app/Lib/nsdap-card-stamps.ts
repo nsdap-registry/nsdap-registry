@@ -1115,6 +1115,51 @@ export function buildStampReader(training: StampExample[]) {
 
   type Resample = (minCells?: number) => StampRun[][]
 
+  function completeFits(base: Reading, length: number, expected: number, resample: Resample) {
+    return resample(length).flatMap((runs) => {
+      const aligned = runs.filter(r => r.cells.length === length
+        && Math.abs(r.y - base.y) < base.pitch * 0.75
+        && Math.abs(r.x - expected) < base.pitch / 2
+        && Math.abs(r.x + length * r.pitch - (expected + length * base.pitch)) < base.pitch / 2)
+      const fit = readGrid(aligned, true)
+      return fit && fit.score >= 0.8 && fit.digits === fit.fitted ? [fit] : []
+    })
+  }
+
+  // A narrow fit can stop twice, first before a faint wheel and then
+  // on the inferred wheel. The two longer spans must be nested, and
+  // a fresh search for full grids must independently confirm the end.
+  function nestedStamp(base: Reading, candidates: Reading[], resample: Resample) {
+    if (base.digits.length !== 5 || base.fitted !== base.digits || base.crossed)
+      return null
+    const longer = candidates.filter(s => s.score >= 0.8 && s.digits.length > base.digits.length
+      && stampLeft(s) < stampRight(base) && stampRight(s) > stampLeft(base))
+    const partial = longer.filter(s => s.digits.length === 6 && s.end === 6 && s.fitted.length === 5)
+    const full = longer.filter(s => s.digits.length === 7 && s.digits === s.fitted)
+    const target = full[0]
+    if (!target || longer.length !== partial.length + full.length
+      || new Set(partial.map(s => s.pitch)).size < 2 || new Set(full.map(s => s.pitch)).size < 2
+      || !target.digits.startsWith(base.digits.slice(0, -1)) || membershipDigits(target.digits) !== target.digits
+      || longer.some(s => s.crossed || !target.digits.startsWith(s.digits)
+        || Math.abs(stampLeft(s) - stampLeft(base)) >= base.pitch / 2
+        || Math.abs(stampRight(s) - (target.x + s.digits.length * target.pitch)) >= base.pitch / 2
+        || s.checks!.some(c => c.first !== c.digit || c.margin < 0.02)))
+      return null
+    const fits = completeFits(target, target.digits.length, target.x, resample)
+    const best = fits.sort((a, b) => b.score - a.score)[0]
+    if (!best || best.score < 0.85 || fits.some(s => s.crossed || s.digits !== target.digits))
+      return null
+    const clear = fits.filter(s => s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
+    const support = new Set(clear.map(s => s.pitch)).size
+    if (support < 4 || !clear.includes(best))
+      return null
+    // The last cell of a tight grid can straddle two wheels. Only
+    // reconsider it when every full fit is wider and the best scores higher.
+    if (!best.digits.startsWith(base.digits) && (best.score <= base.score || clear.some(s => s.pitch <= base.pitch)))
+      return null
+    return { ...best, adjacent: true, resampled: { original: base.digits, support } }
+  }
+
   // A fitted grid samples only one extra cell on each side. If several
   // pitches end at that same extra cell, ask the detector to fit the
   // entire longer span. Always return a fully fitted grid.
@@ -1138,14 +1183,7 @@ export function buildStampReader(training: StampExample[]) {
       && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
     if (base.resampled && !witness)
       return null
-    const fits = resample(length).flatMap((runs) => {
-      const aligned = runs.filter(r => r.cells.length === length
-        && Math.abs(r.y - base.y) < base.pitch * 0.75
-        && Math.abs(r.x - expected) < base.pitch / 2
-        && Math.abs(r.x + length * r.pitch - (expected + length * base.pitch)) < base.pitch / 2)
-      const fit = readGrid(aligned, true)
-      return fit && fit.score >= 0.8 && fit.digits === fit.fitted ? [fit] : []
-    })
+    const fits = completeFits(base, length, expected, resample)
     const best = fits.sort((a, b) => b.score - a.score)[0]
     if (!best || best.score < 0.85 || membershipDigits(best.digits) !== best.digits
       || !best.digits.startsWith(base.digits, left ? 1 : 0)
@@ -1183,7 +1221,7 @@ export function buildStampReader(training: StampExample[]) {
         return wider
     }
     if (short) {
-      const selected = longerStamp(base, candidates) ?? base
+      const selected = longerStamp(base, candidates) ?? nestedStamp(base, candidates, resample) ?? base
       if (base.crossed || Number(selected.digits) * 10 > MAX_MEMBERSHIP_NUMBER)
         return selected
       return beyondMargin(selected, candidates, resample) ?? selected

@@ -887,6 +887,31 @@ test('a short reading needs two separate grids with matching digits and physical
     expect(reread([bad, bad])?.digits).toBe('23456')
 })
 
+test('nested partial and complete stamp fits require a fresh full-width confirmation', () => {
+  const reader = buildStampReader(samples)
+  const short = run('34567')
+  const partial = [15.75, 16].map(pitch => ({ ...short, pitch, after: cell(8) }))
+  const complete = [15.75, 16, 16.125, 16.25].map(pitch => ({ ...run('3456789'), pitch }))
+  const candidates = [...partial, ...complete.slice(0, 2)]
+  const retry = (initial = short, options = candidates, full = complete) => reader.read([initial], true, (min = 5) =>
+    (min === 5 ? options : full).map(row => [row]))
+  expect(retry()).toMatchObject({ digits: '3456789', fitted: '3456789', resampled: { original: '34567', support: 4 } })
+  expect(retry(run('34517'))?.digits).toBe('34517')
+  expect(retry(run('34561'))?.digits).toBe('34561')
+  const tight = { ...run('34561'), pitch: 14.75 }
+  tight.cells[4]![91] = 100
+  expect(retry(tight)?.digits).toBe('3456789')
+  expect(retry({ ...tight, pitch: 16 })?.digits).toBe('34561')
+  expect(retry({ ...tight, cells: run('34517').cells })?.digits).toBe('34517')
+  for (const extra of [run('3456780'), run('345670'), run('34567890')])
+    expect(retry(short, [...candidates, extra])?.digits).toBe('34567')
+  expect(retry(short, [partial[0]!, partial[0]!, ...complete])?.digits).toBe('34567')
+  expect(retry(short, candidates, [...complete.slice(0, 3), complete[0]!])?.digits).toBe('34567')
+  expect(retry(short, candidates, [...complete, run('3456780')])?.digits).toBe('34567')
+  for (const change of [{ x: 216 }, { y: 220 }])
+    expect(retry(short, candidates, complete.map(row => ({ ...row, ...change })))?.digits).toBe('34567')
+})
+
 test('a short retry can stop on a second margin before the last digit', () => {
   const reader = buildStampReader(samples)
   const initial = run('34567')

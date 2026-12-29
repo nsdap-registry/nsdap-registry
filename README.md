@@ -876,6 +876,12 @@ spacings to agree on the full number. Two different spacings must
 separate every digit clearly and improve on the original score.
 Only one closely matched digit can change.
 
+When a grid stops at five digits, two spacings may show a sixth
+and two more may show all seven. If the six digits match the start
+of the seven, the reader checks the full width again. Four distinct
+spacings must clearly agree. The first four digits cannot change.
+A changed fifth digit also requires wider grids and a higher score.
+
 A changed prediction includes `resampled.original` and `resampled.support`.
 Its coordinates and `fitted` describe the selected grid. The totals count
 these changes in `resampled`. For `recovered` and `lost`, the comparison
