@@ -623,7 +623,7 @@ test('resampling respects the registry range and never extends a complete large 
   expect(model.read([run('123456')], false, () => [[repeated], [repeated]])?.digits).toBe('1123456')
 })
 
-function checkZeroExample(reference: 'solid' | 'faded') {
+function checkZeroExample(reference: 'solid' | 'faded' | 'one-sided') {
   const zero = cell()
   for (let row = 2; row < 12; row++) {
     zero[row * 10 + 2] = 200
@@ -632,13 +632,13 @@ function checkZeroExample(reference: 'solid' | 'faded') {
   zero.fill(200, 23, 27)
   zero.fill(200, 113, 117)
   const faded = zero.slice()
-  for (let row = 3; row < 6; row++)
+  for (let row = 3; row < (reference === 'one-sided' ? 11 : 6); row++)
     faded[row * 10 + 7] = 90
   const six = faded.slice()
-  six.fill(reference === 'solid' ? 60 : 120, 63, 67)
+  six.fill(reference === 'faded' ? 120 : 60, 63, 67)
   const training = samples.map(({ number }) => {
     const line = run(String(number))
-    line.cells[String(number).indexOf('0')] = reference === 'solid' ? zero : faded.toReversed()
+    line.cells[String(number).indexOf('0')] = reference === 'faded' ? faded.toReversed() : zero
     if (number === 987650) {
       line.cells[3] = six
       line.cells[0] = six.toReversed()
@@ -663,4 +663,8 @@ test('a zero with a faint side matches a zero faint on the opposite side', () =>
 
 test('a zero with a faint side stays distinct from a six or nine with a faint crossbar', () => {
   checkZeroExample('solid')
+})
+
+test('uneven pressure can fade the entire side of an open zero', () => {
+  checkZeroExample('one-sided')
 })

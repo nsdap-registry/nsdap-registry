@@ -199,19 +199,28 @@ function gradients(vector: Float32Array) {
 // Look for a clear two-column channel flanked by continuous strokes.
 // In the 10 x 14 grid, a six or nine usually crosses the channel or
 // loses a side within six rows. Allow one sample of alignment drift.
-function openZeroCenter(ink: Float32Array) {
+function openZeroCenter(ink: Float32Array, margin: number) {
   for (let y = 3; y <= 5; y++) {
     for (let x = 3; x <= 5; x++) {
       let side = 1
       let center = 0
+      let leftInk = 0
+      let rightInk = 0
       for (let row = y; row < y + 6; row++) {
         const i = row * 10 + x
         const left = Math.max(ink[i - 3]!, ink[i - 2]!, ink[i - 1]!)
         const right = Math.max(ink[i + 2]!, ink[i + 3]!, ink[i + 4]!)
+        leftInk += left
+        rightInk += right
         side = Math.min(side, left, right)
         center = Math.max(center, ink[i]!, ink[i + 1]!)
       }
-      if (side > center + 0.05)
+      if (margin < 0.02 && side > center + 0.05)
+        return true
+      // Uneven pressure can leave a continuous but very pale outline.
+      // Require a completely blank channel and a much lighter side.
+      // A worn crossbar alone can leave the same gap in a six or nine.
+      if (center === 0 && side > 0.01 && Math.max(leftInk, rightInk) > 1.5 * Math.min(leftInk, rightInk))
         return true
     }
   }
@@ -428,8 +437,7 @@ export function buildStampReader(training: StampExample[]) {
     if (inner.score > full.score && inner.margin > full.margin + 0.01 && inner.digit !== full.digit)
       return inner.digit
 
-    if (full.margin < 0.02 && full.second === 0 && (full.digit === 6 || full.digit === 9)
-      && openZeroCenter(full.vector))
+    if (full.second === 0 && (full.digit === 6 || full.digit === 9) && openZeroCenter(full.vector, full.margin))
       return 0
 
     // Limit the stroke comparison to the two closest digits. Require a
