@@ -924,7 +924,44 @@ export function buildStampReader(training: StampExample[]) {
     return clear.includes(group[0]!) && new Set(clear.map(s => s.pitch)).size >= 2
   }
 
-  function retry(base: Reading, resample: () => StampRun[][]): Reading {
+  type Resample = (minCells?: number) => StampRun[][]
+
+  // A fitted grid samples only one extra cell on each side. If several
+  // pitches end at that same extra cell, ask the detector to fit the
+  // entire longer span. Never extrapolate another digit from a margin.
+  function beyondMargin(base: Reading, candidates: Reading[], resample: Resample) {
+    const left = base.start === -1
+    const right = base.end > base.fitted.length
+    if (left === right || base.crossed || base.digits.length !== base.fitted.length + 1)
+      return null
+    const repeated = alignedGrids(base, candidates, true).get(base.digits) ?? []
+    if (repeated.some(s => s.crossed) || new Set(repeated.map(s => s.pitch)).size < 2)
+      return null
+    const length = base.digits.length + 1
+    const expected = stampLeft(base) - (left ? base.pitch : 0)
+    const fits = resample(length).flatMap((runs) => {
+      const aligned = runs.filter(r => r.cells.length === length
+        && Math.abs(r.y - base.y) < base.pitch * 0.75
+        && Math.abs(r.x - expected) < base.pitch / 2
+        && Math.abs(r.x + length * r.pitch - (expected + length * base.pitch)) < base.pitch / 2)
+      const fit = readGrid(aligned, true)
+      return fit && fit.score >= 0.8 && fit.digits === fit.fitted ? [fit] : []
+    })
+    const best = fits.sort((a, b) => b.score - a.score)[0]
+    if (!best || best.score < 0.85 || membershipDigits(best.digits) !== best.digits
+      || !best.digits.startsWith(base.digits, left ? 1 : 0)
+      || fits.some(s => s.crossed || s.digits !== best.digits)
+      || candidates.some(s => s.score >= 0.8 && s.digits.length >= length && s.digits !== best.digits
+        && stampLeft(s) < stampRight(base) && stampRight(s) > stampLeft(base)))
+      return null
+    const clear = fits.filter(s => s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
+    const support = new Set(clear.map(s => s.pitch)).size
+    if (support < 3 || !clear.includes(best))
+      return null
+    return { ...best, adjacent: true, resampled: { original: base.digits, support } }
+  }
+
+  function retry(base: Reading, resample: Resample): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
     const close = base.checks!.filter(c => c.margin < 0.02)
@@ -944,7 +981,7 @@ export function buildStampReader(training: StampExample[]) {
         return wider
     }
     if (short)
-      return longerStamp(base, candidates) ?? base
+      return longerStamp(base, candidates) ?? beyondMargin(base, candidates, resample) ?? base
     const groups = alignedGrids(base, candidates, !invalid)
     // Ink at an edge can shift multiple wheels. If separate fits repeat
     // an alternative and none confirms the original, flag it for review.
@@ -985,7 +1022,7 @@ export function buildStampReader(training: StampExample[]) {
     return { ...best, resampled: { original: base.digits, support: group.length } }
   }
 
-  function read(runs: StampRun[], details = false, resample?: () => StampRun[][]): Reading | null {
+  function read(runs: StampRun[], details = false, resample?: Resample): Reading | null {
     const base = readGrid(runs, details || !!resample)
     const result = base && resample && !base.crossedDigit ? retry(base, resample) : base
     if (result && !details)

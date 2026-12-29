@@ -31,13 +31,18 @@ async function readSlots(file: string, asset: number, page: number) {
     width: Math.round(width * 0.34), height: Math.round(height * 0.635),
   }
   let layout: ReturnType<typeof segmentBytes> | undefined
-  const read = (pitch: number) => splitStampRuns(segmentStampBytes(bytes, { ...region, pitch }), height,
+  const read = (pitch: number, minCells = 5) => splitStampRuns(segmentStampBytes(bytes, { ...region, pitch, minCells }), height,
     () => layout ??= segmentBytes(bytes))
   // Decode the other grids only for short, invalid or ambiguous readings. Both
   // positions on this page share the same segmentation work.
-  let alternatives: ReturnType<typeof read>[] | undefined
-  function resample(index: number) {
-    alternatives ??= [13, 14, 15, 17, 18, 19].map(read)
+  const grids = new Map<number, ReturnType<typeof read>[]>()
+  function resample(index: number, minCells = 5) {
+    let alternatives = grids.get(minCells)
+    if (!alternatives) {
+      const pitches = minCells === 5 ? [13, 14, 15, 17, 18, 19] : [13, 14, 15, 16, 17, 18, 19]
+      alternatives = pitches.map(pitch => read(pitch, minCells))
+      grids.set(minCells, alternatives)
+    }
     return alternatives.map(pair => pair[index] ?? [])
   }
   return { slots: read(16), size, resample }
@@ -101,7 +106,7 @@ export default defineCommand({
         const ocr = languages ? (await readOriginalFrame(file, frame.page_number, languages, pageDpi, { readNumbers: true })).ocr : undefined
         const stamps = []
         for (const [index, runs] of slots.entries()) {
-          const prediction = reader.read(runs, options.details, () => resample(index))
+          const prediction = reader.read(runs, options.details, min => resample(index, min))
           const evidence = ocr ? await verifyStampEvidence(index + 1, prediction, size, ocr, checkNumber(file, frame.page_number)) : undefined
           stamps.push({ position: index + 1, prediction, comparison: evidence?.comparison, evidence })
         }
@@ -116,7 +121,7 @@ export default defineCommand({
       cards: 0, exact: 0, different: 0, missing: 0, adjacent: 0, resampled: 0, adjusted: 0, recovered: 0, lost: 0,
     }
     for await (const { file, runs, size, ocr, resample, ...card } of examples(evaluate, true)) {
-      const prediction = reader.read(runs, options.details, () => resample(card.position - 1))
+      const prediction = reader.read(runs, options.details, min => resample(card.position - 1, min))
       const result = !prediction ? 'missing' : prediction.digits === String(card.number) ? 'exact' : 'different'
       const evidence = ocr ? await verifyStampEvidence(card.position, prediction, size, ocr, checkNumber(file, card.page)) : undefined
       if (evidence)

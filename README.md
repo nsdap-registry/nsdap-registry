@@ -837,6 +837,10 @@ For short readings that could fit another digit, the reader checks the
 same line at six other sampling pitches. A longer reading must preserve
 the original digits in place and agree across at least two grids. If
 two longer readings have support, the reader keeps the original.
+If the same short reading repeatedly ends in a margin cell, the reader
+fits a longer grid on that side of the stamp. Three distinct spacings
+must separate every digit clearly and agree on the full number.
+A competing longer reading blocks this extra step.
 When a weak grid splits wide digits into runs of three or more ones,
 the reader checks wider spacings on the same line. At least two distinct
 wider pitches must agree on the complete number and its physical edges.

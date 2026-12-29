@@ -748,6 +748,36 @@ test('a short reading needs two separate grids with matching digits and physical
     expect(reread([bad, bad])?.digits).toBe('23456')
 })
 
+test('a repeated inferred endpoint can hide another wheel beyond the sampled margin', () => {
+  const reader = buildStampReader(samples)
+  const short = { ...run('23456'), after: cell(7) }
+  const fits = [15.75, 16, 16.25].map(pitch => ({ ...short, pitch }))
+  const full = (digits: string) => fits.map(({ pitch }) => ({ ...run(digits), pitch }))
+  const extra = full('2345670')
+  const requested: number[] = []
+  const retry = (candidates: typeof extra, normal = fits) => reader.read([short], true, (minimum = 5) => {
+    requested.push(minimum)
+    return (minimum === 5 ? normal : candidates).map(row => [row])
+  })
+  expect(retry(extra)).toMatchObject({ digits: '2345670', resampled: { original: '234567', support: 3 } })
+  expect(requested).toEqual([5, 7])
+  expect(retry(extra)?.checks).toHaveLength(7)
+  expect(retry([extra[0]!, extra[1]!, extra[1]!])?.digits).toBe('234567')
+  expect(retry([...extra, full('2345679')[0]!])?.digits).toBe('234567')
+  expect(retry(full('2345970'))?.digits).toBe('234567')
+  expect(retry(extra.map(t => ({ ...t, x: t.x + t.pitch })))?.digits).toBe('234567')
+  expect(retry(extra.map(t => ({ ...t, y: 260 })))?.digits).toBe('234567')
+  expect(retry(extra, [...fits, full('2345679')[0]!])?.digits).toBe('234567')
+  expect(retry(extra, [fits[0]!, fits[0]!])?.digits).toBe('234567')
+  expect(retry([], fits)?.digits).toBe('234567')
+  const prefix = { ...run('34567'), before: cell(2) }
+  const left = reader.read([prefix], false, (minimum = 5) => fits.map(({ pitch }) => [
+    minimum === 5 ? { ...prefix, pitch } : { ...run('1234567'), pitch, x: prefix.x - 2 * pitch },
+  ]))
+  expect(left).toMatchObject({ digits: '1234567', resampled: { original: '234567', support: 3 } })
+  expect(left).not.toHaveProperty('checks')
+})
+
 test('a run of split strokes needs two clear wider spacings over the same ink', () => {
   const reader = buildStampReader(samples)
   const narrow = (digits: string) => {
