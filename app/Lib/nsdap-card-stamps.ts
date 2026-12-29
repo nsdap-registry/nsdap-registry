@@ -604,18 +604,27 @@ export function buildStampReader(training: StampExample[]) {
       // impossible, keep the original grid and flag the adjacent ink.
       const prefix = strong(before) ? [readDigit(before)] : []
       const suffix = strong(after) ? [readDigit(after)] : []
-      if (!prefix.length && !suffix.length && !left && !right) {
-        const first = faint(line.before, before, leftLabels)
-        const last = faint(line.after, after, rightLabels)
-        if (first && !last)
-          prefix.push(readDigit(before))
-        if (last && !first)
-          suffix.push(readDigit(after))
+      const fits = (head: number[], tail: number[]) => (head[0] ?? digits[0]) !== 0
+        && Number([...head, ...digits, ...tail].join('')) <= MAX_MEMBERSHIP_NUMBER
+      // A clear neighbor can leave the opposite edge clipped. Only add
+      // one faint wheel, and never displace a stronger one to make room.
+      if (!left && !right && cells.length + prefix.length + suffix.length < 8) {
+        const first = !prefix.length && faint(line.before, before, leftLabels)
+        const last = !suffix.length && faint(line.after, after, rightLabels)
+        if (first && !last) {
+          const extra = readDigit(before)
+          if (fits([extra], suffix))
+            prefix.push(extra)
+        }
+        if (last && !first) {
+          const extra = readDigit(after)
+          if (fits(prefix, [extra]))
+            suffix.push(extra)
+        }
       }
       if (suffix.length && trailingLabel(line.cells[cells.length - 1]!, line.after))
         suffix.pop()
-      const extended = [...prefix, ...digits, ...suffix]
-      if (extended[0] !== 0 && Number(extended.join('')) <= MAX_MEMBERSHIP_NUMBER) {
+      if (fits(prefix, suffix)) {
         start -= prefix.length
         end += suffix.length
         digits.unshift(...prefix)

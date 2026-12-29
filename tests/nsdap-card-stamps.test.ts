@@ -372,6 +372,15 @@ test('a faded end digit needs distributed ink, clear neighbors and separation fr
   expect(after).toMatchObject({ fitted: '23461', digits: '234615', end: 6, adjacent: true })
   expect(after.checks?.find(c => c.position === 6)?.digit).toBe(5)
   expect(reader.read([{ ...line, before: faded }])).toMatchObject({ digits: '523461', start: -1 })
+  // A clear wheel at one end does not rule out a worn one at the other.
+  const paired = reader.read([{ ...line, before: cell(1), after: faded }], true)!
+  expect(paired).toMatchObject({ fitted: '23461', digits: '1234615', start: -1, end: 6 })
+  expect(paired.checks?.find(c => c.position === 7)?.digit).toBe(5)
+  expect(reader.read([{ ...line, before: faded, after: cell(2) }])?.digits).toBe('5234612')
+  // A faint neighbor cannot displace a clear one when both would exceed the range.
+  const longer = run('234612')
+  expect(reader.read([{ ...longer, before: cell(3), after: faded }])?.digits).toBe('3234612')
+  expect(reader.read([{ ...longer, before: faded, after: cell(1) }])?.digits).toBe('2346121')
   const labeled = buildStampReader(samples.map(s => ({ ...s, runs: [{ ...s.runs[0]!, after: faded }] })))
   expect(labeled.read([{ ...line, after: faded }])?.digits).toBe('23461')
   const rule = cell()
