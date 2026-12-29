@@ -278,8 +278,8 @@ To check completed names against cards that have no reading yet, run
 Each page appears once. `check_positions` lists the physical positions
 with a completed name strip and no reading on that card. This includes
 both contributor and machine labels. The list hides the text, skips
-claimed pages, and leaves partial cards, references, repeats and
-crossed-out cards to their own queues. Read each name and number from
+claimed pages, and leaves references, repeats and crossed-out cards to
+their own queues. A partial number excludes only its own position. Read each name and number from
 the original before comparing it to the stored label. Resume with
 `--start` set to the last page number plus one.
 

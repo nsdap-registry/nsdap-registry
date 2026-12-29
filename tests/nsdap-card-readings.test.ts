@@ -79,7 +79,7 @@ test('blind missing readings cover each unclaimed page and only absent physical 
     INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription)
       SELECT id,'name','strip-' || id,'done',1,'Label' FROM nara_pages WHERE id NOT IN (8,19,30);
     INSERT INTO htr_samples(nara_page_id,field,crop_key,status,claimed_by) VALUES (31,'name','claim','pending','reader');
-    UPDATE nara_pages SET partial_cards='[]' WHERE id=32;
+    UPDATE htr_samples SET transcription=' ' WHERE nara_page_id=32;
     UPDATE nara_pages SET cross_reference='{}' WHERE id=33;
     UPDATE nara_pages SET crossed_out_card='{}' WHERE id=34;
   `)
@@ -100,6 +100,23 @@ test('blind missing readings cover each unclaimed page and only absent physical 
   expect(db.query('SELECT total_changes()').get()).toEqual(before)
   db.run("UPDATE nara_pages SET repeat_of='{}' WHERE id=4")
   expect(select(75, 2)).toEqual([])
+})
+
+test('blind missing readings skip a partial stamp without hiding its neighbor', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=74;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(19,1,74);
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','upper','done',1,'Hidden'),(8,'name','lower','done',2,'Hidden'),
+      (19,'name','later','done',1,'Hidden');
+  `)
+  importCardReadings(db, [fadedStamp()])
+  const select = () => originalFrames(db, 1, 1, 1, { missingReadings: true })
+  expect(select()).toEqual([{ nara_page_id: 8, page_number: 73, asset_sha256: first.asset_sha256, check_positions: [2] }])
+  db.run("UPDATE htr_samples SET status='bad_crop' WHERE crop_key='lower'")
+  expect(select()).toEqual([{ nara_page_id: 19, page_number: 74, asset_sha256: first.asset_sha256, check_positions: [1] }])
+  db.run('UPDATE nara_pages SET page_number=72 WHERE id=8')
+  expect(select).toThrow('Source mismatch')
 })
 
 test('blind single-card review follows the roll and identifies only the opposite position', () => {

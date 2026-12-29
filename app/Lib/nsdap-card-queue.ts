@@ -22,12 +22,12 @@ interface FramePage {
 
 // A completed name strip is evidence to check against its original
 // card. Only reveal which positions still need an independent reading.
-function missingReadingPages(db: Database, asset: number, start: number, last: number, limit: number): FramePage[] {
-  const pages = db.query<{ id: number, page_number: number, first: number, last: number }, [number, number, number, number]>(`
-    SELECT p.id, p.page_number, MIN(s.card_position) AS first, MAX(s.card_position) AS last
+function missingReadingPages(db: Database, asset: number, start: number, last: number, limit: number, sha256: string) {
+  const pages = db.query<{ id: number, page_number: number, first: number, last: number, partial_cards: string | null }, [number, number, number]>(`
+    SELECT p.id, p.page_number, p.partial_cards, MIN(s.card_position) AS first, MAX(s.card_position) AS last
     FROM nara_pages p JOIN htr_samples s ON s.nara_page_id = p.id
     WHERE p.nara_asset_id = ? AND p.page_number BETWEEN ? AND ?
-      AND p.partial_cards IS NULL AND p.repeat_of IS NULL
+      AND p.repeat_of IS NULL
       AND p.cross_reference IS NULL AND p.crossed_out_card IS NULL
       AND s.field = 'name' AND s.status = 'done' AND s.card_position IN (1, 2)
       AND length(trim(s.transcription)) > 0
@@ -35,11 +35,19 @@ function missingReadingPages(db: Database, asset: number, start: number, last: n
         WHERE c.nara_page_id = p.id AND c.position = s.card_position)
       AND NOT EXISTS (SELECT 1 FROM htr_samples claimed
         WHERE claimed.nara_page_id = p.id AND claimed.claimed_by IS NOT NULL)
-    GROUP BY p.id ORDER BY p.page_number LIMIT ?
-  `).all(asset, start, last, limit)
-  return pages.map(({ id, page_number, first, last }) => ({
-    id, page_number, check_positions: first === last ? [first] : [first, last],
-  }))
+    GROUP BY p.id ORDER BY p.page_number
+  `).iterate(asset, start, last)
+  const frames: FramePage[] = []
+  for (const { id, page_number, first, last, partial_cards } of pages) {
+    const positions = first === last ? [first] : [first, last]
+    const partials = partialEvidence(partial_cards, id, { page_number, sha256 })
+    const check_positions = positions.filter(p => !partials.some(item => item.reading.position === p))
+    if (check_positions.length)
+      frames.push({ id, page_number, check_positions })
+    if (frames.length === limit)
+      break
+  }
+  return frames
 }
 
 // A page count can be stale, and one member may have two corroborating
@@ -89,7 +97,7 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     if (options.single)
       pages = singleCardPages(db, asset, start, source.page_count, limit)
     else if (options.missingReadings)
-      pages = missingReadingPages(db, asset, start, source.page_count, limit)
+      pages = missingReadingPages(db, asset, start, source.page_count, limit, source.sha256)
     else if (mode)
       pages = nameReviewPages(db, asset, start, source.page_count, limit, options.field, options.unlocated, mode)
     else
