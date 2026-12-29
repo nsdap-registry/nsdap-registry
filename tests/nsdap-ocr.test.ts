@@ -1821,6 +1821,13 @@ test('a split final stroke needs a full reading of the spaced surname and typed 
     expect(check([stem, { ...stroke, ...change }, given])).toBeFalsy()
   expect(check([stem, stroke, given, box('II', 985, 18)])).toBeFalsy()
   expect(check([{ ...stem, width: 70 }, stroke, given])).toBeFalsy()
+  const checkLine = (text: string, rawText = text) =>
+    splitFinalLetterCheck([given, stem, stroke], size, bounds, 'Appe 1, Maria', { text, rawText, confidence: 89, dpi: 600 })
+  expect(checkLine('APP1, Marla', 'APP®1, Marla')).toEqual(result)
+  expect(checkLine('Appe1, Maria')).toEqual(result)
+  for (const text of ['App1, Marie', 'App1 Maria', 'Abc1, Maria', 'Appl, Maria', 'App1, Maria II'])
+    expect(checkLine(text)).toBeUndefined()
+
   expect(check(undefined, 'Appen Maria')).toBeFalsy()
   expect(check(undefined, 'Appl Marie')).toBeFalsy()
 })

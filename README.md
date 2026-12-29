@@ -351,6 +351,12 @@ match the page at 95 confidence or higher on the second read. The
 reader allows a leading underline and extra spaces in the raw output.
 Without `--roll-context`, the result stays in `typedCheck.line`.
 
+On a letter-spaced surname the page may read the final letter and
+comma as a separate `1,`. If the 600 dpi line also reads a digit
+before the comma, the reader checks the typewriter spacing and can
+request a 300 dpi read without roll context. The full name, including
+the comma, must match at 90 confidence or higher.
+
 For cursive, add `--handwriting` with a local handwriting model.
 It reads each located name directly from the original page, including
 both positions on a two-card frame. The model loads once per command.

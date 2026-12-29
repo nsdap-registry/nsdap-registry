@@ -1441,17 +1441,29 @@ export function confirmsProjectedPair(check: { expected: string }, line: NameRea
 // A letter-spaced surname can leave the last l and comma in a
 // separate box read as "1,". Measure the typewriter pitch on the
 // given name and require a literal reading of the entire pair.
-export function splitFinalLetterCheck(words: OcrWord[], size: PngDimensions, field: FrameName['bounds'], whole: string, candidate: string) {
+export function splitFinalLetterCheck(words: OcrWord[], size: PngDimensions, field: FrameName['bounds'], whole: string, candidate: string | NameReading) {
   const parts = /^(\p{Lu}\p{Ll}{3,}) 1, (\p{Lu}\p{Ll}{3,})$/u.exec(whole)
   if (!parts)
     return
   const family = parts[1]! + 'l'
   const given = parts[2]!
-  const [proposed, first, more] = candidate.split(' ')
-  if (!proposed || more || first !== given || !HISTORICAL_GERMAN_GIVEN_NAMES.includes(given)
-    || !proposed.endsWith('l') || proposed[0] !== family[0]
-    || (proposed !== family && (proposed.length !== family.length - 1 || !editDistance1(proposed, family))))
+  if (!HISTORICAL_GERMAN_GIVEN_NAMES.includes(given))
     return
+  if (typeof candidate === 'string') {
+    const [proposed, first, more] = candidate.split(' ')
+    if (!proposed || more || first !== given || !proposed.endsWith('l') || proposed[0] !== family[0]
+      || (proposed !== family && (proposed.length !== family.length - 1 || !editDistance1(proposed, family))))
+      return
+  }
+  else {
+    // Without roll context, require a second digit-like stroke before
+    // the comma. This only schedules a literal check at a third scale.
+    const match = /^(\p{L}{3,})1, (\p{Lu}\p{Ll}{3,})$/u.exec(candidate.text ?? '')
+    const stem = match?.[1]?.toLowerCase()
+    if (!stem || ![family.slice(0, -1), family.slice(0, -2)].some(s => s.toLowerCase() === stem)
+      || match?.[2]?.replaceAll('l', 'i') !== given.replaceAll('l', 'i'))
+      return
+  }
   const row = words.filter(w => w.top >= field.y && w.top < field.y + field.h
     && w.left >= field.x && w.left < field.x + field.w).sort((a, b) => a.left - b.left)
   const [stem, stroke, last, extra] = row
@@ -1484,19 +1496,21 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
   for (const name of names) {
     if (!name.line?.text || name.typedRow?.selected)
       continue
-    if (!name.text && !name.atFilmEdge) {
-      const check = projectedPairCheck(evidence.words, evidence.size, name.bounds, name.line, name.contextText)
-      if (check) {
-        const { bounds } = check
-        const [result] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: null, bounds }])
-        if (result?.line) {
-          const selected = confirmsProjectedPair(check, result.line)
-          name.typedCheck = { part: 'pair', bounds, initialContextText: name.contextText ?? undefined, line: result.line, selected }
-          if (selected && entries.length)
-            name.contextText = result.line.text
-        }
-        continue
+    const projected = !name.text && !name.atFilmEdge
+      ? projectedPairCheck(evidence.words, evidence.size, name.bounds, name.line, name.contextText) : undefined
+    const split = name.text && dpi !== 300 && !name.atFilmEdge
+      ? splitFinalLetterCheck(evidence.words, evidence.size, name.bounds, name.text, name.contextText ?? name.line) : undefined
+    const independent = projected ?? split
+    if (independent) {
+      const { bounds } = independent
+      const [result] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: null, bounds }], undefined, undefined, split ? 300 : 600)
+      if (result?.line) {
+        const selected = split ? confirmsTypedSurname(split, result.line) : confirmsProjectedPair(independent, result.line)
+        name.typedCheck = { part: 'pair', bounds, initialContextText: name.contextText ?? undefined, line: result.line, selected }
+        if (selected && entries.length)
+          name.contextText = result.line.text
       }
+      continue
     }
     if (!name.contextText)
       continue
@@ -1517,8 +1531,7 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     if (!name.text)
       continue
     const focused = dpi === 300 || name.atFilmEdge ? null
-      : splitFinalLetterCheck(evidence.words, evidence.size, name.bounds, name.text, name.contextText)
-        ?? typedUmlautCheck(evidence.words, evidence.size, name.bounds, name.text, name.line, name.contextText)
+      : typedUmlautCheck(evidence.words, evidence.size, name.bounds, name.text, name.line, name.contextText)
     const row = focused ? { bounds: focused.bounds, text: name.text } : typedNameRow(evidence.words, name.bounds, evidence.size)
     if (!row)
       continue
