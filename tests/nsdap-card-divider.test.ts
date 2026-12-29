@@ -147,6 +147,37 @@ test('leave clear margins, isolated dots, vertical edges and older high rules al
   expect(nameStripBounds(field, page, ({ height }, bands) => new Uint32Array(height * bands))).toBe(field)
 })
 
+test('recover a faint correction above the wide heading, outside the original strip', () => {
+  const card = { x: 976, y: 1460, w: 830, h: 168 }
+  function read(start: number, end: number, depth: number, purpose: 'reading' | 'sample' = 'reading', darkness = 85) {
+    return nameStripBounds(card, page, ({ x, y, width, height }, count, cutoff) => {
+      const ink = new Uint32Array(height * count)
+      if (cutoff === 160) {
+        for (let i = 0; i < count; i++)
+          ink[(1615 - y) * count + i] = 9000
+        return ink
+      }
+      expect(cutoff).toBe(210)
+      expect(x + width).toBe(card.x)
+      expect(y).toBeGreaterThanOrEqual(card.y)
+      expect(y + height).toBeLessThan(1560)
+      for (let band = start; band < end; band++) {
+        for (let line = 5; line < 5 + depth; line++)
+          ink[line * count + band] = darkness
+      }
+      return ink
+    }, purpose)
+  }
+  const wider = { ...card, x: 776, w: 1030 }
+  expect(read(4, 12, 22)).toEqual(wider)
+  expect(read(4, 12, 22, 'sample')).toEqual(wider)
+  expect(read(0, 3, 30)).toBe(card)
+  expect(read(4, 11, 5)).toBe(card)
+  expect(read(7, 9, 34)).toBe(card)
+  expect(read(0, 12, 15)).toBe(card)
+  expect(read(3, 11, 25, 'reading', 1200)).toBe(card)
+})
+
 const narrowRow = { x: 430, y: 1480, w: 696, h: 129 }
 
 function narrowStrip(strokes: [number, number, number, number][], bounds = narrowRow) {

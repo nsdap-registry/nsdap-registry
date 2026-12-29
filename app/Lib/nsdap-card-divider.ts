@@ -109,6 +109,39 @@ function includeNameAscenders(field: Bounds, page: PngDimensions, project: Strip
   return field
 }
 
+// A replacement can sit entirely above "Vor- und Zuname", left of the
+// original surname. Use the divider as the baseline even when page OCR
+// missed the handwriting. Stop short of the membership number.
+function includeWideCorrection(field: Bounds, page: PngDimensions, first: number, project: StripProject) {
+  const px = (fraction: number) => Math.round(page.height * fraction)
+  const width = Math.round(page.width * 0.095)
+  const y = Math.max(field.y, first - px(0.044))
+  const height = first - px(0.024) - y
+  const sections = 12
+  // A field already widened for a correction includes this area.
+  if (field.w < page.width * 0.38 || field.w > page.width * 0.41
+    || field.x < width || width < sections || height < px(0.014))
+    return field
+
+  const x = field.x - width
+  const ink = project({ x, y, width, height }, sections, 210)
+  let adjacent = 0
+  let longest = 0
+  for (let band = 0; band < sections; band++) {
+    let traces = 0
+    for (let line = 0; line < height; line++) {
+      const darkness = ink[line * sections + band]! * sections / width
+      if (darkness >= 0.5 && darkness < 35)
+        traces++
+    }
+    // A thin rule is too short vertically. A film edge, shadow or
+    // isolated flourish should not look like a word.
+    adjacent = traces >= px(0.004) && traces < height * 0.9 ? adjacent + 1 : 0
+    longest = Math.max(longest, adjacent)
+  }
+  return longest >= 5 && longest < sections ? { ...field, x, w: field.w + width } : field
+}
+
 /** Keep all of the sampled field, including corrections above the heading.
  * A low rule or a short stroke crossing the cut needs extra space below. */
 export function nameStripBounds(field: Bounds, page: PngDimensions, project: StripProject, purpose: 'sample' | 'reading' = 'sample') {
@@ -117,6 +150,7 @@ export function nameStripBounds(field: Bounds, page: PngDimensions, project: Str
   const rule = measureDivider(field, field, page, (area, count) => project(area, count, 160))
   if (!rule)
     return field
+  const expanded = includeWideCorrection(field, page, rule.first, project)
   const { last, bottom, mean, px, end } = rule
   // Clear a low rule, then follow descending strokes only until the ink
   // stops. A fixed margin can pick up the address or truncate a long loop.
@@ -126,8 +160,8 @@ export function nameStripBounds(field: Bounds, page: PngDimensions, project: Str
   // only needs more space when ink continues past it.
   const extend = (line: number) => {
     if (line <= bottom || (purpose === 'reading' && line === cut))
-      return field
-    return { ...field, h: line - field.y }
+      return expanded
+    return { ...expanded, h: line - field.y }
   }
   if (cut >= limit || cut > last + px(0.008))
     return extend(cut)
