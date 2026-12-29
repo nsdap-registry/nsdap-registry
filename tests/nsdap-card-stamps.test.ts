@@ -628,6 +628,35 @@ test('a date under a stamp grid stays a conflict even with a second OCR box', ()
     expect(read({ ...date, ...change }).source).toBe('stamp')
 })
 
+test('a weak grid inside a spaced surname cannot displace a separately checked number below', () => {
+  const size = { width: 1168, height: 1550 }
+  const grid = { x: 361, y: 241, pitch: 18, start: 0, end: 5, digits: '64744', score: 0.72 }
+  const name = { position: 1 as const, text: 'Beispiel Charlotte', bounds: { x: 526, y: 388, w: 691, h: 131 } }
+  const label = { text: 'Name-', left: 499, top: 446, width: 79, height: 63, conf: 89 }
+  const surname = { ...label, text: 'Beispiel', left: 633, width: 241, conf: 93 }
+  const given = { ...surname, text: 'Charlotte', left: 972, width: 174 }
+  const read = { rawText: '7701494', confidence: 98 }
+  const number = {
+    position: 1 as const, digits: '7701494', confidence: 98,
+    bounds: { x: 636, y: 605, w: 145, h: 62 }, check: compareNumberReadings('7701494', read, read),
+  }
+  const page = { words: [label, surname, given], names: [name], numbers: [number], size: { width: 2288, height: 3035 }, possible_reference: false }
+  expect(stampEvidence(1, grid, size, page)).toMatchObject({ source: 'field', digits: number.digits, nameOverlap: surname })
+  for (const change of [{ score: 0.82 }, { crossed: true }, { x: 305 }, { x: 405 }, { y: 267 }])
+    expect(stampEvidence(1, { ...grid, ...change }, size, page).digits).toBeNull()
+  for (const change of [{ text: 'Beispiel2' }, { conf: 70 }, { width: 112 }])
+    expect(stampEvidence(1, grid, size, { ...page, words: [label, { ...surname, ...change }, given] }).digits).toBeNull()
+  for (const word of page.words)
+    expect(stampEvidence(1, grid, size, { ...page, words: page.words.filter(w => w !== word) }).digits).toBeNull()
+  for (const names of [[], [name, name], [{ ...name, text: 'Beispiel Dora' }]])
+    expect(stampEvidence(1, grid, size, { ...page, names }).digits).toBeNull()
+  for (const change of [{ check: undefined }, { bounds: { ...number.bounds, y: 510 } }, { confidence: 81 }])
+    expect(stampEvidence(1, grid, size, { ...page, numbers: [{ ...number, ...change }] }).digits).toBeNull()
+  const competing = { ...surname, top: 451, left: 692, width: 165, text: grid.digits }
+  expect(stampEvidence(1, grid, size, { ...page, words: [...page.words, competing] }).source).toBe('conflict')
+  expect(stampEvidence(1, grid, size, { ...page, possible_reference: true }).source).toBe('reference')
+})
+
 test('a name printed at stamp pitch cannot double as a membership number', () => {
   const size = { width: 1200, height: 1600 }
   const stamp = { x: 200, y: 650, pitch: 12, start: 0, end: 7, digits: '4120001', score: 0.83 }

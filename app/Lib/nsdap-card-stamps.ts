@@ -120,6 +120,31 @@ function otherStampRow(position: number, y: number, { names, words, size }: Stam
   })
 }
 
+// A short grid can start partway through a letterspaced surname.
+// Require the complete labelled name line and a distinct, aligned
+// number box below. Never resolve a second word over the same ink.
+function surnameGrid(position: number, span: ReturnType<typeof stampWord>, page: StampPage, field: NumberField) {
+  const names = page.names?.filter(n => n.position === position)
+  const name = names?.[0]
+  const { left, right, y, pitch } = span
+  const { width, height } = page.size
+  if (!name?.text || names?.length !== 1 || name.bounds.x >= width * 0.3
+    || left < name.bounds.x || right > name.bounds.x + name.bounds.w || y < name.bounds.y || y > name.bounds.y + name.bounds.h
+    || field.bounds.y - y < height * 0.035 || field.bounds.y - y > height * 0.065)
+    return
+  const words = page.words.filter(w => w.top <= y && w.top + w.height >= y)
+  const cover = words.filter(w => w.left < right && w.left + w.width > left)
+  const word = cover[0]
+  if (!word || cover.length !== 1 || word.conf < 90 || !/^\p{L}{5,}$/u.test(word.text)
+    || word.left > left || word.left + word.width < right - pitch / 2 || Math.abs(field.bounds.x - word.left) > width * 0.015)
+    return
+  const line = words.filter(w => w.top === word.top && w.height === word.height && w.conf >= 80)
+  if (line.some(w => /^name[.:-]*$/i.test(w.text) && w.left + w.width <= word.left && Math.abs(w.left - name.bounds.x) <= width * 0.02)
+    && line.some(w => w.left >= word.left + word.width && w.left + w.width <= name.bounds.x + name.bounds.w
+      && /^\p{L}{2,}$/u.test(w.text) && name.text === word.text + ' ' + w.text))
+    return word
+}
+
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
 export function stampEvidence(position: number, stamp: StampPrediction | null, size: PngDimensions, page: StampOcr) {
@@ -160,6 +185,12 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
     && /^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(w.text) ?? ''))
   if (dateOverlap)
     return { field, comparison, source: 'conflict', digits: null, dateOverlap } as const
+  if (field?.check?.comparison === 'agree' && field.confidence >= 90 && field.digits.length === 7
+    && span && stamp && !stamp.crossed && stamp.score < 0.8 && stamp.digits.length < 7) {
+    const nameOverlap = surnameGrid(position, span, page, field)
+    if (nameOverlap)
+      return { field, comparison, source: 'field', digits: field.digits, nameOverlap } as const
+  }
   const otherRow = span && stamp && stamp.digits.length < 7 && otherStampRow(position, span.y, page)
   if (otherRow)
     return { field, comparison, source: 'conflict', digits: null, otherRow } as const

@@ -942,6 +942,11 @@ both ends and the disputed digit on the original before deciding.
 A stamp detector can mistake evenly spaced letters for digits. If the
 stamp spans a word in the name field on the same card, the evidence
 reports a conflict and includes the matching OCR word in `nameOverlap`.
+A weak grid can cover only part of a spaced surname. If the printed
+Name label and both name words align and both close-ups confirm a
+separate seven-digit field below, the reader keeps the grid in the
+report and returns the checked field with `nameOverlap`. A second
+word over the grid or a crossed stamp still requires review.
 Check the number row below the name on the original page.
 When a calendar date covers the same stamp grid, `dateOverlap` shows
 the conflicting OCR word. A second reading can lose the dots in a date.
