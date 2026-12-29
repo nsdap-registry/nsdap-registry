@@ -120,6 +120,27 @@ function otherStampRow(position: number, y: number, { names, words, size }: Stam
   })
 }
 
+// On compact forms OCR can join "Geb.-Datum" to the date and lose
+// its punctuation. Identify the row by its label and alignment only.
+// The date digits are unreliable even when the label is clear.
+function birthDateGrid({ left, right, y, pitch }: ReturnType<typeof stampWord>, { words }: StampPage, { bounds }: NumberField) {
+  const gap = bounds.y - y
+  if (gap < pitch / 2 || gap > pitch * 1.5 || left > bounds.x || right < bounds.x + bounds.w / 2)
+    return
+  const cover = words.filter(w => w.top <= y && w.top + w.height >= y && w.left < right && w.left + w.width > left)
+  const date = cover[0]
+  if (!date || cover.length !== 1 || date.conf < 80 || !/^geb[.-]+datum[.:-]+\d{6,8}$/i.test(date.text)
+    || date.left > left || Math.abs(date.left + date.width - right) > pitch / 2
+    || Math.abs(date.top + date.height - bounds.y) > pitch / 2)
+    return
+  const row = words.filter(w => w.top === bounds.y && w.height === bounds.h)
+  const end = bounds.x + bounds.w
+  if (row.some(w => w.conf >= 85 && /^mitgl[.-]+nr[.:]*$/i.test(w.text) && Math.abs(w.left - date.left) < pitch / 2
+    && w.left + w.width <= bounds.x && w.left + w.width >= bounds.x - 2 * pitch)
+    && row.some(w => w.conf >= 80 && /^aufn\p{L}*[.:]*$/iu.test(w.text) && w.left >= end && w.left <= end + 2 * pitch))
+    return date
+}
+
 // A short grid can start partway through a letterspaced surname.
 // Require the complete labelled name line and a distinct, aligned
 // number box below. Never resolve a second word over the same ink.
@@ -187,6 +208,9 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
     return { field, comparison, source: 'conflict', digits: null, dateOverlap } as const
   if (field?.check?.comparison === 'agree' && field.confidence >= 90 && field.digits.length === 7
     && span && stamp && !stamp.crossed && stamp.score < 0.8 && stamp.digits.length < 7) {
+    const birthDate = birthDateGrid(span, page, field)
+    if (birthDate)
+      return { field, comparison, source: 'field', digits: field.digits, dateOverlap: birthDate } as const
     const nameOverlap = surnameGrid(position, span, page, field)
     if (nameOverlap)
       return { field, comparison, source: 'field', digits: field.digits, nameOverlap } as const

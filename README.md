@@ -958,6 +958,11 @@ word over the grid or a crossed stamp still requires review.
 Check the number row below the name on the original page.
 When a calendar date covers the same stamp grid, `dateOverlap` shows
 the conflicting OCR word. A second reading can lose the dots in a date.
+On compact forms OCR can join the birth date to its printed label.
+If a weak grid covers that word, the reader can return the seven digits
+between the membership and admission labels immediately below it.
+Both close-ups must confirm the number. The joined word stays in
+`dateOverlap` for inspection. Its digits can be wrong.
 Even when both readings lose the dots, a short grid can fall on a
 date beside a separate membership row. In that case, `otherRow` shows
 the label that located the number row or identified the entry date.

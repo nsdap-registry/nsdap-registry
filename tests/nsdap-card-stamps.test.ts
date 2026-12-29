@@ -613,6 +613,33 @@ test('a checked residence number can coexist with a grid over the labeled birth 
   expect(stampEvidence(1, grid, size, { ...page, possible_reference: true }).source).toBe('reference')
 })
 
+test('a weak grid over a joined birth date label yields to a checked membership row', () => {
+  const size = { width: 1150, height: 1515 }
+  const grid = { x: 306, y: 279, pitch: 15, start: 0, end: 6, digits: '143431', score: 0.73 }
+  const date = { text: 'Geb-Datum-40290443', conf: 82, left: 502, top: 522, width: 283, height: 61 }
+  const member = { text: 'Mitgl-Nr', conf: 90, left: 503, top: 580, width: 115, height: 67 }
+  const admission = { ...member, text: 'Aufnat.', left: 894, conf: 85 }
+  const read = { rawText: '8 758 236', confidence: 94 }
+  const number = {
+    position: 1 as const, digits: '8758236', confidence: 91,
+    bounds: { x: 659, y: 580, w: 190, h: 67 }, check: compareNumberReadings('8758236', read, read),
+  }
+  const page = { words: [date, member, admission], numbers: [number], size: { width: 2300, height: 3030 }, possible_reference: false }
+  const verify = (words: typeof page.words) => stampEvidence(1, grid, size, { ...page, words })
+  expect(verify(page.words)).toMatchObject({ source: 'field', digits: number.digits, dateOverlap: date })
+  for (const word of page.words)
+    expect(verify(page.words.filter(w => w !== word)).source).toBe('conflict')
+  for (const change of [{ text: 'Geb-Ort-40290443' }, { conf: 70 }, { width: 254 }, { top: 550 }])
+    expect(verify([{ ...date, ...change }, member, admission]).source).toBe('conflict')
+  expect(verify([date, { ...member, left: 450 }, admission]).source).toBe('conflict')
+  expect(verify([date, member, { ...admission, top: 599 }]).source).toBe('conflict')
+  expect(verify([...page.words, { ...date, text: grid.digits, left: 615, width: 175 }]).source).toBe('conflict')
+  for (const change of [{ score: 0.81 }, { crossed: true }, { y: 265 }, { x: 244 }])
+    expect(stampEvidence(1, { ...grid, ...change }, size, page).source).toBe('conflict')
+  for (const change of [{ check: undefined }, { confidence: 83 }])
+    expect(stampEvidence(1, grid, size, { ...page, numbers: [{ ...number, ...change }] }).source).toBe('conflict')
+})
+
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
   const size = { width: 1200, height: 1650 }
   const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }
