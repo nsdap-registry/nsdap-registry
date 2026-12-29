@@ -152,6 +152,24 @@ describe('HTR evaluation, exemplars, and vision parsing', () => {
     expect(illegible?.confidence).toBe(0)
   })
 
+  test('malformed vision output cannot turn into a confident transcription', () => {
+    const valid = { text: 'Albert Walter', confidence: 99, script: 'typewritten', illegible: false, bad_crop: false }
+    const parse = (change: Record<string, unknown>) => parseVisionJson(JSON.stringify({ ...valid, ...change }), 'gemini', 'example')
+    for (const change of [
+      { text: { surname: 'Albert' } }, { text: ['Albert', 'Walter'] }, { text: 'Albert\nWalter' },
+      { text: 'A'.repeat(501) }, { bad_crop: undefined }, { illegible: undefined }, { bad_crop: 'false' },
+      { confidence: 101 }, { confidence: '100' }, { confidence: -1 },
+    ])
+      expect(parse(change)).toBeNull()
+    const below = parse({ confidence: 94.9 })
+    expect(below?.confidence).toBe(94.9)
+    expect(resolveVisionReading(below, null, false, 95)).toEqual({ text: valid.text, promote: false })
+    for (const confidence of [101, Number.POSITIVE_INFINITY, Number.NaN]) {
+      expect(resolveVisionReading(parse({}), { text: valid.text, confidence }, true, 95).promote).toBe(false)
+      expect(resolveVisionReading({ ...parse({})!, confidence }, null, false, 95).promote).toBe(false)
+    }
+  })
+
   test('sends few-shot family exemplars alongside target crop to vision provider', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nsdap-vision-test-'))
     const exPath = join(dir, 'ex.png')

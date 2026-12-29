@@ -13,6 +13,10 @@ export interface VisionReading {
   model: string
 }
 
+function validConfidence(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value <= 100
+}
+
 /** A fallback is useful for review. Only agreement above both floors can promote an ensemble. */
 export function resolveVisionReading(
   vision: Pick<VisionReading, 'text' | 'confidence' | 'badCrop' | 'illegible'> | null,
@@ -22,8 +26,9 @@ export function resolveVisionReading(
 ): { text: string, promote: boolean } {
   const visible = vision && !vision.badCrop && !vision.illegible ? vision.text.trim() : ''
   const fallback = ensemble ? local?.text.trim() ?? '' : ''
-  const promote = Boolean(visible && vision && floor !== null && vision.confidence >= floor
-    && (!ensemble || (local && fallback === visible && local.confidence >= floor)))
+  const promote = Boolean(visible && vision && validConfidence(floor)
+    && validConfidence(vision.confidence) && vision.confidence >= floor
+    && (!ensemble || (local && fallback === visible && validConfidence(local.confidence) && local.confidence >= floor)))
   return { text: visible || fallback, promote }
 }
 
@@ -79,18 +84,19 @@ export function parseVisionJson(raw: string, provider: VisionProvider, model: st
 
   try {
     const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>
-    const illegible = Boolean(parsed.illegible)
-    const badCrop = Boolean(parsed.bad_crop)
-    const rawText = String(parsed.text ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 500)
-    const conf = Number(parsed.confidence)
-    const confidence = Number.isFinite(conf) ? Math.min(Math.max(Math.round(conf), 0), 100) : 0
+    const { text, illegible, bad_crop: badCrop, confidence } = parsed
+    // Never manufacture a line by coercing JSON, merging rows or
+    // truncating text. Compare the original score to the promotion floor.
+    if (typeof text !== 'string' || typeof illegible !== 'boolean' || typeof badCrop !== 'boolean'
+      || !validConfidence(confidence) || text.length > 500 || /[\r\n]/.test(text))
+      return null
     const rawScript = String(parsed.script ?? 'unknown')
     const script = (rawScript === 'handwritten' || rawScript === 'typewritten' || rawScript === 'mixed')
       ? rawScript
       : 'unknown'
 
     return {
-      text: illegible || badCrop ? '' : rawText,
+      text: illegible || badCrop ? '' : text.trim(),
       confidence: illegible || badCrop ? 0 : confidence,
       script,
       illegible,
