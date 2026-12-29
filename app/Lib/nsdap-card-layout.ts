@@ -148,7 +148,9 @@ function headingNumbers(words: OcrWord[], { width, height }: PngDimensions): Num
 
 /** Keep only complete, plausibly grouped digits. Never map letters to digits. */
 export function membershipDigits(text: string): string | null {
-  const grouped = text.trim().replace(/\.$/, '')
+  // OCR can split a thousands dot into a separate word. Join it only
+  // between digits, then validate every group as usual.
+  const grouped = text.trim().replace(/\.$/, '').replace(/(\d) ?\. ?(?=\d)/g, '$1.')
   if (!/^[1-9](?:\d{4,7}|\d{0,2}(?:[. ]\d{3}){1,2})$/.test(grouped))
     return null
   const digits = grouped.replace(/[. ]/g, '')

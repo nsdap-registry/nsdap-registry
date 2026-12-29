@@ -722,6 +722,10 @@ test('number checks preserve disagreement across both close-ups', () => {
   const compare = (a: string, b: string, confidence = 98) =>
     compareNumberReadings('5916572', read(a), read(b, confidence))
   expect(compare('5.916.572', '5 916 572.').comparison).toBe('agree')
+  expect(compare('5 916 .572', '5 .916. 572').comparison).toBe('agree')
+  expect(compare('5 916 .573', '5916572').comparison).toBe('conflict')
+  for (const bad of ['5. .916.572', '5 91 6.572', '5 .91.6572', '5 .916 ..572', '5 916 572 .'])
+    expect(compare(bad, '5916572').comparison).toBe('inconclusive')
   const difference = compare('5516572', '5516572')
   expect(difference.comparison).toBe('conflict')
   expect(difference.readings.map(r => r.digits)).toEqual(['5516572', '5516572'])
