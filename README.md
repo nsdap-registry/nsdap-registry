@@ -421,7 +421,11 @@ label with the number. If the result exceeds the registry range, the
 reader checks the admission heading and application row before reading the
 whole label and number again. Both close-ups must show the punctuated
 label and the same seven digits found at the end of the page word.
-The original word is preserved in `joinedLabel`. If a weak grid starts
+The original word is preserved in `joinedLabel`.
+
+For numbers split into three groups, a damaged admission heading can
+still lead to a check when the full membership label, name and application
+row align. Both close-ups cover all three groups together. If a weak grid starts
 inside the admission heading to the right, `--ocr` records that overlap
 and uses the checked number. A competing OCR word or a crossed stamp
 still requires review.

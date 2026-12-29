@@ -1278,6 +1278,33 @@ test('whole-page OCR locates grouped number fields without joining cards or date
   expect(frameOcrEvidence(top, { width: 1600, height: 1200 }).numbers).toEqual([])
 })
 
+test('spaced thousands beside a damaged admission heading require the complete printed form and close-ups', () => {
+  const form = { width: 2283, height: 3024 }
+  const name = box('Name:', 416, 1531)
+  const application = [box('Aufnahme', 416, 1764), box('beantragt', 527, 1764), box('am:', 632, 1764)]
+  const token = (text: string, left: number, width: number, conf = 99) => ({ ...box(text, left, 1693), width, height: 73, conf })
+  const nr = token('Mitgl-Nr.:', 419, 138, 95)
+  const first = token('8', 578, 9)
+  const middle = token('602', 617, 43)
+  const last = token('954', 690, 52)
+  const words = [name, nr, first, middle, last, token('.Aufnz', 785, 99, 76), ...application]
+  const read = (input: typeof words) => frameOcrEvidence(input, form, { readNumbers: true }).numbers
+  expect(read(words.toReversed())).toEqual([{
+    position: 2, digits: '8602954', confidence: 99, requiresCheck: true, bounds: { x: 578, y: 1693, w: 164, h: 73 },
+  }])
+  expect(read(words.with(5, token('Aufaot', 785, 99, 76)))).toEqual(read(words))
+  expect(frameOcrEvidence(words, form).numbers).toEqual([])
+  for (const word of words)
+    expect(read(words.filter(w => w !== word))).toEqual([])
+  expect(read(words.with(1, { ...nr, text: 'Nr.' }))).toEqual([])
+  expect(read(words.with(2, { ...first, left: 554 }))).toEqual([])
+  expect(read(words.with(3, { ...middle, conf: 88 }))).toEqual([])
+  expect(read(words.with(4, { ...last, left: 654 }))).toEqual([])
+  expect(read(words.with(5, token('Aufaot', 785, 99, 62)))).toEqual([])
+  expect(read(words.with(6, box('Aufnahme', 516, 1764)))).toEqual([])
+  expect(read([...words, box('Hinweis', 200, 400), box('siehe', 250, 400), box('unter', 300, 400)])).toEqual([])
+})
+
 test('typewritten thousands may lose one space between two printed headings', () => {
   const label = box('Nr-', 205, 300)
   const admission = box('Aufn', 405, 300)

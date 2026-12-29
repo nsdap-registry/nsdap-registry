@@ -172,6 +172,16 @@ export function membershipDigits(text: string): string | null {
   return digits.length < 5 || Number(digits) > MAX_MEMBERSHIP_NUMBER || /^(\d)\1+$/.test(digits) ? null : digits
 }
 
+function hasApplicationRow(words: OcrWord[], word: OcrWord, end: OcrWord, width: number, height: number) {
+  return words.some((w) => {
+    if (!/^aufnahme$/i.test(w.text) || w.conf < 80 || Math.abs(w.left - word.left) > width * 0.015
+      || w.top - word.top < height * 0.012 || w.top - word.top > height * 0.026)
+      return false
+    const [verb, on] = words.filter(v => v.top === w.top && v.left > w.left && v.left < end.left).sort((a, b) => a.left - b.left)
+    return verb && on && /^beantragt$/i.test(verb.text) && /^am[.:]*$/i.test(on.text)
+  })
+}
+
 // Page OCR can join Mitgl.-Nr., its colon and the entire number. Locate
 // the word without trusting an impossible eighth digit at the join.
 // These are search windows only. Both close-ups must read the label
@@ -201,14 +211,7 @@ export function joinedNumberChecks({ possible_reference, words, size, numbers, n
       if (words.some(w => w !== word && /[\d?]/.test(w.text) && w.left < end.left && w.left + w.width > word.left
         && Math.abs(w.top + w.height / 2 - word.top - word.height / 2) < word.height * 0.4))
         continue
-      const application = words.some((w) => {
-        if (!/^aufnahme$/i.test(w.text) || w.conf < 80 || Math.abs(w.left - word.left) > width * 0.015
-          || w.top - word.top < height * 0.012 || w.top - word.top > height * 0.026)
-          return false
-        const [verb, on] = words.filter(v => v.top === w.top && v.left > w.left && v.left < end.left).sort((a, b) => a.left - b.left)
-        return verb && on && /^beantragt$/i.test(verb.text) && /^am[.:]*$/i.test(on.text)
-      })
-      if (application) {
+      if (hasApplicationRow(words, word, end, width, height)) {
         checks.push({
           position, digits, confidence: word.conf, requiresCheck: true, joinedLabel: word.text,
           bounds: { x: word.left, y: word.top, w: word.width, h: word.height },
@@ -302,7 +305,8 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
   const found = headingNumbers(words, { width, height })
   for (const label of words) {
     const brokenAdmission = /^atufn/i.test(label.text)
-    if ((!brokenAdmission && !/^(?:aufn|aufsahme|mufn\W|afn\W)/i.test(label.text))
+    const damaged = !brokenAdmission && !/^(?:aufn|aufsahme|mufn\W|afn\W)/i.test(label.text)
+    if ((damaged && (!focused || label.conf < 70 || !/^\p{P}?auf\p{L}{1,5}[.:]*$/iu.test(label.text)))
       || label.left < width * 0.26 || label.left > width * 0.45)
       continue
     const y = label.top / height
@@ -334,6 +338,21 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
         || (i > 0 && field[i - 1]!.left + field[i - 1]!.width > w.left)))
       continue
     const text = field.map(w => w.text).join(' ')
+    // For a damaged admission heading, require the complete printed label,
+    // three spaced groups and the aligned application row on the same card.
+    if (damaged) {
+      const stub = row[0]
+      const span = last.left + last.width - first.left
+      const card = names.filter(n => n.position === position)
+      const name = card[0]?.bounds
+      if (nr !== 0 || row.length !== 4 || !stub || stub.conf < 90 || !/^mitgl[. -]*nr[.:-]*$/i.test(stub.text)
+        || stub.left + stub.width > first.left || !/^[1-9] \d{3} \d{3}$/.test(text) || field.length !== 3
+        || span < width * 0.05 || span > width * 0.09 || first.height <= 0 || first.height > height * 0.03
+        || field.some((w, i) => i > 0 && w.left - field[i - 1]!.left - field[i - 1]!.width > width * 0.02)
+        || card.length !== 1 || !name || name.x >= width * 0.3 || Math.abs(name.x - stub.left) > width * 0.02
+        || y - name.y / height < 0.055 || y - name.y / height > 0.08 || !hasApplicationRow(words, stub, label, width, height))
+        continue
+    }
     let digits = membershipDigits(text)
     // Between separate printed labels OCR may merge two adjacent groups
     // of 1 234 567 or read the dotted baseline as a dash in one gap.
@@ -348,6 +367,7 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
       continue
     found.push({
       position, digits, confidence: Math.min(...field.map(w => w.conf)),
+      ...(damaged ? { requiresCheck: true as const } : {}),
       bounds: { x: first.left, y: first.top, w: last.left + last.width - first.left, h: first.height },
     })
   }
