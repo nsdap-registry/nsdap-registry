@@ -487,18 +487,27 @@ function gradients(vector: Float32Array) {
 function hollowOne(ink: Float32Array) {
   for (const x of [2, 3, 4, 5, 6]) {
     const cap = (row: number) => Math.max(ink[row * 10 + x]!, ink[row * 10 + x + 1]!)
-    if (Math.min(cap(2), cap(11)) < 0.08)
+    let full = Math.min(cap(2), cap(11)) >= 0.08
+    // With the caps closer together, require a cleaner gap and
+    // stronger sides for five consecutive rows instead of six.
+    const compact = Math.min(cap(3), cap(10)) >= 0.04
+    if (!full && !compact)
       continue
-    let row = 4
-    for (; row < 10; row++) {
+    let clear = 0
+    for (let row = 4; row < 10; row++) {
       const i = row * 10 + x
       const left = Math.max(ink[i - 2]!, ink[i - 1]!)
       const right = Math.max(ink[i + 2]!, ink[i + 3]!)
       const gap = cap(row)
-      if (gap > 0.025 || Math.min(left, right) <= gap + 0.01 || Math.max(left, right) < 0.15)
-        break
+      const weak = Math.min(left, right)
+      const strong = Math.max(left, right)
+      if (gap > 0.025 || weak <= gap + 0.01 || strong < 0.15)
+        full = false
+      clear = gap <= 0.015 && weak >= 0.04 && strong >= 0.18 ? clear + 1 : 0
+      if (compact && clear === 5)
+        return true
     }
-    if (row === 10)
+    if (full)
       return true
   }
   return false

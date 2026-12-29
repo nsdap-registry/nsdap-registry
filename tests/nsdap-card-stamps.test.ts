@@ -1239,6 +1239,20 @@ test('a second stroke beside a one needs clear zero readings at several pitches'
     base.cells[3]![index] = 0
     expect(read(fits)?.digits).toBe('2341567')
   }
+  // A shorter oval closes one row nearer the center on both ends.
+  const compact = stem(50)
+  compact[25] = compact[115] = 0
+  compact[35] = compact[105] = 50
+  compact[45] = 25
+  base.cells[3] = compact
+  expect(reader.read([base])?.digits).toBe('2341567')
+  expect(read(fits)?.digits).toBe('2340567')
+  expect(read(fits.slice(1))?.digits).toBe('2341567')
+  for (const index of [35, 105, 67, 65]) {
+    base.cells[3] = compact.slice()
+    base.cells[3]![index] = index === 65 ? 50 : 0
+    expect(read(fits)?.digits).toBe('2341567')
+  }
   base.cells[3] = stem(0)
   expect(reader.read([base], false, () => { throw new Error('unexpected retry') })?.digits).toBe('2341567')
 })
