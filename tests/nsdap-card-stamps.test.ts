@@ -2055,6 +2055,27 @@ test('repeated margin digits can expose a clipped high-scoring stamp', () => {
   expect(read(strong, { ...strong, pitch: faint.pitch })).toMatchObject({ digits: '3750201' })
 })
 
+test('two new spacings can locate a missing wheel even when the last two cells disagree', () => {
+  const reader = buildStampReader(samples)
+  const base = run('371020')
+  const read = (...lines: ReturnType<typeof run>[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  const right = { ...base, pitch: 15.75, after: cell(6) }
+  const shifted = { ...run('371024'), pitch: 16.25, after: cell(6) }
+  const disputed = { ...base, pitch: 16.25, after: cell(1) }
+  const left = { ...base, pitch: 15.75, before: cell(2) }
+  expect(read(right, shifted)).toMatchObject({ digits: '371020', unstable: true })
+  expect(read(right, disputed)).toMatchObject({ digits: '371020', unstable: true })
+  expect(read(left, { ...run('471020'), pitch: 16.25, before: cell(2) })).toHaveProperty('unstable', true)
+  expect(read(right, { ...shifted, after: cell(1) })).not.toHaveProperty('unstable')
+  expect(read(right, { ...shifted, cells: run('371420').cells })).not.toHaveProperty('unstable')
+  expect(read(right, { ...shifted, pitch: right.pitch })).not.toHaveProperty('unstable')
+  expect(read(right, { ...shifted, pitch: base.pitch })).not.toHaveProperty('unstable')
+  expect(read(right, { ...shifted, x: 222 })).not.toHaveProperty('unstable')
+  expect(read(right, { ...shifted, y: 207 })).not.toHaveProperty('unstable')
+  expect(read(right, { ...left, pitch: shifted.pitch })).not.toHaveProperty('unstable')
+  expect(read(disputed, { ...disputed, pitch: right.pitch })).toMatchObject({ digits: '3710201' })
+})
+
 test('a disputed extra wheel needs confirmation even on a strong short stamp', () => {
   const reader = buildStampReader(samples)
   const base = run('371020')

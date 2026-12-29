@@ -911,6 +911,13 @@ If two distinct spacings infer the same extra digit in the margin but
 the evidence is too weak to restore it, the reader keeps the short
 reading and flags it for confirmation. A high score for the visible
 digits alone cannot establish the length of a number.
+Two additional spacings can also locate an extra digit without
+agreeing on its value. If both grids preserve every fitted digit and
+score at least 0.9, a disagreement in the same margin triggers a
+warning. If they agree on the extra digit but disagree on the digit
+touching it, one grid must preserve the entire original number and
+the other must preserve all its remaining digits. Both cases leave
+the proposed number unchanged and require confirmation.
 If only an inferred outer digit differs, four distinct spacings must
 fit every digit clearly with higher scores to change it. A competing
 aligned reading or an overlapping longer number stops this correction.

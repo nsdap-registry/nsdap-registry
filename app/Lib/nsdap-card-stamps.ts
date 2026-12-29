@@ -781,14 +781,29 @@ function extensionOffset(base: StampSpan, other: StampPrediction) {
 function unresolvedExtension(base: StampSpan, candidates: (StampPrediction & { fitted: string })[]) {
   const extensions = candidates.filter(s => !s.crossed && s.digits.length === base.digits.length + 1)
     .map(s => ({ s, before: extensionOffset(base, s) }))
-    .filter(({ s, before }) => before !== null && s.digits.startsWith(base.digits, before))
-  return extensions.some(({ s, before }) => extensions.some((other) => {
-    if (other.before !== before || other.s.pitch === s.pitch)
+  return extensions.some(({ s, before }) => {
+    if (before === null || !s.digits.startsWith(base.digits, before))
       return false
-    if (s.digits !== other.s.digits)
-      return s.fitted === s.digits
-    return s.fitted === base.digits && other.s.fitted === base.digits
-  }))
+    return extensions.some(({ s: other, before: offset }) => {
+      if (offset !== before || other.pitch === s.pitch)
+        return false
+      if (s.digits === other.digits)
+        return s.fitted === base.digits && other.fitted === base.digits
+      if (s.fitted === s.digits)
+        return other.digits.startsWith(base.digits, before)
+      // Two new spacings can agree on the length while disagreeing
+      // about the margin or the fitted wheel touching it. Require the
+      // same outer digit if the neighboring fitted wheel changes.
+      if (s.pitch === base.pitch || other.pitch === base.pitch || s.fitted !== base.digits
+        || other.fitted.length !== base.digits.length || other.start !== s.start)
+        return false
+      if (other.fitted === base.digits)
+        return s.score >= 0.9 && other.score >= 0.9
+      const joint = before ? 1 : base.digits.length - 1
+      return s.digits.slice(0, joint) === other.digits.slice(0, joint)
+        && s.digits.slice(joint + 1) === other.digits.slice(joint + 1)
+    })
+  })
 }
 
 export function longerStamp<T extends StampSpan & { score: number, fitted: string, crossed?: boolean }>(
