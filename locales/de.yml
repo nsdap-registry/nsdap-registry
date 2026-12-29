@@ -164,7 +164,8 @@ registry:
       title: Karten transkribieren - NSDAP Registry
       description: Handschriftliche Kartenfelder lesen, damit ein Modell diese Handschrift lernen kann.
     title: Kartenfeld transkribieren
-    lead: Dies sind handschriftliche Felder, die keine OCR lesen kann. Ihre Eingabe wird zur Referenz, mit der ein Erkennungsmodell trainiert wird. Schreiben Sie daher, was auf der Karte steht, nicht, was vermutlich gemeint ist. Jedes Gerät erhält einen anderen Zuschnitt.
+    enlarge: Bild in Originalgröße in neuem Tab öffnen
+    lead: Lesen Sie zuerst die ganze Zeile. Ihre Eingabe kann beim Training des Modells helfen. Überspringen Sie unsichere Lesungen und melden Sie abgeschnittene Bilder.
     field: Feld
     source: Quelle
     contributor: Beitrag von
@@ -210,14 +211,16 @@ registry:
       title: OCR-Lesungen prüfen - NSDAP Registry
       description: Prüfen, was die Erkennung gelesen hat, und korrigieren.
     title: Lesung prüfen
-    lead: Jede Lesung hier stammt von einer Maschine. Vergleichen Sie sie mit dem Bild und korrigieren Sie, was falsch ist - eine Korrektur ist wertvoller als eine neue Vermutung, weil sie zeigt, wo die Erkennung scheitert.
+    compare: Frühere Lesungen vergleichen
+    previous: Gespeicherte Lesung
+    lead: Lesen Sie zuerst das Bild. Übertragen Sie die ganze Zeile mit Satzzeichen. Vergleichen Sie danach frühere Lesungen.
     machine: Was die Erkennung gelesen hat
     machine_empty: Die Erkennung hat für dieses Feld nichts geliefert.
-    yours: Ihre Korrektur
+    yours: Ihre Lesung
     status: Status
     source: Quelle
     position: Eintrag
-    save: Korrektur speichern
+    save: Lesung speichern
     next: Weiter
     prev: Zurück
     flag: Als unlesbar markieren
@@ -226,10 +229,11 @@ registry:
     missing: Das Bild fehlt. Sie können die übrigen Einträge weiter prüfen.
     filter_all: Alle
     filter_pending: Offen
-    filter_done: Bestätigt
+    filter_done: Übertragen
     filter_illegible: Unlesbar
     filter_bad_crop: Falscher Zuschnitt
-    help: Unverändert lassen, wenn die Lesung bereits stimmt. „Unlesbar“ ist eine gültige Antwort und nützlicher als eine Vermutung.
+    absent: Feld fehlt
+    help: Wenn Sie die Zeile nicht lesen können, markieren Sie sie als unlesbar oder gehen Sie zum nächsten Bild.
     empty:
       title: Nichts zu prüfen
       lead: Noch keine Lesungen. Führen Sie zuerst den Sample-Builder oder die Extraktion aus.

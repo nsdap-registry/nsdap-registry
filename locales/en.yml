@@ -164,7 +164,8 @@ registry:
       title: Transcribe cards - NSDAP Registry
       description: Read handwritten card fields so a model can learn this hand.
     title: Transcribe a card field
-    lead: These are handwritten fields no OCR engine can read. What you type here becomes the ground truth a recognition model is trained on, so type what the card shows, not what it probably means. Each device receives a different crop.
+    enlarge: Open full-size image in a new tab
+    lead: Read the entire line before typing. Your transcription can help train the recognition model. Skip uncertain readings and flag clipped images.
     field: Field
     source: Source
     contributor: Contributor
@@ -210,14 +211,16 @@ registry:
       title: Review OCR readings - NSDAP Registry
       description: Check what the engine read and correct it.
     title: Review a reading
-    lead: Every reading here was produced by a machine. Compare it against the image and correct anything that is wrong - a correction is worth more than a fresh guess, because it tells the model where it failed.
+    compare: Compare earlier readings
+    previous: Saved reading
+    lead: Read the image first. Enter the complete line, including punctuation. You can then compare earlier readings.
     machine: What the engine read
     machine_empty: The engine returned nothing for this field.
-    yours: Your correction
+    yours: Your reading
     status: Status
     source: Source
     position: Record
-    save: Save correction
+    save: Save reading
     next: Next
     prev: Previous
     flag: Mark illegible
@@ -226,10 +229,11 @@ registry:
     missing: The image is unavailable. You can still review the other entries.
     filter_all: All
     filter_pending: Pending
-    filter_done: Confirmed
+    filter_done: Transcribed
     filter_illegible: Illegible
     filter_bad_crop: Bad crop
-    help: Leave it unchanged if the reading is already right. Marking illegible is a real answer and more useful than a guess.
+    absent: Field absent
+    help: If you cannot read the line, mark it illegible or move to the next image.
     empty:
       title: Nothing to review
       lead: No readings yet. Run the sample builder or the extractor first.

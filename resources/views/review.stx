@@ -13,10 +13,13 @@ const pageTitle = t('registry.review.meta.title')
 const pageDescription = t('registry.review.meta.description')
 const title = t('registry.review.title')
 const lead = t('registry.review.lead')
+const compareLabel = t('registry.review.compare')
+const previousLabel = t('registry.review.previous')
 const machineLabel = t('registry.review.machine')
 const machineEmpty = t('registry.review.machine_empty')
 const yoursLabel = t('registry.review.yours')
 const statusLabel = t('registry.review.status')
+const enlargeLabel = t('registry.transcribe.enlarge')
 const sourceLabel = t('registry.review.source')
 const positionLabel = t('registry.review.position')
 const saveLabel = t('registry.review.save')
@@ -94,10 +97,12 @@ if (authenticated) {
 const sampleId = sample?.uuid ?? ''
 const revision = sample?.revision ?? ''
 const sampleField = sample?.field ?? ''
-const sampleStatus = sample?.status ?? ''
+const sampleStatus = sample?.status === 'absent'
+  ? t('registry.review.absent')
+  : filterTabs.find(tab => tab.key === sample?.status)?.label ?? ''
 const machineGuess = sample?.machine_guess ?? ''
 const machineText = machineGuess || machineEmpty
-const currentText = sample?.transcription ?? machineGuess ?? ''
+const previousText = sample?.transcription ?? ''
 const cropSrc = sample?.crop_key ? cropUrl(String(sample.crop_key)) + '?v=' + sample.cropHash : ''
 
 const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() || ''
@@ -161,7 +166,7 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
           <div class="grid gap-1">
             <label class="font-semibold text-sm text-stone-900" for="review-invite">{{ accessLabel }}</label>
             <input
-              class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+              class="px-3 min-h-12 min-w-0 w-full font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
               id="review-invite"
               name="invite"
               type="password"
@@ -215,18 +220,32 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
           <span class="font-mono text-[0.72rem] text-stone-500">{{ positionLabel }} {{ positionText }}</span>
         </header>
 
-        <div class="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
+        <a
+          class="block text-red-900 text-sm"
+          href="{{ cropSrc }}"
+          target="_blank"
+          rel="noopener"
+          data-no-router
+        >
           <img
-            class="h-44 max-w-none w-auto sm:h-auto sm:w-full bg-white border border-stone-900/10 rounded"
+            class="h-auto w-full bg-white border border-stone-900/10 rounded"
             src="{{ cropSrc }}"
             alt="{{ sampleField }}"
             width="1200"
             height="210"
           >
-        </div>
+          <span class="block mt-2 underline">{{ enlargeLabel }}</span>
+        </a>
 
-        <p class="mt-4 font-bold font-mono text-[0.68rem] text-stone-500 tracking-widest uppercase">{{ machineLabel }}</p>
-        <p class="mt-1 px-3 py-2 font-mono text-base text-stone-900 bg-white border border-stone-900/10 rounded">{{ machineText }}</p>
+        <details class="mt-4">
+          <summary class="font-semibold text-sm text-stone-700 cursor-pointer">{{ compareLabel }}</summary>
+          @if (previousText)
+            <p class="mt-3 text-sm text-stone-600">{{ previousLabel }}</p>
+            <p class="mt-1 break-words font-mono text-base text-stone-900 whitespace-pre-wrap">{{ previousText }}</p>
+          @endif
+          <p class="mt-3 text-sm text-stone-600">{{ machineLabel }}</p>
+          <p class="mt-1 break-words font-mono text-base text-stone-900 whitespace-pre-wrap">{{ machineText }}</p>
+        </details>
 
         <form class="grid gap-2 mt-5" method="post" action="/review/save">
           <input type="hidden" name="save" value="{{ sampleId }}">
@@ -236,16 +255,15 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
           <input type="hidden" name="locale" value="{{ locale }}">
           <label class="font-semibold text-sm text-stone-900" for="text">{{ yoursLabel }}</label>
           <input
-            class="px-3 min-h-12 font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
+            class="px-3 min-h-12 min-w-0 w-full font-mono text-base text-stone-900 bg-white border border-stone-900/25 rounded-md"
             id="text"
             name="text"
             type="text"
-            value="{{ currentText }}"
+            required
             maxlength="500"
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
-            autofocus
           >
 
           <div class="flex flex-wrap gap-3 mt-3">
@@ -262,6 +280,7 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
               type="submit"
               name="status"
               value="illegible"
+              formnovalidate
             >
               {{ flagLabel }}
             </button>

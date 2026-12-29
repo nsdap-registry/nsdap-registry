@@ -29,6 +29,7 @@ const badCropNote = t('registry.transcribe.bad_crop_note')
 const remainingLabel = t('registry.transcribe.remaining')
 const emptyTitle = t('registry.transcribe.empty.title')
 const emptyLead = t('registry.transcribe.empty.lead')
+const enlargeLabel = t('registry.transcribe.enlarge')
 const sourceLabel = t('registry.transcribe.source')
 const shortcutHelp = t('registry.transcribe.shortcuts')
 const startTitle = t('registry.transcribe.start.title')
@@ -100,6 +101,7 @@ catch (error) {
 
 const sampleId = sample?.uuid ?? ''
 const sampleField = sample?.field ?? ''
+const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() || ''
 const cropSrc = sample?.crop_key ? cropUrl(String(sample.crop_key)) : ''
 const remainingText = `${progress.pending}`
 const confirmedText = `${progress.confirmed} / ${MIN_TRAINING_PAIRS}`
@@ -247,15 +249,22 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
           <span class="font-mono text-[0.72rem] text-stone-500">{{ contributorLabel }}: {{ workerName }}</span>
         </header>
 
-        <div class="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
+        <a
+          class="block text-red-900 text-sm"
+          href="{{ cropSrc }}"
+          target="_blank"
+          rel="noopener"
+          data-no-router
+        >
           <img
-            class="h-44 max-w-none w-auto sm:h-auto sm:w-full bg-white border border-stone-900/10 rounded"
+            class="h-auto w-full bg-white border border-stone-900/10 rounded"
             src="{{ cropSrc }}"
             alt="{{ fieldLabel }}: {{ sampleField }}"
             width="1200"
             height="210"
           >
-        </div>
+          <span class="block mt-2 underline">{{ enlargeLabel }}</span>
+        </a>
 
         <form class="grid gap-2 mt-5" method="post" action="/transcribe/save">
           <input type="hidden" name="id" value="{{ sampleId }}">
@@ -271,7 +280,6 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
-            autofocus
           >
           <span class="leading-relaxed text-[0.78rem] text-stone-600">{{ inputHelp }}</span>
 
@@ -319,7 +327,7 @@ const leaseText = `${TRANSCRIPTION_LEASE_MINUTES}`
       <p class="mt-4 font-mono text-sm text-stone-600">
         {{ remainingLabel }} <strong class="text-stone-900">{{ remainingText }}</strong>
       </p>
-      <p class="mt-2 font-mono text-[0.72rem] text-stone-500">{{ sourceLabel }} {{ sourceRef }}</p>
+      <p class="mt-2 font-mono text-stone-600 text-xs">{{ sourceLabel }} {{ sourceText }}</p>
     @endif
   </div>
 @endsection

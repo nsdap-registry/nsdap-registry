@@ -37,6 +37,14 @@ The training loop is:
 5. Correct those machine readings at `/review`, retrain, and repeat. Contributor
    names remain on human readings so the ground truth has provenance.
 
+On both screens, open the image in a new tab for a closer look.
+On `/review`, enter the complete line before expanding earlier readings.
+The input starts empty. The Transcribed filter includes AI and human
+readings. Active reservations and deferred samples stay out of the list.
+If the record or image changes while the form is open, the server rejects
+the save. Check the current image before trying again. Corrections to
+completed readings keep the previous text and contributor in an applied note.
+
 ### Compare AI readings with name crops
 
 Run `./buddy nsdap:htr:review --limit 50` for a JSON array of pending
