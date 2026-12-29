@@ -1950,7 +1950,13 @@ export function buildStampReader(training: StampExample[]) {
       const extended = beyondMargin(selected, candidates, resample)
       if (extended || selected !== base)
         return extended ?? selected
-      if (unresolvedExtension(base, candidates) || (narrow && disputedFour(base, alignedGrids(base, candidates, true))))
+      // A weak endpoint can still be a digit. If a second spacing
+      // reads the original grid intact, keep the shorter prediction
+      // for inspection but require independent confirmation.
+      const trimmed = base.fitted.length === base.digits.length + 1 && candidates.some(s =>
+        !s.crossed && s.pitch !== base.pitch && s.score >= 0.85 && s.digits === base.fitted && s.fitted === s.digits
+        && extensionOffset(base, s) === base.start && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
+      if (trimmed || unresolvedExtension(base, candidates) || (narrow && disputedFour(base, alignedGrids(base, candidates, true))))
         return { ...base, unstable: true }
       return base
     }

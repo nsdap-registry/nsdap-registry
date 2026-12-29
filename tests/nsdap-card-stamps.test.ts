@@ -2224,3 +2224,23 @@ test('a narrow four needs confirmation when two other spacings see a one', () =>
   base.cells[1]![72] = 200
   expect(read(first, second)).not.toHaveProperty('unstable')
 })
+
+test('a clear fit at a second spacing disputes a trimmed digit', () => {
+  const reader = buildStampReader(samples)
+  const clipped = run('848757')
+  clipped.cells[5]!.fill(50)
+  clipped.cells[5]![81] = 220
+  const full = { ...run('848757'), pitch: 15.75 }
+  const read = (line: typeof full) => reader.read([clipped], true, () => [[line]])!
+  expect(reader.read([clipped])).toMatchObject({ digits: '84875', fitted: '848757' })
+  const prediction = read(full)
+  expect(prediction).toMatchObject({ digits: '84875', unstable: true })
+  const size = { width: 800, height: 1000 }
+  expect(stampEvidence(1, prediction, size, { size, numbers: [], words: [], possible_reference: false }))
+    .toMatchObject({ source: 'weak', digits: null })
+  expect(read({ ...full, pitch: clipped.pitch })).not.toHaveProperty('unstable')
+  expect(read({ ...full, x: 212 })).not.toHaveProperty('unstable')
+  expect(read({ ...full, y: 196 })).not.toHaveProperty('unstable')
+  expect(read({ ...full, cells: clipped.cells })).not.toHaveProperty('unstable')
+  expect(read({ ...full, cells: run('848751').cells })).not.toHaveProperty('unstable')
+})

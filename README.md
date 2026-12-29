@@ -977,6 +977,9 @@ If two distinct spacings infer the same extra digit in the margin but
 the evidence is too weak to restore it, the reader keeps the short
 reading and flags it for confirmation. A high score for the visible
 digits alone cannot establish the length of a number.
+If the reader drops a weak digit at either end, it checks whether
+another spacing reads the original number in full. A clear match
+at the same position flags the shorter result for confirmation.
 Two additional spacings can also locate an extra digit without
 agreeing on its value. If both grids preserve every fitted digit and
 score at least 0.9, a disagreement in the same margin triggers a
