@@ -212,6 +212,26 @@ Each replacement must differ from every earlier crop of that field on the frame.
 The original images and notes remain available.
 Use the blind review command to check the new strips before labeling them.
 
+### Harvest and recover original PDFs
+
+Run `./buddy nsdap:harvest --dry-run` to count available PDFs. Use
+`--na-id <file-unit-id>` to select a specific catalog record. A title
+can refer to multiple copies. Each PDF keeps its published filename.
+For a bounded run, use `--limit 1`. The default is one transfer at a
+time. Use `--concurrency` with an integer from 1 to 4.
+
+Configure the archive bucket first. The worker checks for an existing
+object, uses a conditional upload for a missing key and reads the stored
+bytes back before recording an asset. For a PDF that reached storage
+before registration stopped, use `--existing-only --na-id <file-unit-id>`.
+This disables uploads and checks the stored length and SHA-256 against
+a fresh NARA response. A mismatch leaves the object untouched.
+
+Each transfer holds a five-minute lease renewed every minute. An expired
+lease is eligible on the next run. A download with no identifiable lease
+needs investigation. Use `--retry` for failed transfers after checking the
+failure reason. File units with only TIFFs require separate processing.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole

@@ -102,33 +102,25 @@ export function rollStorageKey(collection: string, pdfUrl: string): string {
 }
 
 /**
- * Tee a byte stream so it can be uploaded and hashed in one pass.
- *
- * The alternative is to upload, then download again to checksum, which at
- * ~300 MB a roll and 5,441 rolls means moving the whole corpus twice. Hashing
- * the bytes on their way past costs nothing and produces a digest of exactly
- * what was sent.
+ * The adapter's staged upload generates a random path. Harvesting needs a
+ * conditional PUT at the exact catalog key, alongside a signed read-back.
  */
-export function hashingTee(
-  source: ReadableStream<Uint8Array>,
-): { stream: ReadableStream<Uint8Array>, digest: () => string, bytes: () => number } {
-  const hasher = new Bun.CryptoHasher('sha256')
-  let total = 0
-
-  const stream = source.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        hasher.update(chunk)
-        total += chunk.byteLength
-        controller.enqueue(chunk)
-      },
-    }),
-  )
-
+export function harvestStore() {
+  const s3 = filesystems.s3
+  if (!s3?.bucket || !s3.credentials?.accessKeyId || !s3.credentials.secretAccessKey)
+    throw new Error('Missing NARA bucket or storage credentials')
+  const client = new Bun.S3Client({
+    bucket: s3.bucket,
+    region: s3.region,
+    endpoint: s3.endpoint,
+    accessKeyId: s3.credentials.accessKeyId,
+    secretAccessKey: s3.credentials.secretAccessKey,
+    virtualHostedStyle: !s3.usePathStyleEndpoint,
+  })
+  const prefix = s3.prefix ? `${s3.prefix.replace(/\/+$/, '')}/` : ''
   return {
-    stream,
-    digest: () => hasher.digest('hex'),
-    bytes: () => total,
+    bucket: s3.bucket,
+    sign: (key: string, method: 'GET' | 'PUT') => client.presign(prefix + key, { method, expiresIn: 3600 }),
   }
 }
 

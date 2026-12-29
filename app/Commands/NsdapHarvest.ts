@@ -1,194 +1,139 @@
 import type { CLI } from '@stacksjs/types'
+import { Database } from 'bun:sqlite'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
-import { ensureNaraBucket, hashingTee, naraStorage, rollStorageKey } from '../Lib/nara-storage'
+import { checkDestination, claimRoll, failHarvest, finishHarvest, planHarvest, renewHarvest } from '../Lib/nara-harvest'
+import { harvestStore, rollStorageKey } from '../Lib/nara-storage'
+import { transferPdf } from '../Lib/nara-transfer'
+import { resolveDatabasePath } from '../Lib/nsdap-search'
 
 interface HarvestOptions {
   collection?: string
   concurrency: number
   limit?: number
+  naId?: number
   retry: boolean
   dryRun: boolean
+  existingOnly: boolean
 }
 
-/** NARA is a public service, not a CDN we are entitled to saturate. */
-const DEFAULT_CONCURRENCY = 4
+async function run(database: Database, options: HarvestOptions) {
+  const concurrency = Number(options.concurrency)
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4)
+    throw new Error('Use 1 to 4 concurrent downloads')
 
-/**
- * Stage 2: copy each roll's PDF from NARA into object storage.
- *
- * Streams source to destination without touching local disk. The corpus is
- * ~1.53 TB across 5,441 files averaging 300 MB, so staging even a fraction of
- * it locally would fill a normal machine, and the checksum has to describe the
- * bytes that were actually stored rather than a local copy of them.
- *
- * Every roll is independent, so an interrupted run loses at most the rolls
- * that were mid-flight. Re-running skips anything already stored whose
- * recorded length matches, which makes the command safe to simply run again.
- */
-export default function (cli: CLI) {
-  cli
-    .command('nsdap:harvest', 'Copy NARA roll PDFs into object storage')
-    .option('--collection <name>', 'Only harvest one collection: MFKL or MFOK')
-    .option('--concurrency <n>', 'Rolls to fetch at once', { default: DEFAULT_CONCURRENCY })
-    .option('--limit <n>', 'Stop after this many rolls (for a bounded first run)')
-    .option('--retry', 'Also retry rolls that previously failed', { default: false })
-    .option('--dry-run', 'Report what would be fetched without writing', { default: false })
-    .example('buddy nsdap:harvest --limit 1')
-    .example('buddy nsdap:harvest --collection MFKL')
-    .example('buddy nsdap:harvest --concurrency 4')
-    .action(async (options: HarvestOptions) => {
-      const statuses = options.retry ? ['pending', 'failed'] : ['pending']
+  const planned = planHarvest(database, {
+    collection: options.collection,
+    naId: options.naId === undefined ? undefined : Number(options.naId),
+    limit: options.limit === undefined ? undefined : Number(options.limit),
+    retry: options.retry,
+  })
+  const total = planned.reduce((sum, roll) => sum + roll.pdf_bytes, 0)
+  log.info(`${planned.length} roll(s) to harvest, ~${(total / 1e9).toFixed(1)} GB`)
 
-      let query = NaraRoll.whereIn('harvest_status', statuses)
-      if (options.collection)
-        query = query.where('collection', options.collection.toUpperCase())
+  if (options.dryRun || !planned.length) {
+    for (const roll of planned.slice(0, 10))
+      log.info(`${roll.na_id} -> ${rollStorageKey(roll.collection, roll.pdf_url)}`)
+    return 0
+  }
 
-      const rolls = (await query.get()).filter((roll: any) => Boolean(roll.pdf_url))
-      const planned = options.limit ? rolls.slice(0, Number(options.limit)) : rolls
-
-      if (planned.length === 0) {
-        log.info('Nothing to harvest. Run `buddy nsdap:catalog` first, or pass --retry.')
-        await log.flush()
-        process.exit(ExitCode.Success)
+  const store = harvestStore()
+  let cursor = 0
+  let stored = 0
+  let failed = 0
+  let skipped = 0
+  async function worker() {
+    while (cursor < planned.length) {
+      const roll = planned[cursor++]!
+      const lease = claimRoll(database, roll)
+      if (!lease) {
+        skipped++
+        continue
       }
 
-      const totalBytes = planned.reduce((sum: number, r: any) => sum + (r.pdf_bytes ?? 0), 0)
-      log.info(`${planned.length} roll(s) to harvest, ~${(totalBytes / 1e9).toFixed(1)} GB`)
-
-      if (options.dryRun) {
-        for (const roll of planned.slice(0, 10))
-          log.info(`  ${roll.collection}/${roll.roll_label} -> ${rollStorageKey(roll.collection, roll.pdf_url)}`)
-
-        if (planned.length > 10)
-          log.info(`  ... and ${planned.length - 10} more`)
-
-        log.success('Dry run: nothing written.')
-        await log.flush()
-        process.exit(ExitCode.Success)
+      const controller = new AbortController()
+      function guard() {
+        if (!lease || !renewHarvest(database, lease))
+          throw new Error('Expired lease or changed catalog row')
+        checkDestination(database, lease)
       }
 
-      let storage
+      const heartbeat = setInterval(() => {
+        try {
+          guard()
+        }
+        catch {
+          controller.abort()
+        }
+      }, 60_000)
       try {
-        // Provision before the first write rather than failing on it.
-        await ensureNaraBucket()
-        storage = naraStorage()
+        guard()
+        const proof = await transferPdf({
+          source: roll.pdf_url,
+          existingOnly: options.existingOnly,
+          expected: roll.pdf_bytes,
+          sign: method => store.sign(lease.key, method),
+          guard,
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60 * 60_000)]),
+        })
+        finishHarvest(database, lease, store.bucket, proof)
+        stored++
+        log.info(`Verified ${roll.na_id} (${proof.bytes} bytes)`)
       }
       catch (error) {
-        log.error(error instanceof Error ? error.message : String(error))
-        await log.flush()
-        process.exit(ExitCode.FatalError)
-      }
-
-      let stored = 0
-      let skipped = 0
-      let failed = 0
-      let bytesWritten = 0
-
-      async function harvest(roll: any): Promise<void> {
-        const key = rollStorageKey(roll.collection, roll.pdf_url)
-        const label = `${roll.collection}/${roll.roll_label}`
-
-        // Already held, and the stored length agrees with what NARA reports:
-        // re-fetching 300 MB to learn nothing is the expensive way to do it.
-        const existing = await NaraAsset.where('storage_key', key).first()
-        if (existing && existing.bytes === roll.pdf_bytes) {
-          if (roll.harvest_status !== 'stored')
-            await roll.update({ harvest_status: 'stored', harvest_error: null })
-          skipped++
-          return
-        }
-
-        await roll.update({ harvest_status: 'downloading', harvest_error: null })
-
+        // Never persist signed URLs or request headers in a failure row.
+        const reason = error instanceof Error && !/https?:|X-Amz-|authorization/i.test(error.message)
+          ? error.message.slice(0, 300)
+          : 'Transfer failed'
         try {
-          const response = await fetch(roll.pdf_url, {
-            signal: AbortSignal.timeout(30 * 60_000),
-          })
-
-          if (!response.ok)
-            throw new Error(`NARA responded ${response.status} ${response.statusText}`)
-
-          if (!response.body)
-            throw new Error('NARA returned no body')
-
-          const { stream, digest, bytes } = hashingTee(response.body)
-
-          await storage!.putStream(key, stream, { contentType: 'application/pdf' })
-
-          const sha256 = digest()
-          const written = bytes()
-
-          const expected = roll.pdf_bytes ?? 0
-          if (expected > 0 && written < expected * 0.99) {
-            await storage!.deleteFile(key).catch(() => {})
-            throw new Error(
-              `stored ${written} bytes, catalog reports ${expected} — short by `
-              + `${(((expected - written) / expected) * 100).toFixed(1)}%`,
-            )
-          }
-
-          const attrs = {
-            nara_roll_id: roll.id,
-            storage_key: key,
-            bucket: String(process.env.AWS_S3_BUCKET ?? ''),
-            sha256,
-            bytes: written,
-            source_url: roll.pdf_url,
-            content_type: 'application/pdf',
-            downloaded_at: new Date().toISOString(),
-            verified_at: new Date().toISOString(),
-            extract_status: 'pending',
-          }
-
-          if (existing)
-            await existing.update(attrs)
-          else
-            await NaraAsset.create(attrs)
-
-          await roll.update({ harvest_status: 'stored', harvest_error: null })
-
-          stored++
-          bytesWritten += written
-          log.info(`  stored ${label} (${(written / 1e6).toFixed(0)} MB)`)
+          failHarvest(database, lease, reason)
         }
-        catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          await roll.update({ harvest_status: 'failed', harvest_error: message })
-          failed++
-          log.warn(`  failed ${label}: ${message}`)
+        catch {
+          log.warn(`Could not release ${roll.na_id}. Check lease and source before retrying.`)
         }
+        failed++
+        log.warn(`Failed ${roll.na_id}: ${reason}`)
       }
-
-      // A fixed pool of workers pulling from a shared cursor, rather than
-      // chunked batches: batches run at the speed of their slowest roll, and
-      // roll sizes here vary by a factor of three.
-      const concurrency = Math.max(1, Number(options.concurrency) || DEFAULT_CONCURRENCY)
-      let cursor = 0
-
-      async function worker(): Promise<void> {
-        while (cursor < planned.length) {
-          const roll = planned[cursor++]
-          await harvest(roll)
-        }
+      finally {
+        clearInterval(heartbeat)
+        controller.abort()
       }
+    }
+  }
 
-      await Promise.all(Array.from({ length: Math.min(concurrency, planned.length) }, () => worker()))
+  const results = await Promise.allSettled(Array.from({ length: Math.min(concurrency, planned.length) }, worker))
+  for (const result of results) {
+    if (result.status === 'rejected')
+      throw result.reason
+  }
+  log.info(`Verified ${stored}, skipped ${skipped}, failed ${failed}`)
+  return failed
+}
 
-      log.info('')
-      log.info(`  stored     ${stored} (${(bytesWritten / 1e9).toFixed(1)} GB)`)
-      log.info(`  skipped    ${skipped}`)
-
-      if (failed > 0) {
-        log.warn(`  failed     ${failed}`)
-        log.info('Re-run with --retry to attempt the failures again.')
-        await log.flush()
-        process.exit(ExitCode.FatalError)
+export default function (cli: CLI) {
+  cli
+    .command('nsdap:harvest', 'Copy and verify NARA roll PDFs in object storage')
+    .option('--collection <name>', 'Only harvest one collection: MFKL or MFOK')
+    .option('--na-id <id>', 'Only harvest this NARA file unit')
+    .option('--concurrency <n>', 'Simultaneous transfers (1 to 4)', { default: 1 })
+    .option('--limit <n>', 'Maximum number of rolls to plan')
+    .option('--retry', 'Include previously failed rolls', { default: false })
+    .option('--existing-only', 'Recover an existing object without uploading', { default: false })
+    .option('--dry-run', 'List planned keys without claiming or transferring', { default: false })
+    .example('buddy nsdap:harvest --limit 1 --dry-run')
+    .action(async (options: HarvestOptions) => {
+      const database = new Database(resolveDatabasePath(), { readonly: options.dryRun, create: false })
+      let failed = 0
+      try {
+        database.run('PRAGMA busy_timeout = 5000')
+        database.run('PRAGMA foreign_keys = ON')
+        failed = await run(database, options)
       }
-
-      log.success('Harvest complete. Next: `buddy nsdap:extract`.')
+      finally {
+        database.close()
+      }
       await log.flush()
-      process.exit(ExitCode.Success)
+      process.exit(failed ? ExitCode.FatalError : ExitCode.Success)
     })
 }
