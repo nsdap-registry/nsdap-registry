@@ -210,6 +210,67 @@ test('reject specks, borders and rules above a narrow name row', () => {
     expect(nameStripBounds(bounds, page, () => { throw new Error('outside name row') })).toBe(bounds)
 })
 
+function raisedInitial(start: number, end: number, purpose: 'reading' | 'sample' = 'reading', depth = 32, raised = true) {
+  const card = narrowRow
+  return nameStripBounds(card, page, ({ x, y, width, height }, count) => {
+    const ink = new Uint32Array(height * count)
+    if (x === card.x) {
+      if (raised && y < card.y) {
+        for (let line = -6; line < 6; line++)
+          ink[(card.y - y + line) * count + 3] = 110
+      }
+      return ink
+    }
+    // A light diagonal and the detached left loop of a capital.
+    expect(count).toBe(width)
+    for (let i = 0; i < width; i++) {
+      const dx = x + i - card.x
+      for (let j = 0; j < height; j++) {
+        const dy = y + j - card.y
+        if (dx >= 0 && dx <= 15 && Math.abs(dx + dy - 28) <= 1)
+          ink[j * count + i] = 19
+        if (dx >= start && dx <= end && dy >= 8 && dy < 8 + depth && (dx < start + 4 || dy < 11 || dy >= 5 + depth))
+          ink[j * count + i] = 36
+      }
+    }
+    return ink
+  }, purpose)
+}
+
+test('a raised replacement can start over the printed Name heading', () => {
+  for (const purpose of ['sample', 'reading'] as const) {
+    const result = raisedInitial(-36, -6, purpose)
+    expect(result.x).toBeLessThan(narrowRow.x - 36)
+    expect(result.x + result.w).toBe(narrowRow.x + narrowRow.w)
+    expect(result.y).toBe(narrowRow.y - 15)
+    expect(result.y + result.h).toBe(narrowRow.y + narrowRow.h)
+  }
+})
+
+test('a marginal check mark, speck, rule or film edge cannot extend the name', () => {
+  for (const result of [
+    raisedInitial(-40, -24), raisedInitial(-9, -6), raisedInitial(-36, -6, 'reading', 2),
+    raisedInitial(-80, -6), raisedInitial(-36, -6, 'sample', 100), raisedInitial(-36, -6, 'reading', 32, false),
+  ])
+    expect(result.x).toBe(narrowRow.x)
+})
+
+test('a slanted stroke without a loop is insufficient to recover an initial', () => {
+  const card = narrowRow
+  const result = nameStripBounds(card, page, ({ x, y, height }, count) => {
+    const ink = new Uint32Array(height * count)
+    for (let i = 0; i < height; i++) {
+      const line = y + i - card.y
+      if (x === card.x && Math.abs(line) < 7)
+        ink[i * count + 3] = 110
+      if (x < card.x && line >= 4 && line <= 48)
+        ink[i * count + card.x - x + 10 - line] = 30
+    }
+    return ink
+  })
+  expect(result.x).toBe(card.x)
+})
+
 test('follow a loop from the name through the lower edge of a short row', () => {
   // The occupation starts partway down the loop in a separate column.
   const loop: [number, number, number, number] = [6, 96, 139, 330]

@@ -219,7 +219,9 @@ tell you whether two machines rendered a field the same way.
   reader keeps both halves in view when the next address row confirms
   the column boundary. The page reading keeps its original limits.
   On short name rows in the left column, the reader and sampler follow
-  faint strokes crossing the top edge up to a clear margin. When the
+  faint strokes crossing the top edge up to a clear margin. If the
+  raised name also starts with a loop over the printed heading, they
+  follow the loop to the left until the paper is clear. When the
   reader extends a field, `initialBounds` gives the earlier window and
   `bounds` includes the extra ink. On short rows a loop below the edge
   needs a continuous stroke back into the name and a clear gap below.

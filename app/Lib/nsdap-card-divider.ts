@@ -119,9 +119,50 @@ function expandShortRow(field: Bounds, page: PngDimensions, project: StripProjec
     return 0
   }
 
+  // A capital above Name can start outside the printed label. Check
+  // the upper part only, before the label begins. The loop may be
+  // separated from its diagonal by a few faded pixels.
+  function leftLoop() {
+    const limit = Math.round(page.width * 0.03)
+    const gap = Math.round(page.width * 0.006)
+    if (x < limit || gap < 2)
+      return 0
+    const width = limit + gap
+    const height = px(0.019)
+    const ink = project({ x: x - limit, y, width, height }, width, 210)
+    let clear = 0
+    let columns = 0
+    let loop = 0
+    for (let i = width - 1; i >= 0; i--) {
+      let hits = 0
+      let previous = -1
+      let open = false
+      for (let j = 0; j < height; j++) {
+        if (!ink[j * width + i])
+          continue
+        hits++
+        if (previous >= 0 && j - previous > px(0.004))
+          open = true
+        previous = j
+      }
+      if (hits > height * 0.7)
+        return 0
+      if (hits && i < limit) {
+        columns++
+        if (open)
+          loop++
+      }
+      clear = hits ? 0 : clear + 1
+      if (clear >= gap)
+        return columns >= gap && loop >= gap / 2 ? limit - i : 0
+    }
+    return 0
+  }
+
   const above = follow(true)
   const below = follow(false)
-  return above || below ? { ...field, y: y - above, h: h + above + below } : field
+  const left = above ? leftLoop() : 0
+  return above || below ? { x: x - left, y: y - above, w: w + left, h: h + above + below } : field
 }
 
 // A replacement can sit entirely above "Vor- und Zuname", left of the
