@@ -563,6 +563,38 @@ test('a frame with a single reading remains discoverable even with no positioned
   expect(cardReviewQueue(db, 0, 5, 'single')).toEqual([])
 })
 
+test('neighbor review requires a completed name on the other physical card, even for identical names', () => {
+  db.exec(`
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,74);
+    INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position,transcription) VALUES
+      ('name','upper',8,'done',1,'Beispiel Anna'), ('name','legacy',8,'done',NULL,'Other'),
+      ('name','lower',8,'pending',2,NULL), ('profession','job',8,'done',2,'Teacher'),
+      ('name','other',9,'done',1,'Beispiel Anna');
+  `)
+  importCardReadings(db, [first])
+  const queue = (after = 0) => cardReviewQueue(db, after, 1, 'neighbors')
+  expect(queue()).toEqual([])
+  importCardReadings(db, [{ ...second, nara_page_id: 9, page_number: 74 }])
+  expect(queue()).toMatchObject([{ nara_page_id: 9, members: [{ position: 2 }] }])
+  db.run("UPDATE htr_samples SET status='done', transcription='   ' WHERE crop_key='lower'")
+  expect(queue()).toMatchObject([{ nara_page_id: 9 }])
+  db.run("UPDATE htr_samples SET transcription='Beispiel Anna', derived_from_membership=1234567 WHERE crop_key='lower'")
+  expect(queue()).toMatchObject([{ nara_page_id: 9 }])
+  db.run("UPDATE htr_samples SET derived_from_membership=NULL WHERE crop_key='lower'")
+  expect(queue()).toMatchObject([{ nara_page_id: 8, members: [{ position: 1 }] }])
+  expect(queue(8)).toMatchObject([{ nara_page_id: 9 }])
+  expect(queue(9)).toEqual([])
+  importCardReadings(db, [{ ...second, membership_number: 1234568 }])
+  expect(queue()).toMatchObject([{ nara_page_id: 9 }])
+})
+
+test('neighbor review leaves already located partial stamps in the partial queue', () => {
+  importCardReadings(db, [second, fadedStamp()])
+  db.run("INSERT INTO htr_samples(field,crop_key,nara_page_id,status,card_position,transcription) VALUES('name','upper',8,'done',1,'Beispiel Anna')")
+  expect(cardReviewQueue(db, 0, 1, 'neighbors')).toEqual([])
+  expect(cardReviewQueue(db, 0, 1, 'partial')).toHaveLength(1)
+})
+
 test('sampling skips references and completed positions, keeping an unread neighbor eligible', () => {
   db.run(`UPDATE nara_pages SET extracted_at=CURRENT_TIMESTAMP, raw_text='Name: Example Test Nr. 1234567', card_count=1`)
   expect(samplePlan(db, 1, 'name', true).accepts(73)).toBe(false)

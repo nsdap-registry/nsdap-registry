@@ -56,7 +56,7 @@ interface ReviewPage {
 
 /** A page proposal and a crop may refer to different people. Keep the two
  * sources separate even if both have the same surname and given name. */
-export function cardReviewQueue(db: Database, after: number, limit: number, mode: 'open' | 'references' | 'slips' | 'single' | 'repeats' | 'crossed' | 'partial' = 'open') {
+export function cardReviewQueue(db: Database, after: number, limit: number, mode: 'open' | 'references' | 'slips' | 'single' | 'neighbors' | 'repeats' | 'crossed' | 'partial' = 'open') {
   if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1)
     throw new Error('Expected a nonnegative cursor and a positive limit')
   return db.transaction(() => {
@@ -87,12 +87,23 @@ export function cardReviewQueue(db: Database, after: number, limit: number, mode
       filter = 'p.crossed_out_card IS NOT NULL'
     if (mode === 'partial')
       filter = 'p.partial_cards IS NOT NULL'
-    if (mode === 'single') {
+    if (mode === 'single' || mode === 'neighbors') {
       // A first reading only resolves one physical position. A legacy
       // crop may instead have come from the other person on the frame.
       filter = `p.cross_reference IS NULL AND p.id IN (
         SELECT nara_page_id FROM nara_card_readings GROUP BY nara_page_id HAVING COUNT(*) = 1
       )`
+      // Names can coincide on different cards. Require independent position
+      // evidence and leave already located incomplete stamps to --partial.
+      if (mode === 'neighbors') {
+        filter += ` AND p.partial_cards IS NULL AND p.repeat_of IS NULL AND p.crossed_out_card IS NULL
+          AND EXISTS (
+            SELECT 1 FROM nara_card_readings c JOIN htr_samples s ON s.nara_page_id = c.nara_page_id
+            WHERE c.nara_page_id = p.id AND s.card_position = 3 - c.position
+              AND s.field = 'name' AND s.status = 'done' AND trim(s.transcription) <> ''
+              AND s.derived_from_membership IS NULL
+          )`
+      }
     }
     const frames = db.query<ReviewPage, [number, number]>(`
       SELECT p.id AS nara_page_id, p.page_number, a.sha256 AS asset_sha256, a.storage_key,

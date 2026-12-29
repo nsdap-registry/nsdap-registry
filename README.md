@@ -508,6 +508,10 @@ handwriting pass. The earlier suggestion remains in
    Use `--single` to revisit frames with exactly one located card.
    Inspect the other half for a second person. Some frames only contain
    one centered card or show the back of a card.
+   Use `--neighbors` to narrow this review to pages with an independent,
+   completed name label at the opposite position. It skips partial stamps,
+   which have their own queue. Check both numbers and birth dates on the
+   original page even when the names match.
 3. Verify the PDF checksum and open the indicated page. Build a JSON array
    with one object per legible card. Copy `nara_page_id`, `page_number`
    and `asset_sha256` from the frame. Set numeric `position` (1 for upper
