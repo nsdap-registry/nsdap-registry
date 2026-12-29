@@ -862,6 +862,14 @@ When a weak grid splits wide digits into runs of three or more ones,
 the reader checks wider spacings on the same line. At least two distinct
 wider pitches must agree on the complete number and its physical edges.
 
+A zero with a break in one side can resemble a six or a nine.
+In a close call, `checks[].brokenZero` flags an open center between
+intact top and bottom strokes. When the usual score comparison is
+inconclusive, the reader can use that shape only if four aligned
+fits repeat the same number. At least three distinct spacings must
+favor zero before stroke correction, including the best fit, and
+that fit must improve on the original score.
+
 For a faint digit, even the two closest guesses can be wrong. To go
 beyond them the reader requires four aligned grids at three or more
 spacings to agree on the full number. Two different spacings must

@@ -1066,6 +1066,65 @@ function checkZeroExample(reference: 'solid' | 'faded' | 'one-sided') {
   expect(model.read([line])?.digits).toBe('129345')
 }
 
+test('one broken side needs an open center and repeated zero readings', () => {
+  function wheel(side: number, bar: number) {
+    const ink = cell()
+    ink.fill(6)
+    for (let row = 2; row < 12; row++) {
+      ink[row * 10 + 3] = side
+      ink[row * 10 + 6] = 200
+    }
+    ink.fill(180, 24, 26)
+    ink.fill(180, 114, 116)
+    ink.fill(bar, 64, 66)
+    return ink
+  }
+  const zero = wheel(200, 6)
+  const broken = wheel(160, 6)
+  broken[73] = 6
+  const nine = wheel(160, 100)
+  nine[73] = 6
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[5] = zero
+    if (number === 987650) {
+      line.cells[0] = nine
+      line.cells[3] = nine.toReversed()
+    }
+    return { number, runs: [line] }
+  }))
+  const line = run('1203457')
+  const missing = broken.slice()
+  missing[63] = 6
+  const bar = broken.slice()
+  bar[65] = 65
+  const uncapped = broken.slice()
+  uncapped.fill(6, 24, 26)
+  const fits = [15.75, 15.875, 16.125, 16.25].map((pitch) => {
+    const fit = run('1203457')
+    fit.pitch = pitch
+    fit.cells[2] = broken.slice()
+    fit.cells[2]![73] = 140
+    return [fit]
+  })
+  for (const ink of [broken, missing, bar, uncapped]) {
+    line.cells[2] = ink
+    expect(reader.read([line])?.digits).toBe('1293457')
+    expect(reader.read([line], true, () => fits.slice(0, 3))?.digits).toBe('1293457')
+    expect(reader.read([line], true, () => fits)?.digits).toBe(ink === broken ? '1203457' : '1293457')
+  }
+  line.cells[2] = broken
+  const samePitch = fits.map(([fit], i) => [{ ...fit!, x: 200 + i, pitch: 16 }])
+  expect(reader.read([line], true, () => samePitch)?.digits).toBe('1293457')
+  line.cells[2] = broken.toReversed()
+  for (const [fit] of fits)
+    fit!.cells[2] = fit!.cells[2]!.toReversed()
+  expect(reader.read([line])?.digits).toBe('1263457')
+  expect(reader.read([line], false, () => fits)).toMatchObject({
+    digits: '1203457', resampled: { original: '1263457', support: 4 },
+  })
+})
+
 function checkCenterDrift(leaning: boolean) {
   function wheel(side: number, bar: number) {
     const ink = cell()

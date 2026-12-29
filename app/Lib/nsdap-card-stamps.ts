@@ -348,6 +348,42 @@ function gradients(vector: Float32Array) {
   return normalize(changes)
 }
 
+// A single break in the outline can leave a zero looking like a
+// six or nine. Require a longer clear path between the caps, with
+// a strong opposite edge even where the outline breaks.
+function brokenZeroSide(ink: Float32Array) {
+  for (let row = 5; row <= 8; row++) {
+    if (Math.max(ink[row * 10 + 4]!, ink[row * 10 + 5]!) > 0.015)
+      return false
+  }
+  for (const x of [4, 5]) {
+    for (const start of [3, 4]) {
+      const top = start * 10 + x
+      if (Math.max(ink[top - 10]!, ink[top - 20]!) < 0.05 || Math.max(ink[top + 70]!, ink[top + 80]!) < 0.05)
+        continue
+      let broken = false
+      let row = 0
+      for (; row < 7; row++) {
+        const i = top + row * 10
+        if (ink[i]! > 0.015)
+          break
+        const left = Math.max(ink[i - 3]!, ink[i - 2]!, ink[i - 1]!)
+        const right = Math.max(ink[i + 1]!, ink[i + 2]!, ink[i + 3]!)
+        if (Math.max(left, right) < 0.1)
+          break
+        if (Math.min(left, right) < 0.04) {
+          if (broken || row === 0 || row === 6 || Math.min(left, right) > 0.015)
+            break
+          broken = true
+        }
+      }
+      if (row === 7 && broken)
+        return true
+    }
+  }
+  return false
+}
+
 // A leaning stamp can shift its open center one column between the
 // top and bottom halves. Require two clear columns between continuous
 // sides for six rows, allowing only one change in alignment.
@@ -920,7 +956,11 @@ export function buildStampReader(training: StampExample[]) {
     // checks. Index the final span, including any restored neighbors.
     const checks = details
       ? [before, ...aligned, after].slice(start + 1, end + 1)
-          .map(({ digit, second, margin }, i) => ({ position: i + 1, digit: digits[i]!, first: digit, second, margin }))
+          .map(({ digit, second, margin, vector }, i) => ({
+            position: i + 1, digit: digits[i]!, first: digit, second, margin,
+            ...(margin < 0.02 && second === 0 && (digit === 6 || digit === 9)
+              && brokenZeroSide(vector) && { brokenZero: true }),
+          }))
           .sort((a, b) => a.margin - b.margin)
       : undefined
     const wheels = [line.before, ...line.cells, line.after].slice(start + 1, end + 1)
@@ -1106,8 +1146,17 @@ export function buildStampReader(training: StampExample[]) {
         return unresolved()
       const stronger = group.filter(s => s.score > base.score && s.checks?.some(c =>
         c.position === change.position && c.first === change.second && c.margin >= 0.02))
-      if (stronger.length < 2)
-        return unresolved()
+      if (stronger.length < 2) {
+        // The open center alone can also be a worn six or nine.
+        // Require three different pitches to favor zero directly,
+        // before any stroke correction, and a better overall fit.
+        if (!change.brokenZero || base.crossed || best.score <= base.score || group.some(s => s.crossed))
+          return unresolved()
+        const zeros = group.filter(s => s.score >= 0.9 && s.fitted === s.digits
+          && s.checks!.some(c => c.position === change.position && c.first === 0))
+        if (!zeros.includes(best) || new Set(zeros.map(s => s.pitch)).size < 3)
+          return unresolved()
+      }
     }
     return { ...best, resampled: { original: base.digits, support: group.length } }
   }
