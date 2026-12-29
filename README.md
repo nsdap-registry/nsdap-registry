@@ -458,6 +458,14 @@ the first digit of a number typed in groups. The reader keeps the side
 margins and can omit vertical padding when a neighboring row enters the
 margin and both edges of the number box are clear.
 
+On single-column portraits, the membership number sits halfway between
+`Ortsgruppe` and `Ausgetreten`. The reader checks for the district,
+membership and entry headings in order. It keeps the admission heading
+as `portraitEntry` and checks the number at both resolutions. When a
+weak grid lands on the admission row below a confirmed number,
+`admissionOverlap` identifies that row. A disagreement with either
+close-up still requires review.
+
 On a small centered residence card, look for the number beside
 `Mitgl.seit` below the address. The underlined number above it belongs
 to a different field. When `includesNr` is true, the box includes the

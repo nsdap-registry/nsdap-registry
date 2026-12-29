@@ -660,6 +660,24 @@ test('an entry date on a serial form needs the aligned withdrawal label below', 
   expect(stampEvidence(2, stamp, size, page).source).toBe('weak')
 })
 
+test('a weak grid on a portrait entry row cannot displace the confirmed field above', () => {
+  const size = { width: 1200, height: 1600 }
+  const grid = { x: 414, y: 1030, pitch: 18, start: 0, end: 5, digits: '99066', score: 0.73 }
+  const entry = { left: 260, top: 1010, width: 90, height: 49, conf: 71, text: 'Eingetreten:' }
+  const read = { rawText: '35218', confidence: 98 }
+  const field = {
+    position: 1 as const, digits: read.rawText, confidence: 98, requiresCheck: true as const, portraitEntry: entry,
+    bounds: { x: 390, y: 970, w: 87, h: 44 }, check: compareNumberReadings('35218', read, read),
+  }
+  const page = { size, numbers: [field], words: [entry], possible_reference: false }
+  expect(stampEvidence(1, grid, size, page)).toMatchObject({ source: 'field', digits: read.rawText, admissionOverlap: entry })
+  for (const change of [{ y: 1011 }, { y: 1061 }, { x: 276 }, { score: 0.8 }, { crossed: true }])
+    expect(stampEvidence(1, { ...grid, ...change }, size, page).source).toBe('conflict')
+  for (const change of [{ portraitEntry: undefined }, { check: undefined }, { confidence: 70 },
+    { check: compareNumberReadings('35218', read, { ...read, rawText: '85218' }) }])
+    expect(stampEvidence(1, grid, size, { ...page, numbers: [{ ...field, ...change }] }).source).toBe('conflict')
+})
+
 test('a weak grid on the admission label cannot displace a checked membership field', () => {
   const size = { width: 1200, height: 1550 }
   const grid = { x: 445, y: 897, pitch: 14, start: 0, end: 6, digits: '657120', score: 0.65 }

@@ -3440,6 +3440,30 @@ test('a missing vowel in the cancellation reason needs five independent row labe
     expect(find(...labels.filter(w => w !== missed))).toEqual([])
 })
 
+test('a single portrait locates the stamped number between district and entry rows', () => {
+  const group = box('Ortsgruppe:', 260, 880)
+  const district = box('Gau:', 260, 929)
+  const member = box('Mitgl.-No.', 262, 970)
+  const value = { ...box('35218', 390, 970), width: 87 }
+  const entry = box('Eingetreten:', 260, 1010)
+  const exit = box('Ausgetreten:', 260, 1070)
+  const words = [group, district, member, value, entry, exit]
+  const read = (row: typeof words) => frameOcrEvidence(row, size, { readNumbers: true }).numbers
+  expect(frameOcrEvidence(words, size).numbers).toEqual([])
+  expect(read(words.toReversed())).toEqual([{
+    position: 1, digits: '35218', confidence: value.conf, requiresCheck: true, portraitEntry: entry,
+    bounds: { x: 390, y: 970, w: 87, h: 25 },
+  }])
+  for (const omitted of words)
+    expect(read(words.filter(w => w !== omitted))).toEqual([])
+  for (const change of [{ left: 287 }, { text: '35.218' }, { text: '33333' }, { text: '1.5.37' }, { top: 982 }, { conf: 49 }, { width: 31 }])
+    expect(read(words.map(w => w === value ? { ...w, ...change } : w))).toEqual([])
+  for (const extra of [box('1', 490, 970), box('Beruf:', 872, 650), { ...entry, left: 261 }])
+    expect(read([...words, extra])).toEqual([])
+  expect(read(words.map(w => w === group ? { ...w, top: 781 } : w))).toEqual([])
+  expect(read(words.map(w => w === exit ? { ...w, top: 1262 } : w))).toEqual([])
+})
+
 test('a portrait without birth details needs the local group and membership grid', () => {
   const line = [box('dm', 309, 569), box('Sauer', 402, 569), box('Hans', 565, 569)]
   const grid = [box('Stand', 310, 642), box('Wevnng', 309, 698), box('Ortsgruppe:', 305, 809),

@@ -200,6 +200,16 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
   const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
   if (page.possible_reference)
     return { field, comparison, source: 'reference', digits: null } as const
+  // On a single-column portrait the strongest grid can be the date
+  // below the stamp. Require a separately confirmed membership row
+  // and a weak grid entirely below it beside the entry heading.
+  if (field?.portraitEntry && field.check?.comparison === 'agree' && field.confidence >= 90
+    && span && stamp && !comparison && !stamp.crossed && stamp.score < 0.8 && stamp.digits.length < 7) {
+    const entry = field.portraitEntry
+    if (span.y - span.pitch / 2 > field.bounds.y + field.bounds.h && span.left >= entry.left + entry.width
+      && span.y >= entry.top && span.y < entry.top + entry.height)
+      return { field, comparison, source: 'field', digits: field.digits, admissionOverlap: entry } as const
+  }
   // On compact forms a weak grid can start on the printed admission
   // heading and continue into the date. Only set it aside when both
   // close-ups read the whole membership field to its left on this line.

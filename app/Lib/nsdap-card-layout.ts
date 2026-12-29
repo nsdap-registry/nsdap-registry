@@ -89,6 +89,7 @@ function locateOccupations(words: OcrWord[], { width, height }: PngDimensions, r
 
 interface NumberRegion {
   requiresCheck?: true
+  portraitEntry?: OcrWord
   includesNr?: true
   joinedLabel?: string
   groupedWord?: string
@@ -407,8 +408,10 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
   if (focused) {
     const missing = names.filter(n => !found.some(r => r.position === n.position))
     found.push(...typedNumberChecks(words, { width, height }, missing))
-    if (residenceEntry && !found.length) {
-      const number = residenceNumber(words, residenceEntry, width)
+    if (!found.length) {
+      const number = residenceEntry
+        ? residenceNumber(words, residenceEntry, width)
+        : !names.some(n => n.position === 2) && portraitNumber(words, { width, height })
       if (number)
         found.push(number)
     }
@@ -1977,13 +1980,55 @@ function compactNames(words: OcrWord[], column: OcrWord[], again: OcrWord, { wid
   return matches
 }
 
+function portraitGroup(group: OcrWord, words: OcrWord[], width: number) {
+  return /^ortsgruppe[.:]?$/i.test(group.text) && group.left >= width * 0.18 && group.left <= width * 0.32
+    && !words.some(w => (w.left > group.left + width * 0.38 || w.left < group.left - width * 0.04) && /\p{L}{2}/u.test(w.text))
+}
+
+// The single-column portraits with and without a birth row share the
+// same five lines from Ortsgruppe to Ausgetreten. The membership stamp
+// is halfway down this block, even when the name is illegible.
+function portraitNumber(words: OcrWord[], { width, height }: PngDimensions): NumberRegion | undefined {
+  const groups = words.filter(w => portraitGroup(w, words, width) && w.conf >= 80
+    && w.top >= height * 0.46 && w.top <= height * 0.58)
+  const group = groups[0]
+  if (!group || groups.length !== 1)
+    return
+  const column = words.filter(w => Math.abs(w.left - group.left) < width * 0.014 && w.conf >= 60)
+  const exits = column.filter(w => /^\p{L}{1,2}sgetreten/iu.test(w.text) && w.top > group.top)
+  const exit = exits[0]
+  if (!exit || exits.length !== 1)
+    return
+  const origin = group.top
+  const pitch = (exit.top - origin) / 4
+  if (pitch < height * 0.027 || pitch > height * 0.043)
+    return
+  function at(index: number, pattern: RegExp) {
+    const row = column.filter(w => Math.abs(w.top - origin - pitch * index) <= pitch * 0.35 && pattern.test(w.text))
+    return row.length === 1 ? row[0] : undefined
+  }
+  const member = at(2, /^mi\p{L}/iu)
+  const portraitEntry = at(3, /^einge/i)
+  if (!member || !at(1, /^\p{P}?[gh]/iu) || !portraitEntry)
+    return
+  const [value, extra] = words.filter(w => w !== member && w.top === member.top && w.height === member.height)
+  if (!value || extra || value.conf < 60 || value.left < member.left + member.width
+    || value.left - member.left < width * 0.09 || value.left - member.left > width * 0.16
+    || !/^\d{5,8}$/.test(value.text) || membershipDigits(value.text) !== value.text
+    || value.width / value.text.length < width * 0.01 || value.width / value.text.length > width * 0.019)
+    return
+  return {
+    position: 1, digits: value.text, confidence: value.conf, requiresCheck: true, portraitEntry,
+    bounds: { x: value.left, y: value.top, w: value.width, h: value.height },
+  }
+}
+
 // On the portrait without a birth row, Stand follows Name directly.
 // Wohnung has two lines. Ortsgruppe is half way down to the exit.
 function localGroupPortrait(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
   const matches: FieldRegion[] = []
   for (const group of words) {
-    if (!/^ortsgruppe[.:]?$/i.test(group.text) || group.left < width * 0.18 || group.left > width * 0.32
-      || words.some(w => (w.left > group.left + width * 0.38 || w.left < group.left - width * 0.04) && /\p{L}{2}/u.test(w.text)))
+    if (!portraitGroup(group, words, width))
       continue
     const column = words.filter(w => Math.abs(w.left - group.left) < width * 0.014)
     for (const label of column) {
