@@ -683,6 +683,30 @@ describe('parseCard', () => {
 })
 
 describe('splitCards', () => {
+  it('keeps an immediately repeated empty name label with its typed line', () => {
+    const heading = 'Namo: Allenberger Ursel\n'
+    const number = '\nGeb.-Datum: 2.5.26\nNr 9736666'
+    expect(parseCard(heading + 'Name:' + number, 90)).toMatchObject({ surname: 'Allenberger', given_name: 'Ursel', membership_number: '9736666' })
+    expect(parseCard(heading + 'Name: Becker Anna' + number, 90)?.surname).toBe('Becker')
+    expect(parseCard(heading + 'Geb.-Datum: 7.5.01\nName:' + number, 90)).toBeNull()
+  })
+
+  it('never borrows the typed name for an adjacent damaged cursive heading', () => {
+    const older = [
+      '! Mitglieds Nr3604154 Vor- und Zuname.\nGeboren 6.8.16\nEingetreten 1.4.35\nWohnung',
+      'Vitglieds N 304442: Vor- und Zunrame\nGeboren 17.12.98\nEingetreten 1.3.37',
+    ]
+    for (const old of older) {
+      for (const label of ['Name', 'Mame']) {
+        const typed = label + ': Becker Anna\nGeb.-Datum: 1.2.04\nNr.: unleserlich\nAufnahme beantragt am: 4.5.39'
+        for (const frame of [old + '\n' + typed, typed + '\n' + old]) {
+          expect(parseCard(frame, 90, 'MFKL')).toBeNull()
+          expect(splitCards(frame).map(part => parseCard(part, 90, 'MFKL')).filter(Boolean)).toEqual([])
+        }
+      }
+    }
+  })
+
   it('keeps a damaged old form separate from a typed application on the same frame', () => {
     const old = 'Mitglieds Nr 254796% Vor und Zuname.\nGeboren 27.10.11\nEingetreten 1. Mai 1933'
     const modern = 'Name: Alfons Adrian\nBeruf: Arbeiter\n6076242 az\nAufnahme beantragt am 16.4.38'

@@ -1101,7 +1101,10 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
 // with Mitglieds Nr. and places the name to its right.
 // OCR can fuse a stray capital with Name or damage the membership
 // label while leaving a number followed by the old name label intact.
-const cardHeading = /\b(?:[A-Z]?Name\b|^[^|\n]{0,16}\b[1-9]\d{3,6}[\dlI]\b(?=[. -]*Vor[ .-]*und\b[^|\n]{0,10}\bZuname\b)|Mitglieds[.\s-]*Nr\b(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/gm
+// Recognize a damaged typed name label wherever the name reader can
+// use it. On the older form Nr can run into the first digit, or the
+// dotted line can interrupt Zuname immediately after Vor- und.
+const cardHeading = /\b(?:[A-Z]?Name\b|[MN][ao]m[eco]s?(?=[ \t]*[.:,;‘’'"„-])|^[^|\n]{0,16}\b[1-9]\d{3,6}[\dlI]\b(?=[.: -]*Vor[ .-]*und\b[^|\n]{0,10}\bZun[a-z]{1,3}me\b)|Mitglieds[.\s-]*Nr(?=\b|\d)(?=[^|\n]{0,46}\b(?:Vor-?\s*und\s*Zuname|Zuname|Vorname)\b))/gm
 const startsWithHeading = new RegExp(`^${cardHeading.source}`)
 
 // A lost Name label can leave the next card's birth and number below the
@@ -1132,7 +1135,14 @@ function separateForms(section: string): string[] {
 // A second Name heading can survive even when the number beneath it
 // disappears. Only combine sections tied to the same printed number.
 function numberedCardText(text: string, primary: CardProfile, membership: string): string {
-  const headings = [...text.matchAll(cardHeading)]
+  const headings = [...text.matchAll(cardHeading)].filter((heading, i, all) => {
+    // Two OCR lines can repeat the same label. Keep a bare second
+    // label only with an immediately preceding name-only line.
+    if (!i || !/^Name[ \t]*:[ \t]*\r?\n/.test(text.slice(heading.index)))
+      return true
+    const previous = text.slice(all[i - 1]!.index, heading.index)
+    return !/^[MN][ao]m[eco]s?:[ \t]*\p{Lu}[\p{L}-]+[ \t]+\p{Lu}[\p{L}-]+[ \t]*\r?\n$/u.test(previous)
+  })
   const parts = headings.length < 2
     ? separateForms(text)
     : headings.flatMap((heading, i) => separateForms(text.slice(heading.index, headings[i + 1]?.index)))
