@@ -1,8 +1,8 @@
 import type { SegmentationResult, StampRun } from 'zig-ocr'
 import type { compareNumberReadings } from './nsdap-card-frame'
-import type { frameOcrEvidence } from './nsdap-card-layout'
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
+import { type frameOcrEvidence, membershipDigits } from './nsdap-card-layout'
 import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
 
 interface StampSpan {
@@ -68,6 +68,10 @@ export function stampEvidence(position: number, stamp: StampSpan | null, size: P
   if (fields.length > 1 || field?.check?.comparison === 'conflict'
     || comparison?.result === 'different' || (stamp && field && stamp.digits !== field.digits))
     return { field, comparison, source: 'conflict', digits: null } as const
+  // Keep the raw grid prediction in the scan output. Apply the same
+  // plausibility check as the page reader before offering a number.
+  if (stamp && membershipDigits(stamp.digits) !== stamp.digits)
+    return { field, comparison, source: 'invalid', digits: null } as const
   if (stamp)
     return { field, comparison, source: field || comparison ? 'both' : 'stamp', digits: stamp.digits } as const
   // Without a stamp, require both focused readings to agree with the page.
@@ -77,9 +81,9 @@ export function stampEvidence(position: number, stamp: StampSpan | null, size: P
 }
 
 export function stampEvidenceReport() {
-  const totals = { exact: 0, different: 0, missing: 0, conflict: 0, reference: 0, fieldOnly: 0, agreed: 0, agreedWrong: 0 }
+  const totals = { exact: 0, different: 0, missing: 0, invalid: 0, conflict: 0, reference: 0, fieldOnly: 0, agreed: 0, agreedWrong: 0 }
   function count({ source, digits }: ReturnType<typeof stampEvidence>, expected: number) {
-    if (source === 'reference' || source === 'conflict' || source === 'missing') {
+    if (source === 'reference' || source === 'conflict' || source === 'missing' || source === 'invalid') {
       totals[source]++
       return
     }

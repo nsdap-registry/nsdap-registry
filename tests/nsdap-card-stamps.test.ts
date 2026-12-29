@@ -430,6 +430,26 @@ test('only ambiguous stamp positions need full-frame line segmentation', () => {
   expect(splitStampRuns([run('1234567', 440)], 1000, unexpected)[1]).toEqual([])
 })
 
+test('combined evidence withholds implausible stamps while retaining raw readings for review', () => {
+  const size = { width: 800, height: 1000 }
+  const page = { numbers: [], words: [], size, possible_reference: false }
+  const stamp = { x: 120, y: 200, pitch: 16, start: 0, end: 7, digits: '0123456' }
+  const report = stampEvidenceReport()
+  for (const digits of ['0123456', '10500001', '1111111', '1234']) {
+    const raw = { ...stamp, digits, end: digits.length }
+    const evidence = stampEvidence(1, raw, size, page)
+    expect(evidence).toMatchObject({ source: 'invalid', digits: null })
+    expect(raw.digits).toBe(digits)
+    report.count(evidence, 1234567)
+  }
+  expect(report.totals).toMatchObject({ invalid: 4, exact: 0, different: 0, missing: 0 })
+  const limit = { ...stamp, digits: '10500000', end: 8 }
+  expect(stampEvidence(1, limit, size, page)).toMatchObject({ source: 'stamp', digits: limit.digits })
+  expect(stampEvidence(1, stamp, size, { ...page, possible_reference: true }).source).toBe('reference')
+  const field = { position: 1 as const, digits: '1234567', confidence: 98, bounds: { x: 120, y: 200, w: 110, h: 20 } }
+  expect(stampEvidence(1, stamp, size, { ...page, numbers: [field] })).toMatchObject({ source: 'conflict', digits: null })
+})
+
 test('whole-page evaluation keeps the typed field tied to its physical position', () => {
   const lower = { position: 2 as const, digits: '1234567', confidence: 98, bounds: { x: 220, y: 570, w: 95, h: 24 } }
   const read = { rawText: lower.digits, confidence: 98 }
@@ -475,7 +495,7 @@ test('keep disagreements visible without choosing whichever reader matches a lab
   report.count(stampEvidence(2, stamp, size, { ...page, numbers: [other] }), 1234567)
   report.count(stampEvidence(2, null, size, page), 1234567)
   report.count(stampEvidence(1, null, size, page), 1234567)
-  expect(report.totals).toEqual({ agreed: 1, agreedWrong: 1, conflict: 1, exact: 1, fieldOnly: 1, different: 1, missing: 1, reference: 0 })
+  expect(report.totals).toEqual({ agreed: 1, agreedWrong: 1, conflict: 1, exact: 1, fieldOnly: 1, different: 1, invalid: 0, missing: 1, reference: 0 })
   const word = { text: '1234561', conf: 93, left: 220, top: 570, width: 98, height: 24 }
   expect(stampEvidence(2, stamp, size, { ...page, words: [word] })).toMatchObject({ source: 'conflict', digits: null, comparison: { result: 'different' } })
 })
