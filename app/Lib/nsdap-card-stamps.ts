@@ -834,30 +834,66 @@ function crossedStamp(cells: number[][]) {
   return false
 }
 
-// On older forms the next field starts with "Vor-". Its short V
-// and the edge of the smaller o can look like one more stamp wheel.
-// Require both steps down from the preceding digit to the two letters.
-function trailingLabel(previous: number[], cell: number[]) {
-  const rows = (pixels: number[], start: number) => Array.from({ length: 14 }, (_, y) => {
+function inkRows(pixels: number[], start = 0) {
+  return Array.from({ length: 14 }, (_, y) => {
     let sum = 0
     for (let x = start; x < 10; x++)
       sum += pixels[y * 10 + x]!
     return sum
   })
-  const profile = rows(cell, 0)
-  const edge = rows(cell, 8)
-  const prior = rows(previous, 0)
-  const mass = (values: number[]) => values.reduce((sum, v) => sum + v, 0)
-  const total = mass(profile)
-  const threshold = total / 40
-  const top = profile.findIndex(v => v > threshold)
-  const priorMass = mass(prior)
-  if (total >= priorMass * 0.6)
+}
+
+function cellExtent(pixels: number[]) {
+  const profile = inkRows(pixels)
+  const total = profile.reduce((sum, v) => sum + v, 0)
+  const top = profile.findIndex(v => v > total / 40)
+  const bottom = profile.findLastIndex(v => v > total / 40)
+  return { top, bottom, total }
+}
+
+// The N in "Nr." sometimes occupies the cell before the first wheel.
+// Its short diagonal descends to the right. Compare it with two full
+// wheels so a single tall stroke cannot make a neighbor look small.
+function leadingLabel(cell: number[], first: number[], second: number[]) {
+  const { top, bottom, total } = cellExtent(cell)
+  if (bottom - top < 4 || bottom - top > 6)
     return false
-  const previousTop = prior.findIndex(v => v > priorMass / 40)
-  return previousTop >= 0 && top >= previousTop + 2
-    && profile.findLastIndex(v => v > threshold) - top < 8
-    && mass(edge) >= total / 10 && edge.findIndex(v => v > threshold) >= top + 2
+  for (const wheel of [first, second]) {
+    const digit = cellExtent(wheel)
+    if (total >= digit.total * 0.5 || top < digit.top + 3 || Math.abs(bottom - digit.bottom) > 2)
+      return false
+  }
+  let previous = -1
+  let start = 0
+  for (let y = bottom - 4; y <= bottom; y++) {
+    let peak = 0
+    for (let x = 1; x < 10; x++) {
+      if (cell[y * 10 + x]! > cell[y * 10 + peak]!)
+        peak = x
+    }
+    if (previous < 0)
+      start = peak
+    else if (peak < previous || peak > previous + 2)
+      return false
+    previous = peak
+  }
+  // A bare diagonal lacks the upright at the left of the N.
+  const stem = bottom * 10 + start
+  return start >= 4 && previous >= start + 3
+    && Math.min(cell[stem]!, cell[stem - 10]!) > total / 100
+}
+
+// On older forms the next field starts with "Vor-". Its short V
+// and the edge of the smaller o can look like one more stamp wheel.
+// Require both steps down from the preceding digit to the two letters.
+function trailingLabel(previous: number[], cell: number[]) {
+  const { top, bottom, total } = cellExtent(cell)
+  const prior = cellExtent(previous)
+  if (total >= prior.total * 0.6 || prior.top < 0 || top < prior.top + 2 || bottom - top >= 8)
+    return false
+  const edge = inkRows(cell, 8)
+  return edge.reduce((sum, v) => sum + v, 0) >= total / 10
+    && edge.findIndex(v => v > total / 40) >= top + 2
 }
 
 export function buildStampReader(training: StampExample[]) {
@@ -1105,6 +1141,8 @@ export function buildStampReader(training: StampExample[]) {
             suffix.push(extra)
         }
       }
+      if (prefix.length && cells.length >= 2 && leadingLabel(line.before, line.cells[0]!, line.cells[1]!))
+        prefix.pop()
       if (suffix.length && trailingLabel(line.cells[cells.length - 1]!, line.after))
         suffix.pop()
       if (fits(prefix, suffix)) {

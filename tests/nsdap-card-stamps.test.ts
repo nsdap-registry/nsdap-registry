@@ -247,6 +247,42 @@ test('a weak label at one edge can be separated without dropping uncertain inter
   expect(model.read([interior])).toMatchObject({ start: 0, end: 6 })
 })
 
+test('a short printed N before a stamp is not a leading wheel', () => {
+  const prefix = cell()
+  for (let i = 0; i < 5; i++) {
+    const row = (6 + i) * 10
+    prefix[row + 4] = prefix[row + 8] = 10
+    prefix[row + 4 + i] = 40
+  }
+  // The classifier alone treats this fragment as an eight.
+  function printed(digits: string, eight = prefix) {
+    const line = run(digits)
+    line.cells = line.cells.map((pixels, i) => {
+      if (digits[i] === '8')
+        return eight.slice()
+      pixels[16] = pixels[116] = 200
+      return pixels
+    })
+    return line
+  }
+  const centered = prefix.map((v, i) => i % 10 < 8 ? prefix[i + 2]! : 0)
+  const reader = buildStampReader(samples.flatMap(({ number }) => [prefix, centered].map(shape => ({
+    number, runs: [printed(String(number), shape)],
+  }))))
+  const line = { ...printed('733054'), before: prefix }
+  expect(reader.read([line], true)).toMatchObject({ digits: '733054', start: 0, fitted: '733054' })
+  expect(reader.read([line], true)?.checks).toHaveLength(6)
+  // Preserve a full-height, equally dark or centered neighbor and all
+  // fitted digits, even when a digit resembles the short printed N.
+  const tall = prefix.slice()
+  tall[15] = 40
+  const diagonal = prefix.slice()
+  diagonal[94] = diagonal[104] = 0
+  for (const before of [tall, prefix.map(v => v * 2), centered, diagonal])
+    expect(reader.read([{ ...line, before }])?.digits).toHaveLength(7)
+  expect(reader.read([printed('8733054')])?.digits).toBe('8733054')
+})
+
 test('a small trailing label steps down twice from the stamp baseline', () => {
   const reader = buildStampReader(samples)
   const label = cell()

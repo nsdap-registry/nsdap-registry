@@ -977,6 +977,11 @@ Either close-up can flag a conflict, even if a whole-page word agrees
 with the stamp. In that case the combined number is withheld. Inspect
 both ends and the disputed digit on the original before deciding.
 
+When the N in "Nr." touches the first wheel, it can look like an extra
+digit. The reader checks the short upright and diagonal against the
+height, baseline and ink of the first two wheels. This check only
+applies to a leading digit inferred outside the fitted stamp.
+
 On older cards the final digit may touch the printed "Vor- und Zuname"
 heading. If the heading overlaps that digit, `labelOverlap` shows the
 first word and the reader withholds the number for inspection.
