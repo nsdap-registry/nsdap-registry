@@ -51,6 +51,7 @@ export default defineCommand({
     '--train <ids>': { description: 'Comma-separated training asset IDs' },
     '--evaluate <ids>': { description: 'Comma-separated evaluation asset IDs' },
     '--scan <id>': { description: 'Read original frames from a separate asset without consulting its labels' },
+    '--missing-readings': { description: 'Scan only pages with positioned names missing a physical card reading', default: false },
     '--ocr': { description: 'Compare stamps with page and focused number readings (requires pdftoppm)', default: false },
     '--start <page>': { description: 'First PDF page for --scan (default 1)', type: [Number] },
     '--limit <n>': { description: 'Maximum frames for --scan (default 10)', type: [Number] },
@@ -63,6 +64,7 @@ export default defineCommand({
     const { sources, frames, byPage, train, evaluate, targets } = stampPlan(getReadDatabase(), String(options.train), {
       scan: options.scan === undefined ? undefined : String(options.scan),
       ocr: Boolean(options.ocr),
+      missingReadings: options.missingReadings,
       evaluate: options.evaluate === undefined ? undefined : String(options.evaluate),
       start: options.start === undefined ? undefined : Number(options.start),
       limit: options.limit === undefined ? undefined : Number(options.limit),

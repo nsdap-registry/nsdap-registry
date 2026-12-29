@@ -6,16 +6,19 @@ import { stampGroups } from './nsdap-card-stamps'
 interface Target {
   evaluate?: string
   scan?: string
+  missingReadings?: boolean
   ocr?: boolean
   start?: number
   limit?: number
 }
 
-// Take one snapshot before rendering. In scan mode even a previously
-// transcribed target roll contributes no answers or frame selection.
-export function stampPlan(db: Database, training: string, { evaluate, scan, start, limit }: Target) {
+// Take one snapshot before rendering. A scan can use the presence of
+// labels to choose pages, but only training rolls supply answers.
+export function stampPlan(db: Database, training: string, { evaluate, scan, missingReadings, start, limit }: Target) {
   if (Boolean(scan) === Boolean(evaluate) || (scan && !/^[1-9]\d*$/.test(scan)))
     throw new Error('Choose --evaluate <ids> or --scan <single asset>')
+  if (!scan && missingReadings)
+    throw new Error('--missing-readings requires --scan')
   if (!scan && (start !== undefined || limit !== undefined))
     throw new Error('Page ranges require --scan')
   return db.transaction(() => {
@@ -34,7 +37,7 @@ export function stampPlan(db: Database, training: string, { evaluate, scan, star
       if (!frames.some(f => f.asset === id))
         throw new Error('No located cards on asset ' + id)
     }
-    const targets = scan ? originalFrames(db, Number(scan), start ?? 1, limit ?? 10) : undefined
+    const targets = scan ? originalFrames(db, Number(scan), start ?? 1, limit ?? 10, { missingReadings }) : undefined
     return { ...groups, targets, frames, byPage, sources }
   })()
 }

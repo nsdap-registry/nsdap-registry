@@ -234,6 +234,19 @@ test('stamp scans use only training labels and include unregistered target frame
   expect(() => stampPlan(db, '1', { ...scan, scan: '2,1' })).toThrow()
   expect(() => stampPlan(db, '1', { ...scan, start: 0 })).toThrow()
   importCardReadings(db, [{ ...first, replaces: undefined, nara_page_id: 9, page_number: 3, asset_sha256: 'b'.repeat(64), membership_number: 1111111 }])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (9,'name','top','done',1,'Private upper'),(9,'name','bottom','done',2,'Private lower');
+  `)
+  const missing = { ...scan, missingReadings: true, limit: 1 }
+  const plan = stampPlan(db, '1', missing)
+  expect(plan.targets).toEqual([{ nara_page_id: 9, page_number: 3, asset_sha256: 'b'.repeat(64), check_positions: [2] }])
+  expect(plan.frames).toEqual(before.frames)
+  expect(plan.byPage).toEqual(before.byPage)
+  expect(stampPlan(db, '1', { ...missing, ocr: true })).toEqual(plan)
+  expect(() => stampPlan(db, '1', { evaluate: '2', missingReadings: true })).toThrow(/scan/)
+  db.run("UPDATE htr_samples SET transcription='Edited' WHERE nara_page_id=9")
+  expect(stampPlan(db, '1', missing)).toEqual(plan)
   const evaluation = stampPlan(db, '1', { evaluate: '2' })
   expect(evaluation.byPage.get(9)).toHaveLength(1)
   expect(stampPlan(db, '1', { evaluate: '2', ocr: true })).toEqual(evaluation)

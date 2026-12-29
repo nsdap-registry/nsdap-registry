@@ -885,6 +885,12 @@ A centered card uses position 1. A null prediction means no run was found.
 A prediction can come from a date or a form label, even on an empty half.
 Check the digits and the name on the same physical card before importing.
 
+Use `--scan 27 --missing-readings` to revisit the same original pages
+as `nsdap:cards:frames --asset 27 --missing-readings` with the same start
+and limit. Only the training rolls supply digit examples. A scan still
+shows both stamp positions for comparison. Use `check_positions` to see
+which cards need a reading. The filter is unavailable during evaluation.
+
 Add `--ocr` to the scan command to include the same whole-page text, words
 and field locations as `nsdap:cards:frames --ocr`. Both readers work in memory
 on the original PDF. Match `ocr.names`, `ocr.occupations` and
