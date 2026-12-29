@@ -2012,3 +2012,25 @@ test('a printed N inside an impossible number requires the adjoining lowercase r
   line.cells[1]![81] = 0
   expect(reader.read([line])?.digits).toHaveLength(8)
 })
+
+test('three readings of a faded wheel need confirmation even when the original repeats', () => {
+  const reader = buildStampReader(samples)
+  const base = run('3725301')
+  base.cells[1]![31] = 199
+  base.cells[3]![41] = 199
+  const read = (...lines: ReturnType<typeof run>[]) => reader.read([base], false, () => lines.map(line => [line]))!
+  const original = run('3725301')
+  const first = { ...run('3125301'), pitch: 15.75 }
+  const second = { ...run('3125301'), pitch: 15.875 }
+  const third = run('3425301')
+  const result = read(first, second, original, third)
+  expect(result).toMatchObject({ digits: '3725301', unstable: true })
+  const size = { width: 800, height: 1000 }
+  const page = { numbers: [], words: [], size, possible_reference: false }
+  expect(stampEvidence(1, result, size, page)).toMatchObject({ source: 'weak', digits: null })
+  expect(read(first, first, original, third)).not.toHaveProperty('unstable')
+  expect(read(first, second, original)).not.toHaveProperty('unstable')
+  expect(read(first, second, original, run('3723301'))).not.toHaveProperty('unstable')
+  expect(read(first, second, original, { ...third, x: 230 })).not.toHaveProperty('unstable')
+  expect(read(first, second, original, { ...third, y: 240 })).not.toHaveProperty('unstable')
+})

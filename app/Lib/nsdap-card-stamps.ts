@@ -1877,6 +1877,26 @@ export function buildStampReader(training: StampExample[]) {
         return { ...best, resampled: { original: base.digits, support } }
       }
     }
+    // A faded stroke can yield three different digits as the grid
+    // moves. If a clear alternative repeats and a third fit supports
+    // neither reading, require confirmation even if the original repeats.
+    if (!invalid && !base.crossed && base.fitted === base.digits && close.length > 1 && groups.size >= 3) {
+      for (const change of close) {
+        const i = change.position - 1
+        const rivals = [...groups.entries()].filter(([digits, fits]) => digits !== base.digits
+          && digits.slice(0, i) === base.digits.slice(0, i) && digits.slice(i + 1) === base.digits.slice(i + 1)
+          && fits.some(s => !s.crossed && s.fitted === digits))
+        if (rivals.length < 2)
+          continue
+        for (const [, fits] of rivals) {
+          const clear = fits.filter(s => !s.crossed && s.fitted === s.digits && s.score > base.score
+            && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
+          if (new Set(clear.map(s => s.pitch)).size >= 2)
+            return { ...base, unstable: true }
+        }
+      }
+    }
+
     // Ink at an edge can shift multiple wheels. If separate fits repeat
     // an alternative and none confirms the original, flag it for review.
     // Never replace several uncertain digits by voting.
