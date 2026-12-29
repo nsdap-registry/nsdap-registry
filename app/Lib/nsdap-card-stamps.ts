@@ -77,6 +77,31 @@ type StampPrediction = StampSpan & { score: number, unstable?: boolean, crossed?
 type StampOcr = StampPage & { numbers: NumberField[] }
 export type ReadStampNumber = (field: Pick<NumberField, 'bounds' | 'digits'>) => Promise<ReturnType<typeof compareNumberReadings>>
 
+// A clipped stamp can score well because the missing wheels were never
+// sampled. A longer word must extend past the grid and share digits at
+// the aligned end. Its spelling is only grounds for review.
+function longerNumberWord(digits: string, { left, right, pitch, y }: ReturnType<typeof stampWord>, { words }: StampPage) {
+  return words.find((word) => {
+    if (word.top > y || word.top + word.height < y || word.height > 4 * pitch || word.conf < 50)
+      return false
+    const before = (left - word.left) / pitch
+    const after = (word.left + word.width - right) / pitch
+    const overhang = Math.max(before, after)
+    if (overhang < 0.5 || overhang > 3 || Math.abs(Math.min(before, after)) > 1 || (word.conf < 75 && overhang < 1.5))
+      return false
+    const number = word.text.match(/^[a-z]?(\d{6,8})\.?$/i)?.[1]
+    if (!number || number.length <= digits.length)
+      return false
+    if (before > after)
+      return number.endsWith(digits.slice(-3))
+    // A leading letter can be noise or a misread first wheel.
+    if (number.startsWith(digits.slice(0, 3)))
+      return true
+    return /^[a-z]/i.test(word.text)
+      && Array.from(digits.slice(1)).filter((digit, i) => number[i] === digit).length >= 3
+  })
+}
+
 // A short grid can cover a birth or application date whose punctuation
 // vanished in OCR. Check for a separate number row on this card. Use the
 // labels for placement only, never to supply or correct any digits.
@@ -227,6 +252,11 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
     if (token && page.names?.some(n => n.position === position && left >= n.bounds.x && right <= n.bounds.x + n.bounds.w
       && y >= n.bounds.y && y <= n.bounds.y + n.bounds.h && n.text?.split(/\P{L}+/u).includes(token)))
       return { field, comparison, source: 'conflict', digits: null, nameOverlap: word } as const
+  }
+  if (span && stamp && stamp.digits.length < 7) {
+    const longerWord = longerNumberWord(stamp.digits, span, page)
+    if (longerWord)
+      return { field, comparison, source: 'conflict', digits: null, longerWord } as const
   }
   if (stamp?.crossed || fields.length > 1 || field?.check?.comparison === 'conflict'
     || comparison?.result === 'different' || (stamp && field && stamp.digits !== field.digits))

@@ -359,6 +359,26 @@ test('stamp comparisons keep uncertain or competing OCR evidence open', () => {
   expect(read(word, { ...word, text: '1', left: 222, width: 12 })).toBeNull()
 })
 
+test('a longer number extending past a short grid requires review even at a high stamp score', () => {
+  const size = { width: 1200, height: 1550 }
+  const grid = { x: 300, y: 215, pitch: 15, start: 1, end: 6, digits: '13913', score: 0.91 }
+  const word = { text: 'A1391119', conf: 73, left: 646, top: 395, width: 202, height: 76 }
+  const page = { size: { width: 2400, height: 3100 }, numbers: [], possible_reference: false, words: [word] }
+  const verify = (change: Partial<typeof word>) => stampEvidence(1, grid, size, { ...page, words: [{ ...word, ...change }] })
+  expect(verify({})).toMatchObject({ source: 'conflict', digits: null, comparison: null, longerWord: word })
+  expect(verify({ text: 'B391470', conf: 55 }).source).toBe('conflict')
+  expect(verify({ text: 'B397370', conf: 55 }).source).toBe('conflict')
+  expect(verify({ text: 'B397070', conf: 55 }).source).toBe('stamp')
+  expect(verify({ text: '139130', width: 153, conf: 81 }).source).toBe('conflict')
+  expect(verify({ text: '913913', left: 608, width: 168, conf: 82 }).source).toBe('conflict')
+  for (const change of [
+    { text: '1391300', width: 132 }, { text: '13913' }, { text: '2388819' }, { text: '1.3.1913' },
+    { text: 'Nr1391119' }, { conf: 40 }, { top: 433 }, { left: 810 }, { width: 440 }, { height: 182 },
+  ])
+    expect(verify(change).source).toBe('stamp')
+  expect(stampEvidence(1, grid, size, { ...page, possible_reference: true }).source).toBe('reference')
+})
+
 test('a faded end digit needs distributed ink, clear neighbors and separation from form labels', () => {
   const reader = buildStampReader(samples)
   const faded = cell()

@@ -938,6 +938,10 @@ second reading there. Inspect `comparison.digits` and its `bounds` on the
 `differences` lists the differing digit positions from 1 at the left.
 For unequal lengths it is null. Check both ends on the original even
 when the readings agree. Both readers can miss the same faint digit.
+If a longer numeric word extends past a short grid and shares digits
+with it, `longerWord` shows the original OCR word. The reader withholds
+the number even for a high-scoring stamp. Check the ends on the scan
+because the longer word can also contain recognition errors.
 
 When a stamp has a competing reading, `--ocr` checks the whole adjusted
 number at 300 and 600 dpi unless the page reader already checked the
