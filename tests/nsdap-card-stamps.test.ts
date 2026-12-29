@@ -1588,6 +1588,40 @@ test('a capped zero can fade in the middle without losing either side', () => {
   }
 })
 
+test('a narrow break leaves a dark spine and an open channel inside a zero', () => {
+  const oval = cell()
+  for (let row = 4; row <= 9; row++) {
+    oval[row * 10 + 2] = 185
+    oval[row * 10 + 7] = 130
+    oval[row * 10 + 4] = oval[row * 10 + 5] = 5
+  }
+  oval.fill(110, 24, 26)
+  oval.fill(120, 114, 116)
+  const six = oval.slice()
+  six[57] = 0
+  six[64] = six[65] = 33
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[5] = number === 987650 ? oval : oval.toReversed()
+    if (number === 987650) {
+      line.cells[0] = six.toReversed()
+      line.cells[3] = six
+    }
+    return { number, runs: [line] }
+  }))
+  const line = run('120345')
+  for (const reverse of [false, true]) {
+    for (const index of [-1, 24, 115, 62, 67, 64]) {
+      const ink = six.slice()
+      ink[64] = ink[65] = 5
+      if (index >= 0)
+        ink[index] = index === 64 ? 33 : 0
+      line.cells[2] = reverse ? ink.toReversed() : ink
+      expect(reader.read([line])?.digits).toBe(index < 0 ? '120345' : reverse ? '129345' : '126345')
+    }
+  }
+})
+
 test('a tall zero needs two broad caps around a continuous opening', () => {
   const faded = cell()
   for (let row = 3; row < 10; row++) {

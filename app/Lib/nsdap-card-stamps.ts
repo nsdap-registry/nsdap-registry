@@ -592,6 +592,26 @@ function slopingZeroCenter(ink: Float32Array) {
   return false
 }
 
+// A small gap can split one stroke of a zero. Require both caps,
+// a dark unbroken opposite edge and six rows clear of any crossbar.
+function splitOval(ink: Float32Array) {
+  const cap = (i: number) => Math.min(ink[i + 4]!, ink[i + 5]!)
+  if (Math.max(cap(20), cap(30)) < 0.1 || Math.max(cap(100), cap(110)) < 0.1)
+    return false
+  let gap = false
+  for (let i = 40; i <= 90; i += 10) {
+    if (Math.max(ink[i + 4]!, ink[i + 5]!) > 0.015 || Math.max(ink[i + 1]!, ink[i + 2]!) < 0.17)
+      return false
+    const right = Math.max(ink[i + 6]!, ink[i + 7]!, ink[i + 8]!)
+    if (right >= 0.1)
+      continue
+    if (gap || i === 40 || i === 90 || right > 0.03)
+      return false
+    gap = true
+  }
+  return gap
+}
+
 // A tall oval can leave a faint corner and an extra row between
 // its caps. Require both caps to span the entire opening and both
 // edges to continue through all seven rows.
@@ -1108,8 +1128,13 @@ export function buildStampReader(training: StampExample[]) {
     if (inner.score > full.score && inner.margin > full.margin + 0.01 && inner.digit !== full.digit)
       return inner.digit
 
-    if (full.second === 0 && (full.digit === 6 || full.digit === 9) && openZeroCenter(full.vector, full.margin))
-      return 0
+    if (full.second === 0 && (full.digit === 6 || full.digit === 9)) {
+      if (openZeroCenter(full.vector, full.margin))
+        return 0
+      // Turn a nine so its broken side faces right, like a six.
+      if (full.margin < 0.03 && splitOval(full.digit === 6 ? full.vector : full.vector.toReversed()))
+        return 0
+    }
 
     // Limit the stroke comparison to the two closest digits. Require a
     // clear advantage even on a tie, and more as the ink scores diverge.

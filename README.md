@@ -904,7 +904,12 @@ a broad stroke across both ends and stronger sides along the entire
 opening.
 
 A zero with a break in one side can resemble a six or a nine.
-In a close call, `checks[].brokenZero` flags an open center between
+When zero is the second choice by less than 0.03, the reader checks
+for a wide oval with both caps intact and six rows of clear space
+down the center. One side must stay dark at the outer edge across all
+six rows. The other must have strong ink except for one internal gap.
+
+For less distinct outlines, `checks[].brokenZero` flags an open center between
 intact top and bottom strokes. One row of faint ink beside the break
 is allowed on the same side. The opposite stroke must stay strong
 throughout the gap. When the usual score comparison is
