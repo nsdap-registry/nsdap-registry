@@ -1037,6 +1037,46 @@ function checkZeroExample(reference: 'solid' | 'faded' | 'one-sided') {
   expect(model.read([line])?.digits).toBe('129345')
 }
 
+function checkCenterDrift(leaning: boolean) {
+  function wheel(side: number, bar: number) {
+    const ink = cell()
+    ink.fill(6)
+    for (let row = 2; row < 12; row++) {
+      ink[row * 10 + (leaning && row < 7 ? 3 : 2)] = side
+      ink[row * 10 + (leaning && row >= 7 ? 5 : 6)] = 200
+    }
+    ink.fill(180, 24, 26)
+    ink.fill(180, 113, 115)
+    ink.fill(bar, 64, 66)
+    return ink
+  }
+  const zero = wheel(200, 6)
+  const faded = wheel(100, 6)
+  const nine = wheel(100, 70)
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[5] = number === 987650 ? zero : zero.toReversed()
+    if (number === 987650) {
+      line.cells[0] = nine
+      line.cells[3] = nine.toReversed()
+    }
+    return { number, runs: [line] }
+  }))
+  const line = run('120345')
+  for (const [digit, ink] of [[leaning ? 0 : 9, faded], [leaning ? 0 : 6, faded.toReversed()], [9, nine], [6, nine.toReversed()]] as const) {
+    line.cells[2] = ink
+    expect(reader.read([line])?.digits).toBe('12' + digit + '345')
+  }
+}
+
+test('a leaning zero keeps a continuous gap when the center moves one column', () => {
+  checkCenterDrift(true)
+})
+
+test('a wide straight gap through a worn six or nine is not evidence of a bend', () => {
+  checkCenterDrift(false)
+})
+
 test('a faint loop can be resolved by matching strokes against the opposite wheel', () => {
   function loop(top: number, side: number, bar: number) {
     const ink = cell()

@@ -317,6 +317,36 @@ function gradients(vector: Float32Array) {
   return normalize(changes)
 }
 
+// A leaning stamp can shift its open center one column between the
+// top and bottom halves. Require two clear columns between continuous
+// sides for six rows, allowing only one change in alignment.
+function slopingZeroCenter(ink: Float32Array) {
+  function clear(x: number, start: number, end: number) {
+    for (let row = start; row < end; row++) {
+      const i = row * 10 + x
+      const gap = Math.max(ink[i]!, ink[i + 1]!)
+      const left = Math.max(ink[i - 3]!, ink[i - 2]!, ink[i - 1]!)
+      const right = Math.max(ink[i + 2]!, ink[i + 3]!, ink[i + 4]!)
+      if (gap > 0.015 || Math.min(left, right) <= gap + 0.02)
+        return false
+    }
+    return true
+  }
+
+  // A worn crossbar can leave a straight gap through a six or nine.
+  // Only follow a bend if no fixed column pair spans both halves.
+  if (clear(3, 4, 10) || clear(4, 4, 10) || clear(5, 4, 10))
+    return false
+
+  for (let bend = 6; bend <= 8; bend++) {
+    for (const x of [3, 5]) {
+      if ((clear(x, 4, bend) && clear(4, bend, 10)) || (clear(4, 4, bend) && clear(x, bend, 10)))
+        return true
+    }
+  }
+  return false
+}
+
 // Look for a clear two-column channel flanked by continuous strokes.
 // In the 10 x 14 grid, a six or nine usually crosses the channel or
 // loses a side within six rows. Allow one sample of alignment drift.
@@ -345,7 +375,7 @@ function openZeroCenter(ink: Float32Array, margin: number) {
         return true
     }
   }
-  return false
+  return slopingZeroCenter(ink)
 }
 
 // Store the same pixel from every example together. One pass over a
