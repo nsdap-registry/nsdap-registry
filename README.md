@@ -876,7 +876,11 @@ must separate every digit clearly and agree on the full number.
 A competing longer reading blocks this extra step. If a retry itself
 ends in the margin, a separate grid must already show the extra digit
 before the reader tries a full fit. At least two of the three spacings
-must fit every digit inside the grid.
+must fit every digit inside the grid. If the initial grid fits the short
+number exactly but shows adjacent ink, two different spacings must
+place the same endpoint in the margin before the reader looks farther.
+A different reading of the same span or a margin on the opposite side
+stops that search.
 When a weak grid splits wide digits into runs of three or more ones,
 the reader checks wider spacings on the same line. At least two distinct
 wider pitches must agree on the complete number and its physical edges.

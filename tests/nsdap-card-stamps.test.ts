@@ -1082,6 +1082,25 @@ test('full grids can correct a digit inferred outside a short fitted stamp', () 
   expect(retry(full, run('345671'))?.digits).toBe('345671')
 })
 
+test('shorter grids can confirm a margin hidden by a fully fitted number', () => {
+  const reader = buildStampReader(samples)
+  const base = run('234567')
+  base.after = cell(8)
+  base.after[91] = 176
+  const pitches = [15.75, 16, 16.25]
+  const partial = pitches.map(pitch => ({ ...run('23456'), after: cell(7), pitch }))
+  const complete = pitches.map(pitch => ({ ...run('2345678'), pitch }))
+  const retry = (fits = partial, extended = complete, line = base) =>
+    reader.read([line], true, (minimum = 5) => (minimum === 5 ? fits : extended).map(t => [t]))
+  expect(reader.read([base])).toMatchObject({ digits: '234567', adjacent: true })
+  expect(retry(partial.slice(1))).toMatchObject({ digits: '2345678', resampled: { original: '234567', support: 3 } })
+  expect(retry([partial[0]!, partial[0]!])?.digits).toBe('234567')
+  expect(retry(partial, complete.slice(1))?.digits).toBe('234567')
+  expect(retry(partial, complete, run('234567'))?.digits).toBe('234567')
+  expect(retry([...partial, run('234568')])?.digits).toBe('234567')
+  expect(retry([...partial, { ...run('34567'), before: cell(2), x: 216 }])?.digits).toBe('234567')
+})
+
 test('a repeated inferred endpoint can hide another wheel beyond the sampled margin', () => {
   const reader = buildStampReader(samples)
   const short = { ...run('23456'), after: cell(7) }

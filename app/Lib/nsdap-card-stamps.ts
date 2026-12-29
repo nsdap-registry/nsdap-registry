@@ -1422,12 +1422,26 @@ export function buildStampReader(training: StampExample[]) {
   // pitches end at that same extra cell, ask the detector to fit the
   // entire longer span. Always return a fully fitted grid.
   function beyondMargin(base: Reading, candidates: Reading[], resample: Resample) {
-    const left = base.start === -1
-    const right = base.end > base.fitted.length
-    if (left === right || base.crossed || base.digits.length !== base.fitted.length + 1)
+    if (base.crossed || !base.adjacent)
       return null
-    const repeated = alignedGrids(base, candidates, true).get(base.digits) ?? []
+    const groups = alignedGrids(base, candidates, true)
+    const repeated = groups.get(base.digits) ?? []
     if (repeated.some(s => s.crossed) || new Set(repeated.map(s => s.pitch)).size < 2)
+      return null
+    let left = base.start === -1
+    if (base.fitted === base.digits && !base.resampled) {
+      // The default grid may fit all the visible digits, while shorter
+      // grids repeatedly infer the same endpoint in their margin.
+      const shorter = repeated.filter(s => s.fitted.length + 1 === base.digits.length)
+      if (groups.size !== 1 || new Set(shorter.map(s => s.pitch)).size < 2)
+        return null
+      left = shorter[0]!.start === -1
+      // Even identical spans can come from grids with opposite margins.
+      if (candidates.some(s => s.digits === base.digits && s.fitted.length + 1 === s.digits.length
+        && (s.start === -1) !== left && Math.abs(stampLeft(s) - stampLeft(base)) < base.pitch / 2))
+        return null
+    }
+    else if (base.digits.length !== base.fitted.length + 1)
       return null
     const length = base.digits.length + 1
     const expected = stampLeft(base) - (left ? base.pitch : 0)
