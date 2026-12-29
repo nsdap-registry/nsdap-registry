@@ -584,6 +584,25 @@ describe('parseCard', () => {
     expect(parseCard('Name: Albrecht Paul\nNr.: 5412', 90)?.membership_number).toBe('5412')
   })
 
+  it('keeps damaged stamps out of both labeled and fallback number readings', () => {
+    for (const value of ['8 390 3 N 3', '15476S6', '80786G65', '81393 (3', '159235%7%4', '925090)', '97352U', '99110?2', '7712\n341']) {
+      const text = 'Name: Becker Anna\nGeb.-Datum: 4.5.07\nMitgl.-Nr.: ' + value + ' Aufn.: 1.5.37\nAufnahme beantragt am: 3.4.37'
+      expect(parseCard(text, 92, 'MFKL')).toBeNull()
+      expect(parseCardWithHtr(text, 92, { name: 'Becker Anna' }, 'MFOK')).toBeNull()
+    }
+    for (const value of ['998743', '(998743)', '998 743', '998743.']) {
+      const text = 'Name: Becker Anna\nNr.: ' + value + ' Aufn.: 1.2.32'
+      expect(parseCard(text, 92)?.membership_number).toBe('998743')
+    }
+    const repeated = 'Name: Becker Anna\nNr.: 82544S3 Aufn.: 1.5.37\nNr.: 8254453 Aufn.: 1.5.37'
+    expect(parseCard(repeated, 92)?.membership_number).toBe('8254453')
+    for (const value of ['925090?', '?925090', '550973.2(0', '80786G65']) {
+      const text = 'Name: Becker Anna\nGeb.-Datum: 4.5.07\nNr.: ' + value + ' Aufn.: 1.5.37\nAufnahme beantragt am: 3.4.37\n5773652 aufn.'
+      expect(parseCard(text, 92, 'MFKL')).toBeNull()
+    }
+    expect(parseCard('Name: Becker Anna\nNr.: 19909 Aufn.:\nNr.: 71761) 4. Aufn.:', 92)).toBeNull()
+  })
+
   it('requires a separator between a single M and a damaged number label', () => {
     expect(parseCard('Name: Albus August\nGeborene Dande\nmuu 4.40812 - Beuenhaus\nGeb.-Datum: ', 89)).toBeNull()
     for (const label of ['M.Nr.', 'M-Nr.', 'M Nr.', 'M.Ur.', 'MNr.', 'Mitgl.-Ur.'])

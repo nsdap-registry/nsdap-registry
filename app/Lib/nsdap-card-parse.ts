@@ -1018,6 +1018,26 @@ function matchFirstValidated<T>(
   return undefined
 }
 
+// Every number pattern ends at the captured field. Check the surrounding
+// text before accepting even a plausible short number. Otherwise a second
+// pattern without a label can pick up the same damaged prefix again.
+function damagedStamp(text: string, match: RegExpMatchArray): boolean {
+  const raw = match[1]!
+  const end = match.index! + match[0].length
+  const tail = text.slice(end)
+  const before = text.slice(0, end - raw.length)
+  if (/\d\D*[\r\n]\D*\d/.test(raw) || /\?[ \t]*$/.test(before) || tail.startsWith('?'))
+    return true
+  // A closing arc may be all that remains of a digit. Keep a pair
+  // of brackets around a number, never one inside the number.
+  if (raw.includes(')') && (!/\([ \t]*$/.test(before) || !/^[^)]*\)[.,\s]*$/.test(raw)))
+    return true
+  const rest = /[il]$/i.test(raw) ? raw.slice(-1) + tail : tail
+  if (/^[ \t]*[\p{L}(%?][ \t.,]*\d/u.test(rest) || /\d[ \t]*%[ \t]*$/.test(before))
+    return true
+  return /\d$/.test(raw) && (/^\p{L}(?=[\s.,]|$)/u.test(tail) || tail.startsWith(')'))
+}
+
 /**
  * Extract the best validated membership number across both OCR passes and both
  * form profiles (preferring the longest valid digit sequence when one OCR pass
@@ -1026,45 +1046,49 @@ function matchFirstValidated<T>(
 function extractBestMembershipNumber(text: string, primary: CardProfile): string | undefined {
   const alt: CardProfile = primary === 'MFOK' ? 'MFKL' : 'MFOK'
   let best: string | undefined
+  let damagedLength = 0
   for (const prof of [primary, alt]) {
     const re = PROFILES[prof].membership
     for (const m of text.matchAll(toGlobalRegex(re))) {
-      // A broken interior digit can look like a terminal I or l. The
-      // label regex may consume it when spaced, or stop just before it.
-      const end = m.index + m[0].length
-      const rest = text.slice(/[il]$/i.test(m[0]) ? end - 1 : end)
-      if (/^[il][ \t.,]*\d/i.test(rest))
-        continue
       const num = digits(m[1])
       if (!num)
         continue
+      if (damagedStamp(text, m)) {
+        damagedLength = Math.max(damagedLength, num.length)
+        continue
+      }
       if (!best || num.length > best.length)
         best = num
     }
   }
+  // A damaged labeled reading must not cause a shorter fragment or
+  // an unrelated unlabeled stamp elsewhere on the frame to win.
+  if (damagedLength > (best?.length ?? 0))
+    return undefined
   if (best)
     return best
+  const fallback = (match: RegExpMatchArray) => damagedStamp(text, match) ? undefined : digits(match[1])
   // MFOK cards often stamp the membership number on the line immediately above `Mitglieds Nr.`
   // or directly before `Vor- und Zuname` when `Mitglieds Nr.` was smudged (`AitliedeNe 199533. Vorund Zume`).
   const preLabel = text.match(/(?:^|[\n\s-])([1-9]\d{4,7})(?=\s+[^\n]{0,45}mit[gq]?[l1i](?:ieds)?\s*[.\s-]*nr)/i)
   if (preLabel?.[1])
-    return digits(preLabel[1])
+    return fallback(preLabel)
   const preZuname = text.match(/(?:[MA]i[tg]?[gq]?[l1ie][a-z]{0,6}\s*[.\s-]*[NMU]?[reou]\s*|(?:\n|^)[^\n]{0,16})\b([1-9]\d{4,7})\b(?=[.\s,:;_-]{0,6}(?:[vy]or[\s.-]*u?n?d|w?i?z[uv]n?a?m))/i)
   if (preZuname?.[1])
-    return digits(preZuname[1])
+    return fallback(preZuname)
   // MFKL cards often stamp the bold 6-7 digit membership number directly between
   // `Geb.-Datum:`/`Geb.-Ort:` and `Aufn.:`/`Aufnahme beantragt` when the left-edge `Nr.:` label was faint
   // (e.g. `ge: 929050% gufnzle`, `a: 1299941 aumcl`, `n: 4846572 auina`, `as 6984201,. aum`).
   if (primary === 'MFKL') {
     const mfklStamped = text.match(/[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}\b([1-9]\d{5,7})\b(?=(?:[^\n]*\n){1,3}[^\n]{0,35}(?:aufn|beantragt|wiederaufn))/i)
     if (mfklStamped?.[1])
-      return digits(mfklStamped[1])
-    const preAntrag = text.match(/(?:^|\n)[^\n]{0,16}\b([1-9]\d{5,7})\b[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt/i)
+      return fallback(mfklStamped)
+    const preAntrag = text.match(/(?:^|\n)[^\n]{0,16}\b([1-9]\d{5,7})\b(?=[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt)/i)
     if (preAntrag?.[1])
-      return digits(preAntrag[1])
+      return fallback(preAntrag)
     const preAufn = text.match(/(?:^|\n)[^\n]{0,12}\b([1-9]\d{5,7})\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum))/i)
     if (preAufn?.[1])
-      return digits(preAufn[1])
+      return fallback(preAufn)
   }
   return undefined
 }
