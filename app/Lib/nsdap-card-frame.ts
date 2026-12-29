@@ -53,7 +53,7 @@ type ComparedName = FrameName & NameSuggestion & {
   typedCheck?: {
     part: 'given' | 'pair' | 'label'
     bounds: FrameName['bounds']
-    initialContextText: string
+    initialContextText?: string
     line: NameReading
     selected: boolean
   }
@@ -1391,6 +1391,53 @@ export function typedUmlautCheck(words: OcrWord[], size: PngDimensions, field: F
   return { expected, minimum: 95, bounds: { x, y, w: right - x, h: family.height + 2 * pad } }
 }
 
+// An inferred field can include the divider or the beginning of
+// Wohnung. Use a pair only if the page accounts for the stray ink
+// and an unassisted reading confirms both words.
+export function projectedPairCheck(words: OcrWord[], size: PngDimensions, field: FrameName['bounds'], line: NameReading, context?: string | null) {
+  if (!line.text || line.confidence >= 80 || field.x > size.width * 0.27 || field.w > size.width * 0.41)
+    return
+  const right = field.x + field.w
+  const row = words.filter(w => w.left >= field.x - size.width * 0.025 && w.left < right
+    && w.top >= field.y && w.top < field.y + field.h * 0.6).sort((a, b) => a.left - b.left)
+  const [family, given, address, extra] = row.filter(w => w.left > field.x + size.width * 0.03)
+  if (!family || !given || extra || family.top !== given.top || family.height !== given.height
+    || family.conf < 85 || given.conf < 90 || family.left > field.x + size.width * 0.12
+    || family.height < size.height * 0.01 || family.height > size.height * 0.025)
+    return
+  const expected = family.text + ' ' + given.text
+  if (!/^\p{Lu}\p{Ll}{3,} \p{Lu}\p{Ll}{3,}$/u.test(expected) || literalGivenNames(family.text, expected) !== given.text)
+    return
+  const mx = Math.round(size.width * 0.016)
+  const my = Math.round(size.height * 0.005)
+  const x = family.left - mx
+  const y = family.top - my
+  const end = given.left + given.width + mx
+  const [label, other] = row.filter(w => w.left < family.left && w.top === family.top)
+  if (!label || other || label.height !== family.height || label.left > field.x || label.left + label.width <= field.x
+    || label.left + label.width > x || family.left + family.width + mx > given.left || end > right
+    || y < field.y || family.top + family.height + my > field.y + field.h)
+    return
+  if (address) {
+    const [surname, first, tail, more] = line.text.split(' ')
+    if (address.top !== family.top || address.height !== family.height || address.left <= end || address.left + address.width / 2 <= right
+      || !/^w?wohnun[ge][.:]?$/i.test(address.text) || surname !== family.text || !first || first.slice(1) !== given.text.slice(1)
+      || more || !tail || !/^w\p{Ll}$/u.test(tail) || /[—_]\.?\s+(w\p{Ll})$/u.exec(line.rawText.trim())?.[1] !== tail
+      || (context && context !== expected + ' ' + tail))
+      return
+  }
+  else if (line.confidence >= 60 || line.text !== given.text[0] || line.rawText.trim().replace(/\s+\|$/, '') !== line.text
+    || (context && context !== line.text)) {
+    return
+  }
+  return { expected, bounds: { x, y, w: end - x, h: family.height + 2 * my } }
+}
+
+export function confirmsProjectedPair(check: { expected: string }, line: NameReading) {
+  return line.confidence >= 95 && line.text === check.expected
+    && line.rawText.trim().replace(/^_/, '').replace(/\s+/g, ' ') === check.expected
+}
+
 // A letter-spaced surname can leave the last l and comma in a
 // separate box read as "1,". Measure the typewriter pitch on the
 // given name and require a literal reading of the entire pair.
@@ -1435,7 +1482,23 @@ export function splitFinalLetterCheck(words: OcrWord[], size: PngDimensions, fie
  * without a dictionary. Preserve the earlier suggestion in both cases. */
 async function verifyTypedNames(pdf: string, page: number, dpi: number, names: ComparedName[], evidence: ReturnType<typeof frameOcrEvidence>, entries: readonly RollPageSurnameEntry[]) {
   for (const name of names) {
-    if (!name.line?.text || !name.contextText || name.typedRow?.selected)
+    if (!name.line?.text || name.typedRow?.selected)
+      continue
+    if (!name.text && !name.atFilmEdge) {
+      const check = projectedPairCheck(evidence.words, evidence.size, name.bounds, name.line, name.contextText)
+      if (check) {
+        const { bounds } = check
+        const [result] = await readFrameNames(pdf, page, dpi, [{ position: name.position, text: null, bounds }])
+        if (result?.line) {
+          const selected = confirmsProjectedPair(check, result.line)
+          name.typedCheck = { part: 'pair', bounds, initialContextText: name.contextText ?? undefined, line: result.line, selected }
+          if (selected && entries.length)
+            name.contextText = result.line.text
+        }
+        continue
+      }
+    }
+    if (!name.contextText)
       continue
     if (name.line.text === name.contextText && attachedLabelPair(name.line)) {
       // Use the aligned row when the page confirms it. A second wide
@@ -1810,9 +1873,11 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
   const names: ComparedName[] = options.readNames || options.pageSurnames
     ? await readFrameNames(pdf, page, dpi, fields, options.pageSurnames)
     : fields
-  if (options.pageSurnames?.length) {
+  if (options.pageSurnames?.length)
     await compareTypedRows(pdf, page, dpi, names, ocr, options.pageSurnames)
-    await verifyTypedNames(pdf, page, dpi, names, ocr, options.pageSurnames)
+  if (options.readNames || options.pageSurnames?.length)
+    await verifyTypedNames(pdf, page, dpi, names, ocr, options.pageSurnames ?? [])
+  if (options.pageSurnames?.length) {
     for (const name of names) {
       if (!name.contextText || !name.line?.text || name.typedRow?.selected || name.typedCheck?.selected)
         continue

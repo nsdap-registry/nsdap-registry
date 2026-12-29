@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsProjectedPair, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, projectedPairCheck, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1757,6 +1757,48 @@ test('unfiltered handwriting needs two resolutions to overturn a short dictionar
   expect(confirmsUnfilteredGiven(request, { ...low, dpi: 600 }, high)).toBe(false)
   expect(confirmsUnfilteredGiven(request, { ...low, text: 'Albecdt Carl' }, high)).toBe(false)
   expect(confirmsUnfilteredGiven(request, line('Albecdt Bert', 98, 300), line('Albrecht Bert'))).toBe(false)
+})
+
+test('a projected pair can explain a lone initial or a clipped address heading', () => {
+  const size = { width: 2000, height: 2800 }
+  const bounds = { x: 220, y: 1040, w: 780, h: 132 }
+  const box = (text: string, left: number, width: number) => ({ text, left, width, top: 1090, height: 58, conf: 97 })
+  const surname = box('Sommer', 372, 116)
+  const first = box('Elisa', 595, 95)
+  const label = box('Namn.', 200, 86)
+  const address = box('wWohnune:', 965, 106)
+  const words = [first, address, surname, label]
+  const line = { text: 'Sommer glisa we', rawText: 'ame: Sommer glisa — _.  we', confidence: 73, dpi: 600 }
+  const read = (row = words, wide = line, context?: string) => projectedPairCheck(row, size, bounds, wide, context)
+  const check = read()!
+  expect(check.expected).toBe('Sommer Elisa')
+  expect(check.bounds).toEqual({ x: 340, y: 1076, w: 382, h: 86 })
+  expect(read(words, line, 'Sommer Elisa we')).toEqual(check)
+  expect(read(words, line, 'Sommer Elsa we')).toBeUndefined()
+  for (const word of words)
+    expect(read(words.filter(w => w !== word))).toBeUndefined()
+  for (const change of [{ left: 913 }, { text: 'Wohnort:' }, { top: 1120 }])
+    expect(read(words.map(w => w === address ? { ...w, ...change } : w))).toBeUndefined()
+  expect(read([...words, box('II', 750, 28)])).toBeUndefined()
+  expect(read([...words, box('Dr.', 260, 44)])).toBeUndefined()
+  expect(read(words, { ...line, text: 'Sommer glisa II' })).toBeUndefined()
+  expect(read(words, { ...line, rawText: 'ame: Sommer glisa we' })).toBeUndefined()
+
+  const single = { text: 'E', rawText: 'E    |', confidence: 38, dpi: 600 }
+  const row = [first, surname, label]
+  const lone = read(row, single)!
+  expect(lone.expected).toBe(check.expected)
+  expect(read(row, single, 'Elis')).toBeUndefined()
+  for (const change of [{ confidence: 91 }, { text: 'A' }, { rawText: 'E jun.' }])
+    expect(read(row, { ...single, ...change })).toBeUndefined()
+  for (const change of [{ conf: 50 }, { text: 'Elise.' }, { top: 1091 }])
+    expect(read([label, surname, { ...first, ...change }], single)).toBeUndefined()
+  const confirm = (rawText: string, confidence = 96) =>
+    confirmsProjectedPair(lone, { text: 'Sommer Elisa', rawText, confidence, dpi: 600 })
+  expect(confirm('_Sommer  Elisa')).toBeTrue()
+  expect(confirm('Sommer Elisa', 94)).toBeFalse()
+  for (const raw of ['Sommer Elisabeth', 'Sommer Elisa I', 'Sommer, Elisa', 'Dr. Sommer Elisa'])
+    expect(confirm(raw)).toBeFalse()
 })
 
 test('a split final stroke needs a full reading of the spaced surname and typed comma', () => {

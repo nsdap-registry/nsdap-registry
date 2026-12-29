@@ -343,6 +343,14 @@ with `ocr.names[].line.text` from the focused reading. The line also
 includes raw text, confidence and dpi. A rejected region has a null
 `line`. Neither suggestion changes the other or writes a transcription.
 
+When the reader finds the field from the form layout but the close-up
+returns only an initial or picks up the start of Wohnung, look for
+`typedCheck`. A second 600 dpi read isolates two words aligned with
+the heading. It uses no dictionary. Selection requires both words to
+match the page at 95 confidence or higher on the second read. The
+reader allows a leading underline and extra spaces in the raw output.
+Without `--roll-context`, the result stays in `typedCheck.line`.
+
 For cursive, add `--handwriting` with a local handwriting model.
 It reads each located name directly from the original page, including
 both positions on a two-card frame. The model loads once per command.
