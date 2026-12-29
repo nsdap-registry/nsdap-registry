@@ -1438,6 +1438,35 @@ test('joined membership labels need an aligned application row and a unique card
   expect(read([...words, { ...merged, top: 330 }, { ...admission, top: 330 }])).toEqual([])
 })
 
+test('a damaged thousands separator needs both printed headings and a single aligned typed field', () => {
+  const paper = { width: 2294, height: 3035 }
+  const name = { ...box('Name:', 504, 411), width: 82, height: 45, conf: 99 }
+  const member = { ...box('Mitgl-Nr:', 503, 561), width: 141, height: 67, conf: 80 }
+  const number = { ...member, text: '8+229.242', left: 706, width: 167, conf: 78 }
+  const end = { ...member, text: 'Aufn:', left: 904, width: 73, conf: 84 }
+  const words = [name, member, number, end]
+  const read = (row: typeof words) => frameOcrEvidence(row, paper, { readNumbers: true }).numbers
+  expect(frameOcrEvidence(words, paper).numbers).toEqual([])
+  expect(read(words.toReversed())).toEqual([{
+    position: 1, digits: '8229242', confidence: 78, requiresCheck: true, groupedWord: number.text,
+    bounds: { x: 706, y: 561, w: 167, h: 67 },
+  }])
+  expect(read([name, member, { ...number, text: '8.229+242' }, end])).toHaveLength(1)
+  for (const skip of words)
+    expect(read(words.filter(w => w !== skip))).toEqual([])
+  for (const text of ['8+229+242', '8+229.24', '8+22.9242', '8+229.24O', '8+229242', '0+229.242', '1+111.111'])
+    expect(read([name, member, { ...number, text }, end])).toEqual([])
+  for (const change of [{ conf: 65 }, { width: 45 }, { top: 564 }, { left: 598 }])
+    expect(read([name, member, { ...number, ...change }, end])).toEqual([])
+  for (const change of [{ text: 'Geb-Datum' }, { left: 411 }, { conf: 65 }])
+    expect(read([name, { ...member, ...change }, number, end])).toEqual([])
+  for (const change of [{ text: 'Ort:' }, { left: 869 }, { conf: 65 }])
+    expect(read([name, member, number, { ...end, ...change }])).toEqual([])
+  expect(read([...words, { ...number, text: '1', left: 666, width: 18 }])).toEqual([])
+  expect(read([...words, { ...number, top: 565 }])).toEqual([])
+  expect(read([...words, box('Hinweis', 138, 444), box('siehe', 210, 444), box('unter', 281, 444)])).toEqual([])
+})
+
 test('only focused checks use a narrow typed number between damaged labels', () => {
   const paper = { width: 2288, height: 2992 }
   const name = box('Name:', 482, 338)

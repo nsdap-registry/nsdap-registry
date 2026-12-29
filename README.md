@@ -423,6 +423,14 @@ whole label and number again. Both close-ups must show the punctuated
 label and the same seven digits found at the end of the page word.
 The original word is preserved in `joinedLabel`.
 
+On a typed form, a printed rule through one thousands dot can look
+like a plus sign. The reader checks the complete field between the
+membership and admission headings. Both close-ups must show the
+same seven digits with both dots intact. `groupedWord` keeps the
+original page token, `digits` keeps its digits and `focusedDigits`
+shows what both close-ups read. A difference remains a conflict.
+Compare all three readings with the scan before entering a number.
+
 For numbers split into three groups, a damaged admission heading can
 still lead to a check when the full membership label, name and application
 row align. Both close-ups cover all three groups together. If a weak grid starts

@@ -1610,8 +1610,18 @@ export function numberCheckBounds({ x, y, w, h }: FrameNumber['bounds'],
     : padded
 }
 
-export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr' | 'joinedLabel'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
-  const results: (T & { check: ReturnType<typeof compareNumberReadings> })[] = []
+// Read both printed separators at both scales. The close-ups can
+// disagree with the page, so preserve the original comparison.
+export function confirmedGroupedNumber({ readings }: ReturnType<typeof compareNumberReadings>) {
+  const [first, second] = readings
+  if (!first?.digits || first.digits !== second?.digits || first.rawText !== second.rawText
+    || !/^[1-9]\.\d{3}\.\d{3}$/.test(first.rawText))
+    return null
+  return first.digits
+}
+
+export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr' | 'joinedLabel' | 'groupedWord'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
+  const results: (T & { check: ReturnType<typeof compareNumberReadings>, focusedDigits?: string })[] = []
   if (!numbers.length)
     return results
   const models = loadResidentModels('deu')
@@ -1633,6 +1643,12 @@ export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'd
     const check = compareNumberReadings(number.digits, await read(300), await read(600), number.joinedLabel ? 'member' : number.includesNr)
     if (number.joinedLabel && check.comparison !== 'agree')
       continue
+    if (number.groupedWord) {
+      const focusedDigits = confirmedGroupedNumber(check)
+      if (focusedDigits)
+        results.push({ ...number, check, focusedDigits })
+      continue
+    }
     results.push({ ...number, check })
   }
   return results

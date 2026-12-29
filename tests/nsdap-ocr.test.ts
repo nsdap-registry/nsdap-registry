@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsProjectedPair, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, projectedPairCheck, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedGroupedNumber, confirmedLabelPair, confirmedPrintWords, confirmsProjectedPair, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, projectedPairCheck, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -752,6 +752,19 @@ test('close-ups that include Nr. must repeat the label and complete number', () 
     expect(check(text).comparison).toBe('inconclusive')
   const label = { rawText: 'Nr. 1 699 705', confidence: 99 }
   expect(compareNumberReadings('1699705', label, label).comparison).toBe('inconclusive')
+})
+
+test('a damaged page separator requires two complete matching dotted close-ups', () => {
+  const first = { rawText: '8.129.141', confidence: 96 }
+  const confirm = (second = first, page = '8229242') => confirmedGroupedNumber(compareNumberReadings(page, first, second))
+  expect(confirm()).toEqual('8129141')
+  expect(confirm(first, '8129141')).toEqual('8129141')
+  expect(compareNumberReadings('8229242', first, first).comparison).toBe('conflict')
+  for (const rawText of ['8129141', '8 129 141', '8.129.142', '8.129.14', '8+129.141', '8.129.141.'])
+    expect(confirm({ ...first, rawText })).toBeNull()
+  expect(confirm({ ...first, confidence: 89 })).toBeNull()
+  expect(confirmedGroupedNumber(compareNumberReadings('8129141', { ...first, rejectedSliver: true }, first))).toBeNull()
+  expect(confirmedGroupedNumber(compareNumberReadings('8129141', { ...first, rawText: '8129141' }, first))).toBeNull()
 })
 
 test('joined membership labels must recur with punctuation in both close-ups', () => {

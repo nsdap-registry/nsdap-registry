@@ -91,6 +91,8 @@ interface NumberRegion {
   requiresCheck?: true
   includesNr?: true
   joinedLabel?: string
+  groupedWord?: string
+  focusedDigits?: string
   position: 1 | 2
   digits: string
   confidence: number
@@ -234,6 +236,27 @@ function compactNumberRow(row: OcrWord[], label: OcrWord, nameX: number, width: 
     && value.width >= width * 0.045 && value.width <= width * 0.065
 }
 
+// A rule through a thousands dot can make a plus sign. Keep the
+// literal token and all seven page digits for comparison only. Never
+// interpret an expression or repair a digit from its neighbors.
+function damagedGroupedNumber(words: OcrWord[], value: OcrWord, nameX: number, width: number, height: number) {
+  if (value.conf < 75 || value.height > height * 0.03 || value.width < width * 0.06
+    || !/^[1-9](?:\+\d{3}\.|\.\d{3}\+)\d{3}$/.test(value.text))
+    return null
+  const row = words.filter(w => w.top === value.top && w.height === value.height && w.left > width * 0.08)
+    .sort((a, b) => a.left - b.left)
+  const [stub, number, end] = row
+  if (!stub || number !== value || !end || stub.conf < 80 || end.conf < 80
+    || !/^mitgl[. -]*nr[.:]*$/i.test(stub.text) || !/^aufn(?:ahme)?[.:]*$/i.test(end.text)
+    || Math.abs(stub.left - nameX) > width * 0.02 || stub.left + stub.width > value.left
+    || end.left < width * 0.26 || end.left > width * 0.45 || end.left < value.left + value.width)
+    return null
+  if (words.some(w => w !== value && w.left < end.left && w.left + w.width > stub.left + stub.width
+    && Math.abs(w.top + w.height / 2 - value.top - value.height / 2) < value.height * 0.4))
+    return null
+  return membershipDigits(value.text.replace(/[+.]/g, ''))
+}
+
 // On short forms Nr. and Aufn. can be almost illegible. Use
 // the adjacent printed rows to locate a box for two further readings.
 // A partial group must never be checked in isolation.
@@ -244,8 +267,18 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
       continue
     for (const value of words) {
       const dy = (value.top - bounds.y) / height
-      if (dy < 0.06 || dy > 0.08 || value.conf < 80 || value.width < width * 0.045 || value.width > width * 0.09
+      if (dy < 0.06 || dy > 0.08 || value.width < width * 0.045 || value.width > width * 0.09
         || value.left < width * 0.16 || value.left > width * 0.34 || value.height <= 0)
+        continue
+      const candidate = damagedGroupedNumber(words, value, bounds.x, width, height)
+      if (candidate) {
+        found.push({
+          position, digits: candidate, confidence: value.conf, requiresCheck: true, groupedWord: value.text,
+          bounds: { x: value.left, y: value.top, w: value.width, h: value.height },
+        })
+        continue
+      }
+      if (value.conf < 80)
         continue
       const grouped = /^\d\.\d{3}\.\d{3}$/.test(value.text)
       const digits = membershipDigits(value.text)
