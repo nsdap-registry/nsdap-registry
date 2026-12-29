@@ -881,6 +881,11 @@ When a weak grid splits wide digits into runs of three or more ones,
 the reader checks wider spacings on the same line. At least two distinct
 wider pitches must agree on the complete number and its physical edges.
 
+When zero nearly ties with a six or nine, a worn outline can still
+identify the zero. The reader traces both sides through seven rows
+between the top and bottom strokes. The center must stay clear, both
+sides must remain visible and all four corners must be strong.
+
 A zero with a break in one side can resemble a six or a nine.
 In a close call, `checks[].brokenZero` flags an open center between
 intact top and bottom strokes. When the usual score comparison is

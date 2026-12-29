@@ -547,6 +547,33 @@ function slopingZeroCenter(ink: Float32Array) {
   return false
 }
 
+// When both sides fade, trace the outline from cap to cap. A six or
+// nine may have a washed-out crossbar, but usually lacks one corner.
+function cappedZero(ink: Float32Array) {
+  for (const start of [3, 4]) {
+    for (const x of [4, 5]) {
+      const top = start * 10 + x
+      if (Math.min(ink[top - 10]!, ink[top + 70]!) < 0.08)
+        continue
+      let row = 0
+      for (; row < 7; row++) {
+        const i = top + row * 10
+        const left = Math.max(ink[i - 3]!, ink[i - 2]!, ink[i - 1]!)
+        const right = Math.max(ink[i + 1]!, ink[i + 2]!, ink[i + 3]!)
+        if (ink[i]! > 0.01 || Math.min(left, right) < 0.02 || Math.max(left, right) < 0.07)
+          break
+        if ((row < 2 || row > 4) && Math.min(left, right) < 0.1)
+          break
+        if (row >= 2 && row <= 4 && Math.max(ink[i - x + 4]!, ink[i - x + 5]!) > 0.015)
+          break
+      }
+      if (row === 7)
+        return true
+    }
+  }
+  return false
+}
+
 // Look for a clear two-column channel flanked by continuous strokes.
 // In the 10 x 14 grid, a six or nine usually crosses the channel or
 // loses a side within six rows. Allow one sample of alignment drift.
@@ -575,7 +602,7 @@ function openZeroCenter(ink: Float32Array, margin: number) {
         return true
     }
   }
-  return slopingZeroCenter(ink)
+  return slopingZeroCenter(ink) || (margin < 0.02 && cappedZero(ink))
 }
 
 // Store the same pixel from every example together. One pass over a

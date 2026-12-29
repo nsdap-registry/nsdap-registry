@@ -1398,6 +1398,47 @@ test('one broken side needs an open center and repeated zero readings', () => {
   })
 })
 
+test('a capped zero can fade in the middle without losing either side', () => {
+  const faded = cell()
+  faded.fill(0)
+  for (let row = 3; row < 10; row++) {
+    const weak = row === 6 || row === 7
+    faded[row * 10 + 2] = weak ? 20 : 170
+    faded[row * 10 + 7] = weak ? 80 : 170
+    faded[row * 10 + 5] = 3
+  }
+  faded.fill(120, 24, 26)
+  faded.fill(120, 104, 106)
+  const zero = faded.slice()
+  zero[63] = zero[73] = 70
+  const nine = faded.slice()
+  nine[64] = nine[65] = 35
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[5] = number === 987650 ? zero : zero.toReversed()
+    if (number === 987650) {
+      line.cells[0] = nine
+      line.cells[3] = nine.toReversed()
+    }
+    return { number, runs: [line] }
+  }))
+  const line = run('120345')
+  for (const [digit, ink] of [[9, nine], [6, nine.toReversed()], [0, faded], [0, faded.toReversed()]] as const) {
+    line.cells[2] = ink
+    expect(reader.read([line])?.digits).toBe('12' + digit + '345')
+    if (digit !== 0)
+      continue
+    for (const index of [24, 62, 97]) {
+      const gap = faded.slice()
+      gap[index] = 0
+      if (index === 24)
+        gap[25] = 0
+      line.cells[2] = ink === faded ? gap : gap.toReversed()
+      expect(reader.read([line])?.digits).toBe(ink === faded ? '129345' : '126345')
+    }
+  }
+})
+
 function checkCenterDrift(leaning: boolean) {
   function wheel(side: number, bar: number) {
     const ink = cell()
