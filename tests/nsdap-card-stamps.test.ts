@@ -525,6 +525,48 @@ test('a dark pen stroke through a single wheel withholds the entire number', () 
     expect(clean).not.toHaveProperty('crossedDigit')
 })
 
+test('a short grid beside a separate membership row needs review', () => {
+  const size = { width: 1115, height: 1550 }
+  const stamp = { x: 180, y: 681, pitch: 12, start: 0, end: 5, digits: '25712', score: 0.82 }
+  const name = { position: 1 as const, text: null, bounds: { x: 129, y: 598, w: 340, h: 66 } }
+  const label = { text: 'Nr:', conf: 76, left: 116, top: 707, width: 32, height: 31 }
+  const number = { ...label, text: '8737632', conf: 95, left: 175, width: 105 }
+  const heading = { ...label, text: 'Aufn-', conf: 88, left: 325 }
+  const read = (words: typeof label[], y = stamp.y) => stampEvidence(1, { ...stamp, y }, size, {
+    size, words, names: [name], numbers: [], possible_reference: false,
+  })
+  expect(read([label, number])).toMatchObject({ source: 'conflict', digits: null, otherRow: label })
+  expect(read([label, number, { ...heading, text: 'Au' }, { ...number, text: '174', left: 393, width: 54 }]))
+    .toMatchObject({ source: 'conflict', otherRow: label })
+  expect(read([heading, { ...number, text: '8.737.632.' }])).toMatchObject({ source: 'conflict', otherRow: heading })
+  expect(read([label, number], 750).source).toBe('conflict')
+  expect(read([label, number], 723).source).toBe('stamp')
+  expect(read([label, number], 634).source).toBe('stamp')
+  expect(read([label]).source).toBe('stamp')
+  expect(read([label, { ...number, text: '87376' }]).source).toBe('stamp')
+  expect(read([label, { ...number, top: 712 }]).source).toBe('stamp')
+  expect(read([{ ...label, text: 'Ort:' }, number]).source).toBe('stamp')
+  expect(read([label, { ...number, text: '8.7.1937' }]).source).toBe('stamp')
+  expect(read([label, { ...number, text: '18.7.1937' }]).source).toBe('stamp')
+  expect(read([{ ...label, text: 'Nrw' }, number]).source).toBe('stamp')
+})
+
+test('an entry date on a serial form needs the aligned withdrawal label below', () => {
+  const size = { width: 1261, height: 1642 }
+  const stamp = { x: 435, y: 362, pitch: 17, start: 0, end: 5, digits: '13633', score: 0.82 }
+  const name = { position: 1 as const, text: null, bounds: { x: 458, y: 124, w: 507, h: 80 } }
+  const entry = { text: 'Eingetreten', conf: 99, left: 204, top: 354, width: 124, height: 30 }
+  const exit = { ...entry, text: 'Ausgetreten.', top: 396 }
+  const page = { size, words: [entry, exit], names: [name], numbers: [], possible_reference: false }
+  const read = (...words: typeof page.words) => stampEvidence(1, stamp, size, { ...page, words })
+  expect(read(entry, exit)).toMatchObject({ source: 'conflict', digits: null, otherRow: entry })
+  expect(read({ ...entry, text: 'Eingeiretenu1.0.00' }, exit).source).toBe('conflict')
+  expect(read(entry).source).toBe('stamp')
+  expect(read(entry, { ...exit, left: 320 }).source).toBe('stamp')
+  expect(read(entry, { ...exit, top: 631 }).source).toBe('stamp')
+  expect(stampEvidence(2, stamp, size, page).source).toBe('stamp')
+})
+
 test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
   const size = { width: 1200, height: 1650 }
   const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }

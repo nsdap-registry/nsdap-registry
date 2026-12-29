@@ -68,6 +68,49 @@ function compareStampWord(stamp: StampSpan, { word, pitch }: ReturnType<typeof s
 
 type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof compareNumberReadings> }
 
+// A short grid can cover a birth or application date whose punctuation
+// vanished in OCR. Check for a separate number row on this card. Use the
+// labels for placement only, never to supply or correct any digits.
+function otherStampRow(position: number, y: number, { names, words, size }: StampPage) {
+  const { width, height } = size
+  const fields = names?.filter(n => n.position === position)
+  const name = fields?.[0]
+  if (!name || fields?.length !== 1)
+    return undefined
+  const dy = (y - name.bounds.y) / height
+  if (name.bounds.x > width * 0.3) {
+    // Older forms print the number by the name and list the entry
+    // and withdrawal dates together much further down the card.
+    if (dy < 0.09 || dy > 0.17)
+      return undefined
+    return words.find(w => w.left > width * 0.09 && w.left < width * 0.28
+      && Math.abs(w.top + w.height / 2 - y) < height * 0.01 && /^einge[ti]reten/i.test(w.text) && w.conf >= 80
+      && words.some(a => a.top - w.top > height * 0.014 && a.top - w.top < height * 0.034
+        && Math.abs(a.left - w.left) < width * 0.012 && /^ausgetreten/i.test(a.text) && a.conf >= 85))
+  }
+  if (dy < 0.04 || dy > 0.12)
+    return undefined
+  const prefix = /^(?:mitgl[. -]*)?nr(?:\W+|$)/i
+  return words.find((label) => {
+    const center = label.top + label.height / 2
+    const fromGrid = Math.abs(center - y) / height
+    const fromName = (center - name.bounds.y) / height
+    if (fromGrid < 0.012 || fromGrid > 0.03 || fromName < 0.065 || fromName > 0.095 || label.conf < 75)
+      return false
+    const nr = prefix.test(label.text) && Math.abs(label.left - name.bounds.x) < width * 0.025
+    const admission = /^aufn/i.test(label.text) && label.left > width * 0.26 && label.left < width * 0.45
+    if (!nr && !admission)
+      return false
+    const start = nr ? label.left : name.bounds.x - width * 0.025
+    const end = admission ? label.left : width * 0.36
+    const digits = words.filter(w => w.top === label.top && w.height === label.height && w.left >= start && w.left + w.width <= end)
+      .map(w => w.text.replace(prefix, ''))
+      .filter(text => /^[.\d_]+$/.test(text) && !/^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(text) ?? ''))
+      .join('').replace(/\D/g, '')
+    return digits.length === 7 || digits.length === 8
+  })
+}
+
 // Compare readers before consulting any transcription. Page OCR may
 // locate a typed number even when there is no fixed-pitch stamp.
 export function stampEvidence(position: number, stamp: (StampSpan & { score: number, unstable?: boolean, crossed?: boolean }) | null, size: PngDimensions,
@@ -84,6 +127,9 @@ export function stampEvidence(position: number, stamp: (StampSpan & { score: num
     && /^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(w.text) ?? ''))
   if (dateOverlap)
     return { field, comparison, source: 'conflict', digits: null, dateOverlap } as const
+  const otherRow = span && stamp && stamp.digits.length < 7 && otherStampRow(position, span.y, page)
+  if (otherRow)
+    return { field, comparison, source: 'conflict', digits: null, otherRow } as const
   // Spaced type can look like a row of stamp wheels. OCR also misreads
   // real stamps as letters, so require a literal word inside the name
   // field on the same card before flagging the overlap.

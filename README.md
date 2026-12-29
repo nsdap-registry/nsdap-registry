@@ -743,6 +743,10 @@ reports a conflict and includes the matching OCR word in `nameOverlap`.
 Check the number row below the name on the original page.
 When a calendar date covers the same stamp grid, `dateOverlap` shows
 the conflicting OCR word. A second reading can lose the dots in a date.
+Even when both readings lose the dots, a short grid can fall on a
+date beside a separate membership row. In that case, `otherRow` shows
+the label that located the number row or identified the entry date.
+Check both rows on the original before accepting any digits.
 When an X or two diagonal lines cross a stamp, `prediction.crossed` flags
 a possible cancellation. The raw stamp stays visible. Combined evidence
 reports a conflict even when both readers agree on the crossed-out digits.
