@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameInk, repeatPages, repeatWindow, reviewFrames } from '../app/Lib/nsdap-card-repeat'
+import { frameInk, frameInkLayout, repeatPages, repeatWindow, reviewFrames } from '../app/Lib/nsdap-card-repeat'
 
 const size = { width: 300, height: 379 }
 function scan(offset = 0, lower = 0, jitter = 0) {
@@ -17,6 +17,35 @@ function scan(offset = 0, lower = 0, jitter = 0) {
     return ink
   })
 }
+
+test('whole-frame review distinguishes a centered form from two stacked forms', () => {
+  function layout(start: number, end: number, stripe = false, gap?: [number, number]) {
+    const ink = frameInk(size, (area, bands) => {
+      const pixels = new Uint32Array(bands * area.height)
+      for (let row = start; row < end; row++) {
+        if (gap && row >= gap[0] && row < gap[1])
+          continue
+        for (let col = 0; col < 22; col++) {
+          const x = col * 4 + (stripe ? 0 : row % 3)
+          pixels[row * 2 * bands + x] = 100
+        }
+      }
+      return pixels
+    })
+    return frameInkLayout(size, ink)
+  }
+  expect(layout(4, 141)).toBe('stacked')
+  // An application with no later events can have very little ink
+  // between its admission stamp and the next form.
+  expect(layout(4, 141, false, [25, 73])).toBe('stacked')
+  expect(layout(4, 141, false, [13, 73])).toBe('unclear')
+  expect(layout(37, 98)).toBe('centered')
+  expect(layout(52, 113)).toBe('centered')
+  expect(layout(6, 101)).toBe('unclear')
+  expect(layout(1, 143, true)).toBe('unclear')
+  expect(frameInkLayout(size, undefined)).toBe('unclear')
+  expect(frameInkLayout({ width: 400, height: 300 }, scan())).toBe('unclear')
+})
 
 test('a shifted exposure can match across a blank, within two PDF pages', () => {
   const check = repeatWindow()

@@ -18,7 +18,7 @@ type Band = 'upper' | 'center' | 'lower'
 
 // The border around the same form varies with the microfilm camera.
 // Tall scans can be as narrow as 0.624 of the frame height.
-function isCardFrame(width: number, height: number): boolean {
+export function isCardFrame(width: number, height: number): boolean {
   const ratio = width / height
   return ratio >= 0.62 && ratio <= 0.93
 }

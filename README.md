@@ -186,8 +186,15 @@ whole page. `check_position` points to the upper (1) or lower (2) half
 to check. It does not establish that another card exists.
 
 ```sh
-./buddy nsdap:cards:frames --asset 28 --pdf /private/rolls/28.pdf --single --start 1 --limit 20
+./buddy nsdap:cards:frames --asset 28 --pdf /private/rolls/28.pdf --single --check-layout --start 1 --limit 20
 ```
+
+Add `--check-layout` to estimate the layout of each original page from
+its ink pattern. This works in memory without OCR or saved images.
+Start with `inkLayout` values of `stacked` when looking for a second
+card. Inspect `centered` and `unclear` pages too. Faint print, enlarged
+forms and card backs can be misleading. The hint never removes a page
+or changes the position of a reading.
 
 For a separate pass over pages with unclaimed name strips, use `--pending-names`.
 The reader opens the original PDF without reading the strip files or

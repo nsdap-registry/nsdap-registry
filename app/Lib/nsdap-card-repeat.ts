@@ -1,4 +1,5 @@
 import type { ImageRegion } from 'zig-ocr'
+import { isCardFrame } from './nsdap-card-layout'
 
 const radius = 2
 const threshold = 0.9
@@ -116,6 +117,36 @@ function soften(cells: Float32Array) {
 }
 
 type Ink = NonNullable<ReturnType<typeof frameInk>>
+
+// Review hint only. Both halves of a centered card can have substantial
+// ink. Look for separate lines of print near the outer edges as well.
+export function frameInkLayout(size: { width: number, height: number }, ink: Ink | undefined) {
+  if (!ink || !isCardFrame(size.width, size.height))
+    return 'unclear'
+  const { cells } = ink
+  const bands = new Uint8Array(6)
+  for (let row = 1; row < rows - 1; row++) {
+    let detail = 0
+    for (let i = row * columns; i < (row + 1) * columns; i++) {
+      // Ignore continuous vertical rules and the edge of the film.
+      if (cells[i]! >= 2 && (cells[i - columns]! < 2 || cells[i + columns]! < 2))
+        detail++
+    }
+    if (detail >= 4 && detail < columns * 5 / 6)
+      bands[Math.floor(row * bands.length / rows)]!++
+  }
+  // Require detail in both header bands and at the lower edge, plus
+  // a quarter of each half overall. The event rows can be empty.
+  const upper = bands[0]! + bands[1]! + bands[2]!
+  const lower = bands[3]! + bands[4]! + bands[5]!
+  if (bands[0]! >= 6 && bands[3]! >= 6 && bands[5]! >= 6 && upper >= rows / 8 && lower >= rows / 8)
+    return 'stacked'
+  // A centered form has quiet ends and print across the middle.
+  if (bands[0]! <= 1 && bands[5]! <= 1 && bands[2]! >= 8 && bands[3]! >= 8
+    && bands[1]! <= 10 && bands[4]! <= 10)
+    return 'centered'
+  return 'unclear'
+}
 
 // The cards can shift independently between exposures. Each half must
 // still match its own partner, including ink outside the overlap in the

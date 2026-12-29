@@ -6,7 +6,7 @@ import { printAsync } from '@stacksjs/cli/output'
 import { OcrModel, projectInkRowsBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { originalFrameSelection } from '../Lib/nsdap-card-queue'
-import { frameInk, reviewFrames } from '../Lib/nsdap-card-repeat'
+import { frameInk, frameInkLayout, reviewFrames } from '../Lib/nsdap-card-repeat'
 import { cropDir, extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { pendingFrameStrips } from '../Lib/nsdap-htr-review'
@@ -35,6 +35,7 @@ export default defineCommand({
     '--field <field>': 'Select the pending field for --pending-names (name, geborene or verehelichte)',
     '--unlocated': { description: 'Only include pending strips without a recorded card position', default: false },
     '--match-strips': { description: 'Locate pending samples on the original page by comparing ink', default: false },
+    '--check-layout': { description: 'Estimate whether the original frame shows centered or stacked forms', default: false },
     '--check-repeats': { description: 'Compare each frame with the two PDF pages on each side', default: false },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
@@ -67,15 +68,18 @@ export default defineCommand({
     if (output)
       await mkdir(output, { mode: 0o700 })
     const reviews = reviewFrames(frames, options.checkRepeats ? pageCount : undefined, async (page, frame) => {
-      const rendered = output || languages || options.checkRepeats || options.matchStrips
+      const rendered = output || languages || options.checkRepeats || options.checkLayout || options.matchStrips
         ? await readOriginalFrame(pdf, page, frame ? languages : null, Number(options.dpi), { readNames, readNumbers, pageSurnames, handwriting })
         : undefined
       let ink
-      if (options.checkRepeats && rendered) {
+      let inkLayout
+      if ((options.checkRepeats || options.checkLayout) && rendered) {
         const size = readPngDimensionsFromBytes(rendered.bytes)
         if (!size)
           throw new Error('Invalid frame dimensions on page ' + page)
         ink = frameInk(size, (area, bands) => projectInkRowsBytes(rendered.bytes, area, 160, bands))
+        if (options.checkLayout && frame)
+          inkLayout = frameInkLayout(size, ink)
       }
       if (!frame)
         return { ink }
@@ -98,7 +102,7 @@ export default defineCommand({
       return {
         ink,
         output: {
-          ...frame, source: source.href, image, dpi: rendered?.dpi,
+          ...frame, source: source.href, image, dpi: rendered?.dpi, inkLayout,
           renderer: rendered?.renderer, pngSha256: rendered?.pngSha256, stripMatches, ocr: rendered?.ocr,
         },
       }
