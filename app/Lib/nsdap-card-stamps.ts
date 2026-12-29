@@ -13,6 +13,12 @@ interface StampSpan {
   digits: string
 }
 
+interface StampAlternative {
+  position: number
+  digits: string
+  support: number
+}
+
 function stampLeft(s: StampSpan) {
   return s.x + s.pitch * s.start
 }
@@ -842,7 +848,11 @@ export function buildStampReader(training: StampExample[]) {
     const { x, y, pitch } = best.line
     return { x, y, pitch, score: best.score, ...boundaries(best.line, best.digits, details) }
   }
-  type Reading = NonNullable<ReturnType<typeof readGrid>> & { unstable?: boolean, resampled?: { original: string, support: number } }
+  type Reading = NonNullable<ReturnType<typeof readGrid>> & {
+    unstable?: boolean
+    resampled?: { original: string, support: number }
+    alternative?: StampAlternative
+  }
 
   // A tight grid can split both sides of a wide digit into separate
   // ones. The number of wheels is then unreliable. Require complete,
@@ -906,9 +916,22 @@ export function buildStampReader(training: StampExample[]) {
     // Never replace several uncertain digits by voting.
     if (!invalid && crowded)
       return !groups.has(base.digits) && [...groups.values()].some(g => g.length >= 2) ? { ...base, unstable: true } : base
+    // Preserve a repeatable disagreement for a focused reading. Count
+    // distinct fits over the same ink and change only the tied wheel.
+    function unresolved(): Reading {
+      if (invalid || base.crossed || close.length !== 1 || membershipDigits(base.digits) !== base.digits)
+        return base
+      const { position, first, second, digit } = close[0]!
+      const rival = digit === first ? second : first
+      const digits = base.digits.slice(0, position - 1) + rival + base.digits.slice(position)
+      const fits = groups.get(digits)
+      if (!fits || fits.length < Math.max(2, groups.get(base.digits)?.length ?? 0) || fits.some(s => s.crossed))
+        return base
+      return { ...base, alternative: { position, digits, support: fits.length } }
+    }
     const group = repeatedStamp(groups, !invalid)
     if (!group)
-      return base
+      return unresolved()
     const best = group[0]!
     if (!invalid && !clearPitches(base, group)) {
       // With weaker support, only resolve a single near tie between
@@ -918,11 +941,11 @@ export function buildStampReader(training: StampExample[]) {
       const change = close[0]!
       const alternative = base.digits.slice(0, change.position - 1) + change.second + base.digits.slice(change.position)
       if (change.first !== change.digit || best.digits !== alternative)
-        return base
+        return unresolved()
       const stronger = group.filter(s => s.score > base.score && s.checks?.some(c =>
         c.position === change.position && c.first === change.second && c.margin >= 0.02))
       if (stronger.length < 2)
-        return base
+        return unresolved()
     }
     return { ...best, resampled: { original: base.digits, support: group.length } }
   }

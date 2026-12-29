@@ -697,6 +697,10 @@ A changed prediction includes `resampled.original` and `resampled.support`.
 Its coordinates and `fitted` describe the selected grid. The totals count
 these changes in `resampled`. For `recovered` and `lost`, the comparison
 uses `resampled.original` when present and `fitted` otherwise. Inspect both kinds against the source.
+When one wheel remains uncertain, `prediction.alternative` records a
+competing reading if at least two distinct fits support it and at least
+as many fits repeat it as repeat the prediction. Its `position` counts
+from 1 at the left of the adjusted number. The prediction stays unchanged.
 The command never writes readings or changes review status.
 
 Add `--ocr` to evaluate each page with both readers. The top-level totals

@@ -813,6 +813,29 @@ test('a different wheel outside the first two guesses needs several clear pitche
   expect(retry(fits.map(line => ({ ...line, cells: run('1234543').cells })))?.digits).toBe('1234567')
 })
 
+test('a repeated alternative identifies the disputed wheel without replacing the stamp', () => {
+  const reader = buildStampReader(samples)
+  const base = run('1234567')
+  base.cells[3]![71] = 199
+  const alt = run('1235567')
+  const second = { ...alt, x: 201 }
+  const retry = (...lines: typeof base[]) => reader.read([base], false, () => lines.map(line => [line]))
+  const contested = retry(alt, second)
+  expect(contested).toMatchObject({
+    digits: '1234567', alternative: { position: 4, digits: '1235567', support: 2 },
+  })
+  expect(contested).not.toHaveProperty('checks')
+  expect(retry(alt, alt)).not.toHaveProperty('alternative')
+  expect(retry(alt, { ...second, x: 210 })).not.toHaveProperty('alternative')
+  expect(retry(alt, { ...second, y: 230 })).not.toHaveProperty('alternative')
+  expect(retry(alt, second, base, { ...base, x: 201 }, { ...base, x: 202 })).not.toHaveProperty('alternative')
+  for (const other of ['1236567', '1235568', '2234567']) {
+    const line = run(other)
+    expect(retry(line, { ...line, x: 201 })).not.toHaveProperty('alternative')
+  }
+  expect(retry(alt, second, { ...alt, x: 202 }, { ...alt, x: 203 })).not.toHaveProperty('alternative')
+})
+
 test('unconfirmed close digits at a crowded edge stay visible for review', () => {
   const reader = buildStampReader(samples)
   const base = { ...run('1234567'), before: cell(0) }
