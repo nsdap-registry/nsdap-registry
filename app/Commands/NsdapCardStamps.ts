@@ -24,7 +24,7 @@ async function readSlots(file: string, asset: number, page: number) {
   let layout: ReturnType<typeof segmentBytes> | undefined
   const read = (pitch: number) => splitStampRuns(segmentStampBytes(bytes, { ...region, pitch }), height,
     () => layout ??= segmentBytes(bytes))
-  // Only decode the other grids if a short reading needs them. Both
+  // Decode the other grids only for short or invalid readings. Both
   // positions on this page share the same segmentation work.
   let alternatives: ReturnType<typeof read>[] | undefined
   function resample(index: number) {

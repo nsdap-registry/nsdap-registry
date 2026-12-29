@@ -516,6 +516,28 @@ test('a short reading needs two separate grids with matching digits and physical
     expect(reread([bad, bad])?.digits).toBe('23456')
 })
 
+test('an impossible stamp needs three distinct matching grids over the same ink', () => {
+  const model = buildStampReader(samples)
+  for (const digits of ['0123456', '12345678']) {
+    const base = run(digits)
+    const repeat = (answer: string, shift = 0) => [-1, 0, 1].map(dx => ({
+      ...run(answer), x: base.x + dx + shift,
+    }))
+    const retry = (lines: ReturnType<typeof run>[]) => model.read([base], true, () => lines.map(line => [line]))
+    const evidence = repeat('1234567')
+    const restored = retry(evidence)
+    expect(restored).toMatchObject({ digits: '1234567', resampled: { original: digits, support: 3 } })
+    expect(restored?.checks).toHaveLength(7)
+    expect(retry(evidence.slice(1))?.digits).toBe(digits)
+    expect(retry([...evidence.slice(1), evidence[1]!])?.digits).toBe(digits)
+    expect(retry(repeat('1234567', 100))?.digits).toBe(digits)
+    expect(retry(repeat('1234567').map(line => ({ ...line, y: 240 })))?.digits).toBe(digits)
+    expect(retry([...evidence.slice(1), repeat('1234567', 16)[0]!])?.digits).toBe(digits)
+    expect(retry([...evidence, ...repeat('1234568').slice(1)])?.digits).toBe(digits)
+    expect(retry(repeat('1111111'))?.digits).toBe(digits)
+  }
+})
+
 test('resampling respects the registry range and never extends a complete large number', () => {
   const model = buildStampReader(samples)
   function unexpected(): never {
