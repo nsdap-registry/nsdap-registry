@@ -379,6 +379,33 @@ test('a longer number extending past a short grid requires review even at a high
   expect(stampEvidence(1, grid, size, { ...page, possible_reference: true }).source).toBe('reference')
 })
 
+test('one full wheel beyond a short grid can expose a noisy longer word', () => {
+  const size = { width: 1200, height: 1550 }
+  const grid = { x: 300, y: 200, pitch: 15, start: 0, end: 6, digits: '260855', score: 0.90 }
+  const left = { text: '870D855', conf: 50, left: 282, top: 190, width: 102, height: 29 }
+  const right = { ...left, text: '2608170', conf: 71, left: 310, width: 97 }
+  const verify = (word: typeof left) => stampEvidence(2, grid, size, { words: [word], size, possible_reference: false, numbers: [] })
+  expect(verify(left)).toMatchObject({ source: 'conflict', digits: null, longerWord: left })
+  expect(verify(right)).toMatchObject({ source: 'conflict', digits: null, longerWord: right })
+  for (const text of ['87DD855', '870D857', '87.0855', 'D70855'])
+    expect(verify({ ...left, text }).source).toBe('stamp')
+  expect(verify({ ...right, width: 88 }).source).toBe('stamp')
+})
+
+test('a separate digit beside a matched short stamp keeps the whole span open', () => {
+  const size = { width: 1200, height: 1550 }
+  const stamp = { x: 323, y: 817, pitch: 16, start: 0, end: 5, digits: '26253', score: 0.88 }
+  const word = { text: stamp.digits, conf: 95, left: 331, top: 804, width: 83, height: 30 }
+  const last = { ...word, text: '0', conf: 79, left: 429, width: 3 }
+  const page = { numbers: [], size, possible_reference: false }
+  const read = (extra: typeof last, main = word) => stampEvidence(2, stamp, size, { ...page, words: [main, extra] })
+  expect(read(last)).toMatchObject({ source: 'conflict', digits: null, adjacentDigit: last })
+  expect(read({ ...last, left: 315 }).source).toBe('conflict')
+  for (const change of [{ text: '9.' }, { text: '?' }, { left: 431 }, { top: 805 }, { width: 25 }, { conf: 64 }])
+    expect(read({ ...last, ...change }).digits).toBe(stamp.digits)
+  expect(read(last, { ...word, conf: 69 }).digits).toBe(stamp.digits)
+})
+
 test('a faded end digit needs distributed ink, clear neighbors and separation from form labels', () => {
   const reader = buildStampReader(samples)
   const faded = cell()

@@ -87,18 +87,18 @@ function longerNumberWord(digits: string, { left, right, pitch, y }: ReturnType<
     const before = (left - word.left) / pitch
     const after = (word.left + word.width - right) / pitch
     const overhang = Math.max(before, after)
-    if (overhang < 0.5 || overhang > 3 || Math.abs(Math.min(before, after)) > 1 || (word.conf < 75 && overhang < 1.5))
+    if (overhang < 0.5 || overhang > 3 || Math.abs(Math.min(before, after)) > 1 || (word.conf < 75 && overhang < 1))
       return false
-    const number = word.text.match(/^[a-z]?(\d{6,8})\.?$/i)?.[1]
-    if (!number || number.length <= digits.length)
+    const token = word.text.replace(/\.$/, '')
+    if (token.length <= digits.length || token.length > 8 || !/^\d*[a-z]?\d+$/i.test(token))
       return false
     if (before > after)
-      return number.endsWith(digits.slice(-3))
-    // A leading letter can be noise or a misread first wheel.
-    if (number.startsWith(digits.slice(0, 3)))
+      return token.endsWith(digits.slice(-3))
+    if (token.startsWith(digits.slice(0, 3)))
       return true
-    return /^[a-z]/i.test(word.text)
-      && Array.from(digits.slice(1)).filter((digit, i) => number[i] === digit).length >= 3
+    // A leading letter can be noise or a misread first wheel.
+    return /^[a-z]/i.test(token) && (token.slice(1).startsWith(digits.slice(0, 3))
+      || Array.from(digits.slice(1)).filter((digit, i) => token[i + 1] === digit).length >= 3)
   })
 }
 
@@ -265,6 +265,17 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
       return { field, comparison, source: 'conflict', digits: null, nameOverlap: word } as const
   }
   if (span && stamp && stamp.digits.length < 7) {
+    // A faint wheel may leave the next digit detached. Do not join
+    // the two words or treat the shorter agreement as confirmation.
+    const word = span.word
+    if (word && word.conf >= 90 && word.text === stamp.digits) {
+      const adjacentDigit = page.words.find(w => w.top === word.top && w.height === word.height && w.conf >= 75
+        && /^\d$/.test(w.text) && w.width <= span.pitch
+        && ((w.left >= word.left + word.width && w.left <= word.left + word.width + span.pitch)
+          || (w.left + w.width <= word.left && w.left + w.width >= word.left - span.pitch)))
+      if (adjacentDigit)
+        return { field, comparison, source: 'conflict', digits: null, adjacentDigit } as const
+    }
     const longerWord = longerNumberWord(stamp.digits, span, page)
     if (longerWord)
       return { field, comparison, source: 'conflict', digits: null, longerWord } as const

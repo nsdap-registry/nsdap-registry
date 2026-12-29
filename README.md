@@ -942,6 +942,10 @@ If a longer numeric word extends past a short grid and shares digits
 with it, `longerWord` shows the original OCR word. The reader withholds
 the number even for a high-scoring stamp. Check the ends on the scan
 because the longer word can also contain recognition errors.
+One letter in an otherwise numeric word can be a damaged digit.
+If a separate digit sits within one stamp spacing of a matching short
+word on the same line, `adjacentDigit` records it for review. The reader
+leaves the number unresolved and never appends the extra character.
 
 When a stamp has a competing reading, `--ocr` checks the whole adjusted
 number at 300 and 600 dpi unless the page reader already checked the
