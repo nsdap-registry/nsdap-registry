@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { frameInk, frameInkLayout, repeatPages, repeatWindow, reviewFrames } from '../app/Lib/nsdap-card-repeat'
+import { frameInk, frameInkGrid, frameInkLayout, repeatInk, repeatPages, repeatWindow, reviewFrames } from '../app/Lib/nsdap-card-repeat'
 
 const size = { width: 300, height: 379 }
 function scan(offset = 0, lower = 0, jitter = 0) {
@@ -45,6 +45,41 @@ test('whole-frame review distinguishes a centered form from two stacked forms', 
   expect(layout(1, 143, true)).toBe('unclear')
   expect(frameInkLayout(size, undefined)).toBe('unclear')
   expect(frameInkLayout({ width: 400, height: 300 }, scan())).toBe('unclear')
+})
+
+test('faint names and dark addresses support layout but cannot establish a repeat', () => {
+  function form(names: boolean) {
+    return frameInkGrid(size, (area, bands) => {
+      const pixels = new Uint32Array(bands * area.height)
+      for (let row = 4; row < 141; row++) {
+        for (let col = names ? 0 : 12; col < 24; col++) {
+          const x = col * 4 + row % 3
+          pixels[row * 2 * bands + x] = col < 12 ? 32 : 100
+        }
+      }
+      return pixels
+    })
+  }
+  const faint = form(true)
+  expect(frameInkLayout(size, faint)).toBe('stacked')
+  expect(repeatInk(faint)).toBeUndefined()
+  expect(frameInkLayout(size, form(false))).toBe('unclear')
+})
+
+test('centering cannot turn a right-heavy exposure into a repeat candidate', () => {
+  const form = (shadow: boolean) => frameInk(size, (area, bands) => {
+    const pixels = new Uint32Array(bands * area.height)
+    for (let row = 30; row < 90; row++) {
+      for (let x = 36; x < 84; x += 4)
+        pixels[row * 2 * bands + x] = 32
+    }
+    // A faint shadow below the form falls off the grid when centered.
+    if (shadow)
+      pixels[140 * 2 * bands + 80] = 4
+    return pixels
+  })
+  expect(form(false)).toBeDefined()
+  expect(form(true)).toBeUndefined()
 })
 
 test('a shifted exposure can match across a blank, within two PDF pages', () => {

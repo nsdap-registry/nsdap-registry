@@ -9,7 +9,7 @@ const middle = columns * rows / 2
 
 // Ignore the film counter and neighboring cards. Average ink over
 // a fixed grid so different render sizes can be compared in memory.
-export function frameInk(size: { width: number, height: number }, project: (area: ImageRegion, bands: number) => Uint32Array) {
+export function frameInkGrid(size: { width: number, height: number }, project: (area: ImageRegion, bands: number) => Uint32Array) {
   const x = Math.round(size.width * 0.18)
   const y = Math.round(size.height * 0.1)
   const width = size.width - 2 * x
@@ -31,7 +31,7 @@ export function frameInk(size: { width: number, height: number }, project: (area
       cells[index] = density
     }
   }
-  return signature(cells)
+  return normalizeGrid(cells)
 }
 
 function measure(cells: Float32Array) {
@@ -55,23 +55,20 @@ function measure(cells: Float32Array) {
       }
     }
   }
-  // On sparse backs, a printed table on the right can match almost
-  // perfectly across unrelated cards. Require at least a quarter of
-  // the ink energy on the side that normally carries the name.
-  if (4 * leftEnergy < energy[0]! + energy[1]!)
-    return
   // Reject blank frames, solid backgrounds and isolated rules.
   if (energy.some((value, half) => value < 6000 || occupied[half]! > middle * 0.75
     || activeRows[half]!.size < 8 || activeColumns[half]!.size < 12))
     return
-  return { energy, first: Math.min(...activeRows[0]!), last: Math.max(...activeRows[1]!) }
+  // A table on a sparse back can dominate a repeat comparison.
+  const balanced = 4 * leftEnergy >= energy[0]! + energy[1]!
+  return { energy, balanced, first: Math.min(...activeRows[0]!), last: Math.max(...activeRows[1]!) }
 }
 
-function signature(cells: Float32Array) {
+function normalizeGrid(cells: Float32Array) {
   const bounds = measure(cells)
   if (!bounds)
     return
-  let { energy } = bounds
+  let { energy, balanced } = bounds
   // A single card on blank paper can move across the film midpoint.
   // Center its ink before splitting the grid. Require both halves to
   // carry detail before and after moving it.
@@ -87,9 +84,22 @@ function signature(cells: Float32Array) {
       if (!centered)
         return
       energy = centered.energy
+      balanced = balanced && centered.balanced
     }
   }
-  return { cells, energy, soft: soften(cells) }
+  return { cells, energy, balanced }
+}
+
+// A dark address table can outweigh faint names. Keep the grid for
+// layout review, but never match two exposures on table ink alone.
+export function repeatInk(grid: ReturnType<typeof frameInkGrid>) {
+  if (!grid?.balanced)
+    return
+  return { cells: grid.cells, energy: grid.energy, soft: soften(grid.cells) }
+}
+
+export function frameInk(...args: Parameters<typeof frameInkGrid>) {
+  return repeatInk(frameInkGrid(...args))
 }
 
 // A letter close to a grid boundary can land in the next cell on a
@@ -120,21 +130,32 @@ type Ink = NonNullable<ReturnType<typeof frameInk>>
 
 // Review hint only. Both halves of a centered card can have substantial
 // ink. Look for separate lines of print near the outer edges as well.
-export function frameInkLayout(size: { width: number, height: number }, ink: Ink | undefined) {
+export function frameInkLayout(size: { width: number, height: number }, ink: Pick<Ink, 'cells'> | undefined) {
   if (!ink || !isCardFrame(size.width, size.height))
     return 'unclear'
   const { cells } = ink
   const bands = new Uint8Array(6)
+  const leftRows = [0, 0]
   for (let row = 1; row < rows - 1; row++) {
     let detail = 0
+    let left = 0
     for (let i = row * columns; i < (row + 1) * columns; i++) {
       // Ignore continuous vertical rules and the edge of the film.
-      if (cells[i]! >= 2 && (cells[i - columns]! < 2 || cells[i + columns]! < 2))
+      if (cells[i]! >= 2 && (cells[i - columns]! < 2 || cells[i + columns]! < 2)) {
         detail++
+        if (i % columns < columns / 2)
+          left++
+      }
     }
-    if (detail >= 4 && detail < columns * 5 / 6)
+    if (detail >= 4 && detail < columns * 5 / 6) {
       bands[Math.floor(row * bands.length / rows)]!++
+      if (left >= 2)
+        leftRows[Number(row >= rows / 2)]!++
+    }
   }
+  // Require lines on the name side in each half, regardless of their darkness.
+  if (leftRows.some(count => count < 6))
+    return 'unclear'
   // Require detail in both header bands and at the lower edge, plus
   // a quarter of each half overall. The event rows can be empty.
   const upper = bands[0]! + bands[1]! + bands[2]!

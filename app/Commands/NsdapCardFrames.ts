@@ -6,7 +6,7 @@ import { printAsync } from '@stacksjs/cli/output'
 import { OcrModel, projectInkRowsBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { originalFrameSelection } from '../Lib/nsdap-card-queue'
-import { frameInk, frameInkLayout, reviewFrames } from '../Lib/nsdap-card-repeat'
+import { frameInkGrid, frameInkLayout, repeatInk, reviewFrames } from '../Lib/nsdap-card-repeat'
 import { cropDir, extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { pendingFrameStrips } from '../Lib/nsdap-htr-review'
@@ -77,9 +77,11 @@ export default defineCommand({
         const size = readPngDimensionsFromBytes(rendered.bytes)
         if (!size)
           throw new Error('Invalid frame dimensions on page ' + page)
-        ink = frameInk(size, (area, bands) => projectInkRowsBytes(rendered.bytes, area, 160, bands))
+        const grid = frameInkGrid(size, (area, bands) => projectInkRowsBytes(rendered.bytes, area, 160, bands))
+        if (options.checkRepeats)
+          ink = repeatInk(grid)
         if (options.checkLayout && frame)
-          inkLayout = frameInkLayout(size, ink)
+          inkLayout = frameInkLayout(size, grid)
       }
       if (!frame)
         return { ink }
