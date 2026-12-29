@@ -1020,6 +1020,32 @@ function cellExtent(pixels: number[]) {
   return { top, bottom, total }
 }
 
+// On shaded paper a printed rule can score like a digit even when
+// nothing rises above it. Require a broad band darker than every
+// stroke through the middle of the cell before rejecting a neighbor.
+function onlyRule(cell: number[]) {
+  let peak = 0
+  let floor = Infinity
+  for (let i = 30; i < 110; i++) {
+    peak = Math.max(peak, cell[i]!)
+    floor = Math.min(floor, cell[i]!)
+  }
+  // Even a broken stem can stand out against the paper while
+  // remaining much lighter than the printed line.
+  if (peak > floor * 2)
+    return false
+  for (const row of [0, 1, 12, 13]) {
+    let dark = 0
+    for (let x = 0; x < 10; x++) {
+      if (cell[row * 10 + x]! > peak * 1.5)
+        dark++
+    }
+    if (dark >= 8)
+      return true
+  }
+  return false
+}
+
 // The N in "Nr." sometimes occupies the cell before the first wheel.
 // Its short diagonal descends to the right. Compare it with two full
 // wheels so a single tall stroke cannot make a neighbor look small.
@@ -1352,15 +1378,17 @@ export function buildStampReader(training: StampExample[]) {
     else {
       // Check both neighbors together. If their combined span is
       // impossible, keep the original grid and flag the adjacent ink.
-      const prefix = strong(before) ? [readDigit(before)] : []
-      const suffix = strong(after) ? [readDigit(after)] : []
+      const leftRule = onlyRule(line.before)
+      const rightRule = onlyRule(line.after)
+      const prefix = !leftRule && strong(before) ? [readDigit(before)] : []
+      const suffix = !rightRule && strong(after) ? [readDigit(after)] : []
       const fits = (head: number[], tail: number[]) => (head[0] ?? digits[0]) !== 0
         && Number([...head, ...digits, ...tail].join('')) <= MAX_MEMBERSHIP_NUMBER
       // A clear neighbor can leave the opposite edge clipped. Only add
       // one faint wheel, and never displace a stronger one to make room.
       if (!left && !right && cells.length + prefix.length + suffix.length < 8) {
-        const first = !prefix.length && faint(line.before, before, leftLabels)
-        const last = !suffix.length && faint(line.after, after, rightLabels)
+        const first = !leftRule && !prefix.length && faint(line.before, before, leftLabels)
+        const last = !rightRule && !suffix.length && faint(line.after, after, rightLabels)
         if (first && !last) {
           const extra = readDigit(before)
           if (fits([extra], suffix))

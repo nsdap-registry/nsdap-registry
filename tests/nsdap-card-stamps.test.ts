@@ -1909,3 +1909,26 @@ test('a detached band under one weak endpoint needs three higher complete grids'
   last[101] = 60
   expect(read(fits)).toEqual(reader.read([base], true))
 })
+
+test('a horizontal rule on shaded paper cannot supply an extra wheel', () => {
+  const rule = cell().fill(12)
+  rule.fill(50, 120, 130)
+  rule[125] = 13
+  const stem = rule.slice()
+  for (let y = 3; y < 11; y++)
+    stem[y * 10 + 4] = 26
+  // Even a high template score needs ink away from the ruling.
+  const reader = buildStampReader(samples.flatMap(({ number }) => [rule, stem].map((shape) => {
+    const line = run(String(number))
+    if (number === 123450)
+      line.cells[1] = shape
+    return { number, runs: [line] }
+  })))
+  const short = run('917684')
+  const overlap = { ...short, before: rule }
+  expect(reader.read([overlap])?.digits).toBe('917684')
+  expect(reader.read([short], true, () => [16.25, 16.5].map(pitch => [{ ...overlap, pitch }]))?.digits).toBe('917684')
+  expect(reader.read([{ ...short, after: rule }])?.digits).toBe('917684')
+  expect(reader.read([{ ...short, before: stem }])?.digits).toBe('2917684')
+  expect(reader.read([{ ...short, after: stem }])?.digits).toBe('9176842')
+})
