@@ -3093,6 +3093,31 @@ test('repeated address headings protect the end of a long name and a trailing pa
   expect(end(box('Otto', 451, 634), { ...suffix, text: '3.' }, ...addresses)).toBeLessThan(550)
 })
 
+test('repeated addresses preserve a name touching the rule without suggesting a partial reading', () => {
+  const label = box('Name-', 120, 634)
+  const family = box('Meier', 210, 634)
+  const addresses = [box('Wohnung', 582, 761), box('Wahnung', 581, 884), box('Wohnung', 580, 1008)]
+  const rows = [
+    [label, family, { ...box('—Rudolf', 449, 634), width: 118 }],
+    [label, family, box('Franz', 420, 634), { ...box('Erich,', 522, 634), width: 78 }],
+    [box('Name-Meier', 120, 634), box('Johan', 411, 634), { ...box('MichaeWohnmg', 494, 634), width: 132 }],
+  ]
+  for (const [index, row] of rows.entries()) {
+    const read = (...more: typeof addresses) => locateNameRegions([...row, ...more], size, nameHeading)[0]!
+    const region = read(...addresses)
+    const end = region.bounds!.x + region.bounds!.w
+    expect(end).toBeGreaterThan([567, 600, 582][index]!)
+    expect(end).toBeLessThan(index === 0 ? 582 : 618)
+    expect(region.fieldOcr).toBeUndefined()
+    const short = read(...addresses.slice(0, index === 0 ? 1 : 2)).bounds!
+    expect(short.x + short.w).toBeLessThan(566)
+    if (index > 0) {
+      const duplicate = read(addresses[0]!, addresses[1]!, addresses[1]!).bounds!
+      expect(duplicate.x + duplicate.w).toBeLessThan(566)
+    }
+  }
+})
+
 test('a sloping single portrait can carry spaced type to the right edge of the card', () => {
   const head = [box('Name', 232, 714), box('Otto', 297, 714), { ...box('K1e1n', 409, 714), width: 261, height: 40 }]
   const grid = [box('Geb', 229, 758), box('Wohnung', 224, 852), box('Ausgetreten', 208, 1080),

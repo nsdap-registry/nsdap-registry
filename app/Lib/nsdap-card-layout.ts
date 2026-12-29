@@ -1246,11 +1246,12 @@ function extendToAddress(words: OcrWord[], word: OcrWord, x: number, y: number, 
   const tail = words.find(w => w.left / width > x + 0.24 && w.left / width < x + 0.35
     && w.top / height >= y - 0.027 && w.top / height <= y + 0.001
     && (w.left + w.width) / width > end + (/^[vV]\.$/.test(w.text) || lower(w) ? -0.005 : 0.01)
-    && (lower(w) || /^(?:\p{Lu}\p{Ll}{2}|[vV]\.$|\p{Lu}\p{Ll}?\p{Lu}\p{Ll}{3})/u.test(w.text)) && !/^[mnw]ohnung/i.test(w.text)
+    && (lower(w) || /^(?:\p{Pd}?\p{Lu}\p{Ll}{2}|[vV]\.$|\p{Lu}\p{Ll}?\p{Lu}\p{Ll}{3})/u.test(w.text)) && !/^[mnw]ohnung/i.test(w.text)
     && (w.top === word.top || words.some(v => v.top === w.top && v.height === w.height
       && v.left / width >= x + 0.038 && v.left + v.width < w.left && /\p{L}{3}/u.test(v.text))))
   if (!tail)
-    return end
+    return { end, partial: false }
+  const original = end
   const addresses = words.filter(w => /^m?w[oa]hnung/i.test(w.text)
     && Math.abs(w.left / width - x - 0.388) < 0.018 && w.top > tail.top)
   for (const first of addresses) {
@@ -1268,12 +1269,22 @@ function extendToAddress(words: OcrWord[], word: OcrWord, x: number, y: number, 
     if (right < boundary - 0.004)
       end = Math.max(end, Math.min(boundary - 0.005, right + 0.019))
     // When the two columns touch, a single box can span
-    // them both. Require a third address and a fused Name.
+    // them both. Require a third address and either a fused Name
+    // or two separate names followed by a short overhanging word.
     if (right > boundary && right < boundary + 0.07 && tail.top === word.top
-      && /^name[:.]\p{Lu}\p{Ll}{3}/iu.test(word.text) && addresses.length >= 3)
-      end = Math.max(end, boundary + 0.013)
+      && words.some(w => /^m?w[oa]hnung/i.test(w.text) && Math.abs(w.left - next.left) < width * 0.009
+        && [1, 2, 3].some(n => Math.abs((w.top - next.top) / height - n * 0.078) < 0.011))) {
+      if (/^name[.:-]\p{Lu}\p{Ll}{3}/iu.test(word.text))
+        end = Math.max(end, boundary + 0.013)
+      else if (right < boundary + 0.022 && /^name[.:-]$/i.test(word.text)
+        && words.filter(w => w.top === word.top && w.height === word.height && w.left >= word.left + word.width
+          && w.left + w.width < tail.left && /^\p{Lu}\p{Ll}{2,}$/u.test(w.text)).length === 2)
+        end = Math.max(end, right + 0.006)
+    }
   }
-  return end
+  // A word outside the evidence window would leave a plausible but
+  // truncated reading. Send the complete image for independent review.
+  return { end, partial: end > original && (tail.left + tail.width / 2) / width >= x + 0.314 }
 }
 
 // A horizontal rule can merge with Wohnung and move its left edge.
@@ -2563,6 +2574,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       && w.left / width > x + 0.275 && w.left / width < x + 0.33 && /^\p{L}{2,}[.:-]wohnung/iu.test(w.text))
     let raisedBy = 0
     let lastStroke = 0
+    let partial = false
     let end = divider ? divider - 0.01 : Math.min(0.96, x + (wide ? 0.418 : reachesDivider ? 0.35 : 0.314))
     // A centered single card has another column on the same line beyond the
     // normal crop. Follow a late capitalized word up to that gutter,
@@ -2680,8 +2692,11 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       }
       if (projected && correction)
         end = hyphenatedNameEnd(words, x, y, end, size)
-      if (!projected && end <= x + 0.351)
-        end = extendToAddress(words, word, x, y, end, size)
+      if (!projected && end <= x + 0.351) {
+        const extended = extendToAddress(words, word, x, y, end, size)
+        end = extended.end
+        partial = extended.partial
+      }
     }
     // When the address and name touch, the combined word box extends
     // into the next column. Locate its edge from later address labels,
@@ -2729,7 +2744,7 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
       }
     }
     let fieldOcr: string | undefined
-    if (!projected && !correction) {
+    if (!projected && !correction && !partial) {
       const candidates = words.filter((w) => {
         const mid = (w.left + w.width / 2) / width
         return w !== word && w !== fusedAddress && !notice?.includes(w) && mid >= (divider ? x + 0.035 : start) && mid < evidenceEnd && w.top / height >= y - 0.02 && w.top / height <= y + 0.011
