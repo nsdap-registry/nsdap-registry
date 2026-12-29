@@ -73,6 +73,10 @@ the card. Both comparisons ignore a leading name label such as
 A different known surname, a changed first letter or more than one
 edit to the surname keeps the strip pending for review.
 
+For every provider, `nsdap:htr:auto` keeps a lone surname as a pending
+suggestion, even at maximum confidence. Spacing between individual
+letters and stray numbers do not establish that a given name is present.
+
 Before automatically confirming a name, `nsdap:htr:auto` checks the
 original strip for a surname typed with spaces between the letters.
 When it detects that pattern, the name stays pending with a spaced

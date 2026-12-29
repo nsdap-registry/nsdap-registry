@@ -97,6 +97,12 @@ describe('HTR evaluation, exemplars, and vision parsing', () => {
   test('keeps surname-only references for vocabulary without demonstrating incomplete lines', () => {
     expect(isPartialNameReference('name', ' Müller, ')).toBe(true)
     expect(isPartialNameReference('name', 'Müller-Anker')).toBe(true)
+    expect(isPartialNameReference('name', 'M ü l l e r')).toBe(true)
+    expect(isPartialNameReference('name', 'M ü l l e r.')).toBe(true)
+    expect(isPartialNameReference('name', 'Müller , .')).toBe(true)
+    expect(isPartialNameReference('name', 'Müller 12')).toBe(true)
+    expect(isPartialNameReference('name', 'M ü l l e r, Otto')).toBe(false)
+    expect(isPartialNameReference('name', 'Müller H.')).toBe(false)
     expect(isPartialNameReference('name', 'Müller,Anna')).toBe(false)
     expect(isPartialNameReference('profession', 'Tischler')).toBe(false)
     const pairs = Array.from({ length: 100 }, (_, i) => ({

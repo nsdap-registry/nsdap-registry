@@ -358,6 +358,17 @@ describe('collaborative transcription leases', () => {
     }
   })
 
+  test('a clipped surname stays a suggestion across all machine readers', () => {
+    const [sample] = pendingMachineSamples({ database, now, field: 'name', limit: 1, onlyUnguessed: true })
+    for (const reader of ['htr:auto:zig-ocr', 'htr:auto:vision', 'htr:ensemble:vision']) {
+      for (const reading of ['Adler', 'Adler,', 'A d l e r', 'Adler .'])
+        expect(saveMachineReading(sample!, reading, reader, { database, now })).toBe(false)
+    }
+    expect(saveMachineReading(sample!, 'Adler', null, { database, now })).toBe(true)
+    expect(database.query('SELECT status, machine_guess, transcription FROM htr_samples WHERE id=1').get())
+      .toEqual({ status: 'pending', machine_guess: 'Adler', transcription: null })
+  })
+
   test('in-flight recognition cannot replace a live claim, a human decision or a newer guess', () => {
     const token = crypto.randomUUID()
     const samples = pendingMachineSamples({ database, now, field: 'name', limit: 2, onlyUnguessed: true })
@@ -370,10 +381,10 @@ describe('collaborative transcription leases', () => {
 
     const other = samples[1]!
     expect(saveMachineReading(other, 'Arendt', null, { database, now })).toBe(true)
-    expect(saveMachineReading(other, 'Arndt', 'htr:auto:zig-ocr', { database, now })).toBe(false)
-    expect(saveMachineReading({ ...other, machine_guess: 'Arendt' }, 'Arendt', 'htr:auto:zig-ocr', { database, now })).toBe(true)
+    expect(saveMachineReading(other, 'Arndt Karl', 'htr:auto:zig-ocr', { database, now })).toBe(false)
+    expect(saveMachineReading({ ...other, machine_guess: 'Arendt' }, 'Arendt Karl', 'htr:auto:zig-ocr', { database, now })).toBe(true)
     expect(database.query('SELECT status, transcription, transcribed_by FROM htr_samples WHERE id = 2').get())
-      .toEqual({ status: 'done', transcription: 'Arendt', transcribed_by: 'htr:auto:zig-ocr' })
+      .toEqual({ status: 'done', transcription: 'Arendt Karl', transcribed_by: 'htr:auto:zig-ocr' })
     expect(confirmedSamples('name', database)).toHaveLength(1)
   })
 

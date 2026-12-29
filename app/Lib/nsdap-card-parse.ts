@@ -1657,21 +1657,12 @@ export function canAutoPromoteZigOcr(params: {
   if (rollInitial && !matchesRollInitial(sp.surname, rollInitial))
     return false
 
-  if (sp.given_name) {
-    // Allow 1-2 German given names (e.g. `Peter Josef`, `Hans Georg`) where EVERY token is a
-    // verified historical German given name (and never an accented OCR glitch like `Aschengéschwandtner`).
-    if (/[éèê]/.test(sp.surname))
-      return false
-    const givenTokens = sp.given_name.split(/\s+/).filter(Boolean)
-    if (givenTokens.length === 0 || givenTokens.length > 2)
-      return false
-    return givenTokens.every(tok => ALL_GERMAN_GIVEN_NAMES.has(tok) && tok.length >= 3)
-  }
-
-  // Surname-only auto-promotion requires extra confidence (>= 97) and verified surname lexicon membership.
-  if (confidence < Math.max(promoteFloor, 97) || sp.surname.length < 4 || /[éèê]/.test(sp.surname))
+  // Even a confidently read surname can come from a clipped line.
+  if (!sp.given_name || /[éèê]/.test(sp.surname))
     return false
-  return Boolean(knownSurnames && knownSurnames.has(sp.surname))
+  const givenTokens = sp.given_name.split(/\s+/).filter(Boolean)
+  return givenTokens.length >= 1 && givenTokens.length <= 2
+    && givenTokens.every(tok => ALL_GERMAN_GIVEN_NAMES.has(tok) && tok.length >= 3)
 }
 
 function pageContainsSurname(pageText: string, surname: string): boolean {

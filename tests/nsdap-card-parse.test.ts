@@ -1054,7 +1054,7 @@ describe('roll-letter consistency and German linguistic coherence', () => {
     expect(canAutoPromoteZigOcr({ text: 'Adomeit Adrt', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
     expect(canAutoPromoteZigOcr({ text: 'Ahlvers Han', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
     expect(canAutoPromoteZigOcr({ text: 'Müller Hans', confidence: 99, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
-    expect(canAutoPromoteZigOcr({ text: 'Adomeit', confidence: 97, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(true)
+    expect(canAutoPromoteZigOcr({ text: 'Adomeit', confidence: 100, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
     expect(canAutoPromoteZigOcr({ text: 'Adomeit', confidence: 93, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
     expect(canAutoPromoteZigOcr({ text: 'Aome', confidence: 98, field: 'name', promoteFloor: 92, rollInitial: 'A', knownSurnames: known })).toBe(false)
     // Bad crop rawText containing non-Name form labels (`Geb.-Ort:`) -> BLOCK

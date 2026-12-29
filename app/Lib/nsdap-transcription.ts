@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
 import { Database } from 'bun:sqlite'
+import { isPartialNameReference } from './nsdap-name-reference'
 import { getReadDatabase } from './nsdap-search'
 
 export const TRANSCRIPTION_LEASE_MINUTES = 45
@@ -378,7 +379,7 @@ export function saveMachineReading(
   promotion: string | null,
   options: DatabaseOptions = {},
 ): boolean {
-  if (promotion !== null && (!text?.trim() || !/^htr:(?:auto|ensemble):.+$/.test(promotion)))
+  if (promotion !== null && (!text?.trim() || isPartialNameReference(sample.field, text) || !/^htr:(?:auto|ensemble):.+$/.test(promotion)))
     return false
   const now = (options.now ?? new Date()).toISOString()
   return useDatabase(options.database, database => database.query(`

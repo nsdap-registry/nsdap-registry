@@ -339,6 +339,10 @@ export default function (cli: CLI) {
             guessed++
         }
         const confirmReading = async (row: MachineSample, text: string, cropPath: string, source: string) => {
+          if (isPartialNameReference(row.field, text)) {
+            saveReading(row, text, null)
+            return
+          }
           const initial = pageMetaById.get(Number(row.nara_page_id))?.rollInitial
           const spacing = row.field === 'name' ? checkStripSpacing(text, await Bun.file(cropPath).bytes(), initial) : undefined
           saveReading(row, spacing?.text ?? text, spacing ? null : source)

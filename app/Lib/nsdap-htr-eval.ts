@@ -1,4 +1,7 @@
 import { splitHtrTrainingPairs } from './nsdap-htr'
+import { isPartialNameReference } from './nsdap-name-reference'
+
+export { isPartialNameReference }
 
 export interface GroundTruthPair {
   cropKey: string
@@ -62,11 +65,6 @@ function normalizeSpacing(text: string): string {
 
 function nameTokens(text: string): string[] {
   return normalizeSpacing(text).split(/[,\s]+/).filter(Boolean)
-}
-
-/** The legacy name queue accepted surnames even when the strip continued. */
-export function isPartialNameReference(field: string, text: string): boolean {
-  return field === 'name' && nameTokens(text).length < 2
 }
 
 /** Many older name labels contain a surname alone. Keep partial agreement
