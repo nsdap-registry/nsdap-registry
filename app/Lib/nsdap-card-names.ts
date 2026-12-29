@@ -62,6 +62,18 @@ function surnameForms(surname: string, transcription: string) {
   return literal.includes(spaced) ? [family, spaced] : [family]
 }
 
+// Some cards file a name under the main surname and type its particle
+// after the surname or at the end of the line. Keep the literal abbreviation.
+function matchesFullName(label: string, family: string, given: string) {
+  if (label === family + ' ' + given || label === given + ' ' + family)
+    return true
+  const parts = /^(v\.|von) (\p{L}+)$/u.exec(family)
+  if (!parts || !given)
+    return false
+  const [, particle, surname] = parts
+  return label === `${surname} ${particle} ${given}` || label === `${surname} ${given} ${particle}`
+}
+
 // Compare against every eligible card before assigning a category. A shared
 // surname on a frame cannot identify a position, even with an exact spelling.
 export function compareCardNames(db: Database, details: boolean | 'differences' = false) {
@@ -105,7 +117,7 @@ export function compareCardNames(db: Database, details: boolean | 'differences' 
           partial: card.partial,
           full: `${card.surname} ${card.given_name}`,
           surnameMatch: forms.includes(label),
-          fullMatch: forms.some(family => label === family + ' ' + given || label === given + ' ' + family),
+          fullMatch: forms.some(family => matchesFullName(label, family, given)),
         }
       })
       const eligible = frame.filter(card => position === null || position === card.position)

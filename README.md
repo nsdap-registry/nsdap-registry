@@ -837,7 +837,10 @@ case, spacing, commas, Unicode composition and name order. A fully
 letterspaced surname such as `B a u e r` can match `Bauer` in either
 order. A period between letters can have an optional space after it,
 so `Dr.Eugen` matches `Dr. Eugen`. The comparison preserves the period
-and the boundaries between given names. Surnames alone,
+and the boundaries between given names. For a surname like `von Bauer`,
+the particle may also follow the surname or the complete given names,
+as in `Bauer Anna von`. The abbreviation `v.` stays distinct from `von`.
+Surnames alone,
 multiple matching positions and missing readings have their own counts.
 Use `--details` for private JSON lines with the crop ID and matching
 positions. For disagreements, `readings` lists the names at eligible

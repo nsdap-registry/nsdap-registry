@@ -1279,6 +1279,30 @@ test('match a fully letterspaced surname without joining unrelated name parts', 
   expect(report.details?.[0]?.transcription).toBe('B e i s p i e l Anna')
 })
 
+test('match a written surname particle in filing order only with the full name', () => {
+  importCardReadings(db, [
+    { ...first, surname: 'v. Beispiel', given_name: 'Anna Maria' },
+    { ...second, surname: 'von Beispiel', given_name: 'Anna Maria' },
+  ])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','a','done',1,'Beispiel v. Anna Maria'),
+      (8,'name','b','done',1,'Beispiel, Anna Maria v.'),
+      (8,'name','c','done',2,'Beispiel Anna Maria von'),
+      (8,'name','d','done',1,'Beispiel Anna Maria von'),
+      (8,'name','e','done',1,'Beispiel Maria Anna v.'),
+      (8,'name','f','done',1,'Beispiel Anna Maria'),
+      (8,'name','g','done',1,'Beispiel Anna Maria v'),
+      (8,'name','h','done',1,'Beispiel v.'),
+      (8,'name','i','done',NULL,'Beispiel Anna Maria v.'),
+      (8,'name','j','done',1,'Beispiel Anna v. Maria');
+  `)
+  const report = compareCardNames(db, true)
+  expect(report.positioned).toMatchObject({ exact: 0, formatted: 3, different: 6 })
+  expect(report.details?.[3]).toMatchObject({ result: 'different', otherPositions: [2] })
+  expect(report.details?.[8]).toMatchObject({ result: 'formatted', positions: [1] })
+})
+
 test('compare abbreviation spacing while preserving every period and initial', () => {
   importCardReadings(db, [{ ...first, given_name: 'Dr. Anna' }, { ...second, given_name: 'H.Karl' }])
   db.exec(`
