@@ -202,16 +202,32 @@ function openZeroCenter(ink: Float32Array) {
   return false
 }
 
+// Store the same pixel from every example together. One pass over a
+// nonblank pixel updates all dot products in their original pixel order.
+function transpose(samples: Float32Array[]) {
+  const scores = new Float64Array(samples.length)
+  const columns = Array.from({ length: samples[0]!.length }, (_, i) => Float32Array.from(samples, sample => sample[i]!))
+  return { columns, scores }
+}
+
+type StampBank = ReturnType<typeof transpose>
+
 // Average the three closest exemplars per digit. A single mislabeled
 // or badly worn stamp should not decide the classification on its own.
-function similarity(pixel: Float32Array, examples: Float32Array[]) {
+function similarity(pixel: Float32Array, { columns, scores }: StampBank) {
+  scores.fill(0)
+  for (let i = 0; i < pixel.length; i++) {
+    const value = pixel[i]!
+    if (value === 0)
+      continue
+    const column = columns[i]!
+    for (let j = 0; j < scores.length; j++)
+      scores[j] = scores[j]! + column[j]! * value
+  }
   let first = 0
   let second = 0
   let third = 0
-  for (const sample of examples) {
-    let score = 0
-    for (let i = 0; i < pixel.length; i++)
-      score += sample[i]! * pixel[i]!
+  for (const score of scores) {
     if (score > first) {
       third = second
       second = first
@@ -291,10 +307,13 @@ export function buildStampReader(training: StampExample[]) {
   if (examples.some(group => group.length < 3))
     throw new Error('Insufficient training stamps for all ten digits')
 
-  const centered = examples.map(group => group.map(centralInk))
-  const strokes = examples.map(group => group.map(gradients))
+  const fullCells = examples.map(transpose)
+  const centered = examples.map(group => transpose(group.map(centralInk)))
+  const strokes = examples.map(group => transpose(group.map(gradients)))
+  const leftLabels = transpose(prefixes)
+  const rightLabels = transpose(suffixes)
 
-  function classify(vector: Float32Array, trainingSet: Float32Array[][]) {
+  function classify(vector: Float32Array, trainingSet: StampBank[]) {
     const ranked = trainingSet.map((group, digit) => ({ digit, score: similarity(vector, group) }))
       .sort((a, b) => b.score - a.score)
     const winner = ranked[0]!
@@ -302,7 +321,7 @@ export function buildStampReader(training: StampExample[]) {
   }
 
   function align(cell: number[]) {
-    let best = classify(normalize(cell), examples)
+    let best = classify(normalize(cell), fullCells)
     if (best.score > 0.9 && best.margin > 0.06)
       return best
     // Worn boundaries can shift the fitted grid by a sample. Translate
@@ -313,7 +332,7 @@ export function buildStampReader(training: StampExample[]) {
           return 0
         return cell[i + offset] ?? 0
       })
-      const next = classify(normalize(adjusted), examples)
+      const next = classify(normalize(adjusted), fullCells)
       if (next.score + next.margin / 2 > best.score + best.margin / 2 + 0.008)
         best = next
     }
@@ -346,7 +365,7 @@ export function buildStampReader(training: StampExample[]) {
         const x = i % 10 + dx
         return x < 0 || x > 9 ? 0 : cell[i + shift * 10 + dx] ?? 0
       })
-      const next = classify(normalize(adjusted), examples)
+      const next = classify(normalize(adjusted), fullCells)
       if (next.score > best.score + 0.02 && next.margin > best.margin)
         best = next
     }
@@ -419,7 +438,7 @@ export function buildStampReader(training: StampExample[]) {
     // The A in "Aufn." can resemble a 4 even on a clear scan. Compare
     // the unshifted edge with the same side of training stamps and
     // check for label evidence stronger than the best aligned digit.
-    function weak(index: number, labels: Float32Array[]) {
+    function weak(index: number, labels: StampBank) {
       const digit = cells[index]!
       const score = strength(digit)
       if (score >= mean - 0.1)
@@ -443,7 +462,7 @@ export function buildStampReader(training: StampExample[]) {
     // A faint digit can be weaker than an ordinary stamp cell. Require
     // a clear run and a better match to digits than to the printed label.
     // Ink concentrated on a rule or the edges of a box is insufficient.
-    function faint(cell: number[], digit: Digit, labels: Float32Array[]) {
+    function faint(cell: number[], digit: Digit, labels: StampBank) {
       if (strength(digit) < 0.65 || digit.margin < 0.04 || cells.some(d => strength(d) < 0.8)
         || digit.score < similarity(normalize(cell), labels) + 0.06)
         return false
@@ -464,8 +483,8 @@ export function buildStampReader(training: StampExample[]) {
       }
       return Math.min(upper, total - upper) >= total * 0.2 && middle >= total * 0.6 && peak < total * 0.5
     }
-    const left = weak(0, prefixes)
-    const right = weak(cells.length - 1, suffixes)
+    const left = weak(0, leftLabels)
+    const right = weak(cells.length - 1, rightLabels)
     if (cells.length > 5 && left !== right) {
       if (left) {
         start++
@@ -482,8 +501,8 @@ export function buildStampReader(training: StampExample[]) {
       const prefix = strong(before) ? [readDigit(before)] : []
       const suffix = strong(after) ? [readDigit(after)] : []
       if (!prefix.length && !suffix.length && !left && !right) {
-        const first = faint(line.before, before, prefixes)
-        const last = faint(line.after, after, suffixes)
+        const first = faint(line.before, before, leftLabels)
+        const last = faint(line.after, after, rightLabels)
         if (first && !last)
           prefix.push(readDigit(before))
         if (last && !first)

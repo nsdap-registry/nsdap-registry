@@ -27,6 +27,20 @@ test('fixed-pitch exemplars read unseen combinations and reject partial training
   expect(() => buildStampReader(samples.slice(0, 2))).toThrow()
 })
 
+test('successive stamps reuse no scores from darker digits or neighboring labels', () => {
+  const reader = buildStampReader(samples)
+  const faint = run('1472580')
+  faint.cells[1]![31] = 190
+  const first = reader.read([faint], true)
+  expect(first?.digits).toBe('1472580')
+  const dark = { ...run('987650'), before: cell(1), after: cell(4) }
+  reader.read([dark], true)
+  const blank = run('1472580')
+  blank.cells[3] = cell()
+  expect(reader.read([blank], true)?.checks?.find(c => c.position === 4)?.margin).toBe(0)
+  expect(reader.read([faint], true)).toEqual(first)
+})
+
 test('digit details rank close calls in the final number without changing the prediction', () => {
   const reader = buildStampReader(samples)
   const stamp = { ...run('23456'), before: cell(1), after: cell(7) }
