@@ -414,13 +414,17 @@ function centeredForm({ width, height, lines }: SegmentationResult) {
 /** Assign each run to at most one physical position before looking at labels. */
 export function splitStampRuns(runs: StampRun[], height: number, layout?: () => SegmentationResult): [StampRun[], StampRun[]] {
   const slots: [StampRun[], StampRun[]] = [[], []]
-  const single = layout && runs.some(run => run.y / height >= 0.51 && run.y / height <= 0.69)
-    && !runs.some(run => run.y / height >= 0.08 && run.y / height < 0.26)
+  // An upper stamp distinguishes a pair from a lone centered form.
+  // The lower number can sit above its printed heading, just below
+  // the midpoint. Keep the extra tolerance only for ambiguous frames.
+  const upper = runs.some(run => run.y / height >= 0.08 && run.y / height < 0.26)
+  const boundary = upper ? 0.5 : 0.51
+  const single = layout && !upper && runs.some(run => run.y / height >= boundary && run.y / height <= 0.69)
     && centeredForm(layout())
   for (const run of runs) {
     const y = run.y / height
     if (y >= 0.08 && y <= 0.69)
-      slots[single || y < 0.51 ? 0 : 1].push(run)
+      slots[single || y < boundary ? 0 : 1].push(run)
   }
   return slots
 }

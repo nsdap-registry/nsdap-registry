@@ -520,6 +520,18 @@ test('keep worn ends when the neighboring digit is just as weak or a label match
   expect(trained.read([end])?.digits).toBe('829986')
 })
 
+test('a distinct upper grid puts stamps just below the midpoint on the second card', () => {
+  const upper = run('1234567', 209)
+  const lower = run('7654321', 781)
+  const midpoint = run('6543210', 775)
+  const above = run('2345678', 774)
+  expect(splitStampRuns([lower, upper], 1550)).toEqual([[upper], [lower]])
+  expect(splitStampRuns([upper, above, midpoint], 1550)).toEqual([[upper, above], [midpoint]])
+  expect(splitStampRuns([lower], 1550)).toEqual([[lower], []])
+  for (const y of [100, 420, 680])
+    expect(splitStampRuns([run('1234567', y), lower], 1550)[0]).toContain(lower)
+})
+
 test('a single centered form can carry its number below the frame midpoint', () => {
   function layout(...tops: number[]) {
     return () => ({

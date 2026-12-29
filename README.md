@@ -938,7 +938,9 @@ To read stamps on an original roll without looking up its answers, replace
 
 The command walks the PDF in order, including blanks and unregistered pages.
 Each private JSON line includes a page link and two possible stamp positions.
-A centered card uses position 1. A null prediction means no run was found.
+A centered card uses position 1. When a distinct stamp appears near the
+top of a frame, the reader assigns grids from the midpoint down to
+position 2. A null prediction means no run was found.
 A prediction can come from a date or a form label, even on an empty half.
 Check the digits and the name on the same physical card before importing.
 
