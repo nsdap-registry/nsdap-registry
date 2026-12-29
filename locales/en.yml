@@ -221,6 +221,9 @@ registry:
     next: Next
     prev: Previous
     flag: Mark illegible
+    conflict: Your changes were not saved. The reading, image or assignment changed. Check the current image before trying again.
+    saved: Review saved.
+    missing: The image is unavailable. You can still review the other entries.
     filter_all: All
     filter_pending: Pending
     filter_done: Confirmed

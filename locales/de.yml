@@ -221,6 +221,9 @@ registry:
     next: Weiter
     prev: Zurück
     flag: Als unlesbar markieren
+    conflict: Nicht gespeichert. Die Lesung, das Bild oder die Zuweisung hat sich geändert. Prüfen Sie das aktuelle Bild vor dem nächsten Versuch.
+    saved: Prüfung gespeichert.
+    missing: Das Bild fehlt. Sie können die übrigen Einträge weiter prüfen.
     filter_all: Alle
     filter_pending: Offen
     filter_done: Bestätigt

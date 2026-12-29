@@ -1,12 +1,13 @@
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
+import { cropDir } from '../../Lib/nsdap-htr'
+import { saveReview } from '../../Lib/nsdap-review'
 import {
   readCookieFromHeader,
   readTranscriptionSession,
   TRANSCRIPTION_SESSION_COOKIE,
 } from '../../Lib/nsdap-transcription'
 
-const ALLOWED_STATUSES = new Set(['done', 'illegible'])
 const ALLOWED_FILTER_STATUSES = new Set(['pending', 'done', 'illegible', 'bad_crop'])
 
 function reviewPath(request: { get: (key: string) => unknown }, index: number): string {
@@ -24,7 +25,7 @@ export default new Action({
   description: 'Confirm or correct an HTR reading during review',
   method: 'POST',
 
-  async handle(request) {
+  handle(request) {
     const rawIndex = Number(request.get('i') ?? 0)
     const index = Number.isFinite(rawIndex) ? Math.max(0, Math.trunc(rawIndex)) : 0
     const redirect = reviewPath(request, index)
@@ -36,28 +37,14 @@ export default new Action({
     if (!session)
       return response.redirect(`${redirect}&notice=unauthorized`)
 
-    const saveId = String(request.get('save') ?? '').trim()
-    const status = String(request.get('status') ?? '').trim()
-    const text = String(request.get('text') ?? '').trim()
+    const result = saveReview({
+      id: String(request.get('save') ?? '').trim(),
+      revision: String(request.get('revision') ?? ''),
+      status: String(request.get('status') ?? '').trim(),
+      text: String(request.get('text') ?? ''),
+      workerName: session.workerName,
+    }, cropDir())
 
-    if (
-      !saveId
-      || !ALLOWED_STATUSES.has(status)
-      || (status === 'done' && (!text || text.length > 500 || /[\r\n]/.test(text)))
-    ) {
-      return response.redirect(`${redirect}&notice=invalid`)
-    }
-
-    const target = await HtrSample.where('uuid', saveId).first()
-    if (target) {
-      await target.update({
-        transcription: status === 'done' ? text : null,
-        status,
-        transcribed_at: new Date().toISOString(),
-        transcribed_by: session.workerName,
-      })
-    }
-
-    return response.redirect(redirect)
+    return response.redirect(`${redirect}&notice=${result}`)
   },
 })

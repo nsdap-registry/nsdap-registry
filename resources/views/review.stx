@@ -3,7 +3,8 @@ const {
   readTranscriptionSession,
   TRANSCRIPTION_SESSION_COOKIE,
 } = require('~/app/Lib/nsdap-transcription')
-const { cropUrl } = require('~/app/Lib/nsdap-htr')
+const { loadReview } = require('~/app/Lib/nsdap-review')
+const { cropDir, cropUrl } = require('~/app/Lib/nsdap-htr')
 const { getPageProvenanceRef, getReadDatabase } = require('~/app/Lib/nsdap-search')
 
 const __stx_skip_cache = true
@@ -40,11 +41,14 @@ const allowedFilters = new Set(['pending', 'done', 'illegible', 'bad_crop'])
 const rawFilter = String(search.get('status') ?? '').trim()
 const activeFilter = allowedFilters.has(rawFilter) ? rawFilter : ''
 const noticeReason = search.get('notice') ?? ''
-const notice = noticeReason === 'unauthorized'
-  ? t('registry.transcribe.notice.unauthorized')
-  : noticeReason === 'invalid'
-    ? t('registry.transcribe.notice.invalid')
-    : ''
+const notices = {
+  unauthorized: t('registry.transcribe.notice.unauthorized'),
+  invalid: t('registry.transcribe.notice.invalid'),
+  conflict: t('registry.review.conflict'),
+  saved: t('registry.review.saved'),
+}
+const notice = Object.hasOwn(notices, noticeReason) ? notices[noticeReason] : ''
+const missingText = t('registry.review.missing')
 
 const sessionCookie = globalThis.requestContext?.cookie?.(TRANSCRIPTION_SESSION_COOKIE)
   ?? globalThis.__stxServeCookies?.[TRANSCRIPTION_SESSION_COOKIE]
@@ -53,6 +57,7 @@ const session = readTranscriptionSession(sessionCookie)
 const authenticated = Boolean(session)
 
 let sample = null
+let missing = false
 let total = 0
 let clampedIndex = 0
 let sourceRef = ''
@@ -61,14 +66,13 @@ let filterTabs = []
 if (authenticated) {
   try {
     const database = getReadDatabase()
-    const countRows = database.query('SELECT status, COUNT(*) AS total FROM htr_samples GROUP BY status').all()
-    const countsByStatus = {}
-    let allCount = 0
-    for (const row of countRows) {
-      const c = Number(row.total ?? 0)
-      countsByStatus[String(row.status ?? '')] = c
-      allCount += c
-    }
+    const review = loadReview(database, cropDir(), activeFilter, index)
+    const countsByStatus = review.counts
+    const allCount = review.allCount
+    sample = review.sample
+    missing = review.missing
+    total = review.total
+    clampedIndex = review.index
 
     filterTabs = [
       { key: '', label: t('registry.review.filter_all'), count: allCount, href: `${localePrefix}/review`, active: activeFilter === '' },
@@ -77,12 +81,6 @@ if (authenticated) {
       { key: 'illegible', label: t('registry.review.filter_illegible'), count: countsByStatus.illegible ?? 0, href: `${localePrefix}/review?status=illegible`, active: activeFilter === 'illegible' },
       { key: 'bad_crop', label: t('registry.review.filter_bad_crop'), count: countsByStatus.bad_crop ?? 0, href: `${localePrefix}/review?status=bad_crop`, active: activeFilter === 'bad_crop' },
     ]
-
-    total = activeFilter ? (countsByStatus[activeFilter] ?? 0) : allCount
-    clampedIndex = total > 0 ? Math.min(index, total - 1) : 0
-    sample = activeFilter
-      ? database.query('SELECT * FROM htr_samples WHERE status = ? ORDER BY id ASC LIMIT 1 OFFSET ?').get(activeFilter, clampedIndex) ?? null
-      : database.query('SELECT * FROM htr_samples ORDER BY id ASC LIMIT 1 OFFSET ?').get(clampedIndex) ?? null
 
     if (sample?.nara_page_id)
       sourceRef = getPageProvenanceRef(Number(sample.nara_page_id), database)
@@ -94,12 +92,13 @@ if (authenticated) {
 }
 
 const sampleId = sample?.uuid ?? ''
+const revision = sample?.revision ?? ''
 const sampleField = sample?.field ?? ''
 const sampleStatus = sample?.status ?? ''
 const machineGuess = sample?.machine_guess ?? ''
 const machineText = machineGuess || machineEmpty
 const currentText = sample?.transcription ?? machineGuess ?? ''
-const cropSrc = sample?.crop_key ? cropUrl(String(sample.crop_key)) : ''
+const cropSrc = sample?.crop_key ? cropUrl(String(sample.crop_key)) + '?v=' + sample.cropHash : ''
 
 const sourceText = sourceRef || String(sample?.crop_key ?? '').split('/').pop() || ''
 const positionText = `${total > 0 ? clampedIndex + 1 : 0} / ${total}`
@@ -196,6 +195,12 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
           </button>
         </form>
       </div>
+    @elseif (missing)
+      <p class="mt-6 text-sm text-stone-900" role="status">{{ missingText }}</p>
+      <nav class="flex gap-3 justify-between mt-5">
+        <a href="{{ prevHref }}">← {{ prevLabel }}</a>
+        <a href="{{ nextHref }}">{{ nextLabel }} →</a>
+      </nav>
     @elseif (!sample)
       <div class="mt-10 p-6 bg-[#fffdf8] border border-stone-900/10 rounded-lg">
         <strong class="block font-serif text-stone-900 text-xl">{{ emptyTitle }}</strong>
@@ -225,6 +230,7 @@ const nextHref = `${localePrefix}/review?i=${clampedIndex + 1 < total ? clampedI
 
         <form class="grid gap-2 mt-5" method="post" action="/review/save">
           <input type="hidden" name="save" value="{{ sampleId }}">
+          <input type="hidden" name="revision" value="{{ revision }}">
           <input type="hidden" name="i" value="{{ clampedIndex }}">
           <input type="hidden" name="filter_status" value="{{ activeFilter }}">
           <input type="hidden" name="locale" value="{{ locale }}">
