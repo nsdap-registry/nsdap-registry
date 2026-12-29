@@ -1315,6 +1315,39 @@ function centeredCancellation(words: OcrWord[], { width, height }: PngDimensions
   }
 }
 
+// On short two-column forms the cancellation entry and the monthly
+// report bracket the last address. Their spacing fixes the scale even
+// when the Name and Gestrichen headings are both damaged.
+function cancellationNameRow(words: OcrWord[], strike: OcrWord, { width, height }: PngDimensions) {
+  const x = (w: OcrWord) => (w.left - strike.left) / width
+  const y = (w: OcrWord) => (w.top - strike.top) / height
+  if (!/\p{L}{5}/u.test(strike.text) || strike.width > width * 0.055)
+    return
+  const address = words.find(w => /^wohnu?ng[.:]?$/i.test(w.text)
+    && Math.abs(x(w) - 0.323) < 0.012 && Math.abs(y(w) - 0.033) < 0.008)
+  if (!address || !words.some(w => /\p{L}{4,}me[lt]dg[.:]?$/iu.test(w.text)
+    && Math.abs(w.left - address.left) < width * 0.008 && Math.abs(y(w) - 0.074) < 0.009
+    && words.some(v => /^gau[.:]?$/i.test(v.text) && v.top === w.top
+      && Math.abs((v.left - w.left) / width - 0.055) < 0.008)))
+    return
+
+  const row = words.filter(w => Math.abs(y(w) + 0.171) < 0.012 && x(w) > 0.034 && x(w) < 0.26
+    && w.left + w.width < address.left && /\p{L}{3}/u.test(w.text))
+  const starts = row.filter(a => x(a) < 0.14 && row.some(b => x(b) > 0.14
+    && a.left + a.width < b.left && a.top === b.top && a.height === b.height))
+  if (starts.length !== 1)
+    return
+  const first = starts[0]!
+  // The last word can end in the vertical rule itself. Otherwise
+  // allow for the slant between this row and the address below.
+  const rule = row.find(w => w.top === first.top && w.text.endsWith('|')
+    && Math.abs((w.left + w.width - strike.left) / width - 0.295) < 0.015)
+  const divider = rule ? (rule.left + rule.width) / width + 0.01 : address.left / width - 0.012
+  if (!rule && row.some(w => w.top === first.top && w.left + w.width > (divider - 0.01) * width))
+    return
+  return { top: first.top, divider }
+}
+
 // On centered two-column forms the application and reapplication
 // rows follow the number. Use their spacing to identify the name when
 // the first heading is lost. Only return geometry for this projection.
@@ -2600,15 +2633,24 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     const x = word.left / width
     const y = word.top / height - 0.171
     const slot = band(y)
-    if ((slot !== 'upper' && slot !== 'lower') || found.has(slot) || x < 0.11 || x > 0.26
-      || !/^ge[sſf]tric?hen\b/i.test(word.text))
+    if ((slot !== 'upper' && slot !== 'lower') || found.has(slot) || x < 0.11 || x > 0.26)
       continue
-    if (words.some(w => /^wegen\b/i.test(w.text) && w.top === word.top && Math.abs(w.left / width - x - 0.046) < 0.007)
+    const reason = words.find(w => /^wegen\b/i.test(w.text) && w.top === word.top && Math.abs(w.left / width - x - 0.046) < 0.007)
+    if (!reason)
+      continue
+    if (/^ge[sſf]tric?hen\b/i.test(word.text)
       && words.some(w => /^[zb]urü(?:ck|d)gen[oe]mmen/i.test(w.text) && Math.abs(w.left / width - x) < 0.008
         && Math.abs((w.top - word.top) / height - 0.044) < 0.007)
       && words.some(w => Math.abs(w.top / height - y) < 0.009 && w.left / width > x + 0.05
-        && w.left / width < x + 0.25 && /\p{L}{3}/u.test(w.text)))
+        && w.left / width < x + 0.25 && /\p{L}{3}/u.test(w.text))) {
       register(word, x + 0.005, y, false, 0, true)
+      continue
+    }
+    if (reason.left < word.left + word.width)
+      continue
+    const row = cancellationNameRow(words, word, size)
+    if (row && band(row.top / height) === slot)
+      register(word, x, row.top / height, false, 0, true, row.divider)
   }
 
   if (!found.size) {

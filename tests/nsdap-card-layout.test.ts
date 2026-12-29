@@ -7,6 +7,35 @@ function box(text: string, left: number, top: number) {
   return { text, left, top, width: 45, height: 25, conf: 84 }
 }
 
+test('a damaged cancellation heading needs the address grid and a single aligned name pair', () => {
+  const row = [box('Weber', 290, 248), box('Anna', 414, 248)]
+  const grid = [box('@eftrigen', 233, 517), box('wegen“', 289, 517), box('Wohnng:', 621, 569),
+    box('Monatsmeldg.', 618, 635), box('Gau:', 686, 635)]
+  const lower = [...row, ...grid].map(w => ({ ...w, top: w.top + 580, left: w.left - 12 }))
+  const find = (...words: typeof row) => frameOcrEvidence(words, size).names
+  const both = find(...grid, ...row, ...lower)
+  expect(both.map(n => [n.position, n.text])).toEqual([[1, null], [2, null]])
+  const b = both[0]!.bounds
+  expect(b.x).toBeLessThan(row[0]!.left)
+  expect(b.x + b.w).toBeGreaterThan(row[1]!.left + row[1]!.width)
+  expect(b.x + b.w).toBeLessThan(grid[2]!.left)
+  expect(b.y).toBeLessThan(248)
+  expect(b.y + b.h).toBeGreaterThan(273)
+  for (const missing of [...row, ...grid]) {
+    const words = [...row, ...grid].filter(w => w !== missing)
+    expect(find(...words, ...lower).map(n => n.position)).toEqual([2])
+  }
+  const joined = { ...box('Anna|', 414, 248), width: 172 }
+  expect(find(...grid, row[0]!, { ...joined, text: 'Anna', width: 192 })).toEqual([])
+  const area = find(...grid, row[0]!, joined)[0]!.bounds
+  expect(area.x + area.w).toBeLessThanOrEqual(586)
+  expect(area.x + area.w).toBeGreaterThan(565)
+  expect(find(...grid, ...row, ...row.map(w => ({ ...w, top: 237 })))).toEqual([])
+  expect(find(...grid, row[0]!, box('Anna', 637, 248))).toEqual([])
+  expect(find(...grid.map(w => w.text === 'Gau:' ? { ...w, top: 682 } : w), ...row)).toEqual([])
+  expect(find(...grid, ...row, box('Name:', 227, 245))[0]!.text).toBe('Weber Anna')
+})
+
 test('paired surname crops split overlapping OCR boxes without expanding into other rows', () => {
   const birth = { ...box('Geborene:', 649, 1726), width: 92, height: 43 }
   const married = { ...box('Verehlichte:', 646, 1759), width: 108, height: 24 }
