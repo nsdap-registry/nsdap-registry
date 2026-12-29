@@ -166,6 +166,83 @@ test('legacy positions require an original strip, a clear reading and a free slo
   expect(applyNameReviews(db, root, [row], false).done).toBe(1)
 })
 
+function partialLabels() {
+  db.run(`UPDATE htr_samples SET card_position=id, status='done', transcription='Bär',
+    transcribed_by='Anna', transcribed_at='2026-06-01'`)
+  for (const id of [1, 2]) {
+    db.run(`INSERT INTO nara_card_readings
+      (nara_page_id,position,membership_number,surname,given_name,fields,asset_sha256,transcribed_by,uuid)
+      VALUES(8,?,?,'Bär',?,'{"page_number":73}',?,'card reader',?)`,
+    [id, 123456 + id, id === 1 ? 'Peter' : 'Eva Maria', 'a'.repeat(64), crypto.randomUUID()])
+  }
+}
+
+test('completion checks the whole line against the same position and retains contributor history', () => {
+  partialLabels()
+  const list = () => nameReviewSources(db, root, 0, 10, 'complete')
+  const rows = list()
+  expect(rows.map(r => r.id)).toEqual([1, 2])
+  expect(JSON.stringify(rows)).not.toMatch(/Bär|Peter|Eva|Anna|card reader|123457/)
+  expect(rows[0]?.revision_sha256).toBeString()
+  expect(nameReviewSources(db, root, 0, 10, 'recheck')).toEqual([])
+  expect(() => nameReviewSources(db, root, 0, 10, 'complete', 'geborene')).toThrow()
+  expect(() => nameReviewSources(db, root, 0, 10, 'complete', 'name', 1, true)).toThrow()
+  const input = [{ ...rows[0], transcription: 'B ä r Peter' }, { ...rows[1], transcription: 'Bär, Eva Maria.' }]
+  const apply = (data: unknown, dryRun = false) => applyNameReviews(db, root, data, dryRun, 'complete')
+  for (const transcription of ['Bär', 'Bär Eva', 'Bär Peter', 'Bär Evamaria', 'B är Eva Maria', 'Bär Eva Maria Dr.', 'Bar Eva Maria']) {
+    expect(() => apply([input[0], { ...rows[1], transcription }])).toThrow()
+    expect(list()).toEqual(rows)
+  }
+  expect(() => apply([{ ...rows[1], bad_crop: 'Missing' }])).toThrow()
+  expect(() => apply([{ ...input[1], observed_position: 2 }])).toThrow()
+  expect(apply(input, true)).toEqual({ done: 2, bad_crop: 0 })
+  expect(list()).toEqual(rows)
+  expect(db.query('SELECT * FROM htr_notes').get()).toBeNull()
+  expect(apply(input)).toEqual({ done: 2, bad_crop: 0 })
+  expect(list()).toEqual([])
+  expect(confirmedSamples('name', db)).toEqual([])
+  expect(db.query('SELECT transcription,transcribed_by,machine_guess FROM htr_samples ORDER BY id').all())
+    .toEqual(input.map(row => ({ transcription: row.transcription, transcribed_by: 'htr:auto:visual-audit', machine_guess: 'Wrong' })))
+  const notes = db.query<{ body: string }, []>("SELECT body FROM htr_notes WHERE status='applied' ORDER BY id").all()
+  expect(notes).toHaveLength(2)
+  expect(JSON.parse(notes[1]!.body)).toMatchObject({
+    previous: { transcription: 'Bär', transcribed_by: 'Anna', transcribed_at: '2026-06-01', card_position: 2 },
+    transcription: 'Bär, Eva Maria.', asset_sha256: 'a'.repeat(64), crop_sha256: rows[1]!.crop_sha256,
+    card_reading_id: 2, revision_sha256: rows[1]!.revision_sha256,
+  })
+  expect(db.query('SELECT given_name FROM nara_card_readings ORDER BY position').all()).toEqual([{ given_name: 'Peter' }, { given_name: 'Eva Maria' }])
+  expect(db.query('SELECT * FROM nsdap_members').get()).toBeNull()
+  expect(() => apply(input)).toThrow()
+})
+
+test('completion rejects changed card evidence, leases and anything beyond a lone surname', () => {
+  partialLabels()
+  const list = () => nameReviewSources(db, root, 0, 10, 'complete')
+  const rows = list()
+  const input = [{ ...rows[0], transcription: 'Bär Peter' }]
+  for (const change of [
+    "htr_samples SET claimed_by='busy'", "htr_samples SET transcription='Bär Paul'", 'htr_samples SET card_position=NULL',
+    "htr_samples SET transcribed_by='htr:auto:zig-ocr'", "htr_samples SET transcribed_by='Leo'",
+    "nara_card_readings SET fields='{}'", "nara_card_readings SET fields='bad json'", "nara_card_readings SET surname='Bar'",
+    "nara_card_readings SET given_name=NULL", "nara_card_readings SET given_name='Fritz'", "nara_card_readings SET asset_sha256='old'",
+    "nara_card_readings SET transcribed_by='new reader'", "nara_card_readings SET membership_number=888999",
+  ]) {
+    db.run('SAVEPOINT modified')
+    db.run('UPDATE ' + change + ' WHERE id=1')
+    expect(list()).not.toEqual(rows)
+    expect(() => applyNameReviews(db, root, input, false, 'complete')).toThrow()
+    db.run('ROLLBACK TO modified')
+    db.run('RELEASE modified')
+  }
+  db.run("UPDATE htr_samples SET transcription='Bär Eva' WHERE id=1")
+  db.run("UPDATE nara_card_readings SET surname='Bär Eva' WHERE id=1")
+  expect(nameReviewSources(db, root, 0, 1, 'complete', 'name', 1)).toEqual([rows[1]!])
+  db.run("INSERT INTO nsdap_members(membership_number,surname,given_name) VALUES(123458,'Bär','Eva Maria')")
+  db.run("INSERT INTO nsdap_disputes(nsdap_member_id,field,message) VALUES(1,'given_name','Requires review')")
+  expect(list()).toEqual([])
+  expect(() => applyNameReviews(db, root, [{ ...rows[1], transcription: 'Bär Eva Maria' }], false, 'complete')).toThrow()
+})
+
 test('blind rechecks preserve the previous AI reading and exclude volunteer work', () => {
   legacyReview()
   db.run("UPDATE htr_samples SET status='done', transcription='Alt Anna', transcribed_by='htr:auto:zig-ocr', transcribed_at='2026-03-01' WHERE id=1")

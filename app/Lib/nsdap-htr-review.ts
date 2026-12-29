@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { reviewAvailability } from './nsdap-review'
+import { independentReader } from './nsdap-transcription'
 
 interface Source {
   field: string
@@ -15,13 +16,16 @@ interface Source {
   previous: string | null
 }
 
-type ReviewMode = 'pending' | 'recheck' | 'locate' | 'locate-pending'
+type ReviewMode = 'pending' | 'recheck' | 'locate' | 'locate-pending' | 'complete'
 
 function sources(mode: ReviewMode, field: string, asset?: number, unlocated = false) {
   if (asset !== undefined && (!Number.isSafeInteger(asset) || asset < 1))
     throw new Error('Expected a positive asset ID')
   if (!['name', 'geborene', 'verehelichte'].includes(field))
     throw new Error('Expected name, geborene or verehelichte')
+  const completing = mode === 'complete'
+  if (completing && (field !== 'name' || unlocated))
+    throw new Error('Completion requires a positioned name strip')
   const pending = `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`
   const completed = `h.status = 'done' AND h.transcribed_at IS NOT NULL AND length(trim(h.transcription)) BETWEEN 1 AND 500`
   // Earlier zig-ocr labels and visual corrections can differ from the original
@@ -33,17 +37,40 @@ function sources(mode: ReviewMode, field: string, asset?: number, unlocated = fa
   const filter = {
     pending,
     recheck: `${completed} AND ${machine}`,
+    complete: `${completed} AND ${independentReader('h.transcribed_by')} AND length(trim(h.transcribed_by)) > 0
+      AND h.transcription = c.surname AND h.transcription NOT GLOB '*[ ,]*'
+      AND length(trim(c.given_name)) > 0 AND c.asset_sha256 = a.sha256
+      AND CASE WHEN json_valid(c.fields) THEN json_extract(c.fields, '$.page_number') END = p.page_number
+      AND NOT EXISTS (
+        SELECT 1 FROM nsdap_disputes d JOIN nsdap_members m ON m.id = d.nsdap_member_id
+        WHERE m.membership_number = c.membership_number
+      )`,
     locate: `${completed} AND ${legacy}`,
     'locate-pending': `${pending} AND ${legacy}`,
   }[mode]
+  // Bind the blind revision to the card used for corroboration. Never
+  // return its name to a reader or use a different position on the page.
+  const card = completing ? `, 'card', json_object('id', c.id, 'uuid', c.uuid, 'membership_number', c.membership_number,
+    'given_name', c.given_name, 'transcribed_by', c.transcribed_by)` : ''
   return `
   SELECT h.field, h.id, h.uuid, h.nara_page_id, p.page_number, a.sha256 AS asset_sha256, h.card_position, h.crop_key,
     CASE WHEN h.status = 'done' THEN json_object('transcription', h.transcription, 'transcribed_by', h.transcribed_by,
-      'transcribed_at', h.transcribed_at, 'card_position', h.card_position) END AS previous
+      'transcribed_at', h.transcribed_at, 'card_position', h.card_position${card}) END AS previous
   FROM htr_samples h JOIN nara_pages p ON p.id = h.nara_page_id
   JOIN nara_assets a ON a.id = p.nara_asset_id
+  ${completing ? 'JOIN nara_card_readings c ON c.nara_page_id = p.id AND c.position = h.card_position' : ''}
   WHERE h.field = ? AND (?2 IS NULL OR p.nara_asset_id = ?2) AND ${filter}
     AND ${reviewAvailability("'now'")}${unlocated ? ' AND h.card_position IS NULL' : ''}`
+}
+
+// A reader may preserve the typewriter's spaced surname and punctuation.
+// Neither permits dropping a given name or changing a letter.
+function completesSurname(surname: string, given: string, text: string) {
+  if (!/^\p{L}[\p{L}\p{M}'’-]*$/u.test(surname) || !/\p{L}{2}/u.test(given) || given !== given.trim())
+    return false
+  const endings = /\p{L}$/u.test(given) ? [given, given + '.', given + ','] : [given]
+  return [surname, Array.from(surname).join(' ')].some(family =>
+    [' ', ',', ', '].some(separator => endings.some(name => text === family + separator + name)))
 }
 
 function readStrip(root: string, source: Source) {
@@ -174,11 +201,17 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
         || (key === 'bad_crop' ? value.length > 2000 : value.length > 500 || /[?\uFFFD]/.test(value) || !/\p{L}/u.test(value)))
         throw new Error('Invalid name review ' + row.id)
       if (sample.previous) {
-        const previous = JSON.parse(sample.previous)
+        const { card, ...previous } = JSON.parse(sample.previous)
         const changed = value !== previous.transcription
         if (key !== 'transcription' || (!changed && !row.observed_position))
           throw new Error('Expected a corrected reading or a new position ' + row.id)
-        const body = JSON.stringify({ previous, transcription: value, card_position: position, reviewed_by: 'htr:auto:visual-audit' })
+        if (mode === 'complete' && !completesSurname(previous.transcription, card.given_name, value))
+          throw new Error('Full name does not match the cited card ' + row.id)
+        const body = JSON.stringify({
+          previous, transcription: value, card_position: position, reviewed_by: 'htr:auto:visual-audit',
+          ...(card && { card_reading_id: card.id, revision_sha256: current.revision_sha256 }),
+          asset_sha256: current.asset_sha256, crop_sha256: current.crop_sha256,
+        })
         if (body.length > 2000)
           throw new Error('Name review history too long ' + row.id)
         note.run(changed ? 'misreading' : 'confirmation', body, sample.crop_key, 'applied', now, crypto.randomUUID())

@@ -224,7 +224,7 @@ export function readTranscriptionSession(
 // These labels identify machine predictions throughout review and training.
 const MACHINE_READER = /^(?:visual-audit$|htr:(?:auto|ensemble):)/i
 
-function independentReader(column: 'claimed_by_name' | 'transcribed_by') {
+export function independentReader(column: 'claimed_by_name' | 'transcribed_by' | 'h.transcribed_by') {
   const name = `TRIM(COALESCE(${column}, ''))`
   return `LOWER(${name}) <> 'visual-audit'
     AND ${name} NOT LIKE 'htr:auto:%'
