@@ -1,7 +1,7 @@
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import type { OcrWord } from './nsdap-ocr'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
-import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
+import { MAX_MEMBERSHIP_NUMBER, normalizeGermanDate } from './nsdap-normalize'
 import { isPrintedOccupation } from './nsdap-occupations'
 import { hasReferenceSlipHints } from './nsdap-reference-slips'
 
@@ -9,6 +9,7 @@ export const nameHeading = /^[^\wÄÖÜäöüß]{0,2}(?:(?:zu)?m?[nm][ao]{1,2}m[
 
 export interface FieldRegion {
   label: OcrWord
+  residenceEntry?: OcrWord
   position?: 1 | 2
   bounds?: { x: number, y: number, w: number, h: number }
   fieldOcr?: string
@@ -38,7 +39,7 @@ export function frameOcrEvidence(words: OcrWord[], size: PngDimensions, options:
         && w.left + w.width >= size.width * 0.985 && /[\p{L}\d]/u.test(w.text))
     return [{ position, bounds, text: fieldOcr || null, ...(atFilmEdge ? { atFilmEdge } : {}) }]
   })
-  const numbers = slip ? [] : locateNumberRegions(words, size, names, options.readNumbers)
+  const numbers = slip ? [] : locateNumberRegions(words, size, names, options.readNumbers, regions[0]?.residenceEntry)
   const occupations = locateOccupations(words, size, regions)
   const warningCards = regions.flatMap(({ label, position }) => {
     // Other cards can mention a Warnungskarte in their remarks. Require
@@ -88,6 +89,7 @@ function locateOccupations(words: OcrWord[], { width, height }: PngDimensions, r
 
 interface NumberRegion {
   requiresCheck?: true
+  includesNr?: true
   position: 1 | 2
   digits: string
   confidence: number
@@ -245,7 +247,7 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
 // Typewriters often leave a space between thousands. Read the complete
 // field to the left of Aufn. on one OCR line, keeping it independent of
 // the fixed-pitch stamp classifier and any previously recorded number.
-function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[], focused = false) {
+function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions, names: Pick<NumberRegion, 'position' | 'bounds'>[], focused = false, residenceEntry?: OcrWord) {
   if (!isCardFrame(width, height))
     return []
   const numberLabel = /^(?:mitgl[. -]*)?[.-]*nr\W*/i
@@ -304,6 +306,11 @@ function locateNumberRegions(words: OcrWord[], { width, height }: PngDimensions,
   if (focused) {
     const missing = names.filter(n => !found.some(r => r.position === n.position))
     found.push(...typedNumberChecks(words, { width, height }, missing))
+    if (residenceEntry && !found.length) {
+      const number = residenceNumber(words, residenceEntry, width)
+      if (number)
+        found.push(number)
+    }
   }
   return found.filter(r => !found.some(other => other !== r && other.position === r.position))
     .sort((a, b) => a.position - b.position)
@@ -2195,6 +2202,29 @@ function withdrawalName(words: OcrWord[], { width, height }: PngDimensions): Fie
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// The leading digit can be a single narrow stroke. Keep Nr. in the
+// close-up to give it context. Only use the complete membership line.
+function residenceNumber(words: OcrWord[], entry: OcrWord, width: number): NumberRegion | undefined {
+  const row = words.filter(w => w.top === entry.top && w.height === entry.height && w.left >= entry.left)
+    .sort((a, b) => a.left - b.left)
+  const [, date, nr, first, middle, last] = row
+  if (row.length !== 6 || !date || !nr || !first || !middle || !last
+    || entry.conf < 80 || date.conf < 80 || !/^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(date.text)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(date.text) ?? '')
+    || nr.conf < 80 || !/^nr[.:]$/i.test(nr.text) || first.conf < 70 || !/^[1-9]$/.test(first.text)
+    || middle.conf < 90 || last.conf < 90 || !/^\d{3}$/.test(middle.text) || !/^\d{3}$/.test(last.text)
+    || row.some((w, i) => w.width <= 0 || (i > 0 && w.left < row[i - 1]!.left + row[i - 1]!.width)))
+    return undefined
+  const digits = membershipDigits([first.text, middle.text, last.text].join(' '))
+  const w = last.left + last.width - nr.left
+  if (!digits || w < width * 0.09 || w > width * 0.17)
+    return undefined
+  return {
+    position: 1, digits, confidence: Math.min(first.conf, middle.conf, last.conf), requiresCheck: true, includesNr: true,
+    bounds: { x: nr.left, y: nr.top, w, h: nr.height },
+  }
+}
+
 // A small typed card has one column and no re-entry line. Follow
 // the pitch from Name to Wohnort and confirm the separate membership
 // line below it. The intervening underlined number is not the member ID.
@@ -2227,7 +2257,7 @@ function residenceCardName(words: OcrWord[], { width, height }: PngDimensions, p
     const y = label.top - Math.round(label.height * 0.6)
     const right = last.left + last.width + Math.round(width * 0.02)
     return {
-      label, position: 1, fieldOcr: row.map(w => w.text).join(' '),
+      label, position: 1, residenceEntry: entry, fieldOcr: row.map(w => w.text).join(' '),
       bounds: { x, y, w: right - x, h: birth.top - y - 1 },
     }
   }

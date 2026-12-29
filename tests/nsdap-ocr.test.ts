@@ -742,6 +742,18 @@ test('number checks exclude adjacent rows only across clear space at both edges'
   expect(numberCheckBounds(box, () => new Uint32Array(2))).toEqual(padded)
 })
 
+test('close-ups that include Nr. must repeat the label and complete number', () => {
+  const check = (rawText: string) => compareNumberReadings('1699705',
+    { rawText: 'Nr, 1 699 705', confidence: 90 }, { rawText, confidence: 91 }, true)
+  expect(check('Nr. 1 699 705').comparison).toBe('agree')
+  expect(check('Nr. 1 699 705').readings[0]).toMatchObject({ rawText: 'Nr, 1 699 705', digits: '1699705' })
+  expect(check('Nr. 1 699 706').comparison).toBe('conflict')
+  for (const text of ['1 699 705', 'Nr. ı 699 705', 'Nr.1699705', 'Nr. 1 69 705', 'Ort. 1 699 705'])
+    expect(check(text).comparison).toBe('inconclusive')
+  const label = { rawText: 'Nr. 1 699 705', confidence: 99 }
+  expect(compareNumberReadings('1699705', label, label).comparison).toBe('inconclusive')
+})
+
 test('number checks preserve disagreement across both close-ups', () => {
   const read = (text: string, confidence = 98) => ({ rawText: text, confidence })
   const compare = (a: string, b: string, confidence = 98) =>

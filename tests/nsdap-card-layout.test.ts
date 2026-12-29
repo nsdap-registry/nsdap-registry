@@ -3229,6 +3229,32 @@ test('tall cursive above a damaged heading keeps both names clear of the birth r
   expect(read(...pair, box('Namex', 137, 647), lower[1]!)).toEqual(read())
 })
 
+test('a residence card keeps Nr. with the grouped number for both close-ups', () => {
+  const row = [
+    box('Name:', 334, 680), box('Anna', 416, 680), box('Sommer', 510, 680),
+    box('geb.', 342, 720), box('16,5.11', 409, 720), box('Ort:', 514, 720),
+    box('Beruf:', 341, 760), box('Wohnort:', 340, 800), box('55331', 550, 920),
+    box('Mitgl.seit', 340, 1000), box('1.4.33', 470, 1000), box('Nr.', 568, 1000),
+    { ...box('1', 630, 1000), width: 4, conf: 73 },
+    { ...box('699', 652, 1000), width: 34, conf: 98 },
+    { ...box('705', 701, 1000), width: 34, conf: 98 },
+  ]
+  const read = (words: typeof row) => frameOcrEvidence(words, size, { readNumbers: true }).numbers
+  expect(frameOcrEvidence(row, size).numbers).toEqual([])
+  expect(read(row.toReversed())).toEqual([{
+    position: 1, digits: '1699705', requiresCheck: true, includesNr: true, confidence: 73,
+    bounds: { x: 568, y: 1000, w: 167, h: 25 },
+  }])
+  for (const word of row.filter(w => w.top === 1000 || w.text === 'Wohnort:'))
+    expect(read(row.filter(w => w !== word))).toEqual([])
+  for (const text of ['I', '0', '11', '1.', '1?'])
+    expect(read(row.map(w => w.text === '1' ? { ...w, text } : w))).toEqual([])
+  for (const change of [{ left: 680 }, { top: 1001 }, { conf: 80 }, { text: '70' }])
+    expect(read(row.map(w => w.text === '705' ? { ...w, ...change } : w))).toEqual([])
+  expect(read([...row, box('2', 749, 1000)])).toEqual([])
+  expect(read(row.map(w => w.text === '1.4.33' ? { ...w, text: '31.2.33' } : w))).toEqual([])
+})
+
 test('locates the name above aligned birth, occupation and residence lines on a centered card', () => {
   const heading = box('‘Name:', 334, 680)
   const words = [

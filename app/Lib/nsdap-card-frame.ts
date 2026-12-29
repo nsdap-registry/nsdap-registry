@@ -1489,12 +1489,19 @@ type NumberReading = { pngSha256?: string, rawText: string, confidence: number, 
 
 /** A conflict at either scale warrants review, even if the other agrees.
  * Keep every raw reading and never vote away a missing leading digit. */
-export function compareNumberReadings(pageDigits: string, first: NumberReading, second: NumberReading) {
-  const readings = [first, second].map(({ rawText, confidence, rejectedSliver, pngSha256 }, i) => ({
-    dpi: i === 0 ? 300 : 600, rawText, confidence, pngSha256,
+export function compareNumberReadings(pageDigits: string, first: NumberReading, second: NumberReading, includesNr = false) {
+  function readDigits(text: string) {
+    if (includesNr) {
+      const number = text.match(/^nr[.,:] (.+)$/i)?.[1]
+      return number ? membershipDigits(number) : null
+    }
     // The close-up includes a margin of dotted rule. Ignore its trailing
     // dots only after an intact long number, never inside a digit group.
-    digits: rejectedSliver || confidence < 90 ? null : membershipDigits(rawText.replace(/^(\d{7,8})\.{2,}$/, '$1')),
+    return membershipDigits(text.replace(/^(\d{7,8})\.{2,}$/, '$1'))
+  }
+  const readings = [first, second].map(({ rawText, confidence, rejectedSliver, pngSha256 }, i) => ({
+    dpi: i === 0 ? 300 : 600, rawText, confidence, pngSha256,
+    digits: rejectedSliver || confidence < 90 ? null : readDigits(rawText),
   }))
   const conflict = readings.some(r => r.digits && r.digits !== pageDigits)
   const match = readings.every(r => r.digits === pageDigits)
@@ -1523,7 +1530,7 @@ export function numberCheckBounds({ x, y, w, h }: FrameNumber['bounds'],
     : padded
 }
 
-export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
+export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
   const results: (T & { check: ReturnType<typeof compareNumberReadings> })[] = []
   if (!numbers.length)
     return results
@@ -1543,7 +1550,7 @@ export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'd
       })
       return { rawText: reading.rawText, confidence: reading.confidence, rejectedSliver: reading.rejectedSliver, pngSha256: Bun.SHA256.hash(bytes, 'hex') }
     }
-    const check = compareNumberReadings(number.digits, await read(300), await read(600))
+    const check = compareNumberReadings(number.digits, await read(300), await read(600), number.includesNr)
     results.push({ ...number, check })
   }
   return results
