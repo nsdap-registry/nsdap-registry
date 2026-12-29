@@ -201,7 +201,8 @@ For example, to check the next five pages with unlocated names, run
 Each `stripMatches` entry gives the sample ID, image digest and a
 `match`. Use `match.bounds` in page pixels to inspect the corresponding
 region. Bounds are approximate. The reader compares contrast across
-the writing at 100 dpi, then checks the whole region. The similarity
+the writing at 100 dpi, then checks the whole region at half-pixel
+intervals around a single candidate to account for rounding. The similarity
 score measures image agreement only. A null match can mean faint ink,
 competing locations or a different scan scale. The check assumes
 600 dpi samples. It never assigns positions, accepts text or saves images

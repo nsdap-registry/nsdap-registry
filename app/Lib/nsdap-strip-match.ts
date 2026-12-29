@@ -67,15 +67,28 @@ function transitions({ w, h, pixels }: Ink, stride: number) {
 // Verify against all horizontal gradients, including the areas that
 // supplied no search points. Similar form labels alone are insufficient.
 function similarity(page: Ink, strip: Ink, left: number, top: number) {
+  const x0 = Math.floor(left)
+  const y0 = Math.floor(top)
+  const dx = left === x0 ? 0 : 1
+  const dy = top === y0 ? 0 : page.w
+  const gradient = (i: number) => page.pixels[i]! - page.pixels[i - 4]!
   let a = 0
   let b = 0
   let product = 0
   for (let y = 0; y < strip.h; y++) {
     for (let x = 4; x < strip.w; x++) {
       const i = y * strip.w + x
-      const j = (top + y) * page.w + left + x
+      const j = (y0 + y) * page.w + x0 + x
       const u = strip.pixels[i]! - strip.pixels[i - 4]!
-      const v = page.pixels[j]! - page.pixels[j - 4]!
+      // Half steps average adjacent gradients. Normalization cancels
+      // the common divisor, so the sums retain the full precision.
+      let v = gradient(j)
+      if (dx)
+        v += gradient(j + dx)
+      if (dy)
+        v += gradient(j + dy)
+      if (dx && dy)
+        v += gradient(j + dx + dy)
       a += u * u
       b += v * v
       product += u * v
@@ -138,9 +151,23 @@ export function locateStrip(page: Ink, strip: Ink, dpi: number) {
         return null
     }
   }
-  const score = similarity(page, strip, left, top)
+  // The strip and page have independent pixel origins. Refine the
+  // unique candidate on a half-pixel grid before testing agreement.
+  let score = 0
+  let matchX = left
+  let matchY = top
+  for (let y = Math.max(0, top - 1); y <= Math.min(rows - 1, top + 1); y += 0.5) {
+    for (let x = Math.max(0, left - 1); x <= Math.min(cols - 1, left + 1); x += 0.5) {
+      const value = similarity(page, strip, x, y)
+      if (value > score) {
+        score = value
+        matchX = x
+        matchY = y
+      }
+    }
+  }
   if (score < 0.85)
     return null
   const px = (n: number) => Math.round(n * dpi / resolution)
-  return { bounds: { x: px(left), y: px(top), w: px(strip.w), h: px(strip.h) }, similarity: score }
+  return { bounds: { x: px(matchX), y: px(matchY), w: px(strip.w), h: px(strip.h) }, similarity: score }
 }

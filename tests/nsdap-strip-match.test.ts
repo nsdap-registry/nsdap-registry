@@ -76,3 +76,27 @@ test('two exposures of the same writing stay ambiguous when one is faded', () =>
   const faded = { ...strip, pixels: strip.pixels.map(value => Math.round(value / 2)) }
   expect(locateStrip(frame([45, 32, strip], [70, 280, faded]), strip, 200)).toBeNull()
 })
+
+test('recover a strip whose origin falls between the page sampling points', () => {
+  const ink = writing(441)
+  const page = frame([37, 73, ink])
+  const pixels = ink.pixels.map((v, i, a) => {
+    const right = i % sw < sw - 1
+    const next = right ? a[i + 1]! + (a[i + sw + 1] ?? 0) : 0
+    return Math.round((v + (a[i + sw] ?? 0) + next) / 4)
+  })
+  const strip = { ...ink, pixels }
+  const match = locateStrip(page, strip, 200)
+  expect(match?.bounds).toEqual({ x: 75, y: 147, w: 2 * sw, h: 2 * sh })
+  expect(match?.similarity).toBeCloseTo(1, 4)
+  expect(locateStrip(frame([37, 73, ink], [66, 230, ink]), strip, 200)).toBeNull()
+})
+
+test('refinement stays within the frame at the first and last pixel', () => {
+  const strip = writing(577)
+  for (const [x, y] of [[0, 0], [w - sw, h - sh]] as const) {
+    const match = locateStrip(frame([x, y, strip]), strip, 100)
+    expect(match?.bounds).toEqual({ x, y, w: sw, h: sh })
+    expect(match?.similarity).toBe(1)
+  }
+})
