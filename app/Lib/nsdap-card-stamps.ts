@@ -290,15 +290,17 @@ export function longerStamp<T extends StampSpan & { score: number, fitted: strin
   return { ...best, adjacent: true, resampled: { original: base.digits, support: group.length } }
 }
 
-// An impossible grid can include the printed label or a date. Require
-// three distinct fits of the same number over the same part of the row.
-// A second repeated reading leaves the original prediction unresolved.
-function recoverInvalidStamp<T extends StampSpan & { score: number }>(base: T, candidates: T[]) {
+// Several pitch requests can yield exactly the same grid. Count each
+// fit once and abstain if there are competing repeated readings.
+function repeatedStamp<T extends StampSpan & { score: number }>(base: T, candidates: T[], sameWheels: boolean) {
   const left = (s: StampSpan) => s.x + s.pitch * s.start
   const right = (s: StampSpan) => s.x + s.pitch * s.end
   const groups = new Map<string, T[]>()
   for (const other of candidates) {
     if (other.score < 0.8 || membershipDigits(other.digits) !== other.digits)
+      continue
+    if (sameWheels && (other.digits.length !== base.digits.length
+      || Math.abs(left(other) - left(base)) >= base.pitch / 2 || Math.abs(right(other) - right(base)) >= base.pitch / 2))
       continue
     const overlap = Math.min(right(base), right(other)) - Math.max(left(base), left(other))
     if (overlap < 0.75 * Math.max(right(base) - left(base), right(other) - left(other)))
@@ -309,14 +311,14 @@ function recoverInvalidStamp<T extends StampSpan & { score: number }>(base: T, c
     groups.set(other.digits, group)
   }
   const repeated = [...groups.values()].filter(group => group.length >= 2)
-  if (repeated.length !== 1 || repeated[0]!.length < 3)
+  if (repeated.length !== 1 || repeated[0]!.length < (sameWheels ? 4 : 3))
     return null
   const group = repeated[0]!
   const best = group.sort((a, b) => b.score - a.score)[0]!
   if (best.score < 0.85 || group.some(s => Math.abs(left(s) - left(best)) >= best.pitch / 2
     || Math.abs(right(s) - right(best)) >= best.pitch / 2 || Math.abs(s.y - best.y) >= best.pitch * 0.75))
     return null
-  return { ...best, resampled: { original: base.digits, support: group.length } }
+  return group
 }
 
 export function buildStampReader(training: StampExample[]) {
@@ -587,19 +589,44 @@ export function buildStampReader(training: StampExample[]) {
   }
   type Reading = NonNullable<ReturnType<typeof readGrid>> & { resampled?: { original: string, support: number } }
 
-  function read(runs: StampRun[], details = false, resample?: () => StampRun[][]): Reading | null {
-    const base = readGrid(runs, details)
-    if (!base || !resample)
-      return base
+  function retry(base: Reading, resample: () => StampRun[][]): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
-    if (!invalid && (Number(base.digits) * 10 > MAX_MEMBERSHIP_NUMBER || base.digits.length >= 8))
+    const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
+    const close = base.checks!.filter(c => c.margin < 0.02)
+    if (!invalid && !short && close.length !== 1)
       return base
     const candidates = resample().flatMap((lines) => {
       const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)
-      const other = readGrid(sameRow, details)
+      const other = readGrid(sameRow, true)
       return other ? [other] : []
     })
-    return (invalid ? recoverInvalidStamp(base, candidates) : longerStamp(base, candidates)) ?? base
+    if (short)
+      return longerStamp(base, candidates) ?? base
+    const group = repeatedStamp(base, candidates, !invalid)
+    if (!group)
+      return base
+    const best = group[0]!
+    if (!invalid) {
+      // For an otherwise plausible number, only resolve one near tie.
+      // Two better grids must independently separate the alternatives.
+      const change = close[0]!
+      const alternative = base.digits.slice(0, change.position - 1) + change.second + base.digits.slice(change.position)
+      if (change.first !== change.digit || best.digits !== alternative)
+        return base
+      const stronger = group.filter(s => s.score > base.score && s.checks?.some(c =>
+        c.position === change.position && c.first === change.second && c.margin >= 0.02))
+      if (stronger.length < 2)
+        return base
+    }
+    return { ...best, resampled: { original: base.digits, support: group.length } }
+  }
+
+  function read(runs: StampRun[], details = false, resample?: () => StampRun[][]): Reading | null {
+    const base = readGrid(runs, details || !!resample)
+    const result = base && resample ? retry(base, resample) : base
+    if (result && !details)
+      delete result.checks
+    return result
   }
   return { used, read }
 }

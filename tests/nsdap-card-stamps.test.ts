@@ -538,6 +538,31 @@ test('an impossible stamp needs three distinct matching grids over the same ink'
   }
 })
 
+test('only a strong majority over the same wheels can resolve a close digit', () => {
+  const reader = buildStampReader(samples)
+  const base = run('1234567')
+  base.cells[3]![71] = 199
+  expect(reader.read([base], true)?.checks?.[0]).toMatchObject({ position: 4, digit: 4, second: 5 })
+  const fits = (digits: string, shift = 0) => [-2, -1, 1, 2].map(dx => ({ ...run(digits), x: base.x + dx + shift }))
+  const read = (lines: ReturnType<typeof run>[], details = false) => reader.read([base], details, () => lines.map(line => [line]))
+  const clear = fits('1235567')
+  expect(read(clear)).toMatchObject({ digits: '1235567', resampled: { original: '1234567', support: 4 } })
+  expect(read(clear)).not.toHaveProperty('checks')
+  expect(read(clear, true)?.checks?.find(c => c.position === 4)?.digit).toBe(5)
+  expect(read(clear.slice(1))?.digits).toBe('1234567')
+  expect(read([...clear.slice(1), clear[1]!])?.digits).toBe('1234567')
+  expect(read(fits('1235567', 16))?.digits).toBe('1234567')
+  expect(read(fits('1236567'))?.digits).toBe('1234567')
+  expect(read(fits('1235568'))?.digits).toBe('1234567')
+  const uncertain = fits('1235567')
+  for (const line of uncertain.slice(1))
+    line.cells[3]![61] = 199
+  expect(read(uncertain)?.digits).toBe('1234567')
+  // A second unresolved wheel leaves the full number uncertain.
+  base.cells[4]![61] = 199
+  expect(read(clear)?.digits).toBe('1234567')
+})
+
 test('resampling respects the registry range and never extends a complete large number', () => {
   const model = buildStampReader(samples)
   function unexpected(): never {
