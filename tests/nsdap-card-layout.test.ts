@@ -3499,3 +3499,26 @@ test('locates the name above aligned birth, occupation and residence lines on a 
   expect(read(words.map(w => w.text === 'Wohnort:' ? { ...w, top: 856 } : w)).names).toEqual([])
   expect(read(words.map(w => w.text === 'Nr.' ? { ...w, top: 920 } : w)).names).toEqual([])
 })
+
+test('a short portrait can place a cursive given name at the far end of the rule', () => {
+  const head = { ...box('Name..Meyer', 270, 630), width: 140, height: 30 }
+  const tail = { ...box('Jo', 640, 630), width: 34, height: 30 }
+  const grid = [box('Ausgetr.', 267, 825), box('MWiedereingetr.', 265, 864)]
+  const find = (...words: typeof grid) => locateNameRegions([head, ...words], size, nameHeading)[0]!
+  const baseline = find(tail)
+  const region = find(...grid, tail)
+  const area = region.bounds!
+  expect(area.x + area.w).toBeGreaterThan(684)
+  expect(area.x + area.w).toBeLessThan(722)
+  expect(area.y + area.h).toBeGreaterThan(686)
+  expect(area.y + area.h).toBeLessThan(696)
+  expect(region.fieldOcr).toEqual(baseline.fieldOcr)
+  for (const missing of grid)
+    expect(find(tail, ...grid.filter(w => w !== missing))).toEqual(baseline)
+  for (const change of [{ top: 690 }, { left: 702 }, { text: 'Wohnung' }, { text: '23' }]) {
+    const other = { ...tail, ...change }
+    expect(find(...grid, other)).toEqual(find(other))
+  }
+  expect(find(...grid, tail, box('Wohnung:', 704, 630))).toEqual(find(tail, box('Wohnung:', 704, 630)))
+  expect(find(grid[0]!, { ...grid[1]!, left: 283 }, tail)).toEqual(baseline)
+})

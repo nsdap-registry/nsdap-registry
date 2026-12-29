@@ -2112,6 +2112,25 @@ function addressPortrait(words: OcrWord[], { width, height }: PngDimensions): Fi
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// The short portrait has one name rule across the card. OCR may
+// capture only the first letters of a given name at its far end.
+// Confirm the exit and re-entry rows before using that margin.
+function shortPortraitTail(words: OcrWord[], name: OcrWord, { width, height }: PngDimensions) {
+  if (!/^name/i.test(name.text) || name.left < width * 0.14 || name.left > width * 0.28
+    || name.top < height * 0.35 || name.top > height * 0.43)
+    return false
+  const line = words.filter(w => Math.abs(w.top - name.top) < height * 0.012)
+  if (line.some(w => /^[mw]ohnung/i.test(w.text) && w.left > name.left + width * 0.25)
+    || !line.some(w => w.top === name.top && w.height === name.height && /^\p{Lu}\p{L}+$/u.test(w.text)
+      && w.left > name.left + width * 0.27 && w.left + w.width > name.left + width * 0.314
+      && w.left + w.width < name.left + width * 0.36))
+    return false
+  return words.some(exit => /^[ay]usgetr[.:]?$/i.test(exit.text)
+    && Math.abs(exit.left - name.left) < width * 0.014 && Math.abs((exit.top - name.top) / height - 0.122) < 0.008
+    && words.some(again => /^m?[wm]iedereinge[tlf][rt][.:]?$/i.test(again.text)
+      && Math.abs(again.left - exit.left) < width * 0.007 && Math.abs((again.top - exit.top) / height - 0.025) < 0.005))
+}
+
 // The short portrait form has three addresses below Ausgetr. and
 // Wiedereingetr. A wide card has similar headings but its names are
 // on the right. Measure the last address to distinguish the forms.
@@ -2646,6 +2665,10 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     // normal crop. Follow a late capitalized word up to that gutter,
     // keeping page evidence fixed even if the word is only a fragment.
     if (!wide && !divider && slot === 'center') {
+      if (!projected && shortPortraitTail(words, word, size)) {
+        end = Math.max(end, x + 0.37)
+        lastStroke = word.top + height * 0.038
+      }
       // Single-column cards have no adjoining address. The re-entry
       // row confirms that even a fused name can use the whole line.
       const reentry = words.some(w => /^wiedereingetre/i.test(w.text) && Math.abs(w.left / width - x) < 0.016
