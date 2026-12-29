@@ -804,6 +804,42 @@ function checkZeroExample(reference: 'solid' | 'faded' | 'one-sided') {
   expect(model.read([line])?.digits).toBe('129345')
 }
 
+test('a faint loop can be resolved by matching strokes against the opposite wheel', () => {
+  function loop(top: number, side: number, bar: number) {
+    const ink = cell()
+    for (let y = 2; y < 12; y++) {
+      ink[y * 10 + 2] = 200
+      ink[y * 10 + 7] = y >= 4 && y < 7 ? side : 200
+    }
+    ink.fill(top, 23, 27)
+    ink.fill(bar, 63, 67)
+    ink.fill(200, 113, 117)
+    return ink
+  }
+  const zero = loop(200, 200, 0)
+  const six = loop(0, 0, 100)
+  const nine = loop(200, 0, 200).toReversed()
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[5] = zero
+    if (number === 987650) {
+      line.cells[0] = nine
+      line.cells[3] = six
+    }
+    return { number, runs: [line] }
+  }))
+  const line = run('120345')
+  line.cells[2] = loop(150, 80, 120)
+  const reading = reader.read([line], true)!
+  expect(reading.digits).toBe('126345')
+  expect(reading.checks![0]).toMatchObject({ digit: 6, first: 0, second: 6 })
+  expect(reading.checks![0]!.margin).toBeLessThan(0.02)
+  for (const [digit, ink] of [[0, zero], [6, six], [9, nine]] as const) {
+    line.cells[2] = ink
+    expect(reader.read([line])?.digits).toBe('12' + digit + '345')
+  }
+})
+
 test('a zero with a faint side matches a zero faint on the opposite side', () => {
   checkZeroExample('faded')
 })

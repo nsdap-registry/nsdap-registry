@@ -571,6 +571,18 @@ export function buildStampReader(training: StampExample[]) {
     const edges = gradients(full.vector)
     const first = similarity(edges, strokes[full.digit]!)
     const second = similarity(edges, strokes[full.second]!)
+    if (full.margin < 0.02 && second > first
+      && ((full.digit === 0 && (full.second === 6 || full.second === 9))
+        || (full.second === 0 && (full.digit === 6 || full.digit === 9)))) {
+      // Turning the cell upside down exchanges six and nine. Zero
+      // keeps its shape. Both stroke comparisons must favor the same
+      // alternative, with a clear combined advantage.
+      const turned = gradients(full.vector.toReversed())
+      const opposite = (digit: number) => digit === 0 ? 0 : 15 - digit
+      const lead = similarity(turned, strokes[opposite(full.second)]!) - similarity(turned, strokes[opposite(full.digit)]!)
+      if (lead > full.margin && lead + second - first > 0.04)
+        return full.second
+    }
     return second > first + 2 * full.margin + 0.04 ? full.second : full.digit
   }
 
