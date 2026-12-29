@@ -215,6 +215,9 @@ tell you whether two machines rendered a field the same way.
   monthly report rows to locate a name when the heading is damaged.
   It leaves the page reading empty and shows the close-up separately.
   Check above the printed line for a handwritten replacement.
+  A high, hyphenated given name can run past the usual edge. The
+  reader keeps both halves in view when the next address row confirms
+  the column boundary. The page reading keeps its original limits.
   On short name rows in the left column, the reader and sampler follow
   faint strokes crossing the top edge up to a clear margin. When the
   reader extends a field, `initialBounds` gives the earlier window and

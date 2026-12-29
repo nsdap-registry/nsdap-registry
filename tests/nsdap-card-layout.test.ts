@@ -2408,6 +2408,28 @@ test('a printed rule and final comma require the same letters in the close-up', 
   expect(read('Karl Bauer', word, marked, 75)).toBeUndefined()
 })
 
+test('a raised hyphenated name ends before the repeated address column', () => {
+  const frame = { width: 1926, height: 2640 }
+  const grid = [box('Gelöscht', 224, 1314), box('Ausschluß', 225, 1353), box('Berger', 342, 943)]
+  const row = [{ ...box('Peter', 676, 907), width: 66 }, { ...box('-', 767, 907), width: 10 },
+    { ...box('Friedr', 807, 907), width: 87 }, box('smu', 939, 907), box('Wahnwnge', 949, 1136)]
+  const find = (...words: typeof row) => locateNameRegions([...grid, ...words], frame, nameHeading)[0]!
+  const edge = (...words: typeof row) => {
+    const b = find(...words).bounds!
+    return b.x + b.w
+  }
+  expect(edge(...row)).toBeGreaterThan(900)
+  expect(edge(...row)).toBeLessThan(939)
+  expect(find(...row).fieldOcr).toBeUndefined()
+  const original = edge()
+  for (const omit of row)
+    expect(edge(...row.filter(w => w !== omit))).toBe(original)
+  expect(edge(...row.slice(0, 4), box('Wohnung', 1004, 1136))).toBe(original)
+  expect(edge(...row.slice(0, 4), box('Wohnung', 949, 1370))).toBe(original)
+  expect(edge(...row.slice(0, 3), box('smu', 897, 907), row[4]!)).toBe(original)
+  expect(edge(row[0]!, { ...row[1]!, top: 942 }, ...row.slice(2))).toBe(original)
+})
+
 test('the centered cancellation grid locates damaged and merged name rows', () => {
   const label = box('sme', 134, 680)
   const row = [label, box('Berger', 220, 680), box('Emil', 365, 680)]

@@ -1091,6 +1091,31 @@ function addressDivider(addresses: OcrWord[], left: number, top: number, { width
   return direct?.left ?? Math.min(...Array.from(rows.values(), a => a.left))
 }
 
+// The last part of a hyphenated given name can sit well above a
+// projected baseline. Require both halves on one line and confirm the
+// next column from the following address row before moving the edge.
+function hyphenatedNameEnd(words: OcrWord[], x: number, y: number, end: number, { width, height }: PngDimensions) {
+  for (const dash of words) {
+    if (!/^[-‐‑]$/.test(dash.text) || dash.left / width < x + 0.2 || dash.left / width > x + 0.31
+      || y - dash.top / height < 0.014 || y - dash.top / height > 0.043)
+      continue
+    const line = words.filter(w => w.top === dash.top && w.height === dash.height && /\p{L}{2}/u.test(w.text))
+    if (!line.some(w => w.left / width > x + 0.14 && w.left + w.width <= dash.left && dash.left - w.left - w.width < width * 0.02))
+      continue
+    const tail = line.find(w => w.left >= dash.left + dash.width && w.left - dash.left - dash.width < width * 0.02
+      && (w.left + w.width) / width > end && (w.left + w.width) / width < x + 0.365 && /^\p{Lu}\p{Ll}{2}/u.test(w.text))
+    if (!tail)
+      continue
+    const right = (tail.left + tail.width) / width
+    const column = line.find(w => w.left / width > right + 0.01 && Math.abs(w.left / width - x - 0.38) < 0.02
+      && words.some(v => Math.abs(v.left - w.left) < width * 0.01 && Math.abs((v.top - w.top) / height - 0.078) < 0.012
+        && /^w[ao]hn[uw]ng/i.test(v.text)))
+    if (column)
+      return Math.min(column.left / width - 0.008, right + 0.014)
+  }
+  return end
+}
+
 // An unusually long given name or final particle can reach
 // the gutter. Measure two later address rows, allowing for skew
 // and for the typist to start above the printed Name heading.
@@ -2350,6 +2375,8 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
         if (next && isAddressColumn(next, words, width, height))
           end = Math.max(end, Math.min(next.left / width - 0.008, right + 0.014))
       }
+      if (projected && correction)
+        end = hyphenatedNameEnd(words, x, y, end, size)
       if (!projected && end <= x + 0.351)
         end = extendToAddress(words, word, x, y, end, size)
     }
