@@ -151,6 +151,22 @@ contributor and timestamp remain in the audit note. The new full line is
 attributed to `htr:auto:visual-audit` and excluded from human training.
 This command leaves the card reading and membership record unchanged.
 
+For a completed surname whose strip cuts off the given name, compare a
+fresh image from the original PDF. Keep the preview and JSON private.
+
+```sh
+./buddy nsdap:htr:recrop --sample <id> --pdf /private/roll.pdf --preview /private/line.png > /private/line.json
+```
+
+The preview requires an undisputed card with the same surname, PDF,
+page and position. Another sample at that position or an unlocated
+sample on the page blocks replacement. The command verifies the PDF,
+matches the old ink on the 200 dpi page and renders a 600 dpi line only
+when the detected field extends past the matched strip. It creates a
+new file, keeps the stored reading hidden and leaves the queue untouched.
+Check the entire line, including the first and last strokes, against the
+original page. Leave uncertain readings open.
+
 Use `--locate` throughout a position-only review of completed legacy strips.
 This mode accepts only `observed_position` alongside the exported evidence.
 It preserves the original transcription, reader and reading time, including

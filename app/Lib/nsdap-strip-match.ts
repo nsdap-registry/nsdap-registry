@@ -1,4 +1,13 @@
 import type { ImageRegion } from 'zig-ocr'
+import { projectInkRowsBytes } from 'zig-ocr'
+import { readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
+
+export function matchingInk(bytes: Uint8Array, dpi: number) {
+  const size = readPngDimensionsFromBytes(bytes)
+  if (!size)
+    throw new Error('Invalid PNG for strip matching')
+  return stripInk(size, dpi, (area, bands) => projectInkRowsBytes(bytes, area, 230, bands))
+}
 
 interface Ink {
   w: number

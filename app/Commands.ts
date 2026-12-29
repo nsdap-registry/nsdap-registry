@@ -46,6 +46,7 @@ export default {
   'nsdap:htr:read': 'NsdapHtrRead',
   'nsdap:htr:auto': 'NsdapHtrAuto',
   'nsdap:htr:review': 'NsdapHtrReview',
+  'nsdap:htr:recrop': 'NsdapHtrRecrop',
   'nsdap:htr:cite': 'NsdapHtrCite',
   'nsdap:htr:invite': 'NsdapHtrInvite',
 } satisfies CommandRegistry

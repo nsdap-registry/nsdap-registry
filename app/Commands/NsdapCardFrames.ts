@@ -12,15 +12,8 @@ import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { frameReviewStrips } from '../Lib/nsdap-htr-review'
 import { availableLanguages, checkRollChecksum, ocrLanguages } from '../Lib/nsdap-ocr'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { locateStrip, nameCoverage, stripInk } from '../Lib/nsdap-strip-match'
+import { locateStrip, matchingInk, nameCoverage } from '../Lib/nsdap-strip-match'
 import { readRollPages } from '../Lib/nsdap-transcription'
-
-function matchingInk(bytes: Uint8Array, dpi: number) {
-  const size = readPngDimensionsFromBytes(bytes)
-  if (!size)
-    throw new Error('Invalid PNG for strip matching')
-  return stripInk(size, dpi, (area, bands) => projectInkRowsBytes(bytes, area, 230, bands))
-}
 
 export default defineCommand({
   name: 'nsdap:cards:frames',

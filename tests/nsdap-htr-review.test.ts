@@ -4,7 +4,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { originalFrames } from '../app/Lib/nsdap-card-queue'
-import { applyNameReviews, nameReviewSources, frameReviewStrips } from '../app/Lib/nsdap-htr-review'
+import { renderNameRecrop } from '../app/Lib/nsdap-htr-recrop'
+import { applyNameReviews, nameReviewSources, frameReviewStrips, recropSource } from '../app/Lib/nsdap-htr-review'
 import { samplePlan } from '../app/Lib/nsdap-sample-plan'
 import { confirmedSamples, transcriptionProgress } from '../app/Lib/nsdap-transcription'
 
@@ -560,4 +561,53 @@ test('a rendered page cannot supply review evidence after a roll or page change'
   db.run('UPDATE nara_pages SET page_number=73')
   db.run('UPDATE nara_assets SET sha256=?', ['b'.repeat(64)])
   expect(list).toThrow('changed')
+})
+
+test('recrop sources require an uncontested card and an exclusive located surname', () => {
+  partialLabels()
+  const source = () => recropSource(db, root, 1)
+  const original = source()
+  expect({ ...original.review }).toMatchObject({ id: 1, nara_asset_id: 1, page_number: 73, card_position: 1,
+    crop_sha256: Bun.SHA256.hash('bytes1', 'hex'), revision_sha256: expect.any(String) })
+  expect(JSON.stringify(original.review)).not.toMatch(/Peter|Bär|Anna|123457|reader/)
+  expect(original.bytes.toString()).toBe('bytes1')
+  expect(() => recropSource(db, root, 0)).toThrow()
+  expect(() => recropSource(db, root, 9)).toThrow()
+  for (const sql of [
+    "UPDATE htr_samples SET transcription='Bär Peter' WHERE id=1",
+    "UPDATE htr_samples SET status='pending' WHERE id=1",
+    "UPDATE htr_samples SET claimed_by='reader' WHERE id=1",
+    "UPDATE htr_samples SET deferred_until='2099-01-01' WHERE id=1",
+    'UPDATE htr_samples SET derived_from_membership=111111 WHERE id=1',
+    'UPDATE htr_samples SET card_position=NULL WHERE id=1',
+    'UPDATE htr_samples SET card_position=NULL WHERE id=2',
+    'UPDATE htr_samples SET card_position=1 WHERE id=2',
+    "UPDATE htr_samples SET nara_page_id=NULL, crop_key='crops/1-p73-c1-name.png' WHERE id=2",
+    "UPDATE nara_pages SET repeat_of='other'",
+    "UPDATE nara_pages SET partial_cards='[]'",
+    "UPDATE nara_card_readings SET fields='{}'",
+    "UPDATE nara_card_readings SET asset_sha256='old'",
+    "UPDATE nara_card_readings SET given_name=NULL",
+    "UPDATE htr_samples SET transcribed_by='htr:auto:vision' WHERE id=1",
+    "INSERT INTO nsdap_members(id,membership_number,surname,given_name) VALUES(5,123457,'Bär','Peter'); INSERT INTO nsdap_disputes(nsdap_member_id,field,message) VALUES(5,'surname','check')",
+  ]) {
+    db.run('SAVEPOINT change')
+    db.exec(sql)
+    expect(source).toThrow(/Unavailable/)
+    db.run('ROLLBACK TO change')
+    db.run('RELEASE change')
+  }
+  db.run("UPDATE htr_samples SET transcribed_by='htr:auto:zig-ocr' WHERE id=1")
+  expect(source().review.revision_sha256).not.toEqual(original.review.revision_sha256)
+  expect(nameReviewSources(db, root, 0, 2, 'complete').map(r => r.id)).toEqual([2])
+})
+
+test('recrop preview rejects the wrong original before creating any image', async () => {
+  partialLabels()
+  const pdf = join(root, 'other.pdf')
+  writeFileSync(pdf, 'other roll')
+  await expect(renderNameRecrop(db, root, 1, pdf)).rejects.toThrow('PDF checksum mismatch')
+  expect(db.query('SELECT status, transcription FROM htr_samples WHERE id=1').get()).toEqual({ status: 'done', transcription: 'Bär' })
+  expect(db.query('SELECT * FROM htr_notes').get()).toBeNull()
+  expect(readFileSync(join(root, '1.png'), 'utf8')).toBe('bytes1')
 })

@@ -19,12 +19,12 @@ interface Source {
 type ReviewMode = 'pending' | 'recheck' | 'locate' | 'locate-pending' | 'complete'
 type FrameMode = Extract<ReviewMode, 'pending' | 'recheck' | 'complete'>
 
-function sources(mode: ReviewMode, field: string, asset?: number, unlocated = false) {
+function sources(mode: ReviewMode | 'recrop', field: string, asset?: number, unlocated = false) {
   if (asset !== undefined && (!Number.isSafeInteger(asset) || asset < 1))
     throw new Error('Expected a positive asset ID')
   if (!['name', 'geborene', 'verehelichte'].includes(field))
     throw new Error('Expected name, geborene or verehelichte')
-  const completing = mode === 'complete'
+  const completing = mode === 'complete' || mode === 'recrop'
   if (completing && (field !== 'name' || unlocated))
     throw new Error('Completion requires a positioned name strip')
   const pending = `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`
@@ -35,10 +35,12 @@ function sources(mode: ReviewMode, field: string, asset?: number, unlocated = fa
     OR (h.machine_guess = h.transcription
       AND (h.transcribed_by GLOB 'htr:auto:?*' OR h.transcribed_by GLOB 'htr:ensemble:?*')))`
   const legacy = `h.card_position IS NULL AND h.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-' || h.field || '.png'`
+  const reader = independentReader('h.transcribed_by')
+  const eligible = mode === 'recrop' ? `(${reader} OR ${machine})` : reader
   const filter = {
     pending,
     recheck: `${completed} AND ${machine}`,
-    complete: `${completed} AND ${independentReader('h.transcribed_by')} AND length(trim(h.transcribed_by)) > 0
+    complete: `${completed} AND ${eligible} AND length(trim(h.transcribed_by)) > 0
       AND h.transcription = c.surname AND h.transcription NOT GLOB '*[ ,]*'
       AND length(trim(c.given_name)) > 0 AND c.asset_sha256 = a.sha256
       AND CASE WHEN json_valid(c.fields) THEN json_extract(c.fields, '$.page_number') END = p.page_number
@@ -48,13 +50,13 @@ function sources(mode: ReviewMode, field: string, asset?: number, unlocated = fa
       )`,
     locate: `${completed} AND ${legacy}`,
     'locate-pending': `${pending} AND ${legacy}`,
-  }[mode]
+  }[mode === 'recrop' ? 'complete' : mode]
   // Bind the blind revision to the card used for corroboration. Never
   // return its name to a reader or use a different position on the page.
   const card = completing ? `, 'card', json_object('id', c.id, 'uuid', c.uuid, 'membership_number', c.membership_number,
     'given_name', c.given_name, 'transcribed_by', c.transcribed_by)` : ''
   return `
-  SELECT h.field, h.id, h.uuid, h.nara_page_id, p.page_number, a.sha256 AS asset_sha256, h.card_position, h.crop_key,
+  SELECT ${mode === 'recrop' ? 'p.nara_asset_id,' : ''} h.field, h.id, h.uuid, h.nara_page_id, p.page_number, a.sha256 AS asset_sha256, h.card_position, h.crop_key,
     CASE WHEN h.status = 'done' THEN json_object('transcription', h.transcription, 'transcribed_by', h.transcribed_by,
       'transcribed_at', h.transcribed_at, 'card_position', h.card_position${card}) END AS previous
   FROM htr_samples h JOIN nara_pages p ON p.id = h.nara_page_id
@@ -91,6 +93,29 @@ function evidence(row: Source, crop_sha256: string) {
   // Keep existing name review files valid. Optional surname rows must identify the field.
   const identity = field === 'name' ? source : { ...source, field }
   return { ...identity, ...revision, crop_sha256 }
+}
+
+// Re-render only a completed surname with a cited full reading at
+// the same position. A second sample must never lose its place.
+export function recropSource(db: Database, root: string, id: number) {
+  if (!Number.isSafeInteger(id) || id < 1)
+    throw new Error('Expected a positive sample ID')
+  const row = db.query<Source & { nara_asset_id: number }, [string, null, number]>(sources('recrop', 'name') + `
+    AND h.id = ?3 AND p.cross_reference IS NULL AND p.repeat_of IS NULL
+    AND p.crossed_out_card IS NULL AND p.partial_cards IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM htr_samples s WHERE s.id != h.id AND (
+        (s.nara_page_id = p.id AND s.field = h.field AND (s.card_position IS NULL OR s.card_position = h.card_position))
+        OR s.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-c' || h.card_position || '-name.png'
+        OR s.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-name.png'
+      )
+    )
+  `).get('name', null, id)
+  if (!row?.previous || !row.card_position)
+    throw new Error('Unavailable name sample ' + id)
+  const { bytes, crop_sha256 } = readStrip(root, row)
+  const review = { ...evidence(row, crop_sha256), nara_asset_id: row.nara_asset_id, card_position: row.card_position }
+  return { bytes, review, previous: row.previous }
 }
 
 // Use the same eligibility checks as blind review, including active
