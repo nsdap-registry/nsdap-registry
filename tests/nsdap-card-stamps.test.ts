@@ -1889,3 +1889,23 @@ test('a high stem needs a lower loop and four higher fits to read a six', () => 
     expect(read(fits)?.digits).toBe('3548721')
   }
 })
+
+test('a detached band under one weak endpoint needs three higher complete grids', () => {
+  const reader = buildStampReader(samples)
+  const base = run('6666456')
+  const last = base.cells.at(-1)!
+  last[111] = 250
+  last[121] = 180
+  last[131] = 150
+  const fits = [15.75, 15.875, 16.125].map(pitch => ({ ...run('6666456', 178), pitch }))
+  const read = (lines: typeof fits) => reader.read([base], true, () => lines.map(line => [line]))
+  expect(reader.read([base])?.digits).toBe('6666457')
+  expect(read(fits)).toMatchObject({ digits: '6666456', resampled: { original: '6666457', support: 3 } })
+  expect(read(fits.slice(1))?.digits).toBe('6666457')
+  expect(read(fits.map(line => ({ ...line, pitch: 16 })))?.digits).toBe('6666457')
+  expect(read(fits.map(line => ({ ...line, y: base.y })))?.digits).toBe('6666457')
+  expect(read(fits.map(line => ({ ...line, cells: run('6666458').cells })))?.digits).toBe('6666457')
+  expect(read([...fits, { ...run('6666458', 178), pitch: 16.25 }])?.digits).toBe('6666457')
+  last[101] = 60
+  expect(read(fits)).toEqual(reader.read([base], true))
+})

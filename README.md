@@ -882,9 +882,15 @@ score must reach three quarters of the training threshold.
 
 A date can also overlap the last few cells of a stamp. The reader
 estimates the baseline from a clear majority of digits on the left.
-It separates a lower row only when at least two trailing cells show
+It separates a shared lower row when at least two trailing cells show
 the same jump in ink, every fit improves, and two adjacent cuts give
 the same digits. It keeps the original grid score for row selection.
+
+If the date affects just the last digit, the reader checks for three
+dense rows below a clear dip in ink. Two cuts above those rows must
+give the same stronger reading. At least three distinct spacings higher
+on the page must confirm the entire number. A competing reading at
+that height prevents the change.
 
 For short readings that could fit another digit, the reader checks the
 same line at six other sampling pitches. A longer reading must preserve

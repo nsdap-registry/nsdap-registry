@@ -1229,6 +1229,22 @@ export function buildStampReader(training: StampExample[]) {
     return cells
   }
 
+  // When only the last wheel overlaps a date there is no shared
+  // baseline to follow. Check both sides of a trough above a dense
+  // three-row band, then request independent fits of the full stamp.
+  function aboveBand(cell: number[], digit: Digit) {
+    if (digit.score >= 0.8)
+      return
+    const rows = inkRows(cell)
+    const band = Math.min(...rows.slice(-3))
+    if (band <= 3 * Math.max(rows[9]!, rows[10]!))
+      return
+    const upper = [10, 11].map(row => align(cell.slice().fill(0, row * 10)))
+    const candidate = upper[0]!.digit
+    if (candidate !== readDigit(digit) && upper.every(d => d.digit === candidate && d.margin >= 0.05 && d.score > digit.score + 0.08))
+      return candidate
+  }
+
   // Form labels can look periodic too. Compare an isolated weak endpoint
   // with the interior, or check for strong digit evidence one cell beyond
   // the fitted grid. Never resolve a tie by consulting the reference number.
@@ -1371,10 +1387,13 @@ export function buildStampReader(training: StampExample[]) {
     // The margin compares full-cell scores before the stroke and center
     // checks. Index the final span, including any restored neighbors.
     const wheels = [line.before, ...line.cells, line.after].slice(start + 1, end + 1)
+    const band = details && start === 0 && end === cells.length
+      ? aboveBand(wheels.at(-1)!, aligned.at(-1)!) : undefined
     const checks = details
       ? [before, ...aligned, after].slice(start + 1, end + 1)
           .map(({ digit, second, margin, vector }, i) => ({
             position: i + 1, digit: digits[i]!, first: digit, second, margin,
+            ...(i === digits.length - 1 && band !== undefined && { aboveBand: band }),
             ...(digit === 1 && digits[i] === 1 && raisedSix(wheels[i]!) && { raisedSix: true }),
             ...(digit === 1 && digits[i] === 1 && hollowOne(vector) && { hollowOne: true }),
             ...(margin < 0.02 && second === 0 && (digit === 6 || digit === 9)
@@ -1675,7 +1694,8 @@ export function buildStampReader(training: StampExample[]) {
     const crowded = base.adjacent && close.length > 1
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
     const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
-    if (!invalid && !short && !split && close.length !== 1 && !crowded && !faint
+    const band = base.checks!.find(c => c.aboveBand !== undefined)
+    if (!band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
       && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne || c.raisedSix))
       return base
     const samples = resample()
@@ -1714,6 +1734,16 @@ export function buildStampReader(training: StampExample[]) {
       return beyondMargin(selected, candidates, resample) ?? selected
     }
     const groups = alignedGrids(base, candidates, !invalid)
+    if (band && !invalid && !base.crossed && base.digits === base.fitted) {
+      const digits = base.digits.slice(0, -1) + band.aboveBand
+      const higher = [...groups.values()].flat().filter(s => s.y <= base.y - 2)
+      const support = new Set(higher.map(s => s.pitch)).size
+      if (support >= 3 && higher.every(s => s.digits === digits && s.fitted === digits && !s.crossed && s.score > base.score
+        && s.checks!.every(c => c.first === c.digit && c.margin >= (c.position === digits.length ? 0.05 : 0.01)))) {
+        const best = higher.sort((a, b) => b.score - a.score)[0]!
+        return { ...best, resampled: { original: base.digits, support } }
+      }
+    }
     // Ink at an edge can shift multiple wheels. If separate fits repeat
     // an alternative and none confirms the original, flag it for review.
     // Never replace several uncertain digits by voting.
