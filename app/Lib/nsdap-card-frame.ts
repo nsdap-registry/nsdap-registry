@@ -1357,6 +1357,38 @@ export function confirmedLabelPair(whole: string | null, line: NameReading, retr
   return a.family === family || b.family === family ? pair : null
 }
 
+// Dots on the printed heading can migrate to the first vowel on the
+// wide line. Ask for a fresh reading that excludes both form edges.
+export function typedUmlautCheck(words: OcrWord[], size: PngDimensions, field: FrameName['bounds'], whole: string, line: NameReading, candidate: string) {
+  if (line.text !== candidate || line.confidence < 85 || !/^[ÄÖÜ]\p{Ll}{3,} \p{Lu}\p{Ll}{3,}$/u.test(candidate))
+    return
+  const expected = candidate.normalize('NFD').replace('\u0308', '').normalize('NFC')
+  const raw = /^(?:[ıia]?me|Name): [„‚]?(.+?)(?: ,)?$/u.exec(line.rawText.trim())
+  if (whole.replace(/ —$/, '') !== expected || raw?.[1] !== candidate)
+    return
+  const label = words.find(w => /^Name[.:-]?$/.test(w.text) && w.conf >= 90 && w.left <= field.x
+    && w.left + w.width > field.x && w.top >= field.y && w.top < field.y + field.h)
+  if (!label)
+    return
+  const [family, given, extra] = words.filter(w => w !== label && w.top === label.top && w.height === label.height
+    && w.left >= field.x && w.left < field.x + field.w).sort((a, b) => a.left - b.left)
+  if (!family || !given || extra
+    || family.text + ' ' + given.text !== expected || given.conf < 90 || family.conf < 70
+    || literalGivenNames(family.text, expected) !== given.text)
+    return
+  const pitch = given.width / given.text.length
+  if (pitch < size.width * 0.007 || pitch > size.width * 0.012 || Math.abs(family.width / pitch - family.text.length) > 0.6)
+    return
+  const pad = Math.round(family.height / 4)
+  const x = family.left - pad
+  const y = family.top - pad
+  const right = given.left + given.width + pad
+  if (x <= label.left + label.width || family.left + family.width >= given.left || right > field.x + field.w
+    || y < field.y || family.top + family.height + pad > field.y + field.h)
+    return
+  return { expected, minimum: 95, bounds: { x, y, w: right - x, h: family.height + 2 * pad } }
+}
+
 // A letter-spaced surname can leave the last l and comma in a
 // separate box read as "1,". Measure the typewriter pitch on the
 // given name and require a literal reading of the entire pair.
@@ -1419,15 +1451,17 @@ async function verifyTypedNames(pdf: string, page: number, dpi: number, names: C
     }
     if (!name.text)
       continue
-    const ending = dpi === 300 ? null : splitFinalLetterCheck(evidence.words, evidence.size, name.bounds, name.text, name.contextText)
-    const row = ending ? { bounds: ending.bounds, text: name.text } : typedNameRow(evidence.words, name.bounds, evidence.size)
+    const focused = dpi === 300 || name.atFilmEdge ? null
+      : splitFinalLetterCheck(evidence.words, evidence.size, name.bounds, name.text, name.contextText)
+        ?? typedUmlautCheck(evidence.words, evidence.size, name.bounds, name.text, name.line, name.contextText)
+    const row = focused ? { bounds: focused.bounds, text: name.text } : typedNameRow(evidence.words, name.bounds, evidence.size)
     if (!row)
       continue
     const aligned = dpi === 300 ? null : typedPairCheck(name.text, row.text, name.line, name.contextText, name.typedRow?.line)
     if (!aligned && row.text !== name.text)
       continue
-    const literal = aligned || ending ? null : typedLiteralCheck(name.text, name.line, name.contextText)
-    const pair = ending ?? aligned ?? literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
+    const literal = aligned || focused ? null : typedLiteralCheck(name.text, name.line, name.contextText)
+    const pair = focused ?? aligned ?? literal ?? (dpi === 300 ? null : typedSurnameCheck(name.text, name.line.text, name.contextText, page, entries))
     const word = pair ? null : typedGivenCheck(name.text, name.line, name.contextText, page, entries)
     const strokes = pair || word || dpi === 300 ? null : typedStrokeCheck(name.text, name.line, name.contextText)
     if (!pair && !word && !strokes)

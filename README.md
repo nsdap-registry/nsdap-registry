@@ -387,6 +387,10 @@ before comparing the text.
   given name or dropped the final letter of a surname, the reader can
   also check the tighter row at 300 or 600 dpi. This requires a literal
   match for the complete pair and a confidence score of at least 95.
+  If the wide line includes the heading and adds an umlaut to the
+  initial vowel, the reader isolates both words on the heading's
+  baseline. It keeps the plain vowel only when a 300 dpi reading
+  confirms the full pair on the page at 95 confidence or higher.
   For digit-like initials, the 300 dpi reading must preserve the family
   and the ending of the given name and reach at least 90 confidence.
   When the page omits an initial and the wide line reads a lowercase

@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -1655,4 +1655,33 @@ test('a split final stroke needs a full reading of the spaced surname and typed 
   expect(check([{ ...stem, width: 70 }, stroke, given])).toBeFalsy()
   expect(check(undefined, 'Appen Maria')).toBeFalsy()
   expect(check(undefined, 'Appl Marie')).toBeFalsy()
+})
+
+test('isolate an initial vowel from the heading before deciding on an umlaut', () => {
+  const size = { width: 2000, height: 2800 }
+  const field = { x: 400, y: 800, w: 640, h: 118 }
+  const box = (text: string, left: number, width: number) => ({ text, left, width, top: 844, height: 48, conf: 97 })
+  const family = box('Osten', 520, 80)
+  const first = box('Franz', 805, 80)
+  const heading = box('Name-', 377, 74)
+  const row = [first, heading, family]
+  const request = (words = row, page = 'Osten Franz —', text = 'Östen Franz', rawText = 'ıme: „Östen Franz ,') =>
+    typedUmlautCheck(words, size, field, page, { text, rawText, confidence: 88, dpi: 600 }, text)
+  const check = request()!
+  expect(check.bounds).toEqual({ x: 508, y: 832, w: 389, h: 72 })
+  expect(check.expected).toBe('Osten Franz')
+  expect(request([...row, { ...box('Beruf', 385, 98), top: 890 }])).toEqual(check)
+  const retry = (text: string, confidence = 96) => confirmsTypedSurname(check, { text, rawText: text, confidence, dpi: 300 })
+  expect(retry('Osten Franz')).toBe(true)
+  expect(retry('Östen Franz')).toBe(false)
+  expect(retry('Osten Franz', 94)).toBe(false)
+  expect(retry('Osten Franz,')).toBe(false)
+  expect(request([first, family])).toBeUndefined()
+  expect(request([...row, box('II', 915, 29)])).toBeUndefined()
+  for (const change of [{ top: 830 }, { text: 'Östen' }, { width: 158 }, { conf: 42 }])
+    expect(request([first, heading, { ...family, ...change }])).toBeUndefined()
+  for (const raw of ['Östen Franz', 'me: Östen Franz II', 'me: Östen Franzi', 'Dr. Östen Franz'])
+    expect(request(row, undefined, undefined, raw)).toBeUndefined()
+  expect(request(row, 'Osten Franz Karl')).toBeUndefined()
+  expect(request(row, 'Osten Franz', 'Öster Franz', 'me: Öster Franz')).toBeUndefined()
 })
