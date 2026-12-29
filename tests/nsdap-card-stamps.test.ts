@@ -1958,3 +1958,25 @@ test('a weak prefix can displace the stamp when the form label touches it', () =
   base.cells[1] = cell(8)
   expect(read(fits)?.digits).toBe('8886327')
 })
+
+test('a rising stamp needs a consistent slope and three clear fits anchored by the prefix', () => {
+  const reader = buildStampReader(samples)
+  const base = run('7658888')
+  base.cells[1]![41] = 199
+  for (const glyph of base.cells.slice(3))
+    glyph[41] = 170
+  const fits = [15.75, 16, 16.25].map(pitch => ({
+    ...run('654321', 173), pitch, x: 216, before: cell(7),
+  }))
+  const read = (lines: typeof fits) => reader.read([base], true, () => lines.map(line => [line]))
+  const initial = reader.read([base], true)
+  expect(initial?.digits).toBe('7658888')
+  expect(read(fits)).toMatchObject({ digits: '7654321', resampled: { original: '7658888', support: 3 } })
+  expect(read(fits.slice(1))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, pitch: 16 })))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, y: 179 })))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, x: 229 })))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, before: cell(4) })))).toEqual(initial)
+  expect(read(fits.map(line => ({ ...line, cells: run('651234').cells })))).toEqual(initial)
+  expect(read([...fits, { ...fits[0]!, cells: run('654322').cells }])).toEqual(initial)
+})

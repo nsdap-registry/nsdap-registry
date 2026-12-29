@@ -1164,6 +1164,21 @@ export function buildStampReader(training: StampExample[]) {
     return moment / (mass || 1)
   }
 
+  function inkTrend(cells: number[][]) {
+    const offsets = cells.map(inkOffset)
+    const mid = (offsets.length - 1) / 2
+    const average = offsets.reduce((sum, value) => sum + value, 0) / offsets.length
+    let covariance = 0
+    let variance = 0
+    for (const [i, value] of offsets.entries()) {
+      covariance += (i - mid) * (value - average)
+      variance += (i - mid) ** 2
+    }
+    const slope = covariance / variance
+    const expected = (i: number) => average + slope * (i - mid)
+    return { slope, expected, consistent: offsets.every((value, i) => Math.abs(value - expected(i)) <= 1) }
+  }
+
   // On a sloping stamp the grid can miss a digit by several rows.
   // Keep the original scores for line selection and trimming.
   function followInk(cell: number[], full: Digit) {
@@ -1289,19 +1304,8 @@ export function buildStampReader(training: StampExample[]) {
       const adjusted = followInk(cell, base)
       if (!strong(adjusted))
         return base
-      const offsets = line.cells.map(inkOffset)
-      const mid = (offsets.length - 1) / 2
-      const average = offsets.reduce((sum, value) => sum + value, 0) / offsets.length
-      let covariance = 0
-      let variance = 0
-      for (const [i, value] of offsets.entries()) {
-        covariance += (i - mid) * (value - average)
-        variance += (i - mid) ** 2
-      }
-      const slope = covariance / variance
-      const expected = (i: number) => average + slope * (i - mid)
-      if (Math.abs(slope) < 0.3 || Math.abs(inkOffset(cell) - expected(index)) > 1
-        || offsets.some((value, i) => Math.abs(value - expected(i)) > 1))
+      const { slope, expected, consistent } = inkTrend(line.cells)
+      if (!consistent || Math.abs(slope) < 0.3 || Math.abs(inkOffset(cell) - expected(index)) > 1)
         return base
       return adjusted
     }
@@ -1737,6 +1741,34 @@ export function buildStampReader(training: StampExample[]) {
     return { ...best, resampled: { original: base.digits, support } }
   }
 
+  // A level grid can clip the last wheels on a rising stamp. The
+  // higher grids must follow a measurable incline across the fitted
+  // cells and recover the same prefix from the lower left neighbor.
+  function risingStamp(base: Reading, candidates: Reading[], samples: StampRun[][]) {
+    const fits = candidates.filter(s => s.score >= 0.8)
+    const support = new Set(fits.map(s => s.pitch)).size
+    const best = fits.sort((a, b) => b.score - a.score)[0]
+    if (!best || support < 3 || best.score < 0.88 || membershipDigits(best.digits) !== best.digits
+      || best.digits.length !== base.digits.length || !best.digits.startsWith(base.digits.slice(0, 3)) || best.digits === base.digits)
+      return null
+    const lines = samples.flat()
+    for (const s of fits) {
+      if (s.crossed || s.start !== -1 || s.fitted !== best.digits.slice(1) || s.digits !== best.digits
+        || s.score < 0.84 || s.y > base.y - base.pitch / 3
+        || Math.abs(stampLeft(s) - stampLeft(base)) >= base.pitch / 2
+        || Math.abs(stampRight(s) - stampRight(base)) >= base.pitch / 2
+        || s.checks!.some(c => c.first !== c.digit || c.margin < 0.02))
+        return null
+      const matching = lines.filter(l => l.x === s.x && l.y === s.y && l.pitch === s.pitch)
+      if (!matching.every((line) => {
+        const { slope, consistent } = inkTrend(line.cells)
+        return consistent && slope <= -0.5
+      }))
+        return null
+    }
+    return { ...best, resampled: { original: base.digits, support } }
+  }
+
   function retry(base: Reading, runs: StampRun[], resample: Resample): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
@@ -1757,6 +1789,12 @@ export function buildStampReader(training: StampExample[]) {
       const other = readGrid(sameRow, true)
       return other ? [other] : []
     })
+    if (!invalid && !short && !base.crossed && !base.adjacent && base.score < 0.8
+      && base.fitted === base.digits && base.digits.length >= 7 && close.length === 1) {
+      const rising = risingStamp(base, candidates, samples)
+      if (rising)
+        return rising
+    }
     if (weakPrefix) {
       const shifted = shiftedStamp(base, candidates)
       if (shifted)
