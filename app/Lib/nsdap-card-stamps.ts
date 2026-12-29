@@ -363,6 +363,32 @@ function repeatedStamp<T extends StampSpan & { score: number }>(groups: Map<stri
   return group
 }
 
+// On older forms the next field starts with "Vor-". Its short V
+// and the edge of the smaller o can look like one more stamp wheel.
+// Require both steps down from the preceding digit to the two letters.
+function trailingLabel(previous: number[], cell: number[]) {
+  const rows = (pixels: number[], start: number) => Array.from({ length: 14 }, (_, y) => {
+    let sum = 0
+    for (let x = start; x < 10; x++)
+      sum += pixels[y * 10 + x]!
+    return sum
+  })
+  const profile = rows(cell, 0)
+  const edge = rows(cell, 8)
+  const prior = rows(previous, 0)
+  const mass = (values: number[]) => values.reduce((sum, v) => sum + v, 0)
+  const total = mass(profile)
+  const threshold = total / 40
+  const top = profile.findIndex(v => v > threshold)
+  const priorMass = mass(prior)
+  if (total >= priorMass * 0.6)
+    return false
+  const previousTop = prior.findIndex(v => v > priorMass / 40)
+  return previousTop >= 0 && top >= previousTop + 2
+    && profile.findLastIndex(v => v > threshold) - top < 8
+    && mass(edge) >= total / 10 && edge.findIndex(v => v > threshold) >= top + 2
+}
+
 export function buildStampReader(training: StampExample[]) {
   const minimumGridScore = 20
   const examples = Array.from({ length: 10 }, (): Float32Array[] => [])
@@ -519,6 +545,8 @@ export function buildStampReader(training: StampExample[]) {
       const score = strength(digit)
       if (score >= mean - 0.1)
         return false
+      if (index === cells.length - 1 && trailingLabel(line.cells[index - 1]!, line.cells[index]!))
+        return true
       // Nearby digits often fade together. Only cut a weak endpoint in
       // isolation, or when the form label is a clearly better match.
       const outOfRange = Number(fitted) > MAX_MEMBERSHIP_NUMBER
@@ -584,6 +612,8 @@ export function buildStampReader(training: StampExample[]) {
         if (last && !first)
           suffix.push(readDigit(after))
       }
+      if (suffix.length && trailingLabel(line.cells[cells.length - 1]!, line.after))
+        suffix.pop()
       const extended = [...prefix, ...digits, ...suffix]
       if (extended[0] !== 0 && Number(extended.join('')) <= MAX_MEMBERSHIP_NUMBER) {
         start -= prefix.length

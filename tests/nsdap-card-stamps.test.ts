@@ -247,6 +247,30 @@ test('a weak label at one edge can be separated without dropping uncertain inter
   expect(model.read([interior])).toMatchObject({ start: 0, end: 6 })
 })
 
+test('a small trailing label steps down twice from the stamp baseline', () => {
+  const reader = buildStampReader(samples)
+  const label = cell()
+  label[51] = 10
+  label[81] = 60
+  label[99] = 30
+  const stamp = run('3123516')
+  stamp.cells[6] = label
+  expect(reader.read([stamp], true)).toMatchObject({ fitted: '3123516', digits: '312351', end: 6 })
+  const six = { ...stamp, cells: stamp.cells.slice(0, 6), after: label }
+  expect(reader.read([six])?.digits).toBe('312351')
+  // An actual wheel can be low, but its right stroke starts at full height.
+  const low = label.slice()
+  low[59] = low[99]
+  low[99] = 0
+  stamp.cells[6] = low
+  expect(reader.read([stamp])?.digits).toBe('3123516')
+  stamp.cells[6] = label.map(v => v * 2)
+  expect(reader.read([stamp])?.digits).toBe('3123516')
+  stamp.cells[6] = label
+  stamp.cells[5] = cell(4)
+  expect(reader.read([stamp])?.digits).toBe('3123546')
+})
+
 test('learns the printed labels beside a stamp without treating them as interior digits', () => {
   const suffix = cell(4)
   suffix[85] = 150
