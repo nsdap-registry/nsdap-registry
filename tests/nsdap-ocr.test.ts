@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -715,6 +715,31 @@ test('prefers a literal name supported by both scales of the same card', () => {
   expect(hasLiteralFrameName(line.text, { ...line, confidence: 85 })).toBe(false)
   const typo = 'Schulze Zmil'
   expect(hasLiteralFrameName(typo, { ...line, text: typo, rawText: typo })).toBe(false)
+})
+
+test('number checks exclude adjacent rows only across clear space at both edges', () => {
+  const box = { x: 619, y: 604, w: 131, h: 62 }
+  const padded = { x: 603, y: 588, w: 163, h: 94 }
+  const rows = new Uint32Array(94)
+  const area = () => numberCheckBounds(box, (region, cutoff) => {
+    expect(region).toEqual({ x: 603, y: 588, width: 163, height: 94 })
+    expect(cutoff).toBe(160)
+    return rows
+  })
+  rows.fill(7000, 32, 61)
+  expect(area()).toEqual(padded)
+  rows.fill(9400, 0, 3)
+  const isolated = { ...padded, y: box.y, h: box.h }
+  expect(area()).toEqual(isolated)
+  rows[77] = 1800
+  expect(area()).toEqual(padded)
+  rows.fill(0, 0, 3)
+  rows[77] = 0
+  rows.fill(14400, 85, 91)
+  expect(area()).toEqual(isolated)
+  rows[16] = 800
+  expect(area()).toEqual(padded)
+  expect(numberCheckBounds(box, () => new Uint32Array(2))).toEqual(padded)
 })
 
 test('number checks preserve disagreement across both close-ups', () => {

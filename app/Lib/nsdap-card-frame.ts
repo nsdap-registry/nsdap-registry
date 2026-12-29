@@ -1501,7 +1501,29 @@ export function compareNumberReadings(pageDigits: string, first: NumberReading, 
   return { readings, comparison: conflict ? 'conflict' : match ? 'agree' : 'inconclusive' }
 }
 
-export async function readFrameNumbers(pdf: string, page: number, dpi: number, numbers: FrameNumber[]) {
+// A close-up can include part of the birth date or application line.
+// Keep both ends of the number and never trim through a digit that
+// reaches the top or bottom of the page OCR box.
+export function numberCheckBounds({ x, y, w, h }: FrameNumber['bounds'],
+  project?: (region: PngDimensions & { x: number, y: number }, cutoff: number) => Uint32Array) {
+  const margin = Math.round(h / 4)
+  const padded = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin }
+  if (!project || !margin || padded.x < 0 || padded.y < 0)
+    return padded
+  const cutoff = 160
+  const rows = project({ x: padded.x, y: padded.y, width: padded.w, height: padded.h }, cutoff)
+  if (rows.length !== padded.h)
+    return padded
+  const full = cutoff * padded.w
+  const clear = Math.ceil(h / 16)
+  const boundary = (i: number) => rows.subarray(i, i + clear).every(ink => ink <= full * 0.01)
+  const neighbor = rows.some((ink, i) => (i < margin || i >= margin + h) && ink >= full * 0.15)
+  return neighbor && boundary(margin) && boundary(margin + h - clear)
+    ? { ...padded, y, h }
+    : padded
+}
+
+export async function readFrameNumbers(pdf: string, page: number, dpi: number, numbers: FrameNumber[], pageBytes?: Uint8Array) {
   const results: (FrameNumber & { check: ReturnType<typeof compareNumberReadings> })[] = []
   if (!numbers.length)
     return results
@@ -1509,9 +1531,9 @@ export async function readFrameNumbers(pdf: string, page: number, dpi: number, n
   if (!models.length)
     throw new Error('Focused number readings require the deu model')
   for (const number of numbers) {
-    const { x, y, w, h } = number.bounds
-    const margin = Math.round(h / 4)
-    const bounds = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin }
+    const bounds = numberCheckBounds(number.bounds, pageBytes
+      ? (region, cutoff) => projectInkRowsBytes(pageBytes, region, cutoff)
+      : undefined)
     async function read(resolution: number) {
       const bytes = await renderFieldBytes(pdf, page, bounds, dpi, resolution)
       if (!bytes)
@@ -1945,7 +1967,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     }
   }
   const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = options.readNumbers
-    ? await readFrameNumbers(pdf, page, dpi, ocr.numbers)
+    ? await readFrameNumbers(pdf, page, dpi, ocr.numbers, bytes)
     : ocr.numbers
   return { ...frame, ocr: { ...ocr, names, numbers } }
 }
