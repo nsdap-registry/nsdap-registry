@@ -728,6 +728,8 @@ A stamp detector can mistake evenly spaced letters for digits. If the
 stamp spans a word in the name field on the same card, the evidence
 reports a conflict and includes the matching OCR word in `nameOverlap`.
 Check the number row below the name on the original page.
+When a calendar date covers the same stamp grid, `dateOverlap` shows
+the conflicting OCR word. A second reading can lose the dots in a date.
 
 For either scan or evaluation, `--details` adds `prediction.checks` in
 order of increasing margin. Inspect the closest calls first. Each

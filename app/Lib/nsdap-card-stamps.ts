@@ -2,7 +2,7 @@ import type { SegmentationResult, StampRun } from 'zig-ocr'
 import type { compareNumberReadings } from './nsdap-card-frame'
 import type { PngDimensions } from './nsdap-htr-preprocess'
 import { type frameOcrEvidence, membershipDigits } from './nsdap-card-layout'
-import { MAX_MEMBERSHIP_NUMBER } from './nsdap-normalize'
+import { MAX_MEMBERSHIP_NUMBER, normalizeGermanDate } from './nsdap-normalize'
 
 interface StampSpan {
   x: number
@@ -35,7 +35,7 @@ function stampWord(stamp: StampSpan, size: PngDimensions, ocr: StampPage) {
   const candidates = ocr.words.filter(w => w.top <= y && w.top + w.height >= y
     && w.height <= pitch * 4 && Math.abs(w.left - left) <= pitch * 1.25
     && Math.abs(w.left + w.width - right) <= pitch * 1.25)
-  return { left, right, y, pitch, word: candidates.length === 1 ? candidates[0] : undefined }
+  return { left, right, y, pitch, candidates, word: candidates.length === 1 ? candidates[0] : undefined }
 }
 
 // Compare the ink at the adjusted stamp span, even when the small printed
@@ -78,6 +78,12 @@ export function stampEvidence(position: number, stamp: (StampSpan & { score: num
   const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
   if (page.possible_reference)
     return { field, comparison, source: 'reference', digits: null } as const
+  // A second OCR box can read the same printed date as bare digits.
+  // Check every box covering the grid, including overlapping passes.
+  const dateOverlap = span?.candidates.find(w => w.conf >= 80 && w.text.includes('.')
+    && /^\d{4}-\d{2}-\d{2}$/.test(normalizeGermanDate(w.text) ?? ''))
+  if (dateOverlap)
+    return { field, comparison, source: 'conflict', digits: null, dateOverlap } as const
   // Spaced type can look like a row of stamp wheels. OCR also misreads
   // real stamps as letters, so require a literal word inside the name
   // field on the same card before flagging the overlap.

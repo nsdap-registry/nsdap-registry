@@ -430,6 +430,21 @@ test('only ambiguous stamp positions need full-frame line segmentation', () => {
   expect(splitStampRuns([run('1234567', 440)], 1000, unexpected)[1]).toEqual([])
 })
 
+test('a date under a stamp grid stays a conflict even with a second OCR box', () => {
+  const size = { width: 1200, height: 1650 }
+  const stamp = { x: 430, y: 728, pitch: 12.75, start: 0, end: 6, digits: '174742', score: 0.81 }
+  const date = { text: '4.4.45', conf: 81, left: 435, top: 714, width: 65, height: 16 }
+  const other = { ...date, text: '144448', conf: 59, left: 441, top: 720, width: 61, height: 38 }
+  const read = (word: typeof date) => stampEvidence(1, stamp, size,
+    { words: [other, word], numbers: [], size, possible_reference: false })
+  expect(read(date)).toMatchObject({ source: 'conflict', digits: null, dateOverlap: date })
+  expect(read({ ...date, text: '1.Mai1935' }).source).toBe('conflict')
+  for (const text of ['41.96.023', '1.234.567', '31.2.40', '16.5', '4431938'])
+    expect(read({ ...date, text }).source).toBe('stamp')
+  for (const change of [{ top: 729 }, { left: 510 }, { conf: 60 }, { width: 20 }])
+    expect(read({ ...date, ...change }).source).toBe('stamp')
+})
+
 test('a name printed at stamp pitch cannot double as a membership number', () => {
   const size = { width: 1200, height: 1600 }
   const stamp = { x: 200, y: 650, pitch: 12, start: 0, end: 7, digits: '4120001', score: 0.83 }
