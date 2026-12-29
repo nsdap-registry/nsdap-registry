@@ -59,7 +59,7 @@ export default function (cli: CLI) {
 
       if (options.dryRun) {
         for (const roll of planned.slice(0, 10))
-          log.info(`  ${roll.collection}/${roll.roll_label} -> ${rollStorageKey(roll.collection, roll.roll_label)}`)
+          log.info(`  ${roll.collection}/${roll.roll_label} -> ${rollStorageKey(roll.collection, roll.pdf_url)}`)
 
         if (planned.length > 10)
           log.info(`  ... and ${planned.length - 10} more`)
@@ -87,7 +87,7 @@ export default function (cli: CLI) {
       let bytesWritten = 0
 
       async function harvest(roll: any): Promise<void> {
-        const key = rollStorageKey(roll.collection, roll.roll_label)
+        const key = rollStorageKey(roll.collection, roll.pdf_url)
         const label = `${roll.collection}/${roll.roll_label}`
 
         // Already held, and the stored length agrees with what NARA reports:

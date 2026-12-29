@@ -3,7 +3,7 @@ import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { filesystems } from '@stacksjs/config'
-import { ensureNaraBucket, naraStorage, rollStorageKey } from '../Lib/nara-storage'
+import { ensureNaraBucket, naraStorage } from '../Lib/nara-storage'
 
 /**
  * Verify object storage, and create the bucket if it is missing.
@@ -87,7 +87,7 @@ export default function (cli: CLI) {
 
       // Round-trip a small object. Credentials that list but cannot write are a
       // real failure mode with scoped S3 keys, and the harvest is write-only.
-      const probeKey = `${rollStorageKey('SETUP', 'PROBE')}.txt`
+      const probeKey = `nara/rg-242/12044361/setup/${crypto.randomUUID()}.txt`
       const payload = `nsdap:storage:setup ${new Date().toISOString()}\n`
 
       try {

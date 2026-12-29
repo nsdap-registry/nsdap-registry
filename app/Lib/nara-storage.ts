@@ -83,8 +83,22 @@ export function naraStorage(): StorageAdapter {
  * what we hold stays obvious, and so a future re-harvest diffs cleanly against
  * a listing instead of needing a translation table.
  */
-export function rollStorageKey(collection: string, rollLabel: string): string {
-  return `nara/rg-242/12044361/A3340-${collection}/A3340-${collection}-${rollLabel}.pdf`
+export function rollStorageKey(collection: string, pdfUrl: string): string {
+  // Titles can repeat across distinct file units. The filename in the
+  // published URL distinguishes copies, even when the title label does not.
+  const match = /^https:\/\/catalog\.archives\.gov\/medialz\/dc-metro\/rg-242\/12044361\/A3340-(MFKL|MFOK)\/(A3340-[A-Za-z0-9%-]+)\/(A3340-[A-Za-z0-9%-]+)\.pdf$/.exec(pdfUrl)
+  const directory = match?.[2]
+  const filename = match?.[3]
+  if (!directory || !filename || match?.[1] !== collection
+    || directory.toLowerCase() !== filename.toLowerCase()
+    || !filename.startsWith(`A3340-${collection}-`))
+    throw new Error('Unexpected NARA PDF location')
+
+  const decoded = decodeURIComponent(filename)
+  if (!/^A3340-(MFKL|MFOK)-[A-Za-z0-9`-]+$/.test(decoded))
+    throw new Error('Unexpected NARA PDF filename')
+
+  return `nara/rg-242/12044361/A3340-${collection}/${decoded}.pdf`
 }
 
 /**
