@@ -3364,6 +3364,29 @@ test('a missing vowel in the cancellation reason needs five independent row labe
     expect(find(...labels.filter(w => w !== missed))).toEqual([])
 })
 
+test('a portrait without birth details needs the local group and membership grid', () => {
+  const line = [box('dm', 309, 569), box('Sauer', 402, 569), box('Hans', 565, 569)]
+  const grid = [box('Stand', 310, 642), box('Wevnng', 309, 698), box('Ortsgruppe:', 305, 809),
+    box('Gm-', 309, 874), box('Miide', 307, 932), box('14325', 471, 932), box('Eingewen:', 304, 985),
+    box('uusgetreten?', 302, 1061)]
+  const words = [...line, ...grid]
+  const find = (...more: typeof line) => frameOcrEvidence(more, size).names
+  const [region] = find(...words.toReversed())
+  expect(region?.position).toBe(1)
+  expect(region?.text).toBeNull()
+  expect(region!.bounds.x).toBeLessThan(402)
+  expect(region!.bounds.x + region!.bounds.w).toBeGreaterThan(610)
+  expect(region!.bounds.y + region!.bounds.h).toBeLessThan(642)
+  const tall = find(...line.map(w => ({ ...w, height: 51 })), ...grid)[0]!.bounds
+  expect(tall.y + tall.h).toBeGreaterThan(642)
+  expect(tall.y + tall.h).toBeLessThan(658)
+  for (const missed of words)
+    expect(find(...words.filter(w => w !== missed))).toEqual([])
+  expect(find(...words, box('Beruf', 101, 714))).toEqual([])
+  expect(find(...words.map(w => w.text === '14325' ? { ...w, top: 967 } : w))).toEqual([])
+  expect(find(...words.map(w => w.text === 'Stand' ? { ...w, top: 689 } : w))).toEqual([])
+})
+
 test('a short portrait cut by the film edge needs the membership row and a visible fragment', () => {
   const line = [box('u.', 886, 556), box('Meier', 974, 556), { ...box('3', 1180, 556), width: 10 }]
   const form = [box('s', 881, 605), box('Stand', 880, 680), box('Mitgl.-Mr.', 878, 711), box('Eingetr.', 1086, 711),

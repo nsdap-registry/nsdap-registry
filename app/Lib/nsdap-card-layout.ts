@@ -1824,6 +1824,45 @@ function compactNames(words: OcrWord[], column: OcrWord[], again: OcrWord, { wid
   return matches
 }
 
+// On the portrait without a birth row, Stand follows Name directly.
+// Wohnung has two lines. Ortsgruppe is half way down to the exit.
+function localGroupPortrait(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
+  const matches: FieldRegion[] = []
+  for (const group of words) {
+    if (!/^ortsgruppe[.:]?$/i.test(group.text) || group.left < width * 0.18 || group.left > width * 0.32
+      || words.some(w => (w.left > group.left + width * 0.38 || w.left < group.left - width * 0.04) && /\p{L}{2}/u.test(w.text)))
+      continue
+    const column = words.filter(w => Math.abs(w.left - group.left) < width * 0.014)
+    for (const label of column) {
+      const pitch = (group.top - label.top) / 4
+      if (pitch < height * 0.034 || pitch > height * 0.04 || label.top < height * 0.32
+        || label.top > height * 0.42 || !/\p{L}{2}/u.test(label.text))
+        continue
+      const at = (slot: number, pattern: RegExp) => column.find(w =>
+        Math.abs(w.top - label.top - slot * pitch) < pitch * 0.34 && pattern.test(w.text))
+      const stand = at(1, /^stand/i)
+      const member = at(6, /^mi/i)
+      if (!stand || !member || !at(2, /^w\p{L}{3,}ng/iu) || !at(5, /^g/i) || !at(7, /^einge/i)
+        || !at(8, /^\p{L}{1,2}sgetreten/iu) || !words.some(w => w.top === member.top && /^\d{5,8}$/.test(w.text)
+          && Math.abs((w.left - member.left) / width - 0.135) < 0.02))
+        continue
+      const [first, last, extra] = words.filter(w => w.top === label.top && w.height === label.height && w.left >= label.left + label.width
+        && w.left + w.width < label.left + width * 0.36 && /\p{L}{2}/u.test(w.text))
+        .sort((a, b) => a.left - b.left)
+      if (!first || !last || extra || first.left + first.width > last.left)
+        continue
+      const x = label.left + Math.round(width * 0.018)
+      const y = label.top - Math.round(height * 0.014)
+      // A tall downstroke can cross the first rule and touch Stand.
+      const bottom = label.height > height * 0.028
+        ? Math.min(stand.top + Math.round(height * 0.008), label.top + Math.round(height * 0.055))
+        : Math.min(stand.top - 1, label.top + Math.round(height * 0.042))
+      matches.push({ label, position: 1, bounds: { x, y, w: Math.round(width * 0.35), h: bottom - y } })
+    }
+  }
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 // A lost exit row can leave the first four headings and both
 // district and membership labels intact on the same vertical grid.
 function portraitGrid(words: OcrWord[], { width, height }: PngDimensions): FieldRegion | undefined {
@@ -2224,6 +2263,7 @@ function leftColumnName(words: OcrWord[], { width, height }: PngDimensions): Fie
   if (!matches.length)
     return portraitGrid(words, { width, height }) ?? portraitPair(words, { width, height })
       ?? transferCardName(words, { width, height }) ?? serviceCardName(words, { width, height })
+      ?? localGroupPortrait(words, { width, height })
   return matches.length === 1 ? matches[0] : undefined
 }
 
