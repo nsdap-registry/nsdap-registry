@@ -2211,6 +2211,16 @@ test('a narrow four needs confirmation when two other spacings see a one', () =>
   expect(read(first, { ...second, x: 215 })).not.toHaveProperty('unstable')
   expect(read(first, { ...second, y: 205 })).not.toHaveProperty('unstable')
   expect(read(first, stamp('5132957', second.pitch))).not.toHaveProperty('unstable')
+  // Short numbers still need the same check once the reader has
+  // ruled out a missing digit on either end.
+  const short = stamp('818441', 16)
+  const one = stamp('818411', 15.75)
+  const other = stamp('818411', 16.25)
+  const readShort = (...lines: typeof short[]) => reader.read([short], false, () => lines.map(line => [line]))!
+  expect(readShort(one, other)).toMatchObject({ digits: '818441', unstable: true })
+  expect(readShort(one, { ...other, pitch: one.pitch })).not.toHaveProperty('unstable')
+  expect(readShort(one, { ...other, y: 205 })).not.toHaveProperty('unstable')
+  expect(readShort(one, stamp('818414', other.pitch))).not.toHaveProperty('unstable')
   base.cells[1]![72] = 200
   expect(read(first, second)).not.toHaveProperty('unstable')
 })

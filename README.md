@@ -1032,6 +1032,8 @@ the reader checks for five rows of straight stem with no crossbar on
 the left. If two other spacings clearly read the entire number with a
 1 in that position, the reader keeps the original digits and flags
 the stamp as unstable. The number then needs independent confirmation.
+For short numbers it first checks for missing digits at either end.
+The same 4 versus 1 check applies if the length and digits stay unchanged.
 
 A 1 with a visible second stroke and an enclosed gap can also be
 resolved as a zero. If the top and bottom strokes

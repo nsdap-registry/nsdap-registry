@@ -1874,6 +1874,19 @@ export function buildStampReader(training: StampExample[]) {
     return { ...best, resampled: { original: base.digits, support } }
   }
 
+  function disputedFour(base: Reading, groups: Map<string, Reading[]>) {
+    for (const { position, narrowFour } of base.checks!) {
+      if (!narrowFour)
+        continue
+      const rival = base.digits.slice(0, position - 1) + '1' + base.digits.slice(position)
+      const fits = groups.get(rival)?.filter(s => s.pitch !== base.pitch && s.score >= 0.85
+        && !s.crossed && s.fitted === rival && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
+      if (fits && new Set(fits.map(s => s.pitch)).size >= 2)
+        return true
+    }
+    return false
+  }
+
   function retry(base: Reading, runs: StampRun[], resample: Resample): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
@@ -1882,7 +1895,7 @@ export function buildStampReader(training: StampExample[]) {
     const split = !invalid && base.score < 0.85 && base.digits.includes('111')
     const faint = close.length > 1 && base.score < 0.85 && base.fitted === base.digits
     const band = base.checks!.find(c => c.aboveBand !== undefined)
-    const narrow = !invalid && !short && !base.crossed && !close.length && base.digits === base.fitted
+    const narrow = !invalid && !base.crossed && !close.length && base.digits === base.fitted
       && base.checks!.some(c => c.narrowFour)
     const weakPrefix = !invalid && !short && !base.crossed && base.adjacent && base.score < 0.85
       && base.digits.length >= 7 && base.fitted === base.digits
@@ -1935,22 +1948,15 @@ export function buildStampReader(training: StampExample[]) {
       if (base.crossed || Number(selected.digits) * 10 > MAX_MEMBERSHIP_NUMBER)
         return selected
       const extended = beyondMargin(selected, candidates, resample)
-      if (!extended && selected === base && unresolvedExtension(base, candidates))
+      if (extended || selected !== base)
+        return extended ?? selected
+      if (unresolvedExtension(base, candidates) || (narrow && disputedFour(base, alignedGrids(base, candidates, true))))
         return { ...base, unstable: true }
-      return extended ?? selected
+      return base
     }
     const groups = alignedGrids(base, candidates, !invalid)
-    if (narrow) {
-      for (const { position, narrowFour } of base.checks!) {
-        if (!narrowFour)
-          continue
-        const rival = base.digits.slice(0, position - 1) + '1' + base.digits.slice(position)
-        const fits = groups.get(rival)?.filter(s => s.pitch !== base.pitch && s.score >= 0.85
-          && !s.crossed && s.fitted === rival && s.checks!.every(c => c.first === c.digit && c.margin >= 0.02))
-        if (fits && new Set(fits.map(s => s.pitch)).size >= 2)
-          return { ...base, unstable: true }
-      }
-    }
+    if (narrow && disputedFour(base, groups))
+      return { ...base, unstable: true }
     if (band && !invalid && !base.crossed && base.digits === base.fitted) {
       const digits = base.digits.slice(0, -1) + band.aboveBand
       const higher = [...groups.values()].flat().filter(s => s.y <= base.y - 2)
