@@ -2341,15 +2341,17 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
     const x = reentry.left / width
     const y = reentry.top / height
     const shifted = x >= 0.67 && x <= 0.76
-    if ((!shifted && (x < 0.2 || x > 0.335)) || !/^\p{L}?[mwb]ied?erein[gd]et[rt]/iu.test(reentry.text))
+    const offCenter = !shifted && (x < 0.25 || x > 0.335)
+    if ((!shifted && (x < 0.2 || x > 0.42)) || !/^\p{L}?[mwb]ied?erein[gd]et(?:[rt]|e\P{L}*$)/iu.test(reentry.text))
       continue
     const extended = /getre[tf]en/i.test(reentry.text)
-    const droppedLetter = /ieerein/i.test(reentry.text)
-    if (droppedLetter && (shifted || extended))
+    const damaged = /ieerein|ete\P{L}*$/iu.test(reentry.text)
+    const requirePair = damaged || offCenter
+    if (requirePair && (shifted || extended))
       continue
     if (extended ? y < 0.59 || y > (shifted ? 0.69 : 0.74) : y < 0.44 || y > 0.59)
       continue
-    if (shifted && words.some(w => w.left < reentry.left - width * 0.04 && /\p{L}{2}/u.test(w.text)))
+    if ((shifted || requirePair) && words.some(w => w.left < reentry.left - width * 0.04 && /\p{L}{2}/u.test(w.text)))
       continue
     const column = words.filter(w => Math.abs(w.left - reentry.left) <= width * 0.017)
     const exit = column.some(w => /^(?:\P{L}?[ay]usge|usget)/iu.test(w.text)
@@ -2364,8 +2366,7 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         && words.some(v => v.top === w.top && v.left > w.left + w.width && /^\d{1,2}\.\d{1,2}\.\d{2}$/.test(v.text)))
       confirmed = repeated || entry
     }
-    const labels = x >= 0.25 ? column : []
-    for (const label of labels) {
+    for (const label of column) {
       const top = label.top / height
       const gap = y - top
       const birth = column.find(w => (w.top - label.top) / height >= 0.017 && (w.top - label.top) / height <= 0.035)
@@ -2373,6 +2374,8 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         && w.left > label.left + label.width && w.left + w.width >= width * 0.985 && /[\p{L}\d]/u.test(w.text))
       let edgeFragment = false
       const enlarged = !standard || (!extended && gap > 0.14)
+      if (requirePair && !enlarged)
+        continue
       if (enlarged) {
         // At higher magnification, measure the pitch between Name and
         // re-entry. The long form has nine intervals and places addresses
@@ -2409,12 +2412,13 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         }
         else {
           // Some short forms repeat the address heading every two
-          // lines. If re-entry lost a letter, require both headings.
+          // lines. Require both headings for a damaged re-entry label
+          // or an off-center column.
           const first = at(8, /^m?wob?hnung/i)
-          const second = at(10, /^wohnung/i)
+          const second = at(10, /^m?wohnung/i)
           const later = second && at(4, /^ausge/i)
           if (![1, 2, 3, 4].every(slot => at(slot)) || (!first && !later)
-            || (droppedLetter && !(first && second)))
+            || (requirePair && !(first && second)))
             continue
         }
       }
@@ -2442,12 +2446,13 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         x: startX, y: Math.round(start * height),
         w: shifted ? width - startX : Math.round(width * (enlarged ? 0.365 : 0.325)), h: Math.round((bottom - start) * height),
       }
-      const fieldOcr = !shifted && !correction && /^Name[.:]?$/.test(label.text) && line.length >= 2 && line.every(w => /^\p{L}{2,}$/u.test(w.text))
+      const fieldOcr = !shifted && !requirePair && !correction && /^Name[.:]?$/.test(label.text)
+        && line.length >= 2 && line.every(w => /^\p{L}{2,}$/u.test(w.text))
         ? line.sort((a, b) => a.left - b.left).map(w => w.text).join(' ')
         : undefined
       return { label, position: 1, bounds, fieldOcr }
     }
-    if (!extended && exit && y > 0.52 && !droppedLetter) {
+    if (!extended && (!offCenter || x < 0.25) && exit && y > 0.52 && !damaged) {
       const pair = shortFormPair(words, column, reentry, { width, height })
       if (pair)
         return pair

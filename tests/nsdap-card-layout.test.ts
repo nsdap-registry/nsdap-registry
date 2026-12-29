@@ -414,6 +414,30 @@ test('a single-column card can place a damaged name above its exit and re-entry 
   expect(find(...row, birth, exit, reentry, box('Name:', 210, 203)).map(r => r.label.top)).toEqual([203])
 })
 
+test('off-center short forms need two aligned addresses and an isolated column', () => {
+  const label = box('Wn', 448, 560)
+  const pair = [box('Bauer', 513, 560), { ...box('Anna', 744, 560), width: 71 }]
+  const rows = [1, 2, 3, 4, 5, 8, 10].map((slot, index) =>
+    box(['G', 'St', 'M', 'Ausfig', 'Wiedereingetr,', 'Wohnung', 'Wohnung'][index]!, 432, 560 + slot * 48))
+  const words = [label, ...pair, ...rows]
+  const [region] = locateNameRegions(words, size, nameHeading)
+  expect(region?.position).toBe(1)
+  const bounds = region!.bounds!
+  expect(bounds.x).toBeLessThan(pair[0]!.left)
+  const row = handwritingRow(pair, bounds, size)
+  expect(row.x + row.w).toBeGreaterThan(815)
+  expect(frameOcrEvidence(words.toReversed(), size).names[0]?.text).toBeNull()
+  for (const missing of rows)
+    expect(locateNameRegions(words.filter(w => w !== missing), size, nameHeading)).toEqual([])
+  expect(locateNameRegions([...words, box('Stand', 153, 603)], size, nameHeading)).toEqual([])
+  expect(locateNameRegions([label, pair[0]!, ...rows], size, nameHeading)).toEqual([])
+  expect(locateNameRegions([...words.slice(0, -1), box('Wohnung', 432, 990)], size, nameHeading)).toEqual([])
+  const left = words.map(w => ({ ...w, left: w.left - 156 }))
+  left.at(-1)!.text = 'MWohnung'
+  expect(locateNameRegions(left, size, nameHeading)[0]?.position).toBe(1)
+  expect(locateNameRegions(left.slice(0, -1), size, nameHeading)).toEqual([])
+})
+
 test('a shifted single-column form needs the entire sequence of printed headings', () => {
   for (const long of [true, false]) {
     const offset = (slot: number) => 610 + slot * 48
@@ -521,6 +545,11 @@ test('a damaged short re-entry label needs the surrounding rows and a later addr
   expect(find(...rows, reentry, address)[0]?.position).toBe(1)
   expect(find(...rows, reentry)).toEqual([])
   expect(find(...rows, { ...reentry, text: 'Wieder' }, address)).toEqual([])
+  const damaged = { ...reentry, text: 'Miedereingete' }
+  const last = box('Wohnung', 322, 1150)
+  expect(find(...rows, damaged, address, last)[0]?.position).toBe(1)
+  expect(find(...rows, damaged, address)).toEqual([])
+  expect(find(...rows, damaged, last)).toEqual([])
   expect(find(...rows, reentry, { ...address, top: 970 })).toEqual([])
   expect(find(rows[0]!, rows[0]!, ...rows.slice(2), reentry, address)).toEqual([])
 })
