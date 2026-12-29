@@ -294,6 +294,20 @@ test('a small trailing label steps down twice from the stamp baseline', () => {
   expect(reader.read([stamp], true)).toMatchObject({ fitted: '3123516', digits: '312351', end: 6 })
   const six = { ...stamp, cells: stamp.cells.slice(0, 6), after: label }
   expect(reader.read([six])?.digits).toBe('312351')
+  // More of the o can fall inside the grid. Its upright adds ink
+  // across consecutive rows at the edge, below the top of the V.
+  const wide = label.slice()
+  wide[81] = 88
+  wide[79] = wide[89] = wide[99] = 14
+  stamp.cells[6] = wide
+  expect(reader.read([stamp])?.digits).toBe('312351')
+  const speck = wide.slice()
+  speck[79] = speck[89] = 0
+  speck[99] = 42
+  stamp.cells[6] = speck
+  expect(reader.read([stamp])?.digits).toBe('3123516')
+  stamp.cells[6] = wide.map(v => v * 2)
+  expect(reader.read([stamp])?.digits).toBe('3123516')
   // An actual wheel can be low, but its right stroke starts at full height.
   const low = label.slice()
   low[59] = low[99]

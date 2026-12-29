@@ -1003,7 +1003,11 @@ height, baseline and ink of the first two wheels. This check only
 applies to a leading digit inferred outside the fitted stamp.
 
 On older cards the final digit may touch the printed "Vor- und Zuname"
-heading. If the heading overlaps that digit, `labelOverlap` shows the
+heading. The reader looks for two steps down in height from the last
+digit to the V and then the o. If the pair looks too heavy for a
+label, the reader discounts the edge of the o only when its stroke
+continues through three rows of the sampled grid.
+If the heading overlaps the last digit, `labelOverlap` shows the
 first word and the reader withholds the number for inspection.
 
 A stamp detector can mistake evenly spaced letters for digits. If the

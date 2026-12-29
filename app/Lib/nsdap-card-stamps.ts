@@ -953,11 +953,19 @@ function leadingLabel(cell: number[], first: number[], second: number[]) {
 function trailingLabel(previous: number[], cell: number[]) {
   const { top, bottom, total } = cellExtent(cell)
   const prior = cellExtent(previous)
-  if (total >= prior.total * 0.6 || prior.top < 0 || top < prior.top + 2 || bottom - top >= 8)
+  if (total >= prior.total * 0.8 || prior.top < 0 || top < prior.top + 2 || bottom - top >= 8)
     return false
   const edge = inkRows(cell, 8)
-  return edge.reduce((sum, v) => sum + v, 0) >= total / 10
-    && edge.findIndex(v => v > total / 40) >= top + 2
+  const edgeInk = edge.reduce((sum, v) => sum + v, 0)
+  const start = edge.findIndex(v => v > total / 40)
+  if (edgeInk < total / 10 || start < top + 2)
+    return false
+  if (total < prior.total * 0.6)
+    return true
+  // A wider slice of the o can make the pair too heavy. Exclude
+  // its ink only when the edge stroke continues for three rows.
+  return total - edgeInk < prior.total * 0.6 && start + 2 <= bottom
+    && edge[start + 1]! > total / 40 && edge[start + 2]! > total / 40
 }
 
 export function buildStampReader(training: StampExample[]) {
