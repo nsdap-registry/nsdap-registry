@@ -20,7 +20,7 @@ import {
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
-import { alignedPrintPair, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedLabelPair, confirmedPrintWords, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, preferTypedRow, printedPageInitial, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -809,6 +809,31 @@ test('preserve the stronger handwriting reading and keep both sets of evidence',
   expect(selected.dividerCheck.alternate).toBe(initial)
   expect(compareHandwritingRows(initial, { ...aligned, line: null }, check).dividerCheck.selected).toBe(false)
   expect(compareHandwritingRows({ ...initial, line: null }, aligned, check).dividerCheck.selected).toBe(true)
+})
+
+test('two raw trailing letters prevent a shared shortened name from looking complete', () => {
+  const bounds = { x: 80, y: 45, w: 320, h: 55 }
+  const contextText = 'Sommer Eri'
+  const line = (rawText: string, confidence = 95) => ({ text: contextText, rawText, confidence, dpi: 600 })
+  const pair = {
+    position: 1 as const, bounds, text: 'Sommera .Er1.a', contextText, line: line('Sommer Eri u'),
+    handwriting: { bounds, contextText, line: line('Sommer  Eri a') },
+  }
+  const result = checkTrailingLetters(pair)
+  expect(result.contextText).toBeNull()
+  expect(result.handwriting?.contextText).toBeNull()
+  expect(result.trailingLetters).toEqual({ print: 'u', handwriting: 'a', initialPrint: contextText, initialHandwriting: contextText })
+  expect(result.line).toBe(pair.line)
+  expect(result.handwriting?.line).toBe(pair.handwriting.line)
+  const variant = { ...pair.handwriting, line: { ...line('Sommer Eri A'), text: 'Sommer Eri Ei' }, contextText: 'Sommer Eri Ei' }
+  expect(checkTrailingLetters({ ...pair, handwriting: variant }).handwriting?.contextText).toBeNull()
+  for (const raw of ['Sommer Eri', 'Sommer Eri H.', 'Sommer Eri Wo', 'Sommer Eri |', 'Sommer Eva a', 'Meyer Eri u'])
+    expect(checkTrailingLetters({ ...pair, line: line(raw) }).trailingLetters).toBeUndefined()
+  expect(checkTrailingLetters({ ...pair, handwriting: undefined }).trailingLetters).toBeUndefined()
+  expect(checkTrailingLetters({ ...pair, line: line('Sommer Eri u', 89) }).trailingLetters).toBeUndefined()
+  expect(checkTrailingLetters({ ...pair, text: contextText }).trailingLetters).toBeUndefined()
+  expect(checkTrailingLetters({ ...pair, contextText: 'Sommer Erika' }).trailingLetters).toBeUndefined()
+  expect(hasLiteralFrameName('Sommer Karl', { ...line('Sommer Karl e'), text: 'Sommer Karl' })).toBe(false)
 })
 
 test('flags agreement introduced by roll context on the same card', () => {

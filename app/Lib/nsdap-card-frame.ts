@@ -35,6 +35,7 @@ type ComparedName = FrameName & NameSuggestion & {
   commaCheck?: { initialContextText: string, text: string }
   markCheck?: { initialContextText: string, text: string, bounds: FrameName['bounds'] }
   contextOnlyAgreement?: boolean
+  trailingLetters?: { print: string, handwriting: string, initialPrint: string, initialHandwriting: string }
   handwriting?: HandwritingReading & {
     headingCheck?: Awaited<ReturnType<typeof readHeading>>
     dividerCheck?: ReturnType<typeof compareHandwritingRows>['dividerCheck']
@@ -74,7 +75,7 @@ interface NameReading {
 
 /** Check the same position at both scales before applying a roll lexicon. */
 export function hasLiteralFrameName(whole: string | null, line: NameReading): boolean {
-  if (!whole || !line.text || line.confidence < 90 || cleanHtrNameReading(line.rawText) !== line.text)
+  if (!whole || !line.text || line.confidence < 90 || cleanHtrNameReading(line.rawText) !== line.text || trailingLetter(line.rawText, line.text))
     return false
   const family = line.text.split(' ')[0]!
   if (!/^[A-ZÄÖÜ][a-zäöüßé-]{3,}$/.test(family))
@@ -1602,6 +1603,35 @@ export function compareHandwritingRows(initial: HandwritingReading, aligned: Han
   }
 }
 
+function trailingLetter(raw: string, prefix: string) {
+  const text = raw.trim().replace(/\s+/g, ' ')
+  const match = / (\p{L})$/u.exec(text)
+  return match && text.slice(0, match.index) === prefix ? match[1] : undefined
+}
+
+// A faded letter can leave the end of a given name looking like
+// debris. Never infer the missing spelling from the shared prefix.
+export function checkTrailingLetters(name: ComparedName): ComparedName {
+  const initialPrint = name.contextText
+  const hand = name.handwriting
+  const initialHandwriting = hand?.contextText
+  if (!initialPrint || !initialHandwriting || !name.line || !hand?.line
+    || name.line.confidence < 90 || hand.line.confidence < 90
+    || initialPrint !== name.line.text || initialHandwriting !== hand.line.text
+    || !/^\p{Lu}\p{Ll}{2,} \p{Lu}\p{Ll}{2,}$/u.test(initialPrint)
+    || name.text === initialPrint || name.typedRow?.text === initialPrint
+    || name.typedCheck?.selected || name.typedRow?.selected)
+    return name
+  const print = trailingLetter(name.line.rawText, initialPrint)
+  const handwriting = trailingLetter(hand.line.rawText, initialPrint)
+  if (!print || !handwriting || (initialHandwriting !== initialPrint && !initialHandwriting.startsWith(initialPrint + ' ')))
+    return name
+  return {
+    ...name, contextText: null, handwriting: { ...hand, contextText: null },
+    trailingLetters: { print, handwriting, initialPrint, initialHandwriting },
+  }
+}
+
 /** Both decoders share the roll vocabulary. Mark agreements with no
  * matching full name outside that vocabulary for a visual check. */
 export function contextOnlyAgreement(name: ComparedName): boolean {
@@ -1833,7 +1863,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     }
   }
   if (options.pageSurnames?.length) {
-    for (const name of names) {
+    for (const [index, name] of names.entries()) {
       if (options.handwriting && name.handwriting && !name.atFilmEdge)
         await compareUnfilteredGiven(pdf, page, dpi, name.handwriting, options.handwriting, options.pageSurnames)
       compareInkSpacing(bytes, size, name, page, options.pageSurnames)
@@ -1852,11 +1882,13 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
         }
       }
       if (name.handwriting) {
-        name.contextOnlyAgreement = contextOnlyAgreement(name)
-        if (name.contextOnlyAgreement) {
-          const alternative = corroboratedGivenCheck(name, page, options.pageSurnames)
+        const checked = checkTrailingLetters(name)
+        names[index] = checked
+        checked.contextOnlyAgreement = contextOnlyAgreement(checked)
+        if (checked.contextOnlyAgreement) {
+          const alternative = corroboratedGivenCheck(checked, page, options.pageSurnames)
           if (alternative)
-            name.givenCheck = alternative
+            checked.givenCheck = alternative
         }
       }
     }

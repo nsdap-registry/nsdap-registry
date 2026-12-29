@@ -418,6 +418,12 @@ With both models and roll context, `ocr.names[].contextOnlyAgreement`
 flags a shared suggestion when no full reading without the dictionary
 matches it exactly. Check these names against the original first.
 A value of `false` can also mean the two suggestions differ or are missing.
+When both raw lines end with an isolated letter after the same name,
+cleanup can hide a gap in the handwriting or print. For a disputed
+shortened reading, `ocr.names[].trailingLetters` keeps both letters and
+the two initial suggestions. Both `contextText` values are then null.
+Compare the raw lines with the scan before filling in the missing text.
+
 A common family spelling can displace a rarer one. The suggestion is
 absent when the roll has no usable surname evidence or the reader
 rejects the region. A null suggestion means the pass returned no name.
