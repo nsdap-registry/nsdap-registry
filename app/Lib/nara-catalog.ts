@@ -206,7 +206,7 @@ export async function* streamRolls(
 }
 
 /** Read an exact file unit instead of rescanning the series for a correction. */
-export async function catalogFileUnit(naId: number): Promise<CatalogRoll> {
+export async function catalogObjects(naId: number) {
   const json = await search({ ancestorNaId: NSDAP_SERIES_NA_ID, naId })
   const hits = json.body?.hits
   const record = hits?.hits?.[0]?._source?.record
@@ -215,11 +215,18 @@ export async function catalogFileUnit(naId: number): Promise<CatalogRoll> {
     || !ancestors?.some(a => a.naId === NSDAP_SERIES_NA_ID && a.levelOfDescription === 'series'))
     throw new Error('Unexpected NARA file unit or series')
   const objects = record.digitalObjects as NaraDigitalObject[]
-  if (objects.filter(o => o.objectType?.includes('PDF')).length !== 1)
-    throw new Error('Expected one catalog PDF')
+  if (!Array.isArray(objects))
+    throw new Error('Missing catalog objects')
   const roll = toRoll(record)
   if (!roll)
     throw new Error('Invalid catalog record')
+  return { roll, objects }
+}
+
+export async function catalogFileUnit(naId: number): Promise<CatalogRoll> {
+  const { roll, objects } = await catalogObjects(naId)
+  if (objects.filter(o => o.objectType?.includes('PDF')).length !== 1)
+    throw new Error('Expected one catalog PDF')
   return roll
 }
 

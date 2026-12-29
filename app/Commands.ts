@@ -29,6 +29,7 @@ export type CommandRegistry = Record<string, string | CommandConfig>
 export default {
   'nsdap:catalog': 'NsdapCatalog',
   'nsdap:harvest': 'NsdapHarvest',
+  'nsdap:harvest:tiffs': 'NsdapHarvestTiffs',
   'nsdap:extract': 'NsdapExtract',
   'nsdap:index': 'NsdapIndex',
   'nsdap:cards:import': 'NsdapCardReadings',

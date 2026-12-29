@@ -235,7 +235,23 @@ a fresh NARA response. A mismatch leaves the object untouched.
 Each transfer holds a five-minute lease renewed every minute. An expired
 lease is eligible on the next run. A download with no identifiable lease
 needs investigation. Use `--retry` for failed transfers after checking the
-failure reason. File units with only TIFFs require separate processing.
+failure reason.
+
+### File units with only TIFFs
+
+Preview up to 32 consecutive scans with
+`./buddy nsdap:harvest:tiffs --na-id <file-unit-id> --limit 4 --dry-run`.
+The preview checks the ordered object IDs, filenames, source URLs and
+saved checkpoints. Use the same file unit and limit with
+`--apply --manifest <sha256> --start <page>` to copy the batch.
+Repeat the preview after each batch. If a worker stopped after saving
+the last scan, `--start end` finalizes the roll once the lease expires.
+
+The command preserves the original TIFF, checks the uncompressed
+grayscale pixel layout and compares its SHA-256 with a readback from
+the private bucket. Catalog sizes can differ from the actual files.
+Each scan keeps both sizes. An unsupported image layout or a conflicting
+object stops the batch at the affected page. Stored scans still need OCR.
 
 ### Extract verified original pages
 
