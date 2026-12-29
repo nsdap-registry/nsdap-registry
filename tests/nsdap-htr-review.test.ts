@@ -74,6 +74,26 @@ test('roll selection precedes pagination and rejects mixed review files atomical
   expect(nameReviewSources(db, root, 0, 2, 'recheck', 'name', 2)).toMatchObject([{ id: 2 }])
 })
 
+test('expired leases and deferrals return to blind review without overriding a renewed claim', () => {
+  db.exec(`
+    UPDATE htr_samples SET claimed_by='old', claimed_by_name='Anna', claim_expires_at='2020-09-01T12:00:00.000Z' WHERE id=1;
+    UPDATE htr_samples SET deferred_until='2020-09-01T12:00:00.000Z' WHERE id=2;
+  `)
+  const rows = nameReviewSources(db, root, 0, 5)
+  expect(rows.map(row => row.id)).toEqual([1, 2])
+  expect(JSON.stringify(rows)).not.toMatch(/Anna|claimed_by|deferred_until/)
+  const edits = rows.map(row => ({ ...row, transcription: 'Bär Eva' }))
+  for (const expiry of ['2099-06-01', 'invalid', '']) {
+    db.run('UPDATE htr_samples SET claim_expires_at=? WHERE id=2', [expiry])
+    expect(() => applyNameReviews(db, root, edits, false)).toThrow(/Unavailable/)
+    expect(db.query('SELECT claimed_by,status FROM htr_samples WHERE id=1').values()).toEqual([['old', 'pending']])
+  }
+  db.run('UPDATE htr_samples SET claim_expires_at=NULL WHERE id=2')
+  expect(applyNameReviews(db, root, edits, false)).toEqual({ done: 2, bad_crop: 0 })
+  expect(db.query('SELECT claimed_by,claimed_by_name,claim_expires_at,deferred_until FROM htr_samples').values())
+    .toEqual([[null, null, null, null], [null, null, null, null]])
+})
+
 test('a changed crop, source or lease rolls back the whole batch', () => {
   const rows = nameReviewSources(db, root, 0, 2).map(row => ({ ...row, transcription: 'Test Anna' }))
   for (const change of [
@@ -226,12 +246,14 @@ test('a verified position can leave uncertain text pending and free the other ca
   expect(() => apply([located, located])).toThrow()
   db.run("UPDATE htr_samples SET claimed_by='reader'")
   expect(() => apply([located])).toThrow()
-  db.run('UPDATE htr_samples SET claimed_by=NULL')
+  db.run("UPDATE htr_samples SET claim_expires_at='2020-09-01T12:00:00.000Z'")
   expect(apply([located], true)).toEqual({ done: 0, bad_crop: 0, located: 1 })
+  expect(db.query('SELECT claimed_by FROM htr_samples').get()).toEqual({ claimed_by: 'reader' })
   expect(list()).toEqual([row])
   expect(db.query('SELECT * FROM htr_notes').all()).toEqual([])
   apply([located])
   expect(list()).toEqual([])
+  expect(db.query('SELECT claimed_by,claim_expires_at FROM htr_samples').values()).toEqual([[null, null]])
   expect(nameReviewSources(db, root, 0, 1)).toEqual([{ ...row, card_position: 2 }])
   expect(db.query('SELECT status, machine_guess, transcription, transcribed_by, transcribed_at FROM htr_samples').get())
     .toEqual({ status: 'pending', machine_guess: 'Wrong', transcription: null, transcribed_by: null, transcribed_at: null })

@@ -67,6 +67,10 @@ If the match is clear, add `observed_position` alongside `transcription`
 (1 for upper or single, 2 for lower). Keep `card_position` unchanged.
 Omit the observation for uncertain locations or rejected strips.
 
+Expired reservations and deferrals return to the list automatically.
+Saving a review clears their expired timestamps. An active claim or a
+claim without a valid expiry still prevents a save.
+
 Validate with `./buddy nsdap:htr:review --file reviewed.json`. Back up the
 database and repeat with `--apply` to save. A changed image, source or
 volunteer claim aborts the batch. The command preserves the original OCR

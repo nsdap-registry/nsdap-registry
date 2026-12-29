@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { reviewAvailability } from './nsdap-review'
 
 interface Source {
   field: string
@@ -41,9 +42,8 @@ function sources(mode: ReviewMode, field: string, asset?: number, unlocated = fa
       'transcribed_at', h.transcribed_at, 'card_position', h.card_position) END AS previous
   FROM htr_samples h JOIN nara_pages p ON p.id = h.nara_page_id
   JOIN nara_assets a ON a.id = p.nara_asset_id
-  WHERE h.field = ? AND (?2 IS NULL OR p.nara_asset_id = ?2) AND ${filter} AND h.derived_from_membership IS NULL
-    AND h.claimed_by IS NULL AND h.claimed_by_name IS NULL AND h.claim_expires_at IS NULL
-    AND h.deferred_until IS NULL${unlocated ? ' AND h.card_position IS NULL' : ''}`
+  WHERE h.field = ? AND (?2 IS NULL OR p.nara_asset_id = ?2) AND ${filter}
+    AND ${reviewAvailability("'now'")}${unlocated ? ' AND h.card_position IS NULL' : ''}`
 }
 
 function readStrip(root: string, source: Source) {
@@ -121,15 +121,16 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
           )
         )
     `)
+    const release = 'claimed_by = NULL, claimed_by_name = NULL, claim_expires_at = NULL, deferred_until = NULL'
     const save = db.query(`
       UPDATE htr_samples SET status = ?1, transcription = ?2, transcribed_by = 'htr:auto:visual-audit',
-        transcribed_at = ?3, updated_at = ?3, card_position = ?5 WHERE id = ?4
+        transcribed_at = ?3, updated_at = ?3, card_position = ?5, ${release} WHERE id = ?4
     `)
     const note = db.query(`
       INSERT INTO htr_notes (kind, body, target, status, created_at, uuid)
       VALUES (?, ?, ?, ?, ?, ?)
     `)
-    const locate = db.query('UPDATE htr_samples SET card_position = ?, updated_at = ? WHERE id = ?')
+    const locate = db.query(`UPDATE htr_samples SET card_position = ?, updated_at = ?, ${release} WHERE id = ?`)
     for (const row of input) {
       if (!Number.isSafeInteger(row?.id))
         throw new Error('Expected a numeric sample ID')

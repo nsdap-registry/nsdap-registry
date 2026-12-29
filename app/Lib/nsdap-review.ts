@@ -25,9 +25,14 @@ interface ReviewEdit {
 
 // Match the transcription queue's expiry rules. A partial lease with no
 // expiry needs inspection before anyone can safely take it over.
-const available = `derived_from_membership IS NULL
-  AND ((claimed_by IS NULL AND claimed_by_name IS NULL AND claim_expires_at IS NULL) OR claim_expires_at <= ?1)
-  AND (deferred_until IS NULL OR deferred_until <= ?1)`
+export function reviewAvailability(at: '?1' | "'now'") {
+  return `derived_from_membership IS NULL
+    AND ((claimed_by IS NULL AND claimed_by_name IS NULL AND claim_expires_at IS NULL)
+      OR julianday(claim_expires_at) <= julianday(${at}))
+    AND (deferred_until IS NULL OR julianday(deferred_until) <= julianday(${at}))`
+}
+
+const available = reviewAvailability('?1')
 
 function snapshot(root: string, row: ReviewRow) {
   if (!/^(?:crops\/)?[\w.-]+\.png$/i.test(row.crop_key))
