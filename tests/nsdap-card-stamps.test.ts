@@ -1197,6 +1197,41 @@ test('a run of split strokes needs two clear wider spacings over the same ink', 
   expect(retry([wide, other, { ...other, cells: run('757628').cells }])?.digits).toBe('1411114')
 })
 
+test('a weak date below a narrow grid needs corroboration on the upper line', () => {
+  const reader = buildStampReader(samples)
+  const date = { ...run('54545', 310), pitch: 18, x: 300, before: cell(1) }
+  for (const pixels of date.cells)
+    pixels[81] = 200
+  const narrow = { ...run('4174114'), pitch: 12 }
+  for (const pixels of narrow.cells)
+    pixels[91] = 198
+  const wide = { ...run('757627'), pitch: 18, x: 186 }
+  const other = { ...wide, pitch: 18.5 }
+  const read = (lines: typeof wide[], runs = [date, narrow]) => reader.read(runs, true, () => lines.map(line => [line]))
+  const initial = reader.read([date, narrow], true)!
+  expect(initial.y).toBe(date.y)
+  expect(initial.start).toBe(-1)
+  for (const runs of [[date, narrow], [narrow, date]])
+    expect(read([wide, other], runs)).toMatchObject({ digits: '757627', y: wide.y, resampled: { original: initial.digits, support: 2 } })
+  for (const alternative of [wide, { ...other, y: 234 }, { ...other, cells: run('757628').cells }])
+    expect(read([wide, alternative])?.digits).toBe(initial.digits)
+  for (const change of [{ score: 12 }, { y: 292 }, { x: 150 }])
+    expect(read([wide, other], [date, { ...narrow, ...change }])?.digits).toBe(initial.digits)
+  const clear = { ...date, cells: run('54545').cells }
+  expect(read([wide, other], [clear, narrow])?.y).toBe(date.y)
+  expect(read([wide, other, clear])?.y).toBe(date.y)
+  expect(read([wide, other], [date, narrow, { ...narrow, y: 205 }])?.y).toBe(date.y)
+  const crossed = structuredClone(other)
+  for (const pixels of crossed.cells) {
+    for (const row of [3, 6, 9]) {
+      for (let i = row * 10; i < row * 10 + 10; i++)
+        pixels[i] = Math.max(pixels[i]!, 24)
+    }
+  }
+  expect(reader.read([crossed])?.crossed).toBe(true)
+  expect(read([wide, other, crossed])?.y).toBe(date.y)
+})
+
 test('an impossible stamp needs three distinct matching grids over the same ink', () => {
   const model = buildStampReader(samples)
   for (const digits of ['0123456', '12345678']) {

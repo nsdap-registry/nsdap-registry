@@ -907,6 +907,11 @@ stops that search.
 When a weak grid splits wide digits into runs of three or more ones,
 the reader checks wider spacings on the same line. At least two distinct
 wider pitches must agree on the complete number and its physical edges.
+This check also applies when a weak five-cell date gains an inferred
+prefix. If no clear reading supports that row, the reader looks for
+one tightly spaced grid above it ending near the start of the date.
+Two wider fits must confirm the upper number. Crossed grids and
+competing clear readings prevent the switch.
 
 When zero nearly ties with a six or nine, a worn outline can still
 identify the zero. The reader traces both sides through seven rows

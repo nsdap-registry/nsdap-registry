@@ -1582,7 +1582,32 @@ export function buildStampReader(training: StampExample[]) {
     return { ...best, adjacent: true, resampled: { original, support: pitches.size } }
   }
 
-  function retry(base: Reading, resample: Resample): Reading {
+  // On older forms the admission date starts below and just to the
+  // right of the membership stamp. A tight grid on the stamp can lose
+  // to a weak date with an inferred prefix. Require a single upper grid
+  // and the same complete number at two wider spacings over that ink.
+  function aboveDate(base: Reading, runs: StampRun[], samples: StampRun[][]) {
+    const upper = runs.filter(line => line.score >= minimumGridScore
+      && line.pitch * 1.25 < base.pitch && line.cells.length >= 6
+      && line.y < base.y - 2 * base.pitch && line.y >= base.y - 10 * base.pitch
+      && Math.abs(line.x + line.pitch * line.cells.length - stampLeft(base)) < base.pitch)
+    if (upper.length !== 1)
+      return null
+    const narrow = readGrid(upper, true)!
+    if (narrow.crossed || narrow.fitted !== narrow.digits)
+      return null
+    const fits = samples.flatMap(lines => lines.filter(line =>
+      line.score >= minimumGridScore && Math.abs(line.y - narrow.y) < narrow.pitch * 0.75)
+      .map(line => readGrid([line], true)!))
+    if (fits.some(r => r.crossed))
+      return null
+    const wider = widerStamp(narrow, fits)
+    if (!wider)
+      return null
+    return { ...wider, resampled: { ...wider.resampled, original: base.digits } }
+  }
+
+  function retry(base: Reading, runs: StampRun[], resample: Resample): Reading {
     const invalid = base.digits.startsWith('0') || Number(base.digits) > MAX_MEMBERSHIP_NUMBER
     const short = !invalid && Number(base.digits) * 10 <= MAX_MEMBERSHIP_NUMBER && base.digits.length < 8
     const close = base.checks!.filter(c => c.margin < 0.02)
@@ -1592,11 +1617,18 @@ export function buildStampReader(training: StampExample[]) {
     if (!invalid && !short && !split && close.length !== 1 && !crowded && !faint
       && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne))
       return base
-    const candidates = resample().flatMap((lines) => {
+    const samples = resample()
+    const candidates = samples.flatMap((lines) => {
       const sameRow = lines.filter(line => Math.abs(line.y - base.y) < base.pitch * 0.75)
       const other = readGrid(sameRow, true)
       return other ? [other] : []
     })
+    if (short && !base.crossed && base.score < 0.8 && base.fitted.length === 5
+      && base.start === -1 && close.length >= 2 && !candidates.some(r => r.score >= 0.85)) {
+      const upper = aboveDate(base, runs, samples)
+      if (upper)
+        return upper
+    }
     if (split) {
       const wider = widerStamp(base, candidates)
       if (wider)
@@ -1661,7 +1693,7 @@ export function buildStampReader(training: StampExample[]) {
 
   function read(runs: StampRun[], details = false, resample?: Resample): Reading | null {
     const base = readGrid(runs, details || !!resample)
-    const result = base && resample && !base.crossedDigit ? retry(base, resample) : base
+    const result = base && resample && !base.crossedDigit ? retry(base, runs, resample) : base
     if (result && !details)
       delete result.checks
     return result
