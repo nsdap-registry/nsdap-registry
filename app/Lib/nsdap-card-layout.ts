@@ -1421,6 +1421,15 @@ function centeredNameLine(words: OcrWord[], { width, height }: PngDimensions) {
   }
 }
 
+// A cursive descender can continue below its OCR line. Allow for it
+// on a confirmed row, but never follow a box spanning multiple rows.
+function cursiveBottom(line: OcrWord, height: number, bottom: number) {
+  if (line.height < height * 0.022 || line.height > height * 0.035)
+    return bottom
+  const margin = Math.round(height * (line.height >= height * 0.026 ? 0.009 : 0.004))
+  return Math.max(bottom, Math.min(bottom + Math.round(height * 0.02), line.top + line.height + margin))
+}
+
 // On the larger application cards, even a missing address column
 // leaves a measurable grid of cancellation headings below the name.
 // Recover only the field. The words on this line can be badly damaged.
@@ -1483,8 +1492,12 @@ function cancellationColumn(words: OcrWord[], { width, height }: PngDimensions, 
       : raised ? raised.top - Math.round(height * 0.016)
       : strike.top - Math.round(height * (projected && label.top < strike.top - height * 0.19 ? 0.22 : 0.214))
     const end = raised && divider ? divider - Math.round(width * 0.012) : Math.round((x + 0.394) * width)
+    let bottom = top + Math.round(height * 0.046)
+    if (!raised && row.some(w => w.top === label.top && w.height === label.height
+      && w.left >= label.left + label.width && w.left + w.width < end))
+      bottom = cursiveBottom(label, height, bottom)
     matches.push({ label, position: 1, bounds: {
-      x: left, y: top, w: end - left, h: Math.round(height * 0.046),
+      x: left, y: top, w: end - left, h: bottom - top,
     } })
   }
   return matches.length === 1 ? matches[0] : undefined
@@ -2096,7 +2109,8 @@ function shortPortrait(words: OcrWord[], { width, height }: PngDimensions): Fiel
       const late = pair.top - (again.top - pitch * 5.4)
       const padding = pair.height < height * 0.028 ? height * 0.022 : height * 0.009 + Math.max(0, Math.min(late, height * 0.006))
       const y = pair.top - Math.round(padding)
-      matches.push({ label: again, position: 1, bounds: { x, y, w: Math.round(width * 0.402), h: Math.round(height * 0.046) } })
+      const bottom = cursiveBottom(pair, height, y + Math.round(height * 0.046))
+      matches.push({ label: again, position: 1, bounds: { x, y, w: Math.round(width * 0.402), h: bottom - y } })
     }
   }
   return matches.length === 1 ? matches[0] : undefined
@@ -2468,6 +2482,8 @@ function singleColumnName(words: OcrWord[], { width, height }: PngDimensions): F
         x: startX, y: Math.round(start * height),
         w: shifted ? width - startX : Math.round(width * (enlarged ? 0.365 : 0.325)), h: Math.round((bottom - start) * height),
       }
+      if (requirePair)
+        bounds.h = cursiveBottom(label, height, bounds.y + bounds.h) - bounds.y
       const fieldOcr = !shifted && !requirePair && !correction && /^Name[.:]?$/.test(label.text)
         && line.length >= 2 && line.every(w => /^\p{L}{2,}$/u.test(w.text))
         ? line.sort((a, b) => a.left - b.left).map(w => w.text).join(' ')

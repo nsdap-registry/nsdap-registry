@@ -433,6 +433,10 @@ test('off-center short forms need two aligned addresses and an isolated column',
   expect(locateNameRegions([label, pair[0]!, ...rows], size, nameHeading)).toEqual([])
   expect(locateNameRegions([...words.slice(0, -1), box('Wohnung', 432, 990)], size, nameHeading)).toEqual([])
   const left = words.map(w => ({ ...w, left: w.left - 156 }))
+  const tall = words.map(w => w.top === label.top ? { ...w, height: 50 } : w)
+  const full = locateNameRegions(tall, size, nameHeading)[0]!.bounds!
+  expect(full.y + full.h).toBeGreaterThan(622)
+  expect(full.y + full.h).toBeLessThan(640)
   left.at(-1)!.text = 'MWohnung'
   expect(locateNameRegions(left, size, nameHeading)[0]?.position).toBe(1)
   expect(locateNameRegions(left.slice(0, -1), size, nameHeading)).toEqual([])
@@ -3027,6 +3031,10 @@ test('a short single portrait has repeated addresses below the exit pair and nam
     expect(onLeft(...[...pair, ...grid].filter(w => w !== omitted))).toBe(false)
   const damaged = grid.map(w => w === grid[1] ? { ...w, text: 'Wiedereingefr' } : w)
   expect(onLeft(...pair, ...damaged)).toBe(true)
+  const tall = pair.map(w => ({ ...w, top: 614, height: 49 }))
+  const full = find(...tall, ...damaged)[0]!.bounds!
+  expect(full.y + full.h).toBeGreaterThan(675)
+  expect(full.y + full.h).toBeLessThan(691)
   expect(onLeft(...pair, ...damaged.filter(w => w !== grid[2]))).toBe(false)
   expect(onLeft(...pair, ...grid, box('Ort', 960, 717))).toBe(false)
   expect(onLeft(...pair, ...grid, box('Name', 310, 235))).toBe(false)
@@ -3130,6 +3138,23 @@ test('a sloping single portrait can carry spaced type to the right edge of the c
     const short = find(...grid.filter(w => w !== missed))
     expect(short.x + short.w).toBeLessThan(670)
   }
+})
+
+test('late cursive on a cancellation card retains the lower strokes of both names', () => {
+  const row = [box('sme', 133, 634), box('Franz', 214, 634), box('Anton', 430, 634)]
+  const grid = [box('Aufnahme', 132, 762), box('Wiederaufn.', 132, 790), box('Austritt', 132, 818),
+    box('Gelöscht', 132, 847), box('Ausschluß', 132, 876), box('Aufgehoben', 132, 903),
+    box('Gestrichen', 132, 932), box('wegen', 203, 932), box('Zurückgenommen', 132, 1009),
+    box('Wohnung', 599, 885), box('Wohnung', 596, 1011)]
+  const read = (height: number) => {
+    const words = [...row.map(w => ({ ...w, height })), ...grid]
+    const bounds = locateNameRegions(words, size, nameHeading)[0]!.bounds!
+    return bounds.y + bounds.h
+  }
+  expect(read(42)).toBeGreaterThan(686)
+  expect(read(42)).toBeLessThan(696)
+  expect(read(90)).toEqual(read(25))
+  expect(read(56)).toBeLessThanOrEqual(read(25) + 32)
 })
 
 test('a shifted projection needs the cancellation grid and two aligned address rows', () => {
