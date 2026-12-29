@@ -7,6 +7,31 @@ function box(text: string, left: number, top: number) {
   return { text, left, top, width: 45, height: 25, conf: 84 }
 }
 
+test('a fused name on a short application form needs the full grid and the address boundary', () => {
+  const header = [{ ...box('_Afam', 249, 180), width: 142 }, box('einulf', 438, 180)]
+  const grid = [box('Aufunhme', 238, 314), box('beantragt', 287, 314), box('Wohnunge', 627, 314),
+    box('Gestrichen', 240, 471), box('wegen”', 308, 471), box('Zurückgenommen?', 241, 540)]
+  const words = [...header, ...grid]
+  const lower = [box('Name:', 187, 876), box('Sommer', 286, 876), box('Anna', 410, 876)]
+  const find = (items: typeof words) => frameOcrEvidence([...lower, ...items], size).names
+  const names = find(words.toReversed())
+  expect(names.map(n => n.position)).toEqual([1, 2])
+  expect(names[0]!.text).toBeNull()
+  expect(names[1]).toEqual(find([])[0]!)
+  const area = names[0]!.bounds
+  expect(area.x).toBeLessThan(249)
+  expect(area.x + area.w).toBeGreaterThan(483)
+  expect(area.x + area.w).toBeLessThan(627)
+  expect(area.y).toBeLessThan(180)
+  expect(area.y + area.h).toBeGreaterThan(205)
+  for (const omitted of words)
+    expect(find(words.filter(w => w !== omitted))).toEqual(find([]))
+  for (const moved of words)
+    expect(find(words.map(w => w === moved ? { ...w, top: w.top + 32 } : w))).toEqual(find([]))
+  expect(find(words.map(w => w === header[0] ? { ...w, width: 45 } : w))).toEqual(find([]))
+  expect(find(words.map(w => w.text === 'Wohnunge' ? { ...w, left: 682 } : w))).toEqual(find([]))
+})
+
 test('a damaged cancellation heading needs the address grid and a single aligned name pair', () => {
   const row = [box('Weber', 290, 248), box('Anna', 414, 248)]
   const grid = [box('@eftrigen', 233, 517), box('wegen“', 289, 517), box('Wohnng:', 621, 569),

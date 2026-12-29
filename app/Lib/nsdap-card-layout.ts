@@ -1347,6 +1347,32 @@ function centeredCancellation(words: OcrWord[], { width, height }: PngDimensions
   }
 }
 
+// On some stacked forms the cancellation heading is wider and the
+// name label joins the surname. Use the application and address on
+// one baseline to confirm the scale before following the fused box.
+function stackedApplicationRow(words: OcrWord[], strike: OcrWord, { width, height }: PngDimensions) {
+  if (!/^gestrichen\b/i.test(strike.text))
+    return
+  const x = (w: OcrWord) => (w.left - strike.left) / width
+  const up = (w: OcrWord) => (strike.top - w.top) / height
+  if (!words.some(w => w.top === strike.top && w.left >= strike.left + strike.width
+    && /^wegen\b/i.test(w.text) && Math.abs(x(w) - 0.057) < 0.004)
+    || !words.some(w => /^zurückgenommen\b/i.test(w.text) && Math.abs(x(w)) < 0.008 && Math.abs(up(w) + 0.044) < 0.007))
+    return
+  const entry = words.find(w => /^auf(?:na|un)hme\b/i.test(w.text) && Math.abs(x(w)) < 0.008 && Math.abs(up(w) - 0.098) < 0.008)
+  if (!entry || !words.some(w => w.top === entry.top && /^beantragt\b/i.test(w.text) && Math.abs(x(w) - 0.04) < 0.008))
+    return
+  const address = words.find(w => w.top === entry.top && /^wohnunge?\b/i.test(w.text) && Math.abs(x(w) - 0.323) < 0.012)
+  if (!address)
+    return
+  const rows = words.filter(w => Math.abs(up(w) - 0.18) < 0.009 && Math.abs(x(w)) < 0.018
+    && w.width > width * 0.1 && /\p{L}{3}/u.test(w.text)
+    && words.some(v => v.top === w.top && v.height === w.height && v.left > w.left + w.width
+      && x(v) > 0.14 && v.left + v.width < address.left - width * 0.03 && /\p{L}{3}/u.test(v.text)))
+  if (rows.length === 1)
+    return { top: rows[0]!.top, divider: address.left / width - 0.012 }
+}
+
 // On short two-column forms the cancellation entry and the monthly
 // report bracket the last address. Their spacing fixes the scale even
 // when the Name and Gestrichen headings are both damaged.
@@ -2719,8 +2745,12 @@ export function locateNameRegions(words: OcrWord[], size: PngDimensions, pattern
     if ((slot !== 'upper' && slot !== 'lower') || found.has(slot) || x < 0.11 || x > 0.26)
       continue
     const reason = words.find(w => /^wegen\b/i.test(w.text) && w.top === word.top && Math.abs(w.left / width - x - 0.046) < 0.007)
-    if (!reason)
+    if (!reason) {
+      const row = stackedApplicationRow(words, word, size)
+      if (row && band(row.top / height) === slot)
+        register(word, x, row.top / height, false, 0, true, row.divider)
       continue
+    }
     if (/^ge[sſf]tric?hen\b/i.test(word.text)
       && words.some(w => /^[zb]urü(?:ck|d)gen[oe]mmen/i.test(w.text) && Math.abs(w.left / width - x) < 0.008
         && Math.abs((w.top - word.top) / height - 0.044) < 0.007)
