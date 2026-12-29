@@ -14,19 +14,21 @@ interface Source {
   previous: string | null
 }
 
-type ReviewMode = 'pending' | 'recheck' | 'locate'
+type ReviewMode = 'pending' | 'recheck' | 'locate' | 'locate-pending'
 
 function sources(mode: ReviewMode, field: string, asset?: number, unlocated = false) {
   if (asset !== undefined && (!Number.isSafeInteger(asset) || asset < 1))
     throw new Error('Expected a positive asset ID')
   if (!['name', 'geborene', 'verehelichte'].includes(field))
     throw new Error('Expected name, geborene or verehelichte')
+  const pending = `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`
   const completed = `h.status = 'done' AND h.transcribed_at IS NOT NULL AND length(trim(h.transcription)) BETWEEN 1 AND 500`
+  const legacy = `h.card_position IS NULL AND h.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-' || h.field || '.png'`
   const filter = {
-    pending: `h.status = 'pending' AND h.transcription IS NULL AND h.transcribed_by IS NULL AND h.transcribed_at IS NULL`,
+    pending,
     recheck: `${completed} AND h.transcribed_by IN ('htr:auto:zig-ocr', 'htr:auto:visual-audit')`,
-    locate: `${completed} AND h.card_position IS NULL
-      AND h.crop_key = 'crops/' || p.nara_asset_id || '-p' || p.page_number || '-' || h.field || '.png'`,
+    locate: `${completed} AND ${legacy}`,
+    'locate-pending': `${pending} AND ${legacy}`,
   }[mode]
   return `
   SELECT h.field, h.id, h.uuid, h.nara_page_id, p.page_number, a.sha256 AS asset_sha256, h.card_position, h.crop_key,
@@ -91,6 +93,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
   const counts = { done: 0, bad_crop: 0 }
   let absent = 0
   let located = 0
+  const positionOnly = mode === 'locate' || mode === 'locate-pending'
   const rollback = new Error('Dry run')
   const run = db.transaction(() => {
     const now = new Date().toISOString()
@@ -123,16 +126,16 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
       if (!sample)
         throw new Error('Unavailable name sample ' + row.id)
       const current = evidence(root, sample)
-      const key = mode === 'locate' ? 'observed_position'
+      const key = positionOnly ? 'observed_position'
         : 'absent' in row ? 'absent' : 'bad_crop' in row ? 'bad_crop' : 'transcription'
       if (Object.entries(current).some(([k, v]) => row[k] !== v)
         || Object.keys(row).some(k => k !== key && k !== 'observed_position' && !Object.hasOwn(current, k)))
         throw new Error('Mismatched name evidence ' + row.id)
-      if ((mode === 'locate' || 'observed_position' in row) && (key === 'bad_crop' || sample.card_position !== null
+      if ((positionOnly || 'observed_position' in row) && (key === 'bad_crop' || sample.card_position !== null
         || ![1, 2].includes(row.observed_position)
         || !available.get(sample.nara_page_id, sample.crop_key, sample.id, row.observed_position, field)))
         throw new Error('Invalid or occupied card position ' + row.id)
-      if (mode === 'locate') {
+      if (positionOnly) {
         // A location is independent of the original contributor's reading.
         const body = JSON.stringify({ card_position: row.observed_position, reviewed_by: 'htr:auto:visual-audit',
           crop_sha256: current.crop_sha256, asset_sha256: current.asset_sha256 })
@@ -193,7 +196,7 @@ export function applyNameReviews(db: Database, root: string, input: unknown, dry
     if (error !== rollback)
       throw error
   }
-  if (mode === 'locate')
+  if (positionOnly)
     return { ...counts, located }
   return field === 'name' ? counts : { ...counts, absent }
 }

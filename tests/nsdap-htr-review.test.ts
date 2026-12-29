@@ -188,6 +188,36 @@ test('a location alone retains the reader and timestamp', () => {
   expect(db.query('SELECT kind, status FROM htr_notes').get()).toEqual({ kind: 'confirmation', status: 'applied' })
 })
 
+test('a verified position can leave uncertain text pending and free the other card', () => {
+  const list = () => nameReviewSources(db, root, 0, 5, 'locate-pending')
+  expect(list()).toEqual([])
+  legacyReview()
+  db.run('DELETE FROM htr_samples WHERE id=2')
+  const [row] = list()
+  expect(row).toEqual(nameReviewSources(db, root, 0, 1)[0])
+  const located = { ...row, observed_position: 2 }
+  const apply = (input: unknown, dryRun = false) => applyNameReviews(db, root, input, dryRun, 'locate-pending')
+  for (const extra of [{ transcription: 'Bär' }, { absent: 'blank' }, { bad_crop: 'Clipped' }])
+    expect(() => apply([{ ...located, ...extra }])).toThrow()
+  expect(() => apply([located, located])).toThrow()
+  db.run("UPDATE htr_samples SET claimed_by='reader'")
+  expect(() => apply([located])).toThrow()
+  db.run('UPDATE htr_samples SET claimed_by=NULL')
+  expect(apply([located], true)).toEqual({ done: 0, bad_crop: 0, located: 1 })
+  expect(list()).toEqual([row])
+  expect(db.query('SELECT * FROM htr_notes').all()).toEqual([])
+  apply([located])
+  expect(list()).toEqual([])
+  expect(nameReviewSources(db, root, 0, 1)).toEqual([{ ...row, card_position: 2 }])
+  expect(db.query('SELECT status, machine_guess, transcription, transcribed_by, transcribed_at FROM htr_samples').get())
+    .toEqual({ status: 'pending', machine_guess: 'Wrong', transcription: null, transcribed_by: null, transcribed_at: null })
+  expect(db.query('SELECT kind, status FROM htr_notes').all()).toEqual([{ kind: 'crop_geometry', status: 'applied' }])
+  const plan = samplePlan(db, 1, 'name', false)
+  expect(plan.accepts(73, 1)).toBe(true)
+  expect(plan.accepts(73, 2)).toBe(false)
+  expect(() => applyNameReviews(db, root, [{ ...row, transcription: 'Bär' }], false)).toThrow()
+})
+
 test('position-only review cannot edit confirmed text or claim credit for it', () => {
   legacyReview()
   db.run("UPDATE htr_samples SET status='done', transcription='Bär', transcribed_by='volunteer', transcribed_at='2026-03-01'")
@@ -297,6 +327,19 @@ test('review CLI distinguishes rechecking a reading from locating it', () => {
   expect(run('--recheck')).toMatchObject([{ id: 2, revision_sha256: expect.any(String) }])
   expect(run('--locate')).toEqual([])
   expect(() => run('--locate', '--recheck')).toThrow()
+}, 30000)
+
+test('review CLI separates pending positions from completed readings', () => {
+  legacyReview()
+  const { run, file } = reviewCli()
+  const [row] = run('--locate-pending')
+  expect(row).toMatchObject({ id: 1, card_position: null })
+  for (const flag of ['--locate', '--recheck'])
+    expect(() => run('--locate-pending', flag)).toThrow()
+  writeFileSync(file, JSON.stringify([{ ...row, observed_position: 1 }]))
+  expect(run('--locate-pending', '--file', file, '--apply')).toEqual({ applied: true, done: 0, bad_crop: 0, located: 1 })
+  expect(run('--locate-pending')).toEqual([])
+  expect(run()[0]).toEqual({ ...row, card_position: 1 })
 }, 30000)
 
 test('review CLI applies a birth surname to its own queue', () => {

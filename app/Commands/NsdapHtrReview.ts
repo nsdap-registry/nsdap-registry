@@ -17,13 +17,14 @@ export default defineCommand({
     '--file <path>': 'Validate a JSON array of reviewed crops',
     '--recheck': { description: 'Revisit completed AI readings with revision checks', default: false },
     '--locate': { description: 'Locate completed legacy strips without changing the label or reader', default: false },
+    '--locate-pending': { description: 'Locate legacy strips while leaving the text pending', default: false },
     '--apply': { description: 'Commit the validated file in one transaction', default: false },
   },
   async handle(options) {
-    if (options.locate && options.recheck)
-      throw new Error('Choose either --locate or --recheck')
+    if ([options.locate, options.locatePending, options.recheck].filter(Boolean).length > 1)
+      throw new Error('Choose only one of --locate, --locate-pending or --recheck')
     const asset = options.asset === undefined ? undefined : Number(options.asset)
-    const mode = options.locate ? 'locate' : options.recheck ? 'recheck' : 'pending'
+    const mode = options.locatePending ? 'locate-pending' : options.locate ? 'locate' : options.recheck ? 'recheck' : 'pending'
     if (!options.file) {
       if (options.apply)
         throw new Error('Provide --file to apply reviews')

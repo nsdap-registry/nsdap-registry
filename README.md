@@ -121,6 +121,12 @@ It preserves the original transcription, reader and reading time, including
 for volunteer work. Compare handwriting, adjacent lines and layout against
 both cards on the verified frame. Omit any strip whose position is unclear.
 
+When the position is clear and the text is uncertain, use `--locate-pending`
+to export, validate and apply positions for pending legacy strips. Add only
+`observed_position`. The strip stays pending with its original OCR guess.
+Export it again before reviewing the text so the evidence includes the
+verified position. The other card can now be sampled independently.
+
 To retry rejected name strips after a layout change, run
 `./buddy nsdap:htr:samples --asset <id> --repair-rejected --pages 0 --max-confidence 101 --allow-empty`.
 Add `--field geborene` or `--field verehelichte` to retry only that surname
