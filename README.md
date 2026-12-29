@@ -554,6 +554,17 @@ handwriting pass. The earlier suggestion remains in
    `./buddy nsdap:cards:queue --crossed`. After moving a public row, run
    `./buddy nsdap:search:sync --recreate` to remove the stale document.
 
+   Two different forms on the same page can document one member. Read
+   each independently. If the membership number, surname, given names,
+   birth date and admission date all agree, choose the source for the
+   index and submit it as a normal reading. On the other reading set
+   `corroborates_position` to the position of that source. For example,
+   if the lower form supplies the index entry, the upper form has
+   `"position": 1` and `"corroborates_position": 2`. Include both dates
+   on each reading. Keep addresses, occupations and other details with
+   their own forms. The name and stamp comparisons use both positions.
+   The index and page parser count the member once.
+
    Compare apparent repeat exposures side by side. If the entire pair or
    single card is identical, locate every card on one frame first. On the
    extra exposure use `"kind": "repeat"`, the frame identifiers, digest and

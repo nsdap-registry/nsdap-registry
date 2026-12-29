@@ -15,6 +15,7 @@ interface Reading extends Identity {
   position: number
   transcribed_by: string
   fields?: Record<string, string>
+  corroborates_position?: number
   resolves?: string
   replaces?: Identity & { id: number, source_raw?: string }
 }
@@ -248,6 +249,7 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     position: row.position,
     asset_sha256: row.asset_sha256,
     transcribed_by: row.transcribed_by,
+    corroborates_position: row.corroborates_position,
   })
 }
 
@@ -305,7 +307,11 @@ function storeReference(db: Database, row: Reference, source: Source | null) {
 
 export function loadCardReadings(db: Database, scope?: number | { assets: number[] }) {
   const numbers = new Set<number>()
+  // The index and the page parser count identities. Name strips and
+  // number boxes need every physical position, including a second form.
   const byPage = new Map<number, NormalizedNsdapMember[]>()
+  const physicalByPage = new Map<number, NormalizedNsdapMember[]>()
+  const corroborations: { page: number, position: number, target: number, record: NormalizedNsdapMember }[] = []
   const filter = typeof scope === 'number' ? 'WHERE c.nara_page_id = ?'
     : scope ? 'WHERE p.nara_asset_id IN (SELECT value FROM json_each(?))' : ''
   const rows = db.query<Omit<Reading, 'fields'> & Source & { fields: string }, (number | string)[]>(`
@@ -317,7 +323,14 @@ export function loadCardReadings(db: Database, scope?: number | { assets: number
   `).all(...(scope === undefined ? [] : [typeof scope === 'number' ? scope : JSON.stringify(scope.assets)]))
   for (const row of rows) {
     const evidence = JSON.parse(row.fields)
-    const record = normalizeReading({ ...row, page_number: evidence.page_number, fields: evidence.fields }, row)
+    const record = normalizeReading({ ...row, page_number: evidence.page_number, fields: evidence.fields, corroborates_position: evidence.corroborates_position }, row)
+    const physical = physicalByPage.get(row.nara_page_id) ?? []
+    physical.push(record)
+    physicalByPage.set(row.nara_page_id, physical)
+    if (evidence.corroborates_position !== undefined) {
+      corroborations.push({ page: row.nara_page_id, position: row.position, target: evidence.corroborates_position, record })
+      continue
+    }
     if (numbers.has(record.membership_number))
       throw new Error(`Conflicting card readings for number ${record.membership_number}`)
     numbers.add(record.membership_number)
@@ -325,7 +338,17 @@ export function loadCardReadings(db: Database, scope?: number | { assets: number
     page.push(record)
     byPage.set(row.nara_page_id, page)
   }
-  return { byPage, numbers }
+  // Resolve after loading both positions so either form may be primary.
+  // Revalidate on every read, including after amendments or source changes.
+  for (const { page, position, target, record } of corroborations) {
+    const primary = byPage.get(page)?.find(r => JSON.parse(r.source_raw).position === target)
+    if (!primary || target === position || primary.membership_number !== record.membership_number
+      || primary.surname !== record.surname || primary.given_name !== record.given_name
+      || !record.birth_date || primary.birth_date !== record.birth_date
+      || !record.admission_date || primary.admission_date !== record.admission_date)
+      throw new Error(`Conflicting corroboration on page ${page}, position ${position}`)
+  }
+  return { byPage, physicalByPage, numbers }
 }
 
 // An explicit visual comparison is required. The same people can have
@@ -340,7 +363,7 @@ export function repeatMatches(db: Database, row: RepeatFrame) {
   `).get(row.original_page_id, row.nara_page_id)
   if (original?.page_number !== row.original_page_number)
     return false
-  const records = loadCardReadings(db, row.original_page_id).byPage.get(row.original_page_id)
+  const records = loadCardReadings(db, row.original_page_id).physicalByPage.get(row.original_page_id)
   return records?.length === row.cards.length && records.every((record, index) => {
     const card = row.cards[index]
     return card?.position === index + 1 && JSON.parse(record.source_raw).position === card.position
@@ -409,7 +432,7 @@ function amendCard(db: Database, row: Reading, record: NormalizedNsdapMember) {
     SELECT id, fields, transcribed_by FROM nara_card_readings
     WHERE nara_page_id = ? AND position = ? AND membership_number = ?
   `).get(row.nara_page_id, row.position, old.membership_number)
-  if (!prior || !member || !card || !card.transcribed_by.startsWith('htr:auto:')
+  if (!prior || JSON.parse(prior.source_raw).position !== row.position || !member || !card || !card.transcribed_by.startsWith('htr:auto:')
     || old.source_raw !== prior.source_raw
     || (Object.keys(prior) as (keyof NormalizedNsdapMember)[]).some(key => member[key] !== prior[key]))
     throw new Error(`Stale or protected reading for member ${old.id}`)
@@ -464,10 +487,12 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       }
       // A misspelled fields object would silently clear the entire reading.
       for (const key of Object.keys(row)) {
-        if (!readingKeys.has(key as keyof Reading))
+        if (key !== 'corroborates_position' && !readingKeys.has(key as keyof Reading))
           throw new Error('Unexpected reading property: ' + key)
       }
       const record = normalizeReading(row, source.get(row.nara_page_id))
+      if (row.corroborates_position !== undefined && (row.replaces !== undefined || row.resolves !== undefined))
+        throw new Error('A corroborating form cannot replace a member or resolve a stamp')
       const partial = resolvePartial(db, row)
       if (row.replaces?.source_raw !== undefined) {
         amendCard(db, row, record)
@@ -478,12 +503,13 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       const previous = row.replaces
         ? db.query('SELECT * FROM nsdap_members WHERE id = ? AND nara_page_id = ?').get(row.replaces.id, row.nara_page_id)
         : partial?.previous
-      applyRecord(db, row, record)
+      if (row.corroborates_position === undefined)
+        applyRecord(db, row, record)
       db.query(`
         INSERT INTO nara_card_readings (nara_page_id, position, membership_number, surname, given_name,
           fields, asset_sha256, transcribed_by, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(row.nara_page_id, row.position, record.membership_number, record.surname, record.given_name,
-        JSON.stringify({ page_number: row.page_number, fields: row.fields, previous, partial: partial?.reading }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
+        JSON.stringify({ page_number: row.page_number, fields: row.fields, corroborates_position: row.corroborates_position, previous, partial: partial?.reading }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
     }
 
     const cards = loadCardReadings(db)
@@ -495,7 +521,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       `).get(id)
       if (unmatched)
         throw new Error(`Unaccounted member on page ${id}`)
-      db.query('UPDATE nara_pages SET card_count = ?, card_candidates = NULL WHERE id = ?').run(cards.byPage.get(id)?.length ?? 0, id)
+      db.query('UPDATE nara_pages SET card_count = ?, card_candidates = NULL WHERE id = ?').run(cards.physicalByPage.get(id)?.length ?? 0, id)
     }
     if (dryRun)
       throw rollback

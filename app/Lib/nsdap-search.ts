@@ -281,6 +281,7 @@ export function memberProvenance(memberId: number, db = getReadDatabase()) {
       AND c.membership_number = m.membership_number AND c.asset_sha256 = a.sha256
       AND c.surname = m.surname AND c.given_name = m.given_name
       AND CASE WHEN json_valid(c.fields) THEN json_extract(c.fields, '$.page_number') END = p.page_number
+      AND CASE WHEN json_valid(c.fields) THEN json_type(c.fields, '$.corroborates_position') END IS NULL
     WHERE m.id = ?
   `).get(memberId)
   if (!row)

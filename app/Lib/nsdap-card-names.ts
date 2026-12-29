@@ -43,7 +43,7 @@ function surnameForms(surname: string, transcription: string) {
 // surname on a frame cannot identify a position, even with an exact spelling.
 export function compareCardNames(db: Database, details = false) {
   return db.transaction(() => {
-    const { byPage } = loadCardReadings(db)
+    const { physicalByPage } = loadCardReadings(db)
     const positioned = counts()
     const unpositioned = counts()
     const rows: Comparison[] = []
@@ -66,7 +66,7 @@ export function compareCardNames(db: Database, details = false) {
     for (const sample of samples) {
       const { nara_page_id: page, card_position: position, transcription } = sample
       const label = fold(transcription ?? '')
-      const cards = page === null ? [] : byPage.get(page) ?? []
+      const cards = page === null ? [] : physicalByPage.get(page) ?? []
       const incomplete = page === null ? [] : partials.get(page) ?? []
       const frame = [
         ...cards.map(card => ({ ...card, position: Number(JSON.parse(card.source_raw).position), partial: false })),

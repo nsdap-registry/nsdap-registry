@@ -51,6 +51,8 @@ export function stageCandidates(db: Database, page: IndexFrame, candidates: Norm
 }
 
 export function indexLocatedCard(db: Database, pageId: number, record: NormalizedNsdapMember, dryRun: boolean) {
+  if (JSON.parse(record.source_raw).corroborates_position !== undefined)
+    return 'protected'
   const existing = db.query<NormalizedNsdapMember & { id: number, protected: number, extraction_confidence: number | null }, [number, number]>(`
     SELECT m.*, (review_status IS NOT 'unreviewed' OR nara_page_id IS NOT ?2
       OR EXISTS (SELECT 1 FROM nsdap_disputes d WHERE d.nsdap_member_id = m.id)) AS protected

@@ -25,7 +25,7 @@ export function stampPlan(db: Database, training: string, { evaluate, scan, star
     const sources = new Map(assets.map(a => [a.id, a]))
     const groups = stampGroups(training, scan || evaluate!, sources)
     const labels = scan ? groups.train : [...groups.train, ...groups.evaluate]
-    const { byPage } = loadCardReadings(db, { assets: labels })
+    const { physicalByPage: byPage } = loadCardReadings(db, { assets: labels })
     const frames = db.query<{ id: number, asset: number, page: number }, [string]>(`
       SELECT id, nara_asset_id AS asset, page_number AS page FROM nara_pages
       WHERE id IN (SELECT value FROM json_each(?)) ORDER BY nara_asset_id, page_number

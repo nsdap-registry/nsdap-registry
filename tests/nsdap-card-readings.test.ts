@@ -1106,3 +1106,69 @@ test('compare abbreviation spacing while preserving every period and initial', (
   expect(report.positioned).toMatchObject({ exact: 1, formatted: 2, different: 5 })
   expect(report.details?.[0]).toMatchObject({ result: 'formatted', transcription: 'B e i s p i e l Dr.Anna' })
 })
+
+test('two independently dated forms can document one member on the same page', () => {
+  db.exec(`
+    INSERT INTO nara_rolls(id,na_id,collection,roll_label) VALUES(1,123,'MFOK','A1');
+    UPDATE nara_assets SET nara_roll_id=1;
+    INSERT INTO htr_samples(id,nara_page_id,card_position,field,crop_key,status,transcription)
+      VALUES(1,8,1,'name','upper.png','done','Beispiel Anna'),(2,8,2,'name','lower.png','done','Beispiel Anna');
+  `)
+  const primary = { ...first, position: 2, fields: { ...first.fields, admission_date: '1.8.1930', residence: 'Wien' } }
+  const other = {
+    ...second, position: 1, membership_number: first.membership_number, corroborates_position: 2,
+    fields: { birth_date: '03.02.1909', admission_date: '01.08.30', residence: 'Berlin' },
+  }
+  expect(importCardReadings(db, [other, primary], true)).toBe(2)
+  expect(db.query('SELECT COUNT(*) n FROM nara_card_readings').get()).toEqual({ n: 0 })
+  expect(importCardReadings(db, [other, primary])).toBe(2)
+  const readings = loadCardReadings(db)
+  expect(readings.numbers.size).toBe(1)
+  expect(readings.byPage.get(8)?.map(r => r.residence)).toEqual(['Wien'])
+  expect(readings.physicalByPage.get(8)?.map(r => r.residence)).toEqual(['Berlin', 'Wien'])
+  expect(db.query('SELECT card_count FROM nara_pages').get()).toEqual({ card_count: 2 })
+  expect(db.query('SELECT residence FROM nsdap_members').all()).toEqual([{ residence: 'Wien' }])
+  expect(compareCardNames(db).positioned.exact).toBe(2)
+  expect(memberProvenance(20, db)?.position).toBe(2)
+  expect(cardReviewQueue(db, 0, 10, 'single')).toEqual([])
+  db.run("INSERT INTO nara_rolls(id,na_id,collection,roll_label) VALUES(2,124,'MFOK','A2')")
+  db.run("INSERT INTO nara_assets(id,storage_key,nara_roll_id,sha256,page_count) VALUES(2,'b.pdf',2,?,1)", ['b'.repeat(64)])
+  expect(stampPlan(db, '1', { scan: '2' }).byPage.get(8)).toHaveLength(2)
+  const [upper, lower] = readings.physicalByPage.get(8)!
+  expect(indexLocatedCard(db, 8, upper!, true)).toBe('protected')
+  expect(indexLocatedCard(db, 8, upper!, false)).toBe('protected')
+  expect(indexLocatedCard(db, 8, lower!, false)).toBe('unchanged')
+  const replaces = { id: 20, membership_number: first.membership_number, surname: first.surname, given_name: first.given_name, source_raw: lower!.source_raw }
+  expect(() => importCardReadings(db, [{ ...primary, position: 1, replaces }])).toThrow()
+  expect(() => importCardReadings(db, [{ ...primary, given_name: 'Maria', replaces }])).toThrow()
+  expect(db.query('SELECT given_name FROM nsdap_members').get()).toEqual({ given_name: 'Anna' })
+  db.run("UPDATE nara_card_readings SET given_name='Marie' WHERE position=1")
+  expect(() => loadCardReadings(db)).toThrow()
+})
+
+test('a shared number never implicitly merges identities or crosses frame boundaries', () => {
+  const fields = { ...first.fields, admission_date: '1.8.1930' }
+  const primary = { ...first, fields }
+  const other = { ...second, membership_number: first.membership_number, fields, corroborates_position: 1 }
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,74)')
+  for (const change of [
+    { surname: 'Anders' }, { given_name: 'Anne' }, { membership_number: 777 },
+    { fields: first.fields }, { fields: { ...fields, birth_date: '3.2.10' } },
+    { fields: { ...fields, admission_date: '2.8.1930' } },
+    { nara_page_id: 9, page_number: 74 }, { corroborates_position: 2 },
+    { corroborates_position: null }, { corroborates_position: '1' }, { corroborates_position: undefined },
+    { replaces: first.replaces },
+  ]) {
+    expect(() => importCardReadings(db, [primary, { ...other, ...change }])).toThrow()
+    expect(loadCardReadings(db).numbers.size).toBe(0)
+    expect(db.query('SELECT given_name FROM nsdap_members').get()).toEqual({ given_name: 'Anne' })
+  }
+  expect(() => importCardReadings(db, [other])).toThrow()
+  expect(() => importCardReadings(db, [{ ...primary, replaces: undefined, corroborates_position: 2 }, other])).toThrow()
+  importCardReadings(db, [primary])
+  expect(() => importCardReadings(db, [{ ...other, replaces: first.replaces }])).toThrow()
+  expect(() => importCardReadings(db, [{ ...other, resolves: '123?567' }])).toThrow()
+  expect(importCardReadings(db, [other])).toBe(1)
+  db.run('DELETE FROM nara_card_readings WHERE position=1')
+  expect(() => loadCardReadings(db)).toThrow()
+})

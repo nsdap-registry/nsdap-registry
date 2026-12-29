@@ -106,6 +106,7 @@ export function cardReviewQueue(db: Database, after: number, limit: number, mode
         c.position
       FROM nsdap_members m LEFT JOIN nara_card_readings c ON c.nara_page_id = m.nara_page_id
         AND c.membership_number = m.membership_number
+        AND CASE WHEN json_valid(c.fields) THEN json_type(c.fields, '$.corroborates_position') END IS NULL
       WHERE m.nara_page_id = ? ORDER BY m.id
     `)
     const crops = db.query(`
