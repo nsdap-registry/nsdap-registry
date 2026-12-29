@@ -213,8 +213,10 @@ tell you whether two machines rendered a field the same way.
   On short name rows in the left column, the reader and sampler follow
   faint strokes crossing the top edge up to a clear margin. When the
   reader extends a field, `initialBounds` gives the earlier window and
-  `bounds` includes the extra ink. The bottom edge stays fixed. The
-  page text and the close-up can still miss the replacement.
+  `bounds` includes the extra ink. The bottom edge of a short row stays
+  fixed. On wide rows the close-up follows descending strokes below
+  the printed rule until it reaches a gap. Check the scan even when
+  the page text and close-up agree. Both can miss a replacement.
 - `ocr.occupations` gives the text, position, bounds and confidence for
   single occupations on typed cards. The reader preserves abbreviations
   and skips ambiguous lines. Check the whole line for faint prefixes,

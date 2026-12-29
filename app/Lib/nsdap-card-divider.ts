@@ -70,7 +70,7 @@ type StripProject = (area: Parameters<Project>[0], bands: number, cutoff: number
 // A handwritten replacement above a typed name can be too faint for
 // the page OCR. Follow only strokes that cross the top of a short row
 // in the left column. Stop at clear paper before the previous card.
-export function includeNameAscenders(field: Bounds, page: PngDimensions, project: StripProject) {
+function includeNameAscenders(field: Bounds, page: PngDimensions, project: StripProject) {
   const { x, y, w, h } = field
   const px = (fraction: number) => Math.round(page.height * fraction)
   const above = px(0.02)
@@ -111,7 +111,7 @@ export function includeNameAscenders(field: Bounds, page: PngDimensions, project
 
 /** Keep all of the sampled field, including corrections above the heading.
  * A low rule or a short stroke crossing the cut needs extra space below. */
-export function nameStripBounds(field: Bounds, page: PngDimensions, project: StripProject) {
+export function nameStripBounds(field: Bounds, page: PngDimensions, project: StripProject, purpose: 'sample' | 'reading' = 'sample') {
   if (field.x <= page.width * 0.30)
     return includeNameAscenders(field, page, project)
   const rule = measureDivider(field, field, page, (area, count) => project(area, count, 160))
@@ -122,7 +122,13 @@ export function nameStripBounds(field: Bounds, page: PngDimensions, project: Str
   // stops. A fixed margin can pick up the address or truncate a long loop.
   const cut = Math.max(bottom, Math.min(page.height, last + px(0.003)))
   const limit = Math.min(end, last + px(0.02))
-  const extend = (line: number) => line > bottom ? { ...field, h: line - field.y } : field
+  // Samples retain the divider as a visual landmark. The close-up reader
+  // only needs more space when ink continues past it.
+  const extend = (line: number) => {
+    if (line <= bottom || (purpose === 'reading' && line === cut))
+      return field
+    return { ...field, h: line - field.y }
+  }
   if (cut >= limit || cut > last + px(0.008))
     return extend(cut)
 

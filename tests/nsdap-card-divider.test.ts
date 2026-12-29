@@ -83,7 +83,7 @@ test('keep a handwritten addition that extends over the printed heading', () => 
   expect(includeHeadingNote(field, old, page, () => { throw new Error('unexpected projection') })).toBe(old)
 })
 
-function strip(last: number, stroke?: [number, number], band: number | number[] = 3, bounds = field, darkness = 95) {
+function strip(last: number, stroke?: [number, number], band: number | number[] = 3, bounds = field, darkness = 95, purpose: 'sample' | 'reading' = 'sample') {
   return nameStripBounds(bounds, page, ({ y, height }, count) => {
     const ink = new Uint32Array(height * count)
     for (let i = 0; i < count; i++)
@@ -95,8 +95,17 @@ function strip(last: number, stroke?: [number, number], band: number | number[] 
       }
     }
     return ink
-  })
+  }, purpose)
 }
+
+test('extend a direct reading only for a descending stroke, never for the rule alone', () => {
+  const read = (last: number, stroke?: [number, number]) => strip(last, stroke, 3, field, 95, 'reading')
+  expect(read(427, [436, 441])).toEqual({ ...field, h: 248 })
+  expect(read(452, [457, 470])).toEqual({ ...field, h: 277 })
+  expect(read(438)).toBe(field)
+  expect(read(452, [464, 472])).toBe(field)
+  expect(read(452, [457, 487])).toBe(field)
+})
 
 test('keep the full sample and protect a loop descending below a sloping divider', () => {
   expect(strip(427, [436, 441])).toEqual({ ...field, h: 248 })

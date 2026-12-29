@@ -1,5 +1,5 @@
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
-import { includeHeadingNote, includeNameAscenders, locateNameDivider } from './nsdap-card-divider'
+import { includeHeadingNote, locateNameDivider, nameStripBounds } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
@@ -1601,7 +1601,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     throw new Error('OCR failed on page ' + page + ' - ' + result.error)
   const ocr = { languages, text: result.text, ...frameOcrEvidence(result.words, size) }
   const fields = ocr.names.map((name) => {
-    const bounds = includeNameAscenders(name.bounds, size, (area, bands, cutoff) => projectInkRowsBytes(bytes, area, cutoff, bands))
+    const bounds = nameStripBounds(name.bounds, size, (area, bands, cutoff) => projectInkRowsBytes(bytes, area, cutoff, bands), 'reading')
     return bounds === name.bounds ? name : { ...name, initialBounds: name.bounds, bounds }
   })
   const names: ComparedName[] = options.readNames || options.pageSurnames
@@ -1702,7 +1702,7 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
     const rows = names.map(({ position, bounds, initialBounds, atFilmEdge }) => {
       const row = handwritingRow(ocr.words, initialBounds ?? bounds, size)
       // Preserve the handwriting baseline when a faint stroke raised the field.
-      const extra = initialBounds ? Math.max(0, row.y - bounds.y) : 0
+      const extra = initialBounds && bounds.y < initialBounds.y ? Math.max(0, row.y - bounds.y) : 0
       return { position, bounds: { ...row, y: row.y - extra, h: row.h + extra }, text: null, atFilmEdge }
     })
     const readings = await readFrameNames(pdf, page, dpi, rows, options.pageSurnames, options.handwriting)
