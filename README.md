@@ -262,6 +262,21 @@ the private bucket. Catalog sizes can differ from the actual files.
 Each scan keeps both sizes. An unsupported image layout or a conflicting
 object stops the batch at the affected page. Stored scans still need OCR.
 
+### Extract a verified TIFF
+
+Use `./buddy nsdap:extract:tiffs --object-id <scan-id> --dry-run` with the
+individual catalog object ID on a partial or stored TIFF roll. Preview
+reads the database only. Repeat with `--apply --expect <preview-token>`
+in place of `--dry-run` to reserve the scan for ten minutes. For a failed
+scan add `--retry` to both commands. A new preview can reclaim an expired
+reservation. Harvest and OCR take turns on the same roll.
+
+The command checks the bucket, byte count, TIFF layout and SHA-256 before
+reading the original in memory. It links one private page to the scan
+through `nara_tiff_extractions`. Every result needs review, including
+empty readings. The PDF card tools still require a PDF asset. This step
+does not classify cards, publish members or update search.
+
 ### Extract verified original pages
 
 Use `./buddy nsdap:extract --asset <id> --dry-run` to check availability.

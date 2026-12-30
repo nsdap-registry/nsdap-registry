@@ -78,7 +78,7 @@ interface Transfer {
   signal: AbortSignal
 }
 
-async function readTiff(url: string, signal: AbortSignal, optional = false) {
+export async function readTiff(url: string, signal: AbortSignal, optional = false) {
   const response = await fetch(url, { redirect: 'error', signal, headers: { 'Accept-Encoding': 'identity' } })
   if (optional && response.status === 404) {
     await response.body?.cancel()

@@ -60,6 +60,9 @@ export function claimTiffs(db: Database, plan: Plan) {
   const result = db.run(`UPDATE nara_rolls SET harvest_status='downloading', harvest_owner=?,
     harvest_expires_at=${expiry}, updated_at=CURRENT_TIMESTAMP WHERE ${identity} AND id=?
     AND harvest_status=? AND harvest_owner IS ? AND harvest_expires_at IS ?
+    AND NOT EXISTS (SELECT 1 FROM nara_tiff_extractions e JOIN nara_tiff_scans s ON s.id=e.nara_tiff_scan_id
+      WHERE s.nara_roll_id=nara_rolls.id AND e.status='extracting'
+        AND coalesce(julianday(e.expires_at)>julianday('now'),1))
     AND (SELECT COUNT(*) FROM nara_tiff_scans s WHERE s.nara_roll_id=nara_rolls.id)=?
     AND NOT EXISTS (SELECT 1 FROM nara_tiff_scans s WHERE s.nara_roll_id=nara_rolls.id AND s.manifest_sha256<>?)
     AND ((harvest_status IN ('pending','partial','failed') AND harvest_owner IS NULL AND harvest_expires_at IS NULL)

@@ -199,3 +199,18 @@ test('an altered saved source blocks the next upload even if the row count is un
   expect(() => saveTiff(db, lease, plan.pending[1]!, proof)).toThrow()
   db.close()
 })
+
+test('TIFF harvesting waits for a live OCR claim on the same roll', () => {
+  const db = fixture()
+  const plan = planTiffs(db, source)
+  const lease = claimTiffs(db, plan)
+  saveTiff(db, lease, plan.pending[0]!, proof)
+  releaseTiffs(db, lease)
+  db.run(`INSERT INTO nara_tiff_extractions (nara_tiff_scan_id,source_sha256,status,owner,expires_at)
+    SELECT id,sha256,'extracting','reader',datetime('now','+10 minutes') FROM nara_tiff_scans`)
+  const next = planTiffs(db, source)
+  expect(() => claimTiffs(db, next)).toThrow()
+  db.run("UPDATE nara_tiff_extractions SET expires_at='2000-01-01'")
+  expect(claimTiffs(db, next).owner).toBeTruthy()
+  db.close()
+})

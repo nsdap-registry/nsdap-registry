@@ -31,6 +31,7 @@ export default {
   'nsdap:harvest': 'NsdapHarvest',
   'nsdap:harvest:tiffs': 'NsdapHarvestTiffs',
   'nsdap:extract': 'NsdapExtract',
+  'nsdap:extract:tiffs': 'NsdapExtractTiffs',
   'nsdap:index': 'NsdapIndex',
   'nsdap:cards:import': 'NsdapCardReadings',
   'nsdap:cards:eval': 'NsdapCardEval',
