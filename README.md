@@ -30,8 +30,17 @@ The training loop is:
    missing crops or text. This is a checkpoint, not a promise that 500 is
    sufficient: train and compare again at 750 and 1,000 confirmed readings,
    and stop based on the measured validation error rather than a magic count.
-   Stable training/evaluation manifests keep each crop on the same side of the
-   split, so those checkpoint measurements are comparable.
+   Training and `nsdap:htr:auto --eval` use the same `htr-roll-v1` split.
+   Use the same `--validation` percentage for both. It targets a share of
+   rolls, so the actual share of crops can vary. The collection and roll
+   label determine the side for every page, position, field and recrop.
+   Missing source links, missing readers and conflicting source checksums
+   or linked card numbers across the split exclude affected examples.
+   Check the exclusion count before comparing runs. Training requires
+   usable crops on both sides. Start a new baseline after the change from
+   crop-based splitting. Older models may already have seen these rolls.
+   Review duplicate exposures and keep an independent test set outside
+   both manifests before making an accuracy claim.
 4. Run `buddy nsdap:htr:train --epochs 80` (optionally with `--base`) and then
    `buddy nsdap:htr:read` to apply the resulting model to pending crops.
 5. Correct those machine readings at `/review`, retrain, and repeat. Contributor

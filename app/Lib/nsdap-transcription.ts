@@ -1,6 +1,6 @@
 import type { GroundTruthJsonlRow } from './nsdap-htr-eval'
 import type { Database as SqliteDatabase } from 'bun:sqlite'
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
@@ -502,6 +502,67 @@ export function confirmedSamples(field = '', database = getReadDatabase()): Conf
     WHERE ${CONFIRMED_LABEL} AND (?1 = '' OR field = ?1)
     ORDER BY id
   `).all(field)
+}
+
+/** Assign whole rolls before filtering labels or checking local image availability.
+ * A number shared between rolls is only a reason to withhold examples. It never
+ * establishes an identity. Unlocated strips guard both positions on the frame. */
+export function partitionConfirmedSamples(field: string, validationPercent: number, database = getReadDatabase()) {
+  if (!Number.isFinite(validationPercent) || validationPercent < 5 || validationPercent > 40)
+    throw new Error('Validation percentage must be from 5 through 40')
+
+  interface Source extends ConfirmedSample {
+    collection: string | null
+    roll_label: string | null
+    sha256: string | null
+    numbers: string | null
+  }
+
+  const rows = database.query<Source, []>(`
+    WITH labels AS (SELECT * FROM htr_samples WHERE ${CONFIRMED_LABEL})
+    SELECT h.crop_key, h.field, h.transcription, h.transcribed_by, h.transcribed_at,
+      r.collection, r.roll_label, a.sha256, group_concat(c.membership_number) AS numbers
+    FROM labels h
+    LEFT JOIN nara_pages p ON p.id=h.nara_page_id
+    LEFT JOIN nara_assets a ON a.id=p.nara_asset_id
+    LEFT JOIN nara_rolls r ON r.id=a.nara_roll_id
+    LEFT JOIN nara_card_readings c ON c.nara_page_id=p.id
+      AND (h.card_position IS NULL OR h.card_position=c.position)
+    GROUP BY h.id ORDER BY h.id
+  `).all()
+
+  type Partition = 'training' | 'evaluation'
+  const sides = new Map<string, Partition | 'conflict'>()
+  const assigned = rows.map((row) => {
+    if (!row.collection?.trim() || !row.roll_label?.trim() || !row.sha256 || !/^[a-f0-9]{64}$/.test(row.sha256)
+      || !row.transcribed_by?.trim())
+      return null
+    const roll = `${row.collection.trim()}/${row.roll_label.trim()}`.toUpperCase()
+    const digest = createHash('sha256').update(`htr-roll-v1/${roll}`).digest('hex')
+    const score = Number.parseInt(digest.slice(0, 12), 16) / 2 ** 48
+    const partition: Partition = score < validationPercent / 100 ? 'evaluation' : 'training'
+    const sources = [row.sha256, ...(row.numbers?.split(',') ?? [])]
+    for (const source of sources) {
+      const prior = sides.get(source)
+      sides.set(source, prior && prior !== partition ? 'conflict' : partition)
+    }
+    return { partition, sources, roll }
+  })
+
+  let excluded = 0
+  const samples: Array<ConfirmedSample & { partition: Partition, roll: string }> = []
+  for (const [i, row] of rows.entries()) {
+    if (field && row.field !== field)
+      continue
+    const entry = assigned[i]
+    if (!entry || entry.sources.some(source => sides.get(source) === 'conflict')) {
+      excluded++
+      continue
+    }
+    const { crop_key, field: labelField, transcription, transcribed_by, transcribed_at } = row
+    samples.push({ crop_key, field: labelField, transcription, transcribed_by, transcribed_at, partition: entry.partition, roll: entry.roll })
+  }
+  return { samples, excluded }
 }
 
 export function transcriptionProgress(options: DatabaseOptions = {}): TranscriptionProgress {

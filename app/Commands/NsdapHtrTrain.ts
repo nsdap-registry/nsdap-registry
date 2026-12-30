@@ -9,7 +9,6 @@ import {
   MIN_TRAINING_PAIRS,
   modelDir,
   ocrCliPath,
-  splitHtrTrainingPairs,
   trainingDir,
 } from '../Lib/nsdap-htr'
 import { isPartialNameReference } from '../Lib/nsdap-htr-eval'
@@ -19,7 +18,7 @@ import {
   preprocessCropBatch,
   readPngDimensions,
 } from '../Lib/nsdap-htr-preprocess'
-import { confirmedSamples } from '../Lib/nsdap-transcription'
+import { partitionConfirmedSamples } from '../Lib/nsdap-transcription'
 
 interface TrainOptions {
   field: string
@@ -48,7 +47,7 @@ export default function (cli: CLI) {
     .command('nsdap:htr:train', 'Train or fine-tune a handwriting model on confirmed readings')
     .option('--field <name>', 'Only train on one field', { default: '' })
     .option('--epochs <n>', 'Training epochs', { default: 20 })
-    .option('--validation <n>', 'Percent of pairs held back for validation', { default: 15 })
+    .option('--validation <n>', 'Target percentage of rolls held back for validation', { default: 15 })
     .option('--min-pairs <n>', 'Minimum confirmed pairs required (500 recommended; lower allowed when fine-tuning --base)', { default: MIN_TRAINING_PAIRS })
     .option('--batch-size <n>', 'Mini-batch size', { default: 4 })
     .option('--lrate <n>', 'Learning rate (0.0002 recommended when fine-tuning --base)', { default: 0.0002 })
@@ -75,7 +74,7 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      const rows = confirmedSamples(options.field)
+      const { samples: rows, excluded } = partitionConfirmedSamples(options.field, validationPercent)
 
       const dir = trainingDir()
       await rm(dir, { recursive: true, force: true })
@@ -86,6 +85,7 @@ export default function (cli: CLI) {
       let noisyLabel = 0
       let partialNames = 0
       let sliverCrop = 0
+      const partitions = new Map<string, 'training' | 'evaluation'>()
       const pendingJobs: Array<{ src: string, dst: string, gtPath: string, text: string }> = []
 
       for (const row of rows) {
@@ -123,9 +123,13 @@ export default function (cli: CLI) {
         }
 
         const stem = file.replace(/\.png$/i, '')
+        const dst = `${dir}/${stem}.png`
+        if (partitions.has(dst))
+          throw new Error('Duplicate training crop filename')
+        partitions.set(dst, row.partition)
         pendingJobs.push({
           src: srcPath,
-          dst: `${dir}/${stem}.png`,
+          dst,
           gtPath: `${dir}/${stem}.gt.txt`,
           text,
         })
@@ -166,6 +170,7 @@ export default function (cli: CLI) {
       }
 
       log.info('')
+      log.info(`  roll split          htr-roll-v1 (${excluded} excluded for missing provenance or conflicting sources)`)
       log.info(`  confirmed readings  ${rows.length}`)
       log.info(`  exported pairs      ${exported}`)
       log.info(`  sliver crops        ${sliverCrop}`)
@@ -187,9 +192,12 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      const split = splitHtrTrainingPairs(exportedPaths, validationPercent)
+      const split = {
+        training: exportedPaths.filter(file => partitions.get(file) === 'training').sort(),
+        evaluation: exportedPaths.filter(file => partitions.get(file) === 'evaluation').sort(),
+      }
 
-      if (!split) {
+      if (!split.training.length || !split.evaluation.length) {
         log.error('Could not create nonempty deterministic training and validation sets.')
         await log.flush()
         process.exit(ExitCode.FatalError)

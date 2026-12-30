@@ -4,6 +4,7 @@ import { isPartialNameReference } from './nsdap-name-reference'
 export { isPartialNameReference }
 
 export interface GroundTruthPair {
+  partition?: 'training' | 'evaluation'
   cropKey: string
   cropPath: string
   field: string
@@ -174,15 +175,21 @@ export function partitionAndSelectExemplars(
 ): { training: GroundTruthPair[], evaluation: GroundTruthPair[], exemplars: GroundTruthPair[] } {
   const validationPercent = options.validationPercent ?? 15
   const fewShotCount = Math.max(0, Math.min(options.fewShotCount ?? 8, 24))
-  const byKey = new Map(pairs.map(p => [p.cropKey, p]))
-  const split = splitHtrTrainingPairs(pairs.map(p => p.cropKey), validationPercent)
-
-  const training = split
-    ? split.training.map(k => byKey.get(k)!).filter(Boolean)
-    : [...pairs]
-  const evaluation = split
-    ? split.evaluation.map(k => byKey.get(k)!).filter(Boolean)
-    : []
+  let training: GroundTruthPair[]
+  let evaluation: GroundTruthPair[]
+  if (pairs.some(pair => pair.partition)) {
+    if (pairs.some(pair => !pair.partition))
+      throw new Error('Missing source partition for a ground truth pair')
+    training = pairs.filter(pair => pair.partition === 'training')
+    evaluation = pairs.filter(pair => pair.partition === 'evaluation')
+  }
+  else {
+    // Standalone datasets without registry metadata use the filename split.
+    const byKey = new Map(pairs.map(p => [p.cropKey, p]))
+    const split = splitHtrTrainingPairs(pairs.map(p => p.cropKey), validationPercent)
+    training = split ? split.training.map(k => byKey.get(k)!) : [...pairs]
+    evaluation = split ? split.evaluation.map(k => byKey.get(k)!) : []
+  }
 
   // Pick evenly spaced exemplars sorted by text length so the VLM sees short,
   // medium, umlaut/ß, and multi-token readings from the family's own labels.

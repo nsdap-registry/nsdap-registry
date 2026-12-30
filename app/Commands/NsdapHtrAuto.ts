@@ -8,7 +8,7 @@ import { canConfirmName, givenNameRetryCandidate, reconcileNameGuess, snapPerRol
 import { checkStripSpacing } from '../Lib/nsdap-card-spacing'
 import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { confirmedSamples, importGroundTruth, type MachineSample, pendingMachineSamples, readRollPages, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, importGroundTruth, type MachineSample, partitionConfirmedSamples, pendingMachineSamples, readRollPages, saveMachineReading } from '../Lib/nsdap-transcription'
 import {
   evaluateNameReadings,
   evaluateTranscriptions,
@@ -38,10 +38,12 @@ interface AutoOptions {
   dryRun: boolean
 }
 
-async function loadConfirmedGroundTruth(field: string): Promise<GroundTruthPair[]> {
+async function loadConfirmedGroundTruth(field: string, validation: number): Promise<GroundTruthPair[]> {
   const out: GroundTruthPair[] = []
 
-  for (const row of confirmedSamples(field)) {
+  const { samples, excluded } = partitionConfirmedSamples(field, validation)
+  log.info(`Roll split htr-roll-v1: ${excluded} labels excluded for missing provenance or conflicting sources.`)
+  for (const row of samples) {
     const text = String(row.transcription ?? '').trim()
     const file = String(row.crop_key ?? '').split('/').pop() ?? ''
     if (!text || !file)
@@ -50,6 +52,7 @@ async function loadConfirmedGroundTruth(field: string): Promise<GroundTruthPair[
     if (!(await Bun.file(fullPath).exists()))
       continue
     out.push({
+      partition: row.partition,
       cropKey: String(row.crop_key),
       cropPath: fullPath,
       field: String(row.field ?? 'name'),
@@ -75,7 +78,7 @@ export default function (cli: CLI) {
     .option('--provider <name>', 'auto | gemini | anthropic | openai | zig-ocr | ensemble', { default: 'auto' })
     .option('--model <id>', 'Override the vision model id')
     .option('--few-shot <n>', 'Family-confirmed exemplars included per vision request', { default: 8 })
-    .option('--validation <n>', 'Held-out validation percent for --eval', { default: 15 })
+    .option('--validation <n>', 'Target percent of rolls held back for --eval', { default: 15 })
     .option('--limit <n>', 'Maximum pending crops to auto-transcribe', { default: 100 })
     .option('--field <name>', 'Filter to one field', { default: '' })
     .option('--beam-width <n>', 'CTC prefix beam width for zig-ocr', { default: 5 })
@@ -116,9 +119,8 @@ export default function (cli: CLI) {
         process.exit(ExitCode.Success)
       }
 
-      const groundTruth = await loadConfirmedGroundTruth(options.field)
+      const groundTruth = await loadConfirmedGroundTruth(options.field, Number(options.validation))
       const { training, exemplars, evaluation } = partitionAndSelectExemplars(groundTruth, {
-        validationPercent: Number(options.validation) || 15,
         fewShotCount: Number(options.fewShot),
       })
 
@@ -154,7 +156,7 @@ export default function (cli: CLI) {
 
       if (options.eval) {
         if (evaluation.length === 0) {
-          log.error('Need confirmed family transcriptions with local crop images to run --eval.')
+          log.error('Need a held-out roll with confirmed local crop images to run --eval.')
           await log.flush()
           process.exit(ExitCode.FatalError)
         }
