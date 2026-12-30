@@ -63,6 +63,13 @@ function surnameForms(surname: string, transcription: string) {
   const forms = [family]
   if (literal.includes(spaced))
     forms.push(spaced)
+  // A typed comma can occupy one of the blank cells between letters.
+  // Require the rest of the full line, even for a positioned strip.
+  else if (letters.length >= 5 && literal.length > spaced.length && literal.includes(',')) {
+    const ends = [literal.slice(0, spaced.length), literal.slice(-spaced.length)]
+    if (ends.some(part => part.replace(',', ' ') === spaced))
+      forms.push(spaced)
+  }
   // One missing space leaves exactly one pair and at least three
   // isolated letters. Only the complete surname at either end qualifies.
   const width = spaced.length - 1
