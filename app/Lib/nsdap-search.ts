@@ -64,6 +64,7 @@ export interface SearchDatabaseOptions {
   fetchImpl?: typeof fetch
   searchHq?: SearchHqConnection | null
   includeFacets?: boolean
+  /** Applies only to suggestions. Member results must reflect external syncs. */
   useCache?: boolean
 }
 
@@ -147,7 +148,6 @@ interface CacheEntry<T> {
   staleUntil: number
 }
 
-const searchResponseCache = new Map<string, CacheEntry<MemberSearchResult>>()
 const suggestResponseCache = new Map<string, CacheEntry<string[]>>()
 const inFlightRefreshes = new Set<string>()
 const readDatabases = new Map<string, SqliteDatabase>()
@@ -184,7 +184,6 @@ function setCached<T>(store: Map<string, CacheEntry<T>>, key: string, value: T):
 }
 
 export function clearSearchCache(): void {
-  searchResponseCache.clear()
   suggestResponseCache.clear()
   inFlightRefreshes.clear()
 }
@@ -323,12 +322,6 @@ export function getPageProvenanceRef(pageId: number, providedDb?: SqliteDatabase
 
 export function isKnownSuggestField(field: string): boolean {
   return Object.hasOwn(SUGGEST_COLUMNS, field)
-}
-
-// A correction can move a number to a different card. Serving an old
-// response while revalidating would still associate it with the wrong person.
-export function isMemberNumberLookup(params: MemberSearchParams): boolean {
-  return params.membershipNumber != null || /^\d+$/.test(params.q.trim())
 }
 
 export function isMemberNumberField(field: string): boolean {
@@ -588,7 +581,7 @@ export async function searchMembersViaSearchHQ(
   rawParams: MemberSearchParams,
   conn: SearchHqConnection,
   fetchImpl: typeof fetch = fetch,
-  options: { includeFacets?: boolean, useCache?: boolean } = {},
+  options: { includeFacets?: boolean } = {},
 ): Promise<MemberSearchResult> {
   const started = performance.now()
   const limit = parseBoundedInt(rawParams.limit, 25, 1, 200)
@@ -599,7 +592,6 @@ export async function searchMembersViaSearchHQ(
   const sort = SORT_MAP[sortKey] ?? SORT_MAP.surname!
   const filter = buildSearchHqFilter(rawParams)
   const includeFacets = Boolean(options.includeFacets)
-  const canUseCache = !isMemberNumberLookup(rawParams) && (options.useCache ?? fetchImpl === fetch)
 
   const bodyObj: Record<string, unknown> = {
     q,
@@ -621,76 +613,44 @@ export async function searchMembersViaSearchHQ(
   if (includeFacets)
     bodyObj.facets = SEARCHHQ_FACET_COLUMNS.join(',')
 
-  const bodyJson = JSON.stringify(bodyObj)
-  const cacheKey = `${conn.baseUrl}|${conn.namespace ?? ''}|${bodyJson}`
+  // CLI syncs and other API workers cannot invalidate process-local result pages.
+  const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
+    method: 'POST',
+    headers: searchHqHeaders(conn, 'read'),
+    body: JSON.stringify(bodyObj),
+    signal: AbortSignal.timeout(5000),
+  })
 
-  const fetchFromSearchHq = async (): Promise<MemberSearchResult> => {
-    const reqStarted = performance.now()
-    const res = await fetchImpl(`${conn.baseUrl}/v1/collections/${encodeURIComponent(NSDAP_SEARCH_COLLECTION)}/search`, {
-      method: 'POST',
-      headers: searchHqHeaders(conn, 'read'),
-      body: bodyJson,
-      signal: AbortSignal.timeout(5000),
-    })
-
-    if (!res.ok) {
-      await res.body?.cancel().catch(() => {})
-      throw new Error(`SearchHQ search failed (${res.status})`)
-    }
-
-    const payload = await res.json() as {
-      found?: number
-      hits?: Array<{ document?: Record<string, unknown> }>
-      facets?: Array<{ column?: string, values?: Array<{ value?: unknown, count?: unknown }> }>
-    }
-
-    const rawHits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
-    const hits = (sortKey === 'relevance' && q) ? rerankExactMatches(rawHits, q) : rawHits
-    const total = Number(payload.found ?? hits.length)
-    const facets = includeFacets ? normalizeSearchHqFacets(payload.facets) : undefined
-
-    const fresh: MemberSearchResult = {
-      data: hits,
-      ...(facets ? { facets } : {}),
-      meta: {
-        total,
-        limit,
-        offset,
-        page,
-        sort: sortKey,
-        source: 'searchhq',
-        took_ms: Number((performance.now() - reqStarted).toFixed(1)),
-        cached: false,
-      },
-    }
-
-    if (canUseCache)
-      setCached(searchResponseCache, cacheKey, fresh)
-
-    return fresh
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {})
+    throw new Error(`SearchHQ search failed (${res.status})`)
   }
 
-  if (canUseCache) {
-    const cached = getCached(searchResponseCache, cacheKey)
-    if (cached) {
-      if (cached.stale && !inFlightRefreshes.has(cacheKey)) {
-        inFlightRefreshes.add(cacheKey)
-        void fetchFromSearchHq()
-          .catch(() => {})
-          .finally(() => inFlightRefreshes.delete(cacheKey))
-      }
-      return {
-        ...cached.value,
-        meta: {
-          ...cached.value.meta,
-          took_ms: Number((performance.now() - started).toFixed(1)),
-          cached: true,
-        },
-      }
-    }
+  const payload = await res.json() as {
+    found?: number
+    hits?: Array<{ document?: Record<string, unknown> }>
+    facets?: Array<{ column?: string, values?: Array<{ value?: unknown, count?: unknown }> }>
   }
 
-  return fetchFromSearchHq()
+  const rawHits = (payload.hits ?? []).map(hit => hit.document ?? {}).filter(doc => Object.keys(doc).length > 0)
+  const hits = (sortKey === 'relevance' && q) ? rerankExactMatches(rawHits, q) : rawHits
+  const total = Number(payload.found ?? hits.length)
+  const facets = includeFacets ? normalizeSearchHqFacets(payload.facets) : undefined
+
+  return {
+    data: hits,
+    ...(facets ? { facets } : {}),
+    meta: {
+      total,
+      limit,
+      offset,
+      page,
+      sort: sortKey,
+      source: 'searchhq',
+      took_ms: Number((performance.now() - started).toFixed(1)),
+      cached: false,
+    },
+  }
 }
 
 export async function ensureNsdapSearchCollection(
@@ -1105,7 +1065,6 @@ export async function searchMembers(
     try {
       return await searchMembersViaSearchHQ(params, searchHqConn, options.fetchImpl, {
         includeFacets: options.includeFacets,
-        useCache: options.useCache,
       })
     }
     catch (err) {

@@ -1,7 +1,7 @@
 import type { MemberSearchParams } from '../../Lib/nsdap-search'
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
-import { isMemberNumberLookup, parseBoundedInt, parseOptionalPositiveInt, resolveSortKey, searchMembers } from '../../Lib/nsdap-search'
+import { parseBoundedInt, parseOptionalPositiveInt, resolveSortKey, searchMembers } from '../../Lib/nsdap-search'
 
 export default new Action({
   name: 'SearchMembersAction',
@@ -32,7 +32,7 @@ export default new Action({
     const dur = result.meta.took_ms ?? 0
     return response.json(result, {
       headers: {
-        'Cache-Control': isMemberNumberLookup(params) ? 'no-store' : 'public, max-age=15, stale-while-revalidate=60',
+        'Cache-Control': 'no-store',
         'Server-Timing': `search;dur=${dur};desc="${result.meta.source ?? 'unknown'}"`,
       },
     })

@@ -249,7 +249,7 @@ describe('nsdap-search database queries and suggestions', () => {
 
     const res = await searchMembers(
       { ...baseParams, q: 'Kalander', surname: 'Kal', birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Grat', sort: '' },
-      { database, searchHq: conn, fetchImpl: okFetch, includeFacets: true, useCache: true },
+      { database, searchHq: conn, fetchImpl: okFetch, includeFacets: true },
     )
     expect(res.meta.source).toBe('searchhq')
     expect(res.meta.sort).toBe('relevance')
@@ -259,17 +259,11 @@ describe('nsdap-search database queries and suggestions', () => {
     // Empty facet buckets are filtered out automatically.
     expect(res.facets?.birth_place).toEqual([{ value: 'Gratwein', count: 1 }])
 
-    // Second identical call serves from LRU cache without hitting network.
-    const cachedRes = await searchMembers(
-      { ...baseParams, q: 'Kalander', surname: 'Kal', birthYearFrom: 1885, birthYearTo: 1905, birthPlace: 'Grat', sort: '' },
-      { database, searchHq: conn, fetchImpl: okFetch, includeFacets: true, useCache: true },
-    )
-    expect(cachedRes.meta.cached).toBe(true)
-    expect(fetchCount).toBe(1)
-
     // Field-scoped SearchHQ suggest passes `fields: "surname"`.
-    const suggestions = await suggestMembers('surname', 'kal', 10, { database, searchHq: conn, fetchImpl: okFetch })
-    expect(suggestions).toEqual(['Kalander'])
+    const suggestOptions = { database, searchHq: conn, fetchImpl: okFetch, useCache: true }
+    expect(await suggestMembers('surname', 'kal', 10, suggestOptions)).toEqual(['Kalander'])
+    expect(await suggestMembers('surname', 'kal', 10, suggestOptions)).toEqual(['Kalander'])
+    expect(fetchCount).toBe(2)
 
     const prevDriver = process.env.SEARCH_ENGINE_DRIVER
     process.env.SEARCH_ENGINE_DRIVER = 'searchhq'
@@ -289,6 +283,35 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(fallback.meta.source).toBe('database')
     expect(fallback.meta.total).toBe(1)
     expect(fallback.meta.warning).toContain('database results')
+  })
+
+  test('list and surname searches pick up corrections synced by a separate process', async () => {
+    let number = 1234567
+    let total = 1
+    const options = {
+      database,
+      searchHq: { baseUrl: 'https://search.example', readKey: 'test', ingestKey: '' },
+      useCache: true,
+      fetchImpl: (async () => Response.json({
+        found: total,
+        hits: [{ document: { surname: 'Muster', membership_number: number } }],
+      })) as typeof fetch,
+    }
+    const queries = [{ ...baseParams, sort: 'number' }, { ...baseParams, surname: 'Muster' }]
+    for (const params of queries) {
+      const result = await searchMembers(params, options)
+      expect(result.data[0]?.membership_number).toBe(number)
+      expect(result.meta.total).toBe(1)
+    }
+    // A CLI sync cannot clear the web process's cache.
+    number = 1234568
+    total = 2
+    for (const params of queries) {
+      const result = await searchMembers(params, options)
+      expect(result.data[0]?.membership_number).toBe(number)
+      expect(result.meta.total).toBe(2)
+      expect(result.meta.cached).toBe(false)
+    }
   })
 
   test('number searches and suggestions reflect corrections on the very next request', async () => {
