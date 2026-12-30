@@ -904,7 +904,10 @@ The separate `unpositioned` totals describe agreement anywhere on a frame.
 `exact` requires the full surname-first line. `formatted` allows changes in
 case, spacing, commas, Unicode composition and name order. A fully
 letterspaced surname such as `B a u e r` can match `Bauer` in either
-order. A period between letters can have an optional space after it,
+order. One pair of letters may be joined, as in `B a u er`, when at
+least three other letters stand alone and the entire surname matches.
+The original spacing stays in the label.
+A period between letters can have an optional space after it,
 so `Dr.Eugen` matches `Dr. Eugen`. The comparison preserves the period
 and the boundaries between given names. For a surname like `von Bauer`,
 the particle may also follow the surname or the complete given names,

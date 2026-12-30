@@ -1301,6 +1301,26 @@ test('match a fully letterspaced surname without joining unrelated name parts', 
   expect(report.details?.[0]?.transcription).toBe('B e i s p i e l Anna')
 })
 
+test('allow a single joined pair among isolated surname letters', () => {
+  importCardReadings(db, [{ ...first, given_name: 'Anna Maria' }, { ...second, surname: 'Aue' }])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','a','done',1,'B e i s p i el Anna Maria'),
+      (8,'name','b','done',1,'Anna Maria, Be i s p i e l'),
+      (8,'name','c','done',1,'B e i sp i e l'),
+      (8,'name','d','done',1,'Be i s p i el Anna Maria'),
+      (8,'name','e','done',1,'B e i s p i el AnnaMaria'),
+      (8,'name','f','done',1,'B e i s p i,el Anna Maria'),
+      (8,'name','g','done',1,'B e i s p i eI Anna Maria'),
+      (8,'name','h','done',2,'Au e'),
+      (8,'name','i','done',2,'B e i s p i el Anna Maria');
+  `)
+  const report = compareCardNames(db, true)
+  expect(report.positioned).toMatchObject({ exact: 0, formatted: 2, surname: 1, different: 6 })
+  expect(report.details?.[0]).toMatchObject({ result: 'formatted', transcription: 'B e i s p i el Anna Maria' })
+  expect(report.details?.[8]).toMatchObject({ result: 'different', otherPositions: [1] })
+})
+
 test('match a written surname particle in filing order only with the full name', () => {
   importCardReadings(db, [
     { ...first, surname: 'v. Beispiel', given_name: 'Anna Maria' },

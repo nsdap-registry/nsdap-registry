@@ -57,9 +57,22 @@ function surnameForms(surname: string, transcription: string) {
   const family = fold(surname)
   if (!/^\p{L}{3,}$/u.test(family))
     return [family]
-  const spaced = [...family].join(' ')
-  const literal = transcription.normalize('NFC').toLowerCase().replace(/\s+/g, ' ')
-  return literal.includes(spaced) ? [family, spaced] : [family]
+  const letters = [...family]
+  const spaced = letters.join(' ')
+  const literal = transcription.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').replace(/^[ ,]+|[ ,]+$/g, '')
+  const forms = [family]
+  if (literal.includes(spaced))
+    forms.push(spaced)
+  // One missing space leaves exactly one pair and at least three
+  // isolated letters. Only the complete surname at either end qualifies.
+  const width = spaced.length - 1
+  if (letters.length >= 5 && literal.length >= width) {
+    for (const part of [literal.slice(0, width), literal.slice(-width)]) {
+      if (part.trim() === part && part.replaceAll(' ', '') === family && !forms.includes(part))
+        forms.push(part)
+    }
+  }
+  return forms
 }
 
 // Some cards file a name under the main surname and type its particle
