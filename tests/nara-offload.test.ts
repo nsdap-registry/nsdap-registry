@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { extractionPlan } from '../app/Lib/nara-extract'
+import { beginOffload, planOffload } from '../app/Lib/nara-offload'
+
+let db: Database
+const pdf = { sha256: 'a'.repeat(64), bytes: 100, total: 4 }
+const profile = { engine: 832, pipeline: 'e'.repeat(64), models: ['b'.repeat(64), 'c'.repeat(64)] }
+const job = { ...pdf, ...profile, asset: 1, limit: 2, poppler: '24.02.0', worker: crypto.randomUUID() }
+beforeEach(() => {
+  db = new Database(':memory:')
+  const directory = join(import.meta.dir, '..', 'database', 'migrations')
+  for (const file of readdirSync(directory).filter(name => name.endsWith('.sql')).sort())
+    db.exec(readFileSync(join(directory, file), 'utf8'))
+  db.run(`INSERT INTO nara_rolls (id,na_id,collection,roll_label,pdf_url,object_count,harvest_status)
+    VALUES (1,123,'MFOK','A0001','https://example.org/roll.pdf',5,'stored')`)
+  db.run(`INSERT INTO nara_assets (id,storage_key,nara_roll_id,source_url,sha256,bytes,extract_status,verified_at)
+    VALUES (1,'archive.pdf',1,'https://example.org/roll.pdf',?,100,'pending',CURRENT_TIMESTAMP)`, [pdf.sha256])
+})
+afterEach(() => db.close())
+
+test('a private worker and the extract command share one lease and resume at missing pages', () => {
+  const plan = planOffload(db, job, profile)
+  expect(plan.pages).toEqual([1, 2])
+  expect(extractionPlan(db, {})).toHaveLength(1)
+  const session = beginOffload(db, job, profile, plan.token)
+  expect(extractionPlan(db, {})).toHaveLength(0)
+  expect(() => beginOffload(db, job, profile, plan.token)).toThrow()
+  session.accept({ ...session.request(), readings: [
+    { page: 1, text: '', confidence: 0 },
+    { page: 2, text: 'Test', confidence: 82 },
+  ] })
+  expect(session.finish()).toBe('partial')
+  expect(planOffload(db, job, profile).pages).toEqual([3, 4])
+  expect(db.query('SELECT page_number,status FROM nara_pages ORDER BY page_number').all()).toEqual([
+    { page_number: 1, status: 'needs_review' }, { page_number: 2, status: 'ok' },
+  ])
+})
+
+test('a changed preview, version, model, page count or digest cannot start a job', () => {
+  const { token } = planOffload(db, job, profile)
+  for (const change of [{ engine: 833 }, { pipeline: 'different' }, { models: [...job.models].reverse() }, { total: 12 },
+    { bytes: 10 }, { sha256: 'd'.repeat(64) }, { limit: 1 }, { poppler: '26.3.0' }])
+    expect(() => beginOffload(db, { ...job, ...change }, profile, token)).toThrow()
+  expect(extractionPlan(db, {})[0]?.extract_status).toBe('pending')
+})
+
+test('an invalid second reading rolls back both pages and replay cannot advance the lease', () => {
+  const work = { ...job, limit: 4 }
+  const session = beginOffload(db, work, profile, planOffload(db, work, profile).token)
+  const first = { page: 1, text: 'test', confidence: 22 }
+  const second = { ...first, page: 2 }
+  const request = session.request()
+  for (const readings of [[first], [first, first], [second, first], [first, { ...second, confidence: 101 }]])
+    expect(() => session.accept({ ...request, readings })).toThrow()
+  expect(db.query('SELECT COUNT(*) AS n FROM nara_pages').get()).toEqual({ n: 0 })
+  session.accept({ ...request, readings: [first, second] })
+  expect(() => session.accept({ ...request, readings: [{ ...first, page: 3 }, { ...second, page: 4 }] })).toThrow()
+  expect(session.request().pages).toEqual([3, 4])
+  expect(session.finish()).toBe('partial')
+})
+
+test('a changed catalog association or expired owner blocks in-flight work', () => {
+  const session = beginOffload(db, job, profile, planOffload(db, job, profile).token)
+  const reply = { ...session.request(), readings: [1, 2].map(page => ({ page, text: 'test', confidence: 70 })) }
+  db.run('UPDATE nara_rolls SET na_id=456')
+  expect(() => session.accept(reply)).toThrow()
+  expect(() => session.renew()).toThrow()
+  db.run('UPDATE nara_rolls SET na_id=123')
+  db.run("UPDATE nara_assets SET extract_expires_at='2000-01-01T00:00:00Z'")
+  const next = beginOffload(db, job, profile, planOffload(db, job, profile).token)
+  expect(() => session.accept(reply)).toThrow()
+  expect(() => session.finish()).toThrow()
+  expect(() => next.accept(reply)).toThrow()
+  expect(next.finish()).toBe('partial')
+})
+
+test('a failed render is tracked and needs explicit extraction retry', () => {
+  const session = beginOffload(db, job, profile, planOffload(db, job, profile).token)
+  expect(session.finish('failed render')).toBe('failed')
+  expect(() => planOffload(db, job, profile)).toThrow()
+  expect(extractionPlan(db, {})).toHaveLength(0)
+  expect(extractionPlan(db, { retry: true })).toHaveLength(1)
+})
+
+test('a second request respects an intervening page checkpoint and a volunteer reservation', () => {
+  const session = beginOffload(db, { ...job, limit: 4 }, profile, planOffload(db, { ...job, limit: 4 }, profile).token)
+  session.accept({ ...session.request(), readings: [1, 2].map(page => ({ page, text: 'x', confidence: 69 })) })
+  db.run('INSERT INTO nara_pages (id,nara_asset_id,page_number) VALUES (12,1,4)')
+  db.run("INSERT INTO htr_samples (field,crop_key,nara_page_id,claimed_by) VALUES ('name','crop',12,'volunteer')")
+  expect(() => session.accept({ ...session.request(), readings: [3, 4].map(page => ({ page, text: 'x', confidence: 70 })) })).toThrow()
+  expect(session.finish()).toBe('partial')
+  expect(planOffload(db, job, profile).pages).toEqual([3, 4])
+})

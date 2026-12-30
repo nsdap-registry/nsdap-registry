@@ -1,0 +1,120 @@
+import type { Database } from 'bun:sqlite'
+import { claimExtraction, completeExtraction, extractedPages, extractionPlan, renewExtraction, savePage, startExtraction } from './nara-extract'
+import { decide, type OcrResult } from './nsdap-ocr'
+
+interface Profile {
+  engine: number
+  pipeline: string
+  models: string[]
+}
+
+export interface OffloadJob extends Profile {
+  asset: number
+  sha256: string
+  bytes: number
+  total: number
+  limit: number
+  poppler: string
+  worker: string
+}
+
+interface Reply {
+  ticket: string
+  readings: { page: number, text: string, confidence: number }[]
+}
+
+function source(db: Database, job: OffloadJob) {
+  const row = db.query(`
+    SELECT a.nara_roll_id,a.source_url,a.storage_key,a.bucket,a.verified_at,r.na_id
+    FROM nara_assets a JOIN nara_rolls r ON r.id=a.nara_roll_id
+    WHERE a.id=? AND a.sha256=? AND a.bytes=? AND a.verified_at IS NOT NULL
+      AND a.source_url=r.pdf_url AND r.object_count=? AND (a.page_count IS NULL OR a.page_count=?)
+      AND r.harvest_status='stored' AND r.harvest_owner IS NULL AND r.harvest_expires_at IS NULL
+  `).get(job.asset, job.sha256, job.bytes, job.total + 1, job.total)
+  if (!row)
+    throw new Error('Missing or changed verified original')
+  return JSON.stringify(row)
+}
+
+/** Bind the preview to the original, pending pages and exact worker configuration.
+ * The process ID and fresh per-batch challenges change on every invocation. */
+export function planOffload(db: Database, job: OffloadJob, expected: Profile) {
+  if (![job.asset, job.total, job.bytes, job.limit].every(n => Number.isSafeInteger(n) && n > 0)
+    || job.limit > 128 || job.total > 100000 || !/^[a-f0-9]{64}$/.test(job.sha256)
+    || !/^\d+\.\d+\.\d+$/.test(job.poppler) || !/^[a-f0-9-]{36}$/.test(job.worker)
+    || job.engine !== expected.engine || job.pipeline !== expected.pipeline || expected.models.length !== 2
+    || JSON.stringify(job.models) !== JSON.stringify(expected.models))
+    throw new Error('Invalid worker or OCR configuration')
+  const [asset] = extractionPlan(db, { asset: String(job.asset) })
+  if (!asset || !['pending', 'partial', 'extracting'].includes(asset.extract_status))
+    throw new Error('Unavailable PDF extraction')
+  const original = source(db, job)
+  const done = extractedPages(db, job.asset, job.total)
+  const pages: number[] = []
+  for (let i = 1; i <= job.total && pages.length < job.limit; i++) {
+    if (!done.has(i))
+      pages.push(i)
+  }
+  if (!pages.length)
+    throw new Error('No pending pages')
+  const token = Bun.SHA256.hash(JSON.stringify([asset, original, expected, job.total, job.poppler, pages]), 'hex')
+  return { asset, original, pages, token }
+}
+
+export function beginOffload(db: Database, job: OffloadJob, expected: Profile, token: string) {
+  const { lease, plan } = db.transaction(() => {
+    const plan = planOffload(db, job, expected)
+    if (token !== plan.token)
+      throw new Error('Stale extraction preview')
+    const lease = claimExtraction(db, plan.asset)
+    if (!lease)
+      throw new Error('PDF already claimed')
+    startExtraction(db, lease, job.total)
+    return { lease, plan }
+  }).immediate()
+
+  let offset = 0
+  let ticket = crypto.randomUUID()
+  function check() {
+    if (source(db, job) !== plan.original)
+      throw new Error('Changed PDF association')
+  }
+  function request() {
+    return { ticket, pages: plan.pages.slice(offset, offset + 2) }
+  }
+  return {
+    request,
+    renew() {
+      db.transaction(() => {
+        check()
+        renewExtraction(db, lease)
+      }).immediate()
+    },
+    accept(reply: Reply) {
+      const { pages } = request()
+      if (reply.ticket !== ticket || !pages.length || !Array.isArray(reply.readings) || reply.readings.length !== pages.length)
+        throw new Error('Stale or incomplete OCR reply')
+      db.transaction(() => {
+        check()
+        for (const [index, page] of pages.entries()) {
+          const item = reply.readings[index]
+          if (!item || item.page !== page || typeof item.text !== 'string' || item.text.includes('\0')
+            || !Number.isInteger(item.confidence) || item.confidence < 0 || item.confidence > 100)
+            throw new Error('Invalid OCR reading')
+          const reading: OcrResult | null = item.text.trim()
+            ? { driver: 'zig-ocr', script: 'deu+deu_latf', text: item.text, confidence: item.confidence }
+            : null
+          savePage(db, lease, page, reading, decide([reading]).status)
+        }
+      }).immediate()
+      offset += pages.length
+      ticket = crypto.randomUUID()
+    },
+    finish(error?: string) {
+      return db.transaction(() => {
+        check()
+        return completeExtraction(db, lease, error)
+      }).immediate()
+    },
+  }
+}

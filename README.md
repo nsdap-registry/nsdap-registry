@@ -322,6 +322,35 @@ and retry with `--retry` after resolving the failure. A successful render
 that yields no text stays in the review queue. A completed extraction
 does not establish a card reading or publish a membership.
 
+### Run private PDF extraction on a second machine
+
+Use a trusted operator account over SSH. The coordinator runs from the
+deployed application and opens the shared database locally. The worker
+needs the same application revision, packaged zig-ocr, both German models,
+Poppler and a private local copy of one registered PDF. It receives page
+numbers only. No SQLite file, bucket credentials or listening port are
+required on the worker. Use a restricted SSH command for unattended access.
+
+```sh
+bun scripts/archive-offload.ts worker /private/roll.pdf 156 8 \
+  ssh -T -o BatchMode=yes archive-host \
+  'cd /srv/registry/current && bun scripts/archive-offload.ts coordinator /srv/registry/shared/database/stacks.sqlite --dry-run'
+```
+
+Replace the example paths, host, asset and limit (1 to 128 pages). Inspect
+the preview, check other workers and verify a fresh backup before applying.
+Repeat with `--apply TOKEN` instead of `--dry-run` on the coordinator. Capture
+stderr in a private log for the model hashes, worker ID, render version,
+source, checkpoint digests and timings. Never put the PDF or logs in git.
+
+The coordinator rechecks the preview under the ordinary PDF lease. One
+two-page request may be outstanding. Each page runs separately at 300 dpi
+on one OCR thread. The pair commits together. An interruption leaves
+committed pages in place. After release or expiry, preview again to resume.
+Check render and OCR failures before retrying with `nsdap:extract --retry`.
+A finished request confirms private OCR checkpoints only. Review physical
+cards separately before indexing.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole

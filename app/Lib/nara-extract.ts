@@ -77,9 +77,13 @@ export function startExtraction(db: Database, lease: Extraction, total: number) 
   if (result.changes !== 1)
     throw new Error('Lost extraction lease or different PDF length')
   lease.total = total
+  return extractedPages(db, lease.asset.id, total)
+}
+
+export function extractedPages(db: Database, assetId: number, total: number) {
   const rows = db.query<{ page_number: number }, [number, number]>(`
     SELECT page_number FROM nara_pages WHERE nara_asset_id=? AND page_number BETWEEN 1 AND ? AND ${covered}
-  `).all(lease.asset.id, total)
+  `).all(assetId, total)
   return new Set(rows.map(row => row.page_number))
 }
 
