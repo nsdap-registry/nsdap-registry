@@ -310,6 +310,13 @@ The worker checks the byte count and SHA-256 and leaves that file in place.
 Set `NSDAP_EXTRACT_RESERVE_GIB` to reserve free space on the scratch volume
 (default 4 GiB).
 
+For CPU-bound Poppler workers, use `--ppm --batch 1 --threads 1` to
+stream one full RGB raster at a time. This preserves the requested DPI,
+page composition and OCR settings. Allow memory for the uncompressed frame
+and native input buffer. The reader checks the raster length and checksum
+and retries with a checked PNG for unsupported output or frames over 64 MiB.
+The default range renderer continues to use PNG.
+
 A failed render or OCR operation stops that asset. Check `extract_error`
 and retry with `--retry` after resolving the failure. A successful render
 that yields no text stays in the review queue. A completed extraction

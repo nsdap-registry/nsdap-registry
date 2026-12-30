@@ -14,6 +14,7 @@ import {
 } from 'zig-ocr'
 import { isSliverDimensions, readPngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { splitPagePngs } from './nsdap-page-pngs'
+import { readPagePpm } from './nsdap-page-ppm'
 
 /**
  * Reading text off a filmed NSDAP index card.
@@ -352,6 +353,41 @@ export async function renderPageBytes(pdfPath: string, page: number, scale: numb
   }
 
   return null
+}
+
+/** Full RGB raster, same Poppler composition and resolution as the PNG
+ * route. Callers must consume one frame at a time to bound raw raster RAM.
+ * Complex pages still include masks, overlaid text and all image objects. */
+export async function renderOcrFrame(pdfPath: string, page: number, dpi: number): Promise<Uint8Array> {
+  const renderer = await findRenderer()
+  if (renderer?.kind !== 'pdftoppm' || !Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(dpi) || dpi < 1)
+    throw new Error('Invalid Poppler frame request')
+  const args = ['-r', String(dpi), '-f', String(page), '-l', String(page), pdfPath]
+  const libraries = libraryPath()
+  const proc = Bun.spawn([renderer.path, ...args], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: { ...process.env, DYLD_FALLBACK_LIBRARY_PATH: libraries, LD_LIBRARY_PATH: libraries },
+  })
+  const warnings = new Response(proc.stderr).text()
+  let ppm
+  try {
+    ppm = await readPagePpm(proc.stdout)
+  }
+  finally {
+    if (!ppm && proc.exitCode === null)
+      proc.kill()
+    await proc.exited
+  }
+  const stderr = await warnings
+  if (ppm && !stderr.trim() && proc.exitCode === 0)
+    return ppm
+
+  // An oversized or unsupported PPM can still fit as a lossless PNG.
+  const png = await runBytes([renderer.path, '-png', '-gray', ...args])
+  if (!png.ok || png.stderr.trim() || !splitPagePngs(png.stdout, 1))
+    throw new Error('Could not verify rendered PDF page')
+  return png.stdout
 }
 
 /** Only pdftoppm has this stdout format. The caller renders individually

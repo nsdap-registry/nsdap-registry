@@ -18,6 +18,7 @@ import {
   recognizePageWordsBytes,
   renderConsecutivePages,
   renderFieldBytes,
+  renderOcrFrame,
   renderPageBytes,
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
@@ -279,6 +280,35 @@ test('rejects a partial, corrupt, missing or extra PNG before assigning pages', 
     const corrupt = Buffer.from(pair)
     corrupt[index] = corrupt[index]! ^ 1
     expect(splitPagePngs(corrupt, 2)).toBeNull()
+  }
+})
+
+test.skipIf(renderer?.kind !== 'pdftoppm')('raw OCR preserves RGB overlays and page rotation', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nsdap-raster-'))
+  const pdf = join(dir, 'pages.pdf')
+  try {
+    const drawing = '1 0 0 rg 0 0 20 10 re f 0 0 1 rg 5 0 10 10 re f\n'
+    writePdf(pdf, [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 10] /Rotate 90 /Resources << >> /Contents 4 0 R >>',
+      `<< /Length ${drawing.length} >>\nstream\n${drawing}endstream`,
+    ])
+    const rgb = await renderOcrFrame(pdf, 1, 72)
+    const header = 'P6\n10 20\n255\n'
+    expect(Buffer.from(rgb.subarray(0, header.length)).toString()).toBe(header)
+    expect(rgb.length).toBe(header.length + 600)
+    for (const row of [2, 10, 18]) {
+      const offset = header.length + row * 30
+      expect([...rgb.subarray(offset, offset + 3)]).toEqual(row === 10 ? [0, 0, 255] : [255, 0, 0])
+    }
+    await expect(renderOcrFrame(pdf, 2, 72)).rejects.toThrow()
+    expect(readdirSync(dir)).toEqual(['pages.pdf'])
+  }
+  finally {
+    if (existsSync(pdf))
+      unlinkSync(pdf)
+    rmdirSync(dir)
   }
 })
 

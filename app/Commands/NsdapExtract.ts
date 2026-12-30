@@ -20,6 +20,7 @@ import {
   pageCountViaPdfinfo,
   rendererPath,
   renderConsecutivePages,
+  renderOcrFrame,
   renderPage,
   renderPageBytes,
   REQUIRED_LANGUAGES,
@@ -38,6 +39,7 @@ interface ExtractOptions {
   dpi: number
   batch: number
   threads: number
+  ppm: boolean
   deskew: boolean
   retry: boolean
 }
@@ -68,11 +70,14 @@ export default function (cli: CLI) {
     .option('--dpi <n>', 'Rasterization DPI for OCR', { default: 300 })
     .option('--batch <n>', 'Pages per parallel in-memory OCR batch (default 4)', { default: 4 })
     .option('--threads <n>', 'Worker threads for parallel OCR (0 = auto)', { default: 0 })
+    .option('--ppm', 'Stream one uncompressed Poppler RGB page at a time (requires --batch 1)', { default: false })
     .option('--deskew', 'Automatically deskew microfilm frames before segmentation', { default: false })
     .option('--retry', 'Also retry assets that previously failed', { default: false })
     .example('buddy nsdap:extract --limit 1 --start 400 --pages 25')
     .example('buddy nsdap:extract --collection MFKL')
     .action(async (options: ExtractOptions) => {
+      if (options.ppm && Number(options.batch) !== 1)
+        throw new Error('Use --ppm with --batch 1')
       if (options.pdf && !options.asset)
         throw new Error('Use --pdf with a single --asset')
       for (const value of [options.pages, options.start, options.batch, options.dpi]) {
@@ -101,6 +106,8 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
+      if (options.ppm && (await findRenderer())?.kind !== 'pdftoppm')
+        throw new Error('Use --ppm with Poppler')
       const languages = await availableLanguages()
       const missing = Object.keys(REQUIRED_LANGUAGES).filter(lang => !languages.includes(lang))
 
@@ -210,15 +217,19 @@ export default function (cli: CLI) {
           }
 
           const renderBatch = async (chunk: number[]) => {
+            if (options.ppm) {
+              const page = chunk[0]!
+              return [{ page, textLayer: null, imageBytes: await renderOcrFrame(localPdf, page, dpi) }]
+            }
             const range = await renderConsecutivePages(localPdf, chunk, dpi)
             if (range)
-              return range.map((pngBytes, index) => ({ page: chunk[index]!, textLayer: null, pngBytes }))
+              return range.map((imageBytes, index) => ({ page: chunk[index]!, textLayer: null, imageBytes }))
 
             const renders = await Promise.allSettled(chunk.map(async (p) => {
               const textLayer = await extractTextLayer(localPdf, p)
               if (textLayer)
-                return { page: p, textLayer, pngBytes: null as Uint8Array | null }
-              return { page: p, textLayer: null, pngBytes: await renderPageBytes(localPdf, p, dpi) }
+                return { page: p, textLayer, imageBytes: null as Uint8Array | null }
+              return { page: p, textLayer: null, imageBytes: await renderPageBytes(localPdf, p, dpi) }
             }))
             return renders.map((render) => {
               if (render.status === 'rejected')
@@ -235,14 +246,14 @@ export default function (cli: CLI) {
             renewExtraction(database, lease)
             const rendered = await renderBatch(chunk)
 
-            // Collect all in-memory PNG pages that need OCR and run ONE parallel native batch call!
+            // Submit only pages without a usable text layer to the native batch reader.
             const ocrIndices: number[] = []
             const ocrImages: Uint8Array[] = []
             for (let i = 0; i < rendered.length; i++) {
               const item = rendered[i]!
-              if (!item.textLayer && item.pngBytes) {
+              if (!item.textLayer && item.imageBytes) {
                 ocrIndices.push(i)
-                ocrImages.push(item.pngBytes)
+                ocrImages.push(item.imageBytes)
               }
             }
 
@@ -259,7 +270,7 @@ export default function (cli: CLI) {
               let ocr = ocrByIndex.get(i) ?? null
 
               attempt = `page ${page}`
-              if (!item.textLayer && !item.pngBytes) {
+              if (!item.textLayer && !item.imageBytes) {
                 if (!await renderPage(localPdf, page, pageImage, dpi))
                   throw new Error('Could not render original page')
                 owned.set(pageImage, lstatSync(pageImage).ino)
