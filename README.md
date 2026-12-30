@@ -41,8 +41,14 @@ The training loop is:
    crop-based splitting. Older models may already have seen these rolls.
    Review duplicate exposures and keep an independent test set outside
    both manifests before making an accuracy claim.
-4. Run `buddy nsdap:htr:train --epochs 80` (optionally with `--base`) and then
-   `buddy nsdap:htr:read` to apply the resulting model to pending crops.
+4. Run `buddy nsdap:htr:train --epochs 80` (optionally with `--base`).
+   Each export, including a dry run, gets a private directory under
+   `storage/htr/training`. Preprocessing errors stop the export. Use
+   `--raw` only for an intentional run on original strips. The candidate
+   `nsdap_best.safetensors` stays beside its manifests. Compare it with
+   the current model on independent rolls before promotion. Only after
+   approval, install the checkpoint in `storage/htr/models` and run
+   `buddy nsdap:htr:read` to apply it to pending crops.
 5. Correct those machine readings at `/review`, retrain, and repeat. Contributor
    names remain on human readings so the ground truth has provenance.
 

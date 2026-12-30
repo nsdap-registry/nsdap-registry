@@ -1,15 +1,13 @@
 import type { CLI } from '@stacksjs/types'
-import { mkdir, rm } from 'node:fs/promises'
 import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import {
+  createTrainingRun,
   cropDir,
   krakenTrainingPartition,
   MIN_TRAINING_PAIRS,
-  modelDir,
   ocrCliPath,
-  trainingDir,
 } from '../Lib/nsdap-htr'
 import { isPartialNameReference } from '../Lib/nsdap-htr-eval'
 import {
@@ -76,9 +74,8 @@ export default function (cli: CLI) {
 
       const { samples: rows, excluded } = partitionConfirmedSamples(options.field, validationPercent)
 
-      const dir = trainingDir()
-      await rm(dir, { recursive: true, force: true })
-      await mkdir(dir, { recursive: true })
+      const dir = await createTrainingRun()
+      log.info(`Training run: ${dir}`)
 
       let exported = 0
       let missingCrop = 0
@@ -160,11 +157,7 @@ export default function (cli: CLI) {
             sliverCrop++
           }
           else {
-            // Fallback to raw strip if card-strip preprocessing fails on this sample.
-            await Bun.write(job.dst, Bun.file(job.src))
-            await Bun.write(job.gtPath, `${job.text}\n`)
-            exportedPaths.push(job.dst)
-            exported++
+            throw new Error(`Crop preprocessing failed for ${job.src}: ${res?.reason ?? 'missing result'}`)
           }
         }
       }
@@ -217,13 +210,11 @@ export default function (cli: CLI) {
         process.exit(ExitCode.Success)
       }
 
-      await mkdir(modelDir(), { recursive: true })
-
       const epochs = Math.max(5, Number(options.epochs) || 20)
       const batchSize = Math.max(1, Number(options.batchSize) || 4)
       const lrate = Number(options.lrate) || (options.base ? 0.0002 : 0.001)
       const threads = Math.max(1, Number(options.threads) || 4)
-      const output = `${modelDir()}/nsdap`
+      const output = `${dir}/nsdap`
 
       const args = [
         ocrBin as string,
@@ -273,8 +264,8 @@ export default function (cli: CLI) {
         process.exit(ExitCode.FatalError)
       }
 
-      log.success(`Model written under ${modelDir()}.`)
-      log.info('Run `buddy nsdap:htr:read` to apply it to the cards it has not seen.')
+      log.success(`Candidate checkpoint: ${output}_best.safetensors`)
+      log.info('Evaluate the candidate on independent rolls before promoting it to the models directory.')
 
       await log.flush()
       process.exit(ExitCode.Success)

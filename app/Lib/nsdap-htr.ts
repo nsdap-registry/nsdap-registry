@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
+import { mkdir, mkdtemp } from 'node:fs/promises'
+import { join } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
 import { cleanFormName, OcrLexicon, OcrModel, ocrBinaryPath, recognizeBatchFilesWithModels, recognizeFileWithModels } from 'zig-ocr'
@@ -84,7 +86,14 @@ export function trainingDir(): string {
   return `${htrRoot()}/training`
 }
 
-/** Where trained models land. `htrModel()` picks the best/newest from here. */
+/** The trainer reopens images throughout a run. Never replace a live manifest
+ * or expose a new checkpoint to model discovery during training. */
+export async function createTrainingRun(root = trainingDir()): Promise<string> {
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  return mkdtemp(join(root, 'run-'))
+}
+
+/** Where approved models live. `htrModel()` picks the best/newest from here. */
 export function modelDir(): string {
   return `${htrRoot()}/models`
 }
