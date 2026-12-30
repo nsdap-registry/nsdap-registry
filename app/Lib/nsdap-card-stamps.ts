@@ -653,6 +653,22 @@ function splitOval(ink: Float32Array) {
   return gap
 }
 
+// A longer break can erase the middle of the outer curve. Look for
+// both ends of that curve, an intact spine and a broad lower cap.
+// As with splitOval, turn a nine before checking the right side.
+function wornOval(ink: Float32Array) {
+  const side = (i: number) => Math.max(ink[i]!, ink[i + 1]!, ink[i + 2]!)
+  const cap = (i: number) => Math.min(ink[i + 4]!, ink[i + 5]!)
+  if (Math.max(cap(20), cap(30)) >= 0.05 || Math.max(cap(100), cap(110)) < 0.12 || side(46) < 0.04 || side(96) < 0.12)
+    return false
+  for (let i = 40; i <= 90; i += 10) {
+    if (side(i + 1) < 0.15 || ink[i + 5]! > 0.015 || (i < 90 && ink[i + 4]! > 0.025))
+      return false
+  }
+  // The gap must span the center, with ink on at least one shoulder.
+  return side(66) < 0.015 && side(76) < 0.015 && Math.max(side(56), side(86)) >= 0.05
+}
+
 // A tall oval can leave a faint corner and an extra row between
 // its caps. Require both caps to span the entire opening and both
 // edges to continue through all seven rows.
@@ -1309,8 +1325,11 @@ export function buildStampReader(training: StampExample[]) {
       if (openZeroCenter(full.vector, full.margin))
         return 0
       // Turn a nine so its broken side faces right, like a six.
-      if (full.margin < 0.03 && splitOval(full.digit === 6 ? full.vector : full.vector.toReversed()))
-        return 0
+      if (full.margin < 0.03) {
+        const ink = full.digit === 6 ? full.vector : full.vector.toReversed()
+        if (splitOval(ink) || (full.margin < 0.02 && wornOval(ink)))
+          return 0
+      }
     }
 
     // Limit the stroke comparison to the two closest digits. Require a

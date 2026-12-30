@@ -1027,6 +1027,13 @@ for a wide oval with both caps intact and six rows of clear space
 down the center. One side must stay dark at the outer edge across all
 six rows. The other must have strong ink except for one internal gap.
 
+A worn zero can lose one cap and two adjacent rows in the middle
+of the curve. For this shape the score gap must be below 0.02.
+With a suspected nine rotated to face the same way as a six,
+the reader requires a faint top, a broad bottom stroke, an unbroken
+left side and a clear center. The right curve must still show ink
+above and below the break and on at least one row beside it.
+
 For less distinct outlines, `checks[].brokenZero` flags an open center between
 intact top and bottom strokes. One row of faint ink beside the break
 is allowed on the same side. The opposite stroke must stay strong

@@ -2244,3 +2244,48 @@ test('a clear fit at a second spacing disputes a trimmed digit', () => {
   expect(read({ ...full, cells: clipped.cells })).not.toHaveProperty('unstable')
   expect(read({ ...full, cells: run('848751').cells })).not.toHaveProperty('unstable')
 })
+
+test('a worn oval needs a continuous spine opposite a single central break', () => {
+  const oval = cell()
+  for (let row = 4; row <= 9; row++) {
+    oval[row * 10 + 2] = 190
+    oval[row * 10 + 7] = 70
+  }
+  oval[97] = 180
+  oval.fill(155, 114, 116)
+  const six = oval.slice()
+  six[57] = six[67] = six[77] = 0
+  six[64] = six[65] = 40
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    line.cells[5] = number === 987650 ? oval : oval.toReversed()
+    if (number === 987650) {
+      line.cells[0] = six.toReversed()
+      line.cells[3] = six
+    }
+    return { number, runs: [line] }
+  }))
+  for (const reverse of [false, true]) {
+    const line = run('120345')
+    const read = (ink: number[]) => {
+      line.cells[2] = reverse ? ink.toReversed() : ink
+      return reader.read([line], true)!
+    }
+    const loop = reverse ? '129345' : '126345'
+    const worn = six.slice()
+    worn[64] = worn[65] = 0
+    expect(read(worn).checks![0]).toMatchObject({ first: reverse ? 9 : 6, second: 0 })
+    expect(read(worn).digits).toBe('120345')
+    expect(read(six).digits).toBe(loop)
+    for (const index of [47, 62, 87, 97, 114]) {
+      const broken = worn.slice()
+      broken[index] = 0
+      expect(read(broken).digits).toBe(loop)
+    }
+    worn[57] = 70
+    expect(read(worn).digits).toBe('120345')
+    worn[67] = 70
+    worn[57] = 0
+    expect(read(worn).digits).toBe(loop)
+  }
+})
