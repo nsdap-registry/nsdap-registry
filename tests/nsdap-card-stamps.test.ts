@@ -2289,3 +2289,38 @@ test('a worn oval needs a continuous spine opposite a single central break', () 
     expect(read(worn).digits).toBe(loop)
   }
 })
+
+test('a broad stem with a detached tip needs repeated complete sixes', () => {
+  const stem = cell()
+  for (let row = 2; row <= 10; row++) {
+    stem[row * 10 + 3] = 160
+    stem[row * 10 + 4] = 80
+  }
+  const reader = buildStampReader(samples.map(({ number }) => {
+    const line = run(String(number))
+    if (number === 123450)
+      line.cells[0] = stem
+    return { number, runs: [line] }
+  }))
+  const base = run('3548721')
+  const worn = stem.slice()
+  worn[37] = 100
+  worn[88] = worn[98] = 55
+  base.cells[6] = worn
+  const fits = [15.75, 15.875, 16.125, 16.25].map(pitch => ({ ...run('3548726'), pitch }))
+  const read = (lines: typeof fits) => reader.read([base], false, () => lines.map(line => [line]))
+  expect(reader.read([base])?.digits).toBe('3548721')
+  expect(read(fits)).toMatchObject({ digits: '3548726', resampled: { original: '3548721', support: 4 } })
+  expect(read(fits.slice(1))?.digits).toBe('3548721')
+  expect(read([...fits.slice(1), { ...fits[1]!, x: base.x + 1 }])?.digits).toBe('3548721')
+  expect(read([...fits, { ...base, pitch: 16.375 }])).toMatchObject({ digits: '3548721', unstable: true })
+  expect(read(fits.map(line => ({ ...line, cells: run('3548728').cells })))?.digits).toBe('3548721')
+  for (const index of [37, 53, 88, 98, 76]) {
+    const ink = worn.slice()
+    ink[index] = ink[index] ? 0 : 80
+    if (index === 53)
+      ink[54] = 0
+    base.cells[6] = ink
+    expect(read(fits)?.digits).toBe('3548721')
+  }
+})

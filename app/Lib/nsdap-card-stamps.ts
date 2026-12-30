@@ -522,6 +522,29 @@ function brokenSix(cell: number[], offset: number) {
   return true
 }
 
+// A worn final six can leave a wide, straight stem and two small
+// patches on the right. The tip must be detached from the bowl.
+function wornSix(cell: number[]) {
+  const peak = Math.max(...cell)
+  if (!peak)
+    return false
+  const right = (row: number) => Math.max(cell[row * 10 + 7]!, cell[row * 10 + 8]!)
+  if (Math.max(right(1), right(2), right(3)) < peak / 5 || right(8) < peak / 5
+    || Math.max(right(7), right(9)) < peak / 5)
+    return false
+  if (![3, 4, 5].some(row => Math.max(right(row), right(row + 1)) < peak / 10))
+    return false
+  let wide = 0
+  for (let row = 3; row <= 8; row++) {
+    const i = row * 10
+    if (Math.max(cell[i + 3]!, cell[i + 4]!) < peak / 6 || cell[i + 6]! > peak / 10)
+      return false
+    if (Math.min(cell[i + 3]!, cell[i + 4]!) >= peak / 10)
+      wide++
+  }
+  return wide >= 4
+}
+
 // If one side of a zero prints much more lightly than the other,
 // the dark stem alone can score as a confident one. Look for a
 // second stroke and a clear gap enclosed at both ends.
@@ -1545,6 +1568,7 @@ export function buildStampReader(training: StampExample[]) {
             ...(digit === 4 && second === 1 && digits[i] === 4 && narrowStem(wheels[i]!) && { narrowFour: true }),
             ...(digit === 1 && digits[i] === 1 && brokenSix(wheels[i]!, 0) && { raisedSix: true }),
             ...(digit === 1 && digits[i] === 1 && brokenSix(wheels[i]!, 1) && { lowerSix: true }),
+            ...(i === digits.length - 1 && digit === 1 && digits[i] === 1 && wornSix(wheels[i]!) && { wornSix: true }),
             ...(digit === 1 && digits[i] === 1 && hollowOne(vector) && { hollowOne: true }),
             ...(margin < 0.02 && second === 0 && (digit === 6 || digit === 9)
               && brokenZeroSide(vector) && { brokenZero: true }),
@@ -1919,7 +1943,8 @@ export function buildStampReader(training: StampExample[]) {
     const weakPrefix = !invalid && !short && !base.crossed && base.adjacent && base.score < 0.85
       && base.digits.length >= 7 && base.fitted === base.digits
       && base.checks!.slice(0, 2).every(c => c.position <= 2 && c.margin < 0.05)
-    if (!narrow && !weakPrefix && !band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
+    const worn = !invalid && !short && !base.crossed && base.digits === base.fitted && base.checks!.some(c => c.wornSix)
+    if (!worn && !narrow && !weakPrefix && !band && !invalid && !short && !split && close.length !== 1 && !crowded && !faint
       && !uncertainZero(base) && !base.checks!.some(c => c.hollowOne || c.raisedSix || c.lowerSix))
       return base
     const samples = resample()
@@ -1980,6 +2005,22 @@ export function buildStampReader(training: StampExample[]) {
       return base
     }
     const groups = alignedGrids(base, candidates, !invalid)
+    if (worn) {
+      // Only the last wheel may change. Require four distinct spacings
+      // and two stronger, clear readings of the entire stamp. A complete
+      // competing number leaves the original in need of confirmation.
+      const digits = base.digits.slice(0, -1) + '6'
+      const fits = groups.get(digits)?.filter(s => !s.crossed && s.fitted === digits && s.pitch !== base.pitch
+        && s.checks!.every(c => c.first === c.digit))
+      if (fits && new Set(fits.map(s => s.pitch)).size >= 4) {
+        const stronger = fits.filter(s => s.score > base.score && s.checks!.every(c => c.margin >= 0.05))
+        if (new Set(stronger.map(s => s.pitch)).size < 2
+          || [...groups].some(([number, others]) => number !== digits && others.some(s => s.fitted === number)))
+          return { ...base, unstable: true }
+        const best = stronger.sort((a, b) => b.score - a.score)[0]!
+        return { ...best, resampled: { original: base.digits, support: fits.length } }
+      }
+    }
     if (narrow && disputedFour(base, groups))
       return { ...base, unstable: true }
     if (band && !invalid && !base.crossed && base.digits === base.fitted) {

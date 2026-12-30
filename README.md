@@ -1084,6 +1084,14 @@ Each supporting grid must beat the original score and read every digit
 directly with a margin of at least 0.02. A competing complete fit
 prevents the change.
 
+A worn final six can leave a broad stem, a detached tip and faint
+ink along the right side of the lower loop. For `checks[].wornSix`,
+four other spacings must agree on the complete number with only the
+last digit changed. At least two must beat the original score with a
+margin of 0.05 or more on every digit. If four spacings agree but the
+score test fails or another complete fit conflicts, the original
+number stays in place and requires confirmation.
+
 When a grid stops at five digits, two spacings may show a sixth
 and two more may show all seven. If the six digits match the start
 of the seven, the reader checks the full width again. Four distinct
