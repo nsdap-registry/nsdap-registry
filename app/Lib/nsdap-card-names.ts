@@ -70,12 +70,16 @@ function surnameForms(surname: string, transcription: string) {
     if (ends.some(part => part.replace(',', ' ') === spaced))
       forms.push(spaced)
   }
-  // One missing space leaves exactly one pair and at least three
-  // isolated letters. Only the complete surname at either end qualifies.
-  const width = spaced.length - 1
-  if (letters.length >= 5 && literal.length >= width) {
+  // Allow one joined group among at least three isolated letters.
+  // A triplet needs the rest of the name and cannot be two separate pairs.
+  for (const joined of [2, 3]) {
+    const width = spaced.length - (joined - 1)
+    if (letters.length < joined + 3 || literal.length < width || (joined === 3 && literal.length === width))
+      continue
     for (const part of [literal.slice(0, width), literal.slice(-width)]) {
-      if (part.trim() === part && part.replaceAll(' ', '') === family && !forms.includes(part))
+      if (part.trim() !== part || part.replaceAll(' ', '') !== family || forms.includes(part))
+        continue
+      if (part.split(' ').some(group => [...group].length === joined))
         forms.push(part)
     }
   }

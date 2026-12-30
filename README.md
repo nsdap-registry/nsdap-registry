@@ -930,6 +930,9 @@ case, spacing, commas, Unicode composition and name order. A fully
 letterspaced surname such as `B a u e r` can match `Bauer` in either
 order. One pair of letters may be joined, as in `B a u er`, when at
 least three other letters stand alone and the entire surname matches.
+A group of three joined letters, as in `B e i s p iel Anna`, also needs
+at least three isolated letters and the complete given name. Two separate
+joined pairs stay flagged for review.
 On a full name line with at least five surname letters, a single comma
 can occupy a space between isolated letters, as in `B a,u e r Anna`.
 The original spacing and punctuation stay in the label.

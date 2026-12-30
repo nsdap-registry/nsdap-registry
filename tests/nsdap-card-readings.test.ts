@@ -1321,6 +1321,29 @@ test('allow a single joined pair among isolated surname letters', () => {
   expect(report.details?.[8]).toMatchObject({ result: 'different', otherPositions: [1] })
 })
 
+test('compare one joined triplet among isolated letters only with the complete given name', () => {
+  importCardReadings(db, [{ ...first, given_name: 'Anna Maria' }, { ...second, surname: 'Bauer' }])
+  db.exec(`
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,status,card_position,transcription) VALUES
+      (8,'name','a','done',1,'Anna Maria, B e i s p iel'),
+      (8,'name','b','done',1,'B e isp i e l Anna Maria'),
+      (8,'name','c','done',NULL,'Bei s p i e l Anna Maria'),
+      (8,'name','d','done',1,'B e i s p iel'),
+      (8,'name','e','done',1,'B e i s p iel Anna'),
+      (8,'name','f','done',1,'B e i s p iel Anna M aria'),
+      (8,'name','g','done',1,'B e i s p ieI Anna Maria'),
+      (8,'name','h','done',1,'B e i s piel Anna Maria'),
+      (8,'name','i','done',1,'B e i s p iel A. Anna Maria'),
+      (8,'name','j','done',2,'B a uer Anna'),
+      (8,'name','k','done',2,'Anna Maria B e i s p iel');
+  `)
+  const report = compareCardNames(db, true)
+  expect(report.positioned).toMatchObject({ formatted: 2, surname: 0, different: 8 })
+  expect(report.details?.[0]).toMatchObject({ result: 'formatted', transcription: 'Anna Maria, B e i s p iel' })
+  expect(report.details?.[2]).toMatchObject({ result: 'formatted', positions: [1] })
+  expect(report.details?.[10]).toMatchObject({ result: 'different', otherPositions: [1] })
+})
+
 test('recognize one comma in a space between isolated surname letters on a full line', () => {
   importCardReadings(db, [first, { ...second, given_name: 'Bärbel' }])
   db.exec(`
