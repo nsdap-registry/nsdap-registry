@@ -13,6 +13,7 @@ import {
   type PageSegModeName,
 } from 'zig-ocr'
 import { isSliverDimensions, readPngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
+import { splitPagePngs } from './nsdap-page-pngs'
 
 /**
  * Reading text off a filmed NSDAP index card.
@@ -351,6 +352,24 @@ export async function renderPageBytes(pdfPath: string, page: number, scale: numb
   }
 
   return null
+}
+
+/** Only pdftoppm has this stdout format. The caller renders individually
+ * when a renderer cannot supply the entire consecutive range. */
+export async function renderConsecutivePages(pdfPath: string, pages: readonly number[], dpi: number): Promise<Uint8Array[] | null> {
+  const first = pages[0]
+  if (!first || first < 1 || pages.length < 2 || pages.length > 4
+    || !Number.isSafeInteger(dpi) || dpi <= 0
+    || pages.some((page, i) => !Number.isSafeInteger(page) || page !== first + i))
+    return null
+  const renderer = await findRenderer()
+  if (renderer?.kind !== 'pdftoppm')
+    return null
+  const { ok, stdout, stderr } = await runBytes([
+    renderer.path, '-png', '-gray', '-r', String(dpi),
+    '-f', String(first), '-l', String(pages.at(-1)), pdfPath,
+  ])
+  return ok && !stderr.trim() ? splitPagePngs(stdout, pages.length) : null
 }
 
 /** Render one page to a grayscale PNG with whichever PDF renderer is present. */

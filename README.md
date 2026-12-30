@@ -262,6 +262,9 @@ is a checkpoint. The asset stays partial until all page numbers within
 the PDF have an extraction timestamp and an accepted processing status.
 
 For a bounded pass, use `--start <page> --pages <count> --batch 2 --threads 1`.
+With Poppler, groups of two to four consecutive pages share one render
+process. The worker checks each PNG checksum and the number of images.
+It renders pages individually on a gap, a warning or incomplete output.
 By default the worker downloads the stored PDF to a private directory.
 For a verified local copy, add `--pdf <file>` with a single asset ID.
 The worker checks the byte count and SHA-256 and leaves that file in place.

@@ -19,6 +19,7 @@ import {
   ocrModelDir,
   pageCountViaPdfinfo,
   rendererPath,
+  renderConsecutivePages,
   renderPage,
   renderPageBytes,
   REQUIRED_LANGUAGES,
@@ -209,6 +210,10 @@ export default function (cli: CLI) {
           }
 
           const renderBatch = async (chunk: number[]) => {
+            const range = await renderConsecutivePages(localPdf, chunk, dpi)
+            if (range)
+              return range.map((pngBytes, index) => ({ page: chunk[index]!, textLayer: null, pngBytes }))
+
             const renders = await Promise.allSettled(chunk.map(async (p) => {
               const textLayer = await extractTextLayer(localPdf, p)
               if (textLayer)

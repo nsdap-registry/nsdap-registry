@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'bun:test'
@@ -16,10 +16,13 @@ import {
   parseTesseractWords,
   recognizeBatchPageWordsBytes,
   recognizePageWordsBytes,
+  renderConsecutivePages,
   renderFieldBytes,
+  renderPageBytes,
   resolveLanguageModelPath,
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
+import { splitPagePngs } from '../app/Lib/nsdap-page-pngs'
 import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedGroupedNumber, confirmedLabelPair, confirmedPrintWords, confirmsProjectedPair, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, projectedPairCheck, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
@@ -258,6 +261,50 @@ function writePdf(pdf: string, objects: string[]) {
 }
 
 const renderer = await findRenderer()
+test('renderer never spans checkpoints, repeated pages or oversized groups', async () => {
+  for (const pages of [[1], [1, 3], [5, 5], [3, 2], [0, 1], [1, 2, 3, 4, 5]])
+    expect(await renderConsecutivePages('absent.pdf', pages, 250)).toBeNull()
+})
+
+test('rejects a partial, corrupt, missing or extra PNG before assigning pages', () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+  const pair = Buffer.concat([png, png])
+  const offset = Buffer.concat([Buffer.from('prefix'), pair]).subarray(6)
+  expect(splitPagePngs(offset, 2)?.map(page => page.length)).toEqual([png.length, png.length])
+  expect(splitPagePngs(pair, 1)).toBeNull()
+  expect(splitPagePngs(pair, 3)).toBeNull()
+  for (let end = 0; end < pair.length; end++)
+    expect(splitPagePngs(pair.subarray(0, end), 2)).toBeNull()
+  for (const index of [0, 8, 13, 26, 44, png.length, pair.length - 1]) {
+    const corrupt = Buffer.from(pair)
+    corrupt[index] = corrupt[index]! ^ 1
+    expect(splitPagePngs(corrupt, 2)).toBeNull()
+  }
+})
+
+test.skipIf(renderer?.kind !== 'pdftoppm')('renders exactly the requested pages in original order', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nsdap-range-'))
+  const pdf = join(dir, 'pages.pdf')
+  try {
+    writePdf(pdf, [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+      ...[72, 144, 216].map(height => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 ${height}] /Resources << >> >>`),
+    ])
+    const pages = await renderConsecutivePages(pdf, [2, 3], 100)
+    expect(pages?.map(page => readPngDimensionsFromBytes(page))).toEqual([{ width: 100, height: 200 }, { width: 100, height: 300 }])
+    for (const page of [2, 3])
+      expect(pages?.[page - 2]).toEqual(await renderPageBytes(pdf, page, 100))
+    expect(await renderConsecutivePages(pdf, [3, 4], 100)).toBeNull()
+    expect(readdirSync(dir)).toEqual(['pages.pdf'])
+  }
+  finally {
+    if (existsSync(pdf))
+      unlinkSync(pdf)
+    rmdirSync(dir)
+  }
+})
+
 test.skipIf(!renderer || renderer.kind === 'gs')('original page rendering keeps the full frame at the requested resolution', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nsdap-frame-'))
   try {
