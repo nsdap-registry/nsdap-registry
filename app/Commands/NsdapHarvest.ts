@@ -4,11 +4,12 @@ import process from 'node:process'
 import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { checkDestination, claimRoll, failHarvest, finishHarvest, planHarvest, renewHarvest } from '../Lib/nara-harvest'
+import { type LargePdfOptions, prepareLargePdf } from '../Lib/nara-large-pdf'
 import { harvestStore, rollStorageKey } from '../Lib/nara-storage'
 import { transferPdf } from '../Lib/nara-transfer'
 import { resolveDatabasePath } from '../Lib/nsdap-search'
 
-interface HarvestOptions {
+interface HarvestOptions extends LargePdfOptions {
   collection?: string
   concurrency: number
   limit?: number
@@ -29,10 +30,19 @@ async function run(database: Database, options: HarvestOptions) {
     limit: options.limit === undefined ? undefined : Number(options.limit),
     retry: options.retry,
   })
-  const total = planned.reduce((sum, roll) => sum + roll.pdf_bytes, 0)
+  const large = [options.sourceBytes, options.sourceEtag, options.uploadJournal].some(value => value !== undefined)
+  if (large && (options.naId === undefined || concurrency !== 1))
+    throw new Error('Use --na-id and a single worker for multipart transfers')
+  const target = planned[0]
+  const multipart = large && target
+    ? await prepareLargePdf(target.pdf_url, rollStorageKey(target.collection, target.pdf_url), target.pdf_bytes, options)
+    : undefined
+  const total = multipart?.bytes ?? planned.reduce((sum, roll) => sum + roll.pdf_bytes, 0)
   log.info(`${planned.length} roll(s) to harvest, ~${(total / 1e9).toFixed(1)} GB`)
 
   if (options.dryRun || !planned.length) {
+    if (multipart)
+      log.info(`Multipart: ${multipart.bytes} bytes, ${multipart.resume?.parts.length ?? 0} saved parts`)
     for (const roll of planned.slice(0, 10))
       log.info(`${roll.na_id} -> ${rollStorageKey(roll.collection, roll.pdf_url)}`)
     return 0
@@ -73,6 +83,7 @@ async function run(database: Database, options: HarvestOptions) {
           source: roll.pdf_url,
           existingOnly: options.existingOnly,
           expected: roll.pdf_bytes,
+          multipart,
           sign: method => store.sign(lease.key, method),
           guard,
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60 * 60_000)]),
@@ -120,6 +131,9 @@ export default function (cli: CLI) {
     .option('--limit <n>', 'Maximum number of rolls to plan')
     .option('--retry', 'Include previously failed rolls', { default: false })
     .option('--existing-only', 'Recover an existing object without uploading', { default: false })
+    .option('--source-bytes <n>', 'Exact NARA HTTP length when catalog bytes hit the 32-bit limit')
+    .option('--source-etag <tag>', 'Strong NARA ETag without quotes for the measured PDF')
+    .option('--upload-journal <file>', 'Private absolute path for resumable multipart receipts')
     .option('--dry-run', 'List planned keys without claiming or transferring', { default: false })
     .example('buddy nsdap:harvest --limit 1 --dry-run')
     .action(async (options: HarvestOptions) => {

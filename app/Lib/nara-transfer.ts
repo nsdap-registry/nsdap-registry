@@ -1,4 +1,5 @@
 import type { PdfProof } from './nara-harvest'
+import { acceptsPdfSize, streamParts, type MultipartUpload } from './nara-multipart'
 
 interface Transfer {
   existingOnly?: boolean
@@ -7,6 +8,7 @@ interface Transfer {
   sign: (method: 'GET' | 'PUT') => string
   guard: () => void
   signal: AbortSignal
+  multipart?: Omit<MultipartUpload, 'guard'> & { etag: string, completed: boolean }
 }
 
 async function readPdf(url: string, signal: AbortSignal, optional = false) {
@@ -46,7 +48,7 @@ async function readPdf(url: string, signal: AbortSignal, optional = false) {
       controller.enqueue(last)
     },
   }))
-  return { bytes, stream, digest: () => hash.digest('hex') }
+  return { bytes, stream, etag: response.headers.get('etag'), digest: () => hash.digest('hex') }
 }
 
 async function inspectObject(options: Transfer) {
@@ -59,7 +61,7 @@ async function inspectObject(options: Transfer) {
 
 export async function transferPdf(options: Transfer): Promise<PdfProof> {
   let stored = await inspectObject(options)
-  if (!stored && options.existingOnly)
+  if (!stored && (options.existingOnly || options.multipart?.completed))
     throw new Error('Missing stored PDF')
   options.guard()
   const source = await readPdf(options.source, options.signal)
@@ -68,12 +70,31 @@ export async function transferPdf(options: Transfer): Promise<PdfProof> {
 
   // Catalog sizes are rounded. The exact HTTP length and both hashes must
   // agree, even for a file recovered after an interrupted registration.
-  if (!Number.isSafeInteger(options.expected) || options.expected <= 0 || Math.abs(source.bytes - options.expected) > 64) {
+  if (!acceptsPdfSize(options.expected, source.bytes, options.multipart?.bytes)) {
     await source.stream.cancel()
     throw new Error('Catalog size mismatch')
   }
+  if (options.multipart && source.etag !== options.multipart.etag) {
+    await source.stream.cancel()
+    throw new Error('NARA source validator changed')
+  }
   if (stored) {
     await source.stream.pipeTo(new WritableStream())
+  }
+  else if (options.multipart) {
+    const guard = () => {
+      options.signal.throwIfAborted()
+      options.guard()
+    }
+    try {
+      await streamParts(source.stream, { ...options.multipart, guard })
+    }
+    finally {
+      if (!source.stream.locked)
+        await source.stream.cancel()
+    }
+    guard()
+    stored = await inspectObject(options)
   }
   else {
     options.guard()

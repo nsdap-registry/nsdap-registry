@@ -232,6 +232,15 @@ before registration stopped, use `--existing-only --na-id <file-unit-id>`.
 This disables uploads and checks the stored length and SHA-256 against
 a fresh NARA response. A mismatch leaves the object untouched.
 
+For a PDF with a catalog length capped at 2,147,483,647 bytes, check the
+original HTTP length and strong ETag against both the first and last
+byte ranges. Use `--na-id`, `--source-bytes`, `--source-etag` (without
+quotes) and `--upload-journal` together. Give the journal an absolute
+path in a private directory outside the repository. Check `--dry-run`
+first. Keep the same journal when resuming. The worker rereads the
+original and checks the hash of each saved part before reusing it.
+Completion requires conditional creation and a full stored PDF readback.
+
 Each transfer holds a five-minute lease renewed every minute. An expired
 lease is eligible on the next run. A download with no identifiable lease
 needs investigation. Use `--retry` for failed transfers after checking the
