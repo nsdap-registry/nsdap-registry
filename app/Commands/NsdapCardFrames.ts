@@ -23,6 +23,7 @@ export default defineCommand({
     '--pdf <file>': { description: 'Local copy of the original PDF' },
     '--start <page>': { description: 'First PDF page (one-based)', type: [Number], default: 1 },
     '--limit <n>': { description: 'Maximum number of pages', type: [Number], default: 10 },
+    '--missing-ocr': { description: 'Review unclaimed registered pages without a recorded OCR driver or text', default: false },
     '--missing-readings': { description: 'Find positioned name labels without a reading on the same card', default: false },
     '--single': { description: 'Check the opposite position on unclaimed pages with one located card', default: false },
     '--pending-names': { description: 'Read only pages with unclaimed names awaiting review', default: false },
@@ -48,7 +49,7 @@ export default defineCommand({
     const checkRepeats = options.checkRepeats || options.repeatRadius !== undefined
     const radius = repeatRadius(options.repeatRadius === undefined ? undefined : Number(options.repeatRadius))
     const selection = {
-      single: options.single, missingReadings: options.missingReadings,
+      single: options.single, missingOcr: options.missingOcr, missingReadings: options.missingReadings,
       pendingNames: options.pendingNames, recheckNames: options.recheckNames,
       completeNames: options.completeNames, field: options.field, unlocated: options.unlocated,
     }

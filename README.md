@@ -374,6 +374,13 @@ extraction registers the page. Use the numeric position on the original
 frame even when only the lower card is legible. Record your reading as in
 step 3, then compare with the existing evidence before importing it.
 
+Use `--missing-ocr` to inspect registered frames with a missing OCR driver
+or empty text, including pages marked `ok`. A faint stamp or marginal note
+can survive on an apparently blank back. The filter skips reserved frames,
+keeps prior readings hidden and counts matches toward `--limit`. Resume at
+one past the last page returned. Omit the filter to include unregistered
+pages. Neither mode changes the extraction or review status.
+
 Add `--check-repeats` to compare each rendered frame with the two PDF
 pages on each side, even beyond the requested range or across gaps in a
 pending queue. Extra pages render in memory for comparison only. They receive

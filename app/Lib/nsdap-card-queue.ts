@@ -4,6 +4,7 @@ import { nameReviewPages } from './nsdap-htr-review'
 import { referenceSlipCandidate } from './nsdap-reference-slips'
 
 interface FrameOptions {
+  missingOcr?: boolean
   single?: boolean
   missingReadings?: boolean
   pendingNames?: boolean
@@ -72,8 +73,8 @@ export function originalFrames(db: Database, asset: number, start: number, limit
 }
 
 export function frameNameReviewMode(options: FrameOptions) {
-  if ([options.single, options.missingReadings, options.pendingNames, options.recheckNames, options.completeNames].filter(Boolean).length > 1)
-    throw new Error('Choose one of --single, --missing-readings, --pending-names, --recheck-names or --complete-names')
+  if ([options.missingOcr, options.single, options.missingReadings, options.pendingNames, options.recheckNames, options.completeNames].filter(Boolean).length > 1)
+    throw new Error('Choose one of --single, --missing-ocr, --missing-readings, --pending-names, --recheck-names or --complete-names')
   const mode = options.completeNames ? 'complete' : options.recheckNames ? 'recheck' : options.pendingNames ? 'pending' : undefined
   if (!mode && (options.field !== undefined || options.unlocated))
     throw new Error('--field and --unlocated require --pending-names or --recheck-names')
@@ -92,7 +93,16 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
       throw new Error('Expected a registered PDF with checksum and page count')
     const last = Math.min(source.page_count, start + limit - 1)
     let pages: FramePage[]
-    if (options.single)
+    if (options.missingOcr)
+      pages = db.query<FramePage, [number, number, number, number]>(`
+        SELECT p.id, p.page_number FROM nara_pages p
+        WHERE p.nara_asset_id = ? AND p.page_number BETWEEN ? AND ?
+          AND (trim(coalesce(p.ocr_driver, ''), char(9,10,11,12,13,32)) = ''
+            OR trim(coalesce(p.raw_text, ''), char(9,10,11,12,13,32)) = '')
+          AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql})
+        ORDER BY p.page_number LIMIT ?
+      `).all(asset, start, source.page_count, limit)
+    else if (options.single)
       pages = singleCardPages(db, asset, start, source.page_count, limit)
     else if (options.missingReadings)
       pages = missingReadingPages(db, asset, start, source.page_count, limit, source.sha256)
@@ -105,7 +115,7 @@ export function originalFrameSelection(db: Database, asset: number, start: numbe
     const byPage = new Map(pages.map(page => [page.page_number, page]))
     if (byPage.size !== pages.length)
       throw new Error('Ambiguous PDF page registration')
-    const numbers = mode || options.single || options.missingReadings ? [...byPage.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
+    const numbers = mode || options.missingOcr || options.single || options.missingReadings ? [...byPage.keys()] : Array.from({ length: Math.max(0, last - start + 1) }, (_, offset) => start + offset)
     const frames = numbers.map((page) => {
       const row = byPage.get(page)
       return {

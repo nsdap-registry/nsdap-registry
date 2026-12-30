@@ -141,6 +141,32 @@ test('blind missing readings skip a partial stamp without hiding its neighbor', 
   expect(select).toThrow('Source mismatch')
 })
 
+test('blind OCR gap review includes successful empty frames and hides evidence and reservations', () => {
+  db.exec(`
+    UPDATE nara_assets SET page_count=81;
+    INSERT INTO nara_assets(id,storage_key,sha256,page_count) SELECT 2,'other.pdf',sha256,82 FROM nara_assets WHERE id=1;
+    UPDATE nara_pages SET status='ok', ocr_driver='zig-ocr', raw_text='Hidden';
+    INSERT INTO nara_pages(id,nara_asset_id,page_number,status,ocr_driver,raw_text) VALUES
+      (9,1,74,'ok',NULL,NULL),(12,1,75,'needs_review','zig-ocr',' ' || char(9,10,13)),
+      (13,1,76,'ok','', 'Hidden'),(14,1,77,'ok',NULL,NULL),
+      (16,1,79,'needs_review','zig-ocr','Text'),(15,1,80,'ok','zig-ocr',NULL),
+      (17,1,82,'ok',NULL,NULL),(18,2,81,'ok',NULL,NULL);
+    INSERT INTO htr_samples(field,crop_key,nara_page_id,status,claimed_by_name) VALUES('name','busy',14,'pending','reader');
+  `)
+  const before = db.query('SELECT total_changes()').get()
+  const select = (start: number, limit: number) => originalFrames(db, 1, start, limit, { missingOcr: true })
+  const frames = [[9, 74], [12, 75], [13, 76], [15, 80]].map(([nara_page_id, page_number]) => ({
+    nara_page_id, page_number, asset_sha256: first.asset_sha256,
+  }))
+  expect(select(1, 100)).toEqual(frames)
+  expect(select(75, 2)).toEqual(frames.slice(1, 3))
+  expect(select(77, 1)).toEqual(frames.slice(3))
+  expect(select(81, 10)).toEqual([])
+  for (const flag of ['single', 'missingReadings', 'pendingNames', 'completeNames', 'recheckNames'])
+    expect(() => originalFrames(db, 1, 1, 1, { missingOcr: true, [flag]: true })).toThrow(/missing-ocr/)
+  expect(db.query('SELECT total_changes()').get()).toEqual(before)
+})
+
 test('blind single-card review follows the roll and identifies only the opposite position', () => {
   db.exec(`
     UPDATE nara_assets SET page_count=79;
