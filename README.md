@@ -375,6 +375,43 @@ slip can recur several pages later with unrelated cards in between.
 Compare the actual exposures before linking anything. Neither a notice
 nor matching names establish that two frames show the same cards.
 
+### Compare two sets of field readings
+
+Run `./buddy nsdap:quality:compare --file /private/pair.json` locally.
+Use one field, sampling stratum and evidence tier per packet. Freeze
+references before reading predictions. Keep the packet, manifest and
+report private. The command needs no database or OCR model.
+
+| JSON property | Contents |
+| --- | --- |
+| `tier` | `human-adjudicated`, `archival-corroborated`, `ai-assisted` or `synthetic` |
+| `references` | Array of `{ key, cluster, expected }` |
+| `before`, `after` | Each has a `digest` and a `predictions` array of `{ key, text, confidence }` |
+
+Use lowercase SHA-256 digests. Derive each key from the original digest,
+ordinal, physical position and field. Use the same key across crop changes.
+Group related exposures under one cluster digest. Keep a private manifest
+per run with the engine, platform, model, crop coordinates, input digests
+and settings. Supply its digest with the predictions. The report hashes
+the packet itself. Verify the declared tiers, clusters and manifests
+independently. They cannot prove that a sample was held out.
+
+Include every key once in each array. Use a literal string for a known
+reading, `""` for a confirmed negative control and `null` for an unresolved
+reference. Use `null` for both text and confidence on abstention. Otherwise
+give nonblank text and a confidence from 0 to 100 or `null` if unavailable.
+Limit packets to 4 MiB, 500 cases and 256 Unicode code points per field.
+
+Divide exact and attempted counts by positive references. Abstentions
+count as deletions. Divide character and word errors by characters and
+words respectively, leaving rates undefined for empty denominators.
+Character scoring preserves spacing and punctuation. Words split on
+whitespace. Confidence bins count scored attempts on positives only,
+with 100 included in the last bin. Check false positives on negatives
+and attempts on unresolved fields separately. Inspect changed keys even
+when totals tie. Related cases can share a failure, so avoid treating
+them as independent trials.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole
