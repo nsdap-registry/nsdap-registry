@@ -16,6 +16,7 @@ export interface OffloadJob extends Profile {
   limit: number
   poppler: string
   worker: string
+  readers?: number
 }
 
 interface Reply {
@@ -39,7 +40,9 @@ function source(db: Database, job: OffloadJob) {
 /** Bind the preview to the original, pending pages and exact worker configuration.
  * The process ID and fresh per-batch challenges change on every invocation. */
 export function planOffload(db: Database, job: OffloadJob, expected: Profile) {
-  if (![job.asset, job.total, job.bytes, job.limit].every(n => Number.isSafeInteger(n) && n > 0)
+  const readers = job.readers === undefined ? 1 : job.readers
+  if (!Number.isSafeInteger(readers) || readers < 1 || readers > Math.min(job.limit, 16)
+    || ![job.asset, job.total, job.bytes, job.limit].every(n => Number.isSafeInteger(n) && n > 0)
     || job.limit > 128 || job.total > 100000 || !/^[a-f0-9]{64}$/.test(job.sha256)
     || !/^\d+\.\d+\.\d+$/.test(job.poppler) || !/^[a-f0-9-]{36}$/.test(job.worker)
     || job.engine !== expected.engine || job.pipeline !== expected.pipeline || expected.models.length !== 2
@@ -57,7 +60,7 @@ export function planOffload(db: Database, job: OffloadJob, expected: Profile) {
   }
   if (!pages.length)
     throw new Error('No pending pages')
-  const token = Bun.SHA256.hash(JSON.stringify([asset, original, expected, job.total, job.poppler, pages]), 'hex')
+  const token = Bun.SHA256.hash(JSON.stringify([asset, original, expected, job.total, job.poppler, readers, pages]), 'hex')
   return { asset, original, pages, token }
 }
 
@@ -80,7 +83,10 @@ export function beginOffload(db: Database, job: OffloadJob, expected: Profile, t
       throw new Error('Changed PDF association')
   }
   function request() {
-    return { ticket, pages: plan.pages.slice(offset, offset + 2) }
+    return {
+      ticket, pages: plan.pages.slice(offset, offset + 2),
+      schedule: offset === 0 && (job.readers ?? 1) > 1 ? plan.pages.slice() : undefined,
+    }
   }
   return {
     request,

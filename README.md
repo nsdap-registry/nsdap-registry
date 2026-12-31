@@ -351,6 +351,18 @@ Check render and OCR failures before retrying with `nsdap:extract --retry`.
 A finished request confirms private OCR checkpoints only. Review physical
 cards separately before indexing.
 
+On a dedicated Linux operator, add `--readers=12` after the page limit
+and before the SSH command in both the preview and the apply run. Start
+small. Use at most 16 readers, fewer than the available CPUs, and allow
+at least 1.5 GiB per reader plus 1.5 GiB in reserve. The default is one.
+Each reader retains its own model pair. The coordinator sends the exact
+missing page sequence only after claiming the roll. The worker may read
+ahead by up to two pages per reader across that sequence, with at most one
+active render or recognition per reader. Only the next requested pair can
+be submitted. Discard any uncommitted work on interruption and use a new
+preview. Receipt RSS measures the largest sampled reader, so monitor total
+host memory and the renderers separately.
+
 To check a completed batch, capture the worker's stderr alone in a new
 private file (`umask 077`). Pipe that JSONL log back to the trusted host.
 

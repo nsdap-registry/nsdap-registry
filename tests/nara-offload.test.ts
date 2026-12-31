@@ -157,3 +157,19 @@ test('a short final batch requires every scan in the verified PDF to be covered'
   db.run("UPDATE nara_assets SET extract_status='partial'")
   expect(() => auditReceipts(db, log)).toThrow()
 })
+
+test('parallelism is part of the preview and only a claimed worker gets its ordered pages', () => {
+  const parallel = { ...job, limit: 4, readers: 3 }
+  const { token } = planOffload(db, parallel, profile)
+  for (const readers of [0, -1, 1.5, 17, 5, Number.NaN])
+    expect(() => planOffload(db, { ...parallel, readers }, profile)).toThrow()
+  expect(() => beginOffload(db, { ...parallel, readers: 2 }, profile, token)).toThrow()
+  expect(() => beginOffload(db, { ...job, limit: 4 }, profile, token)).toThrow()
+  const session = beginOffload(db, parallel, profile, token)
+  expect(session.request().schedule).toEqual([1, 2, 3, 4])
+  session.accept({ ...session.request(), readings: [1, 2].map(page => ({ page, text: 'a', confidence: 90 })) })
+  expect(session.request().pages).toEqual([3, 4])
+  expect(session.request().schedule).toBeUndefined()
+  expect(session.finish()).toBe('partial')
+  expect(planOffload(db, parallel, profile).pages).toEqual([3, 4])
+})

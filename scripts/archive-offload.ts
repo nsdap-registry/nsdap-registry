@@ -3,9 +3,11 @@
 import type { OffloadJob } from '../app/Lib/nara-offload'
 import { Database } from 'bun:sqlite'
 import { existsSync, lstatSync, readFileSync, statfsSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import process from 'node:process'
 import { version } from 'zig-ocr'
 import { beginOffload, planOffload } from '../app/Lib/nara-offload'
+import { OrderedReads } from '../app/Lib/nara-ordered-reads'
 import { extractBatchWithOcrBytes, findRenderer, pageCountViaPdfinfo, renderOcrFrame, resolveLanguageModelPath } from '../app/Lib/nsdap-ocr'
 
 const maxMessage = 1024 * 1024
@@ -73,7 +75,7 @@ function configuration() {
   const profile = {
     engine: version(),
     pipeline: Bun.SHA256.hash(JSON.stringify([
-      import.meta.path, ...['nsdap-ocr', 'nsdap-page-ppm', 'nsdap-page-pngs', 'nara-extract', 'nara-offload']
+      import.meta.path, ...['nsdap-ocr', 'nsdap-page-ppm', 'nsdap-page-pngs', 'nara-extract', 'nara-offload', 'nara-ordered-reads']
         .map(name => `${import.meta.dir}/../app/Lib/${name}.ts`),
     ].map(file => Bun.SHA256.hash(readFileSync(file), 'hex'))), 'hex'),
     models: files.map(file => Bun.SHA256.hash(readFileSync(file), 'hex')),
@@ -165,8 +167,88 @@ async function coordinate(database: string, action: string, token?: string) {
   }
 }
 
+async function readPage(pdf: string, page: number) {
+  const start = performance.now()
+  const image = await renderOcrFrame(pdf, page, 300)
+  const ready = performance.now()
+  const [result] = await extractBatchWithOcrBytes([image], 'deu+deu_latf', { threads: 1, autoDeskew: false })
+  return {
+    reading: { page, text: result?.text ?? '', confidence: result?.confidence ?? 0 },
+    timing: { page, renderMs: ready - start, ocrMs: performance.now() - ready, rss: process.memoryUsage().rss },
+  }
+}
+
+type PageResult = Awaited<ReturnType<typeof readPage>>
+
+function capacityForReaders(count: number) {
+  if (!Number.isSafeInteger(count) || count < 1 || count > 16 || count >= availableParallelism())
+    throw new Error('Reserve a CPU for coordination')
+  if (process.platform !== 'linux')
+    throw new Error('Parallel extraction requires a Linux operator')
+  const available = /^MemAvailable:\s+(\d+)/m.exec(readFileSync('/proc/meminfo', 'utf8'))
+  if (!available || Number(available[1]) < (count + 1) * 1536 * 1024)
+    throw new Error('Insufficient reader memory reserve')
+}
+
+// Each subprocess owns one model pair and one renderer. No coordinator
+// command, database connection or lease token goes to these processes.
+async function readLoop(pdf: string) {
+  const receive = receiver(Bun.stdin.stream())
+  const { profile, guard } = configuration()
+  const renderer = await findRenderer()
+  const initial = stamp(pdf)
+  const request = await receive()
+  if (request.original !== initial || JSON.stringify(request.profile) !== JSON.stringify(profile)
+    || renderer?.kind !== 'pdftoppm' || request.poppler !== renderer.version)
+    throw new Error('Reader configuration differs')
+  function check() {
+    guard()
+    if (stamp(pdf) !== initial || process.memoryUsage().rss > 1024 ** 3)
+      throw new Error('Reader source or memory limit changed')
+  }
+  let last = 0
+  for (let i = 0; i < 128; i++) {
+    const { page } = i ? await receive() : request
+    if (page === null)
+      return
+    if (!Number.isSafeInteger(page) || page <= last || page > 100000)
+      throw new Error('Invalid reader page')
+    check()
+    const result = await readPage(pdf, page)
+    check()
+    await Bun.write(Bun.stdout, encode(result))
+    last = page
+  }
+}
+
+function startReader(pdf: string, original: string, profile: ReturnType<typeof configuration>['profile'], poppler: string) {
+  const proc = Bun.spawn([process.execPath, import.meta.path, 'read', pdf], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' })
+  const receive = receiver(proc.stdout)
+  let first = true
+  return {
+    async read(page: number): Promise<PageResult> {
+      proc.stdin.write(encode(first ? { page, original, profile, poppler } : { page }))
+      first = false
+      await proc.stdin.flush()
+      const result = await receive()
+      if (result.reading?.page !== page || result.timing?.page !== page)
+        throw new Error('Mismatched parallel result')
+      return result
+    },
+    async close() {
+      if (proc.exitCode === null)
+        proc.kill()
+      await proc.exited
+    },
+  }
+}
+
 async function work(pdf: string, asset: number, limit: number, command: string[]) {
-  if (!pdf || !command.length || !Number.isSafeInteger(asset) || asset <= 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 128)
+  const parallel = command[0]?.startsWith('--readers=')
+  const readers = parallel ? Number(command.shift()!.slice('--readers='.length)) : 1
+  if (parallel)
+    capacityForReaders(readers)
+  if (readers > limit || !pdf || !command.length || !Number.isSafeInteger(asset) || asset <= 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 128)
     throw new Error('Expected PDF, asset, limit (1-128) and coordinator command')
   const renderer = await findRenderer()
   if (renderer?.kind !== 'pdftoppm' || !renderer.version)
@@ -176,7 +258,7 @@ async function work(pdf: string, asset: number, limit: number, command: string[]
   const hash = new Bun.CryptoHasher('sha256')
   for await (const chunk of Bun.file(pdf).stream())
     hash.update(chunk)
-  const job: OffloadJob = { ...profile, worker: crypto.randomUUID(), asset, limit, bytes: Bun.file(pdf).size,
+  const job: OffloadJob = { ...profile, readers, worker: crypto.randomUUID(), asset, limit, bytes: Bun.file(pdf).size,
     total: await pageCountViaPdfinfo(pdf), sha256: hash.digest('hex'), poppler: renderer.version }
   function check() {
     guard()
@@ -193,6 +275,8 @@ async function work(pdf: string, asset: number, limit: number, command: string[]
     proc.stdin.write(encode(value))
     await proc.stdin.flush()
   }
+  const children: ReturnType<typeof startReader>[] = []
+  let queue: OrderedReads<PageResult> | undefined
   let count = 0
   let last = 0
   try {
@@ -200,7 +284,7 @@ async function work(pdf: string, asset: number, limit: number, command: string[]
     while (true) {
       const message = await receive()
       if (message.preview || message.complete) {
-        if (message.complete && !count)
+        if (message.complete && (!count || (queue && !queue.complete)))
           throw new Error('Missing checkpoint acknowledgement')
         console.log(encode(message).trim())
         break
@@ -210,16 +294,27 @@ async function work(pdf: string, asset: number, limit: number, command: string[]
         || pages.some((page, i) => !Number.isInteger(page) || page <= (pages[i - 1] ?? last) || page > job.total))
         throw new Error('Invalid page request')
       check()
+      if (readers > 1 && !count) {
+        const schedule = message.schedule
+        if (!Array.isArray(schedule) || schedule.length > limit || schedule.some(page => page > job.total)
+          || pages.some((page, index) => schedule[index] !== page))
+          throw new Error('Invalid parallel schedule')
+        const width = Math.min(readers, schedule.length)
+        capacityForReaders(width)
+        for (let i = 0; i < width; i++)
+          children.push(startReader(pdf, initial, profile, job.poppler))
+        queue = new OrderedReads(schedule, children.map(child => child.read), true)
+      }
+      else if (message.schedule !== undefined) {
+        throw new Error('Unexpected parallel schedule')
+      }
       const readings: Array<{ page: number, text: string, confidence: number }> = []
       try {
         for (const page of pages) {
           check()
-          const start = performance.now()
-          const image = await renderOcrFrame(pdf, page, 300)
-          const ready = performance.now()
-          const [result] = await extractBatchWithOcrBytes([image], 'deu+deu_latf', { threads: 1, autoDeskew: false })
-          readings.push({ page, text: result?.text ?? '', confidence: result?.confidence ?? 0 })
-          console.error(encode({ page, renderMs: ready - start, ocrMs: performance.now() - ready, rss: process.memoryUsage().rss }).trim())
+          const { reading, timing } = queue ? await queue.take(page) : await readPage(pdf, page)
+          readings.push(reading)
+          console.error(encode(timing).trim())
         }
       }
       catch (error) {
@@ -233,7 +328,9 @@ async function work(pdf: string, asset: number, limit: number, command: string[]
     }
   }
   finally {
+    queue?.close()
     proc.stdin.end()
+    await Promise.all(children.map(child => child.close()))
     if (await proc.exited !== 0)
       throw new Error('Coordinator exited unsuccessfully')
   }
@@ -242,6 +339,8 @@ async function work(pdf: string, asset: number, limit: number, command: string[]
 const [mode, ...args] = process.argv.slice(2)
 if (mode === 'coordinator' && args.length <= 3)
   await coordinate(args[0]!, args[1]!, args[2])
+else if (mode === 'read' && args.length === 1)
+  await readLoop(args[0]!)
 else if (mode === 'worker')
   await work(args[0]!, Number(args[1]), Number(args[2]), args.slice(3))
 else
