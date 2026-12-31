@@ -587,6 +587,25 @@ const slipPair = {
   ],
 }
 
+test('reference slips preserve literal text separately for each position', () => {
+  db.run('DELETE FROM nsdap_members')
+  const lines = ['First name: Anna', 'Date of birth: 24/7/82', 'See under: A']
+  const entry = { ...slip, fields: { birth_date: '24/7/82' }, literal_lines: lines }
+  expect(importCardReadings(db, [entry], true)).toBe(1)
+  for (const invalid of [null, 'text', [], ['a\nb'], ['\0'], [' '.repeat(5)], ['a'.repeat(501)], Array.from({ length: 101 }, () => 'a')]) {
+    expect(() => importCardReadings(db, [{ ...slip, literal_lines: invalid }], true)).toThrow()
+    const pair = { ...slipPair, slips: [slipPair.slips[0], { ...slipPair.slips[1], literal_lines: invalid }] }
+    expect(() => importCardReadings(db, [pair], true)).toThrow()
+  }
+  const pair = {
+    ...slipPair,
+    slips: [{ ...slipPair.slips[0], fields: entry.fields, literal_lines: lines }, { ...slipPair.slips[1], literal_lines: ['See under: K'] }],
+  }
+  expect(importCardReadings(db, [pair])).toBe(1)
+  expect(cardReviewQueue(db, 0, 1, 'references')[0]?.reference).toEqual(pair)
+  expect(db.query('SELECT * FROM nsdap_members').all()).toEqual([])
+})
+
 test('a surname index reference preserves spelling variants without creating a person', () => {
   const index = {
     kind: 'surname_reference', nara_page_id: 8, page_number: 73, asset_sha256: first.asset_sha256,
@@ -1219,6 +1238,15 @@ function fadedStamp() {
     replaces: { ...reading.replaces, source_raw: 'original' },
   }
 }
+
+test('literal lines from an incomplete card survive resolution', () => {
+  const row = { ...fadedStamp(), literal_lines: ['Anna', 'umgezogen'] }
+  expect(() => importCardReadings(db, [{ ...row, literal_lines: [''] }])).toThrow()
+  importCardReadings(db, [row])
+  importCardReadings(db, [{ ...first, replaces: undefined, resolves: row.number_pattern }])
+  const card = db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings WHERE position=1').get()
+  expect(JSON.parse(card!.fields).partial.literal_lines).toEqual(row.literal_lines)
+})
 
 test('incomplete stamps preserve parser evidence and do not block a legible neighbor', () => {
   const row = fadedStamp()

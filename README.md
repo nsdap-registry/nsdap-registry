@@ -1031,7 +1031,7 @@ handwriting pass. The earlier suggestion remains in
    readings. Put any additional observed values in `fields` using
    `birth_date`, `birth_place`, `admission_date`, `application_date`,
    `profession`, `residence`, `local_group` or `remarks`.
-   On a numbered card, use the optional top-level `literal_lines` array
+   On a numbered or partial card, use the optional `literal_lines` array
    for lines read directly from that position, in order. Keep original
    spacing, diacritics, punctuation and abbreviations. Include only legible
    text. Use one string per line, up to 100 lines of 500 characters each.
@@ -1052,7 +1052,10 @@ handwriting pass. The earlier suggestion remains in
    entire frame and destination on the scan. If it is a "See under" slip, use
    `"kind": "cross_reference"` and copy the destination into `see_under`.
    Keep the source, names and actor. Omit position and membership number.
-   Only birth date and place belong in `fields` for a slip. Inspect these
+   Only birth date and place belong in `fields` for a slip. A personal
+   slip can also have its own `literal_lines`, including each slip in a pair.
+   Preserve slash dates there if the order is unclear. For slash dates in
+   `fields`, the day must come first and exceed 12. Inspect these
    separately with `./buddy nsdap:cards:queue --references`.
 
    For a surname index with the personal fields deliberately struck out,

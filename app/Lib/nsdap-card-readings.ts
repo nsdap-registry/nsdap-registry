@@ -50,7 +50,7 @@ interface SurnameReference extends ReferenceSource {
 
 interface ReferencePair extends ReferenceSource {
   kind: 'reference_pair'
-  slips: (Pick<ReferenceSlip, 'surname' | 'given_name' | 'fields' | 'see_under'> & { position: number })[]
+  slips: (Pick<ReferenceSlip, 'surname' | 'given_name' | 'fields' | 'see_under' | 'literal_lines'> & { position: number })[]
 }
 
 type Reference = ReferenceSlip | ReferencePair | SurnameReference
@@ -71,7 +71,7 @@ interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'as
 
 const readingKeys = new Set<keyof Reading>([
   'nara_page_id', 'page_number', 'position', 'asset_sha256', 'membership_number',
-  'surname', 'given_name', 'transcribed_by', 'fields', 'replaces', 'resolves',
+  'surname', 'given_name', 'transcribed_by', 'fields', 'replaces', 'resolves', 'literal_lines',
 ])
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
@@ -103,6 +103,11 @@ function validateSource(row: Reading | ReferenceSlip | CrossedCard | PartialCard
   validateFrame(row, source)
   if (!validLine(row.given_name, 120))
     throw new Error(`Invalid card on page ${row.nara_page_id}`)
+
+  const lines = row.literal_lines
+  if (lines !== undefined && (!Array.isArray(lines) || !lines.length || lines.length > 100
+    || lines.some(line => !validLine(line, 500) || line.includes('\0'))))
+    throw new Error('Invalid literal lines on page ' + row.nara_page_id)
 
   const fields = row.fields ?? {}
   if (typeof fields !== 'object' || Array.isArray(fields))
@@ -234,11 +239,6 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     || !Number.isSafeInteger(row.membership_number) || row.membership_number < 1)
     throw new Error(`Invalid card on page ${row.nara_page_id}`)
 
-  const lines = row.literal_lines
-  if (lines !== undefined && (!Array.isArray(lines) || !lines.length || lines.length > 100
-    || lines.some(line => !validLine(line, 500) || line.includes('\0'))))
-    throw new Error('Invalid literal lines on page ' + row.nara_page_id)
-
   // Start from the physical card alone. Even a plausible page-level date or
   // profession may belong to a different person on the same frame.
   return normalizeNsdapRecord({
@@ -252,7 +252,7 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     asset_sha256: row.asset_sha256,
     transcribed_by: row.transcribed_by,
     corroborates_position: row.corroborates_position,
-    literal_lines: lines,
+    literal_lines: row.literal_lines,
   })
 }
 
@@ -261,7 +261,7 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
 export function validateReference(row: Reference, source: Source | null) {
   const error = new Error(`Invalid reference slip on page ${row.nara_page_id}`)
   const frameKeys = ['kind', 'nara_page_id', 'page_number', 'asset_sha256', 'transcribed_by']
-  const slipKeys = ['surname', 'given_name', 'fields', 'see_under']
+  const slipKeys = ['surname', 'given_name', 'fields', 'see_under', 'literal_lines']
   if (row.kind === 'reference_pair') {
     if (!Array.isArray(row.slips) || row.slips.length !== 2
       || Object.keys(row).some(key => key !== 'slips' && !frameKeys.includes(key)))
@@ -270,10 +270,10 @@ export function validateReference(row: Reference, source: Source | null) {
     for (const [index, slip] of row.slips.entries()) {
       if (slip?.position !== index + 1 || Object.keys(slip).some(key => key !== 'position' && !slipKeys.includes(key)))
         throw error
-      const { surname, given_name, fields, see_under } = slip
+      const { surname, given_name, fields, see_under, literal_lines } = slip
       validateReference({
         kind: 'cross_reference', nara_page_id, page_number, asset_sha256, transcribed_by,
-        surname, given_name, fields, see_under,
+        surname, given_name, fields, see_under, literal_lines,
       }, source)
     }
     return
@@ -503,7 +503,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       }
       // A misspelled fields object would silently clear the entire reading.
       for (const key of Object.keys(row)) {
-        if (key !== 'corroborates_position' && key !== 'literal_lines' && !readingKeys.has(key as keyof Reading))
+        if (key !== 'corroborates_position' && !readingKeys.has(key as keyof Reading))
           throw new Error('Unexpected reading property: ' + key)
       }
       const record = normalizeReading(row, source.get(row.nara_page_id))
