@@ -142,11 +142,16 @@ function validateEdits(row: Reading | PartialCard, prior?: EditEvidence) {
     const active = field === 'membership_number' ? ('membership_number' in row ? row.membership_number : undefined)
       : field === 'surname' || field === 'given_name' ? row[field] : row.fields?.[field]
     const current = active === undefined ? undefined : comparable(field, active)
-    if (current === comparable(field, line(struck_line)))
+    const struck = comparable(field, line(struck_line))
+    const replacement = replacement_line === undefined ? undefined : comparable(field, line(replacement_line))
+    if (current === struck || (!prior && current !== replacement))
       throw error
-    // A later review can add a previously unreadable replacement.
-    if (!prior && current !== (replacement_line === undefined ? undefined : comparable(field, line(replacement_line))))
-      throw error
+    // Case and spacing alone cannot establish a new reading. Allow an
+    // explicitly transcribed replacement, including one added on review.
+    if (prior && typeof current === 'string' && typeof struck === 'string'
+      && current !== replacement && !row.source_edits?.some(item => item.field === field && item.replacement_line)
+      && current.toLowerCase().replace(/\s+/g, ' ') === struck.toLowerCase().replace(/\s+/g, ' '))
+      throw new Error('Possible struck value requires review on page ' + row.nara_page_id)
   }
 }
 

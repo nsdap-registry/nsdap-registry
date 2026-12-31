@@ -1180,6 +1180,9 @@ handwriting pass. The earlier suggestion remains in
    preserve a struck number while the new stamp is still incomplete.
    Use one edit per field on a numbered or partial card. Leave unclear
    changes for review. A struck value stays private across revisions.
+   If an amendment differs from the struck text only in case or spacing,
+   cite the distinct replacement line explicitly. Keep both spellings
+   exactly as written.
 
    Check the lower lines of the same card for corrections and events.
    Record `readmission_requested_at`, `readmission_approved_at`,

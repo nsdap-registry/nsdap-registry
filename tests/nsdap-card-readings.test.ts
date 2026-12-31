@@ -559,6 +559,55 @@ test('source edits bind struck and replacement lines to one position without ind
   expect(() => loadCardReadings(db)).toThrow()
 })
 
+test('an amendment cannot revive a struck phrase by changing case or spacing', () => {
+  const fields = { ...first.fields, profession: 'Tischler' }
+  const edit = { field: 'profession', struck_line: 2, replacement_line: 1 }
+  const literal_lines = ['Tischler', 'Bäcker Meister']
+  importCardReadings(db, [{ ...first, fields, literal_lines, source_edits: [edit] }])
+  const prior = () => ({ id: 20, ...loadCardReadings(db).byPage.get(8)![0]! })
+  const amended = { ...fields, residence: 'Bonn' }
+  importCardReadings(db, [{ ...first, replaces: prior(), fields: amended }])
+  const replaces = prior()
+  for (const profession of ['BÄCKER MEISTER', 'Bäcker  Meister', 'Bäcker\u00A0Meister', 'Ba\u0308cker Meister']) {
+    expect(() => importCardReadings(db, [{ ...first, replaces, fields: { ...amended, profession } }])).toThrow()
+    expect(prior()).toEqual(replaces)
+    const member = db.query('SELECT * FROM nsdap_members WHERE id=20').get() as Record<string, unknown>
+    expect(toSearchDocument(member)).toMatchObject({ profession: 'Tischler', residence: 'Bonn' })
+  }
+  importCardReadings(db, [{ ...first, replaces, fields: { ...amended, profession: 'Bäcker-Meister' } }])
+  expect(prior().profession).toBe('Bäcker-Meister')
+  const evidence = db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings').get()!
+  expect(JSON.parse(JSON.parse(evidence.fields).history[0].source_raw).literal_lines).toEqual(literal_lines)
+})
+
+test('a distinct spelling on a replacement line still requires exact evidence', () => {
+  const reading = {
+    ...first, literal_lines: ['VON HOF', 'von Hof'], surname: 'von Hof',
+    source_edits: [{ field: 'surname', struck_line: 1, replacement_line: 2 }],
+  }
+  expect(() => importCardReadings(db, [{ ...reading, surname: 'Von Hof' }])).toThrow()
+  importCardReadings(db, [reading])
+  const replaces = { id: 20, ...loadCardReadings(db).byPage.get(8)![0]! }
+  importCardReadings(db, [{ ...first, surname: 'von Hof', replaces, fields: { residence: 'Bonn' } }])
+  expect(loadCardReadings(db).byPage.get(8)![0]!.surname).toBe('von Hof')
+})
+
+test('resolving a partial stamp requires evidence for a case-only replacement', () => {
+  const edit = { field: 'profession', struck_line: 1 }
+  const row = { ...fadedStamp(), literal_lines: ['BÜROGEHILFE'], source_edits: [edit] }
+  importCardReadings(db, [row])
+  const resolved = {
+    ...first, replaces: undefined, resolves: row.number_pattern, fields: { profession: 'Bürogehilfe' },
+  }
+  expect(() => importCardReadings(db, [resolved])).toThrow('requires review')
+  expect(cardReviewQueue(db, 0, 5, 'partial')[0]?.partials?.[0]?.reading).toEqual(row)
+  importCardReadings(db, [{
+    ...resolved, literal_lines: [...row.literal_lines, 'Bürogehilfe'],
+    source_edits: [{ ...edit, replacement_line: 2 }],
+  }])
+  expect(loadCardReadings(db).byPage.get(8)![0]!.profession).toBe('Bürogehilfe')
+})
+
 test('invalid, ambiguous or contradictory source edits roll back both positions', () => {
   const edit = { field: 'membership_number', struck_line: 1, replacement_line: 2 }
   for (const source_edits of [
