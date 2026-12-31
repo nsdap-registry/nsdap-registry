@@ -128,6 +128,31 @@ function reviewSpelling(value: string) {
   return value.toLowerCase().toUpperCase().normalize('NFC').replace(/\s+/g, ' ')
 }
 
+// A reviewer can paste a whole address block, even in a different
+// order. Match complete prior lines only. Keep every possible boundary
+// when one line is a prefix of another, without enumerating permutations.
+function combinesStruckLines(current: string, struck: string[], active: string[]) {
+  const text = reviewSpelling(current)
+  const parts = [...struck, ...active].map(value => reviewSpelling(value.trim()))
+  const prefixes = new Map<number, boolean>([[0, false]])
+  for (let start = 0; start < text.length; start++) {
+    const hasStrike = prefixes.get(start)
+    if (hasStrike === undefined)
+      continue
+    for (const [index, part] of parts.entries()) {
+      if (!text.startsWith(part, start))
+        continue
+      const end = start + part.length
+      const crossed = hasStrike || index < struck.length
+      if (end === text.length && crossed)
+        return true
+      if (text[end] === ' ')
+        prefixes.set(end + 1, crossed || prefixes.get(end + 1) === true)
+    }
+  }
+  return false
+}
+
 // A replacement must be transcribed separately. Never populate a searchable
 // field from a crossed-out entry, including one on a prior partial reading.
 function validateEdits(row: Reading | PartialCard, prior?: EditEvidence) {
@@ -177,16 +202,18 @@ function validateEdits(row: Reading | PartialCard, prior?: EditEvidence) {
     const current = active === undefined ? undefined : comparable(field, active)
     const struck = struck_lines === undefined ? [line(struck_line!)] : multiple(struck_lines)
     const values = struck.map(value => comparable(field, value))
-    const replacement = replacement_lines !== undefined
-      ? comparable(field, multiple(replacement_lines).join(' '))
-      : replacement_line === undefined ? undefined : comparable(field, line(replacement_line))
+    const activeLines = replacement_lines !== undefined
+      ? multiple(replacement_lines)
+      : replacement_line === undefined ? [] : [line(replacement_line)]
+    const replacement = activeLines.length ? comparable(field, activeLines.join(' ')) : undefined
     if ((current !== undefined && values.includes(current)) || (!prior && current !== replacement))
       throw error
     // Case and spacing alone cannot establish a new reading. Allow an
     // explicitly transcribed replacement, including one added on review.
     if (prior && typeof current === 'string' && current !== replacement
       && !row.source_edits?.some(item => item.field === field && (item.replacement_line || item.replacement_lines))
-      && values.some(value => typeof value === 'string' && reviewSpelling(current) === reviewSpelling(value)))
+      && (values.some(value => typeof value === 'string' && reviewSpelling(current) === reviewSpelling(value))
+        || ((field === 'residence' || field === 'local_group') && combinesStruckLines(current, struck, activeLines))))
       throw new Error('Possible struck value requires review on page ' + row.nara_page_id)
   }
 }

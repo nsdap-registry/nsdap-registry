@@ -688,6 +688,46 @@ test('a partial card with several struck addresses keeps each conflict on comple
   expect(importCardReadings(db, [row])).toBe(1)
 })
 
+for (const field of ['residence', 'local_group'] as const) {
+  test('a later ' + field + ' cannot recombine earlier crossed lines without fresh evidence', () => {
+    const literal_lines = ['Ost', 'Ost Straße', 'Weg 4', 'Stadt', 'Nord']
+    const source_edits = [{ field, struck_lines: [1, 2, 3], replacement_lines: [4, 5] }]
+    const fields = { [field]: 'Stadt Nord' }
+    const current = () => ({ id: 20, ...loadCardReadings(db).byPage.get(8)![0]! })
+    importCardReadings(db, [{ ...first, literal_lines, source_edits, fields }])
+    importCardReadings(db, [{ ...first, fields: { ...fields, profession: 'Dreher' }, replaces: current() }])
+    const replaces = current()
+    for (const value of [
+      'Ost Straße Weg 4', 'WEG 4  OST STRASSE', 'Ost Weg 4', 'Stadt Ost Straße Nord',
+      'Ost Ost Straße Weg 4 Stadt Nord',
+    ]) {
+      for (const dry of [true, false])
+        expect(() => importCardReadings(db, [{ ...first, fields: { [field]: value }, replaces }], dry)).toThrow('requires review')
+      expect(current()).toEqual(replaces)
+    }
+    importCardReadings(db, [{ ...first, fields: { [field]: 'Ost Straße Weg 45' }, replaces }])
+    expect(current()[field]).toBe('Ost Straße Weg 45')
+    const attested = {
+      ...first, fields: { [field]: 'Ost Straße Weg 4' }, replaces: current(),
+      literal_lines: ['Stadt Nord', 'Ost Straße Weg 4'], source_edits: [{ field, struck_line: 1, replacement_line: 2 }],
+    }
+    expect(importCardReadings(db, [attested])).toBe(1)
+    expect(current()[field]).toBe('Ost Straße Weg 4')
+  })
+}
+
+test('pasting both prior address lines cannot resolve a partial card', () => {
+  const partial = {
+    ...fadedStamp(), literal_lines: ['Nord 8', 'Süd 9'], fields: { residence: 'Süd 9' },
+    source_edits: [{ field: 'residence', struck_line: 1, replacement_line: 2 }],
+  }
+  importCardReadings(db, [partial])
+  const row = { ...first, resolves: partial.number_pattern, replaces: undefined }
+  for (const residence of ['Nord 8 Süd 9', 'Süd 9 Nord 8'])
+    expect(() => importCardReadings(db, [{ ...row, fields: { residence } }])).toThrow('requires review')
+  expect(importCardReadings(db, [{ ...row, fields: partial.fields }])).toBe(1)
+})
+
 test('multiple source lines must be distinct, unambiguous and confined to the cited field', () => {
   const edit = { field: 'residence', struck_lines: [1, 2], replacement_lines: [3, 4] }
   for (const change of [

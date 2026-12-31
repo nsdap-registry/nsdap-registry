@@ -1247,7 +1247,9 @@ handwriting pass. The earlier suggestion remains in
    `"replacement_lines": [3, 4]` in place of `replacement_line`.
    List the lines in source order and use each line only once. Enter
    the active value separately with one space between lines. Keep
-   the individual lines as written in `literal_lines`.
+   the individual lines as written in `literal_lines`. If a later address
+   or group combines earlier lines, including a crossed-out entry, cite
+   the new replacement on the card before submitting the change.
 
    Check the lower lines of the same card for corrections and events.
    Record `readmission_requested_at`, `readmission_approved_at`,
