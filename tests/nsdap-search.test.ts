@@ -18,6 +18,7 @@ import {
   syncMembersToSearchHQ,
   toSearchDocument,
 } from '../app/Lib/nsdap-search'
+import memberModel from '../app/Models/NsdapMember'
 
 const database = new Database(':memory:')
 
@@ -36,6 +37,8 @@ database.run(`
     residence TEXT,
     local_group TEXT,
     remarks TEXT,
+    source_raw TEXT,
+    private_note TEXT,
     created_at TEXT
   )
 `)
@@ -70,6 +73,17 @@ const baseParams = {
 describe('nsdap-search database queries and suggestions', () => {
   beforeEach(() => seed())
   afterAll(() => database.close())
+
+  test('member serialization and database search keep raw card evidence private', async () => {
+    const member = memberModel.make({ surname: 'TEST', source_raw: 'private' })
+    expect(member.toJSON()).toMatchObject({ surname: 'TEST' })
+    expect(member.toJSON()).not.toHaveProperty('source_raw')
+    database.run("UPDATE nsdap_members SET source_raw='private', private_note='private'")
+    const result = await searchMembers({ ...baseParams, q: 'Kalander' }, { database })
+    expect(result.data[0]).toMatchObject({ uuid: 'u-1', surname: 'Kalander', membership_number: 6310369 })
+    expect(result.data[0]).not.toHaveProperty('source_raw')
+    expect(result.data[0]).not.toHaveProperty('private_note')
+  })
 
   test('parses query integers defensively and resolves sort keys', () => {
     expect(parseOptionalPositiveInt('6310369')).toBe(6310369)
@@ -223,7 +237,7 @@ describe('nsdap-search database queries and suggestions', () => {
       expect(reqBody.filter).toBe('surname_lc CONTAINS "kal" AND birth_place_lc CONTAINS "grat" AND birth_year >= 1885 AND birth_year <= 1905')
       return new Response(JSON.stringify({
         found: 1,
-        hits: [{ document: { id: '1', surname: 'Kalander', given_name: 'Rudolf', membership_number: 6310369 } }],
+        hits: [{ document: { id: '1', surname: 'Kalander', given_name: 'Rudolf', membership_number: 6310369, source_raw: 'private' } }],
         facets: [
           { column: 'birth_place', values: [{ value: '', count: 5 }, { value: 'Gratwein', count: 1 }] },
           { column: 'profession', values: [{ value: 'Gend.Insp.', count: 1 }] },
@@ -256,6 +270,7 @@ describe('nsdap-search database queries and suggestions', () => {
     expect(res.meta.total).toBe(1)
     expect(res.meta.cached).toBe(false)
     expect(res.data[0]?.surname).toBe('Kalander')
+    expect(res.data[0]).not.toHaveProperty('source_raw')
     // Empty facet buckets are filtered out automatically.
     expect(res.facets?.birth_place).toEqual([{ value: 'Gratwein', count: 1 }])
 
@@ -282,6 +297,7 @@ describe('nsdap-search database queries and suggestions', () => {
     )
     expect(fallback.meta.source).toBe('database')
     expect(fallback.meta.total).toBe(1)
+    expect(fallback.data[0]).not.toHaveProperty('source_raw')
     expect(fallback.meta.warning).toContain('database results')
   })
 

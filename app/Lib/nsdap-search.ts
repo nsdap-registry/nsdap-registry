@@ -244,6 +244,17 @@ const CSV_EXPORT_COLUMNS = [
   ...cardEventFields,
 ] as const
 
+// Only public fields may cross the response boundary, even if a fallback
+// reads entire member rows or an older index returns additional evidence.
+const publicSearchFields = new Set<string>([
+  'id', 'uuid', 'created_at', 'updated_at', ...CSV_EXPORT_COLUMNS,
+  ...NSDAP_SEARCHHQ_SCHEMA.fields, ...NSDAP_SEARCHHQ_SCHEMA.columns.map(column => column.name),
+])
+
+function publicSearchHit(row: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => publicSearchFields.has(key)))
+}
+
 function escapeCsvCell(raw: unknown): string {
   let str = raw == null ? '' : String(raw)
   // Neutralize spreadsheet formula injection when opened in Excel / Sheets.
@@ -638,7 +649,7 @@ export async function searchMembersViaSearchHQ(
   const facets = includeFacets ? normalizeSearchHqFacets(payload.facets) : undefined
 
   return {
-    data: hits,
+    data: hits.map(publicSearchHit),
     ...(facets ? { facets } : {}),
     meta: {
       total,
@@ -976,7 +987,7 @@ export function searchMembersViaDatabase(
     const facets = options.includeFacets ? queryDatabaseFacets(database, whereSql, bindings) : undefined
 
     return {
-      data: rows,
+      data: rows.map(publicSearchHit),
       ...(facets ? { facets } : {}),
       meta: {
         total,
@@ -1040,7 +1051,7 @@ async function searchViaTypesense(rawParams: MemberSearchParams): Promise<Member
   const offset = (page - 1) * limit
 
   return {
-    data: hits as Record<string, unknown>[],
+    data: (hits as Record<string, unknown>[]).map(publicSearchHit),
     meta: {
       total,
       limit,

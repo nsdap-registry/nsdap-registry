@@ -138,6 +138,7 @@ export default defineModel({
 
     source_raw: {
       order: 23,
+      hidden: true,
       fillable: true,
     },
 
