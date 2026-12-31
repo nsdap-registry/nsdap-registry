@@ -6,6 +6,7 @@ export default defineCommand({
   name: 'nsdap:quality:compare',
   description: 'Compare paired field readings against one private reference cohort',
   options: {
+    '--calibration': { description: 'Report field confidence, coverage and error risk by threshold', default: false },
     '--file <path>': { description: 'Private JSON with references and both prediction runs' },
   },
   async handle(options) {
@@ -23,6 +24,6 @@ export default defineCommand({
       throw new Error('Invalid UTF-8 JSON comparison packet')
     }
     const packet = new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
-    print(JSON.stringify({ packet, ...compareReadings(input) }))
+    print(JSON.stringify({ packet, ...compareReadings(input, { calibration: options.calibration }) }))
   },
 })

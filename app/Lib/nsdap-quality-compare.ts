@@ -1,4 +1,5 @@
 import { levenshtein } from './nsdap-htr-eval'
+import { calibrate, type CalibrationPair } from './nsdap-quality-calibration'
 
 interface Prediction {
   text: string | null
@@ -93,7 +94,7 @@ function score(expected: string | null, { text, confidence }: Prediction, totals
 }
 
 /** Compare a single reference cohort. Keep literals and identities out of the report. */
-export function compareReadings(input: unknown) {
+export function compareReadings(input: unknown, options: { calibration?: boolean } = {}) {
   const { tier, references, before, after } = object(input)
   if (typeof tier !== 'string' || !tiers.includes(tier))
     throw new Error('Declare one supported reference tier per comparison')
@@ -105,6 +106,7 @@ export function compareReadings(input: unknown) {
   const clusters = new Set<string>()
   const seen = new Set<string>()
   const changes = []
+  const pairs: CalibrationPair[] = []
   const counts = { positive: 0, negative: 0, unresolved: 0, characters: 0, words: 0 }
   for (const row of references) {
     const record = object(row)
@@ -116,7 +118,8 @@ export function compareReadings(input: unknown) {
     if (seen.has(key) || !left || !right)
       throw new Error('Reference keys must be unique and match both runs exactly')
     seen.add(key)
-    clusters.add(digest(record.cluster))
+    const cluster = digest(record.cluster)
+    clusters.add(cluster)
     const expected = record.expected === '' ? '' : literal(record.expected)
     if (expected === null)
       counts.unresolved++
@@ -129,6 +132,14 @@ export function compareReadings(input: unknown) {
     }
     const a = score(expected, left, baseline.totals)
     const b = score(expected, right, candidate.totals)
+    if (options.calibration) {
+      pairs.push({
+        cluster,
+        reference: expected === null ? 'unresolved' : expected === '' ? 'negative' : 'positive',
+        before: { confidence: left.confidence, exact: a === 'exact' },
+        after: { confidence: right.confidence, exact: b === 'exact' },
+      })
+    }
     const textChanged = left.text !== right.text
     const confidenceChanged = left.confidence !== right.confidence
     if (textChanged || confidenceChanged)
@@ -137,5 +148,6 @@ export function compareReadings(input: unknown) {
   return {
     version: 1, tier, clusters: clusters.size, ...counts,
     before: baseline.totals, after: candidate.totals, changes,
+    ...(options.calibration ? { calibration: calibrate(pairs) } : {}),
   }
 }

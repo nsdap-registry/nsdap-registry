@@ -81,3 +81,59 @@ test('comparison CLI reads one local path and pins the packet bytes', () => {
     rmdirSync(root)
   }
 }, 15000)
+
+// This checks arithmetic and pairing, not whether an engine score measures field correctness.
+test('opt-in calibration keeps the original report and distinguishes missing scores from zero', () => {
+  const plain = compareReadings(packet)
+  expect(plain).not.toHaveProperty('calibration')
+  const { calibration, ...unchanged } = compareReadings(packet, { calibration: true })
+  expect(unchanged).toEqual(plain)
+  expect(calibration?.before).toMatchObject({ scored: 2, exact: 1, clusters: 1 })
+  expect(calibration!.before.brier).toBeCloseTo(0.505, 10)
+  expect(calibration!.before.ece).toBeCloseTo(0.45, 10)
+  expect(calibration!.before.bins[9]).toMatchObject({ minimum: 90, scored: 2, mean: 0.95, accuracy: 0.5 })
+  expect(calibration!.after.brier).toBeCloseTo(0.0001, 10)
+  expect(calibration!.after.ece).toBeCloseTo(0.01, 10)
+  expect(calibration!.after.bins[0]).toMatchObject({ scored: 0, mean: null, accuracy: null })
+  expect(JSON.stringify(calibration)).not.toMatch(/private|A 12|B\./)
+})
+
+test('keeps coverage, negative controls and unresolved attempts visible at inclusive thresholds', () => {
+  const predictions = [prediction(1, 'wrong', 0), prediction(2, 'B.', null), prediction(3, 'x', 95), prediction(4, 'x', 99)]
+  const report = compareReadings({ ...packet, after: { digest: key(13), predictions } }, { calibration: true })
+  expect(report.after.unscoredConfidence).toBe(1)
+  const table = report.calibration!.thresholds
+  expect(table[0]).toMatchObject({
+    minimum: 0,
+    before: { accepted: 2, errors: 1, risk: 0.5, coverage: 1 },
+    after: { accepted: 1, errors: 1, risk: 1, coverage: 0.5, falsePositives: 1, unresolvedAttempts: 1 },
+    common: { accepted: 1, lostExact: 1, gainedExact: 0 },
+  })
+  expect(table.find(r => r.minimum === 95)).toMatchObject({
+    before: { accepted: 1, risk: 1 },
+    after: { accepted: 0, risk: null, coverage: 0, falsePositives: 1, unresolvedAttempts: 1 },
+  })
+  expect(table.find(r => r.minimum === 99)?.after).toMatchObject({ falsePositives: 0, unresolvedAttempts: 1 })
+  expect(table.at(-1)).toMatchObject({ minimum: 100, before: { accepted: 1 }, after: { unresolvedAttempts: 0 } })
+})
+
+test('reports shared versus dropped cases when apparent accuracy improves', () => {
+  const report = compareReadings(packet, { calibration: true }).calibration!
+  expect(report.thresholds.find(r => r.minimum === 90)).toMatchObject({
+    before: { accepted: 2, coverage: 1, risk: 0.5 },
+    after: { accepted: 1, coverage: 0.5, risk: 0 },
+    common: { accepted: 1, lostExact: 0, gainedExact: 1 },
+  })
+})
+
+test('avoids invented rates when nothing is scored or there are no positive references', () => {
+  const empty = compareReadings({
+    ...packet, references: [reference(1, null), reference(2, ''), reference(3, ''), reference(4, null)],
+  }, { calibration: true }).calibration!
+  expect(empty.before).toMatchObject({ scored: 0, clusters: 0, brier: null, ece: null })
+  expect(empty.thresholds[0]?.before).toMatchObject({ accepted: 0, risk: null, coverage: null, falsePositives: 1, unresolvedAttempts: 1 })
+  const unscored = packet.before.predictions.map(p => ({ ...p, confidence: null }))
+  const report = compareReadings({ ...packet, before: { digest: key(11), predictions: unscored } }, { calibration: true })
+  expect(report.calibration!.before.brier).toBeNull()
+  expect(report.calibration!.thresholds[0]?.before.coverage).toBe(0)
+})

@@ -509,6 +509,37 @@ and attempts on unresolved fields separately. Inspect changed keys even
 when totals tie. Related cases can share a failure, so avoid treating
 them as independent trials.
 
+#### Check confidence against exact matches
+
+Add `--calibration` to the same comparison command to include a
+`calibration` section. Use the score for the field under test. A page
+average cannot tell you how confident the reader was in one number.
+
+For each run, the reliability bins include only positive references
+with a scored proposal. Bins are ten points wide, start at their stated
+minimum and include 100 in the last bin. The report treats confidence
+divided by 100 as a proposed probability of an exact match. `brier` is
+the mean squared error of that probability against the binary result.
+`ece` averages the absolute gap between mean probability and observed
+accuracy in each bin, weighted by the bin's share of scored proposals.
+Both are diagnostics. Check how the engine defines its scores before
+interpreting them as probabilities.
+
+Each threshold includes scores at its minimum. For positives, `coverage`
+divides accepted proposals by **all** positive references. `risk` divides
+errors by accepted proposals. Missing scores and abstentions never
+qualify, even at zero. Empty denominators give `null`. Negative controls
+and unresolved references have separate counts of qualifying proposals.
+The main comparison still counts all attempts, including unscored ones.
+
+Check `common` for exact matches lost and gained on positives that both
+runs accepted at the same threshold. A fall in risk can accompany a loss
+of coverage. Report both and inspect the changed keys. Scores weight
+each field equally. Cluster counts indicate how many groups contributed.
+For unequal sampling probabilities or related records, use the sampling
+design for population estimates and uncertainty. No threshold here
+changes the review or publication rules.
+
 ### Draw release and holdout candidates
 
 Before viewing any images, freeze the sampling frame and run
