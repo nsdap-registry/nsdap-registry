@@ -82,6 +82,36 @@ describe('parseCard', () => {
       expect(parseCard(header + line, 92)!.admission_date).toBeUndefined()
   })
 
+  it('requires an explicit event and a whole date on the same line for spaced stamps', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
+    const dated = header + 'Aufn.: 1 Sept. 1938\nAufnahme beantragt am 27 Mai 1938'
+    for (const card of [parseCard(dated, 92), parseCardWithHtr(dated, 92, { name: 'Kalander Rudolf' })]) {
+      expect(card!.admission_date).toBe('1 Sept. 1938')
+      expect(card!.application_date).toBe('27 Mai 1938')
+    }
+    for (const line of [
+      'Mitgliedskarte ausgestellt am 1 Sept 1938', 'Wiedereingetr. 1 Mai 1938', 'Aufn.: 1 Sept.\n1938',
+      'Eingetreten 1 Sept 19386', 'Eingetreten 1 Sept 1938a', 'Aufn.: 1 San 1940', 'Aufn.: 1 Mai 1918',
+      'Aufn.: 1 Sept 1938\nAufn.: 1.5.38',
+    ])
+      expect(parseCard(header + line, 92)!.admission_date).toBeUndefined()
+  })
+
+  it('retains competing date readings without scoring them as supporting fields', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
+    const text = header + 'Aufn.: 2 Jan. 1940\nAufn.: 1.San.1940\nAufn.: 2 Jan. 1940\nAufn.: 7.1.40'
+    for (const parse of [
+      (value: string) => parseCard(value, 92)!,
+      (value: string) => parseCardWithHtr(value, 92, { name: 'Kalander Rudolf' })!,
+    ]) {
+      const parsed = parse(text)
+      expect(parsed.admission_date).toBeUndefined()
+      expect(parsed.date_conflicts).toEqual({ admission: ['2 Jan. 1940', '1.San.1940', '7.1.40'] })
+      expect(parsed.parse_confidence).toBe(parse(header).parse_confidence)
+      expect(parse(header + 'Aufn.: 2 Jan. 1940\nAufn.: 2.1.40')).not.toHaveProperty('date_conflicts')
+    }
+  })
+
   it('keeps fields with their numbered card when a second name has no legible number', () => {
     const numbered = 'Name: Kalander Rudolf\nNr.: 6310369 Aufn.: 1.2.43\nWiederaufn. beantragt am: 29.5.31'
     const other = 'Name: Hoffmann Karl\nBeruf: Maurer\nGeb.-Datum: 3.5.09\nAufnahme beantragt am 26.11.39'

@@ -56,7 +56,7 @@ interface LabelSet {
 // The same labels recur inside Wiedereingetr. and Wiederaufn.
 // OCR can split the Wieder prefix off the rest of the word.
 function initialEntry(label: RegExp): RegExp {
-  const date = /(\d{1,2}\s*[.,]\s*(?:\d{1,2}\s*[.,]|[a-zäöü]{3,10}[.,]?)\s*\d{2,4})(?!\d)/
+  const date = /(\d{1,2}\s*[.,]\s*(?:\d{1,2}\s*[.,]|[a-zäöü]{3,10}[.,]?)\s*\d{2,4}|\d{1,2} +[a-zäöü]{3,10}\.? +\d{2,4}(?![a-zäöüß]))(?!\d)/
   return new RegExp(String.raw`\b(?<!wieder[\s-]*)${label.source}[.:,\s]{0,6}${date.source}`, 'i')
 }
 
@@ -107,7 +107,12 @@ const PROFILES: Record<CardProfile, LabelSet> = {
   },
 }
 
+type CardDate = 'birth' | 'admission' | 'application'
+type DateConflicts = Partial<Record<CardDate, string[]>>
+
 export interface ParsedCard extends RawNsdapRecord {
+  /** Competing OCR fragments for review only. */
+  date_conflicts?: DateConflicts
   /** 0-100. Reflects how much of the card was actually legible. */
   parse_confidence: number
 }
@@ -178,6 +183,16 @@ export function cleanDate(value: string | undefined, kind: 'birth' | 'party' = '
 
   const minYear = kind === 'party' ? 1920 : 1840
   const maxYear = kind === 'party' ? 1945 : 1932
+
+  // For a stamp without a day stop, validate before punctuation
+  // compaction so the month and year must remain distinct.
+  if (kind === 'party' && value && /^\d{1,2} +[a-zäöü]/i.test(value)) {
+    const iso = normalizeGermanDate(value)
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso))
+      return undefined
+    const year = Number(iso.slice(0, 4))
+    return year >= minYear && year <= maxYear ? value : undefined
+  }
 
   // Numeric DD.MM.YY(YY) — validate real calendar day-per-month & historical year bounds.
   const numeric = compact.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/)
@@ -981,9 +996,11 @@ function toGlobalRegex(re: RegExp): RegExp {
 
 // OCR may repeat a field across passes or read the adjacent card.
 // Keep the preferred spelling only if every valid reading agrees.
-function matchCardDate(text: string, primary: CardProfile, field: 'birth' | 'admission' | 'application'): string | undefined {
+function matchCardDate(text: string, primary: CardProfile, field: CardDate, conflicts?: DateConflicts): string | undefined {
   const alt = primary === 'MFOK' ? 'MFKL' : 'MFOK'
+  const fragments = new Set<string>()
   let first: string | undefined
+  let conflict = false
   for (const profile of [primary, alt] as const) {
     for (const match of text.matchAll(toGlobalRegex(PROFILES[profile][field]))) {
       // A date fragment or an unlabeled stamp on another row may
@@ -993,10 +1010,16 @@ function matchCardDate(text: string, primary: CardProfile, field: 'birth' | 'adm
       const date = cleanDate(match[1], field === 'birth' ? 'birth' : 'party')
       if (!date)
         continue
+      fragments.add(match[1]!)
       if (first && normalizeGermanDate(first) !== normalizeGermanDate(date))
-        return undefined
+        conflict = true
       first ??= date
     }
+  }
+  if (conflict) {
+    if (conflicts)
+      conflicts[field] = [...fragments]
+    return undefined
   }
   return first
 }
@@ -1315,15 +1338,16 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     }
   }
 
+  const conflicts: DateConflicts = {}
   const rawResidence = matchFirstValidated(text, primary, set => set.residence, cleanResidence)
   const fields = {
     profession: matchFirstValidated(text, primary, set => set.profession, cleanProfession)
       || recoverProfessionFromGeborene(text)
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
-    birth_date: matchCardDate(text, primary, 'birth'),
+    birth_date: matchCardDate(text, primary, 'birth', conflicts),
     birth_place: matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
-    admission_date: matchCardDate(text, primary, 'admission'),
-    application_date: matchCardDate(text, primary, 'application'),
+    admission_date: matchCardDate(text, primary, 'admission', conflicts),
+    application_date: matchCardDate(text, primary, 'application', conflicts),
     local_group: matchFirstValidated(text, primary, set => set.localGroup, cleanPlace),
     residence: rawResidence
       && rawResidence.toLowerCase() !== surname.toLowerCase()
@@ -1354,6 +1378,7 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
     // form vocabulary is worse than an empty one.
     given_name: validGivenName,
     ...fields,
+    ...(Object.keys(conflicts).length ? { date_conflicts: conflicts } : {}),
     nara_source: 'NARA RG 242, series 12044361',
     parse_confidence,
   }
@@ -1442,16 +1467,17 @@ export function parseCardWithHtr(
     }
   }
 
+  const conflicts: DateConflicts = {}
   const rawResidence = matchFirstValidated(text, primary, set => set.residence, cleanResidence)
   const fields = {
     profession: cleanProfession(htr.profession)
       || matchFirstValidated(text, primary, set => set.profession, cleanProfession)
       || (htr.geborene ? undefined : recoverProfessionFromGeborene(text))
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
-    birth_date: matchCardDate(text, primary, 'birth'),
+    birth_date: matchCardDate(text, primary, 'birth', conflicts),
     birth_place: cleanPlace(htr.birth_place) || matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
-    admission_date: matchCardDate(text, primary, 'admission'),
-    application_date: matchCardDate(text, primary, 'application'),
+    admission_date: matchCardDate(text, primary, 'admission', conflicts),
+    application_date: matchCardDate(text, primary, 'application', conflicts),
     local_group: matchFirstValidated(text, primary, set => set.localGroup, cleanPlace),
     residence: rawResidence
       && rawResidence.toLowerCase() !== surname.toLowerCase()
@@ -1485,6 +1511,7 @@ export function parseCardWithHtr(
     surname,
     given_name: validGivenName,
     ...fields,
+    ...(Object.keys(conflicts).length ? { date_conflicts: conflicts } : {}),
     ...(remarksParts.length > 0 ? { remarks: remarksParts.join('; ') } : {}),
     nara_source: 'NARA RG 242, series 12044361',
     parse_confidence,
