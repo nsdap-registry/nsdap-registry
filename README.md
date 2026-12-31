@@ -482,6 +482,43 @@ and attempts on unresolved fields separately. Inspect changed keys even
 when totals tie. Related cases can share a failure, so avoid treating
 them as independent trials.
 
+### Check evaluation overlap
+
+Before comparing recognition runs, use
+`./buddy nsdap:quality:overlap --file /private/overlap.json`. The command
+reads one local JSON object with two nonempty arrays, `exposed` and
+`candidates`. Include every example used for training, exemplars, tuning
+or development in the first array. Include the proposed evaluation set
+in the second. Changing the validation percentage can move a previously
+seen roll into evaluation. Keep the actual inputs and split settings
+with each run.
+
+Each example has five required properties. Use lowercase SHA-256 digests
+and the same derivation on both sides. Keep identifiers and their mapping
+private. Leave names, labels and predictions out of the manifest.
+
+| Property | Digest input |
+| --- | --- |
+| `key` | Stable sample identifier across crop and label revisions |
+| `source` | Original source file bytes |
+| `roll` | Uppercase collection and roll label joined by a slash |
+| `crop` | Actual crop bytes supplied to the reader |
+| `families` | Array of up to 16 digests for related exposures, physical cards or reviewed duplicate groups. Use an empty array when unknown. |
+
+Candidate keys must be unique. Include earlier revisions on the exposed
+side even when they share a key. Use at most 8,000 rows in total and
+4 MiB per manifest. Keep connected groups together. Independent checks
+on chunks can miss links that span the chunks.
+
+The report pins the input bytes with `packet`. Each overlap lists a
+zero-based candidate index and its matching properties. A shared family
+digest counts as one reason. The `direct` count includes each candidate
+once. The `linked` count covers additional candidates connected through
+other candidates, such as a revised crop shared across rolls. Withhold
+both groups pending review. A match cannot establish a person's identity.
+The `unlinked` count only covers the supplied evidence. Check manifest
+completeness, near-duplicate images and usage history independently.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole
