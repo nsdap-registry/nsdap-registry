@@ -117,6 +117,12 @@ function comparable(field: string, value: string | number) {
   return String(value).trim().normalize('NFC')
 }
 
+// Used only to flag conflicts. Lowercase first so ẞ and ß both expand
+// to SS on uppercasing, which also maps historical long ſ to S.
+function reviewSpelling(value: string) {
+  return value.toLowerCase().toUpperCase().normalize('NFC').replace(/\s+/g, ' ')
+}
+
 // A replacement must be transcribed separately. Never populate a searchable
 // field from a crossed-out entry, including one on a prior partial reading.
 function validateEdits(row: Reading | PartialCard, prior?: EditEvidence) {
@@ -155,7 +161,7 @@ function validateEdits(row: Reading | PartialCard, prior?: EditEvidence) {
     // explicitly transcribed replacement, including one added on review.
     if (prior && typeof current === 'string' && typeof struck === 'string'
       && current !== replacement && !row.source_edits?.some(item => item.field === field && item.replacement_line)
-      && current.toLowerCase().replace(/\s+/g, ' ') === struck.toLowerCase().replace(/\s+/g, ' '))
+      && reviewSpelling(current) === reviewSpelling(struck))
       throw new Error('Possible struck value requires review on page ' + row.nara_page_id)
   }
 }

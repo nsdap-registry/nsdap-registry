@@ -608,6 +608,48 @@ test('resolving a partial stamp requires evidence for a case-only replacement', 
   expect(loadCardReadings(db).byPage.get(8)![0]!.profession).toBe('Bürogehilfe')
 })
 
+test('an uppercase expansion cannot restore an earlier struck occupation on amendment', () => {
+  const fields = { profession: 'Dreher' }
+  const literal_lines = ['Gießer Meister', 'Dreher']
+  const source_edits = [{ field: 'profession', struck_line: 1, replacement_line: 2 }]
+  importCardReadings(db, [{ ...first, fields, literal_lines, source_edits }])
+  const current = () => ({ id: 20, ...loadCardReadings(db).byPage.get(8)![0]! })
+  importCardReadings(db, [{ ...first, replaces: current(), fields: { ...fields, residence: 'Bonn' } }])
+  const replaces = current()
+  for (const profession of ['GIESSER MEISTER', 'GIEẞER  MEISTER', 'giesser meister']) {
+    expect(() => importCardReadings(db, [{ ...first, replaces, fields: { profession } }])).toThrow('requires review')
+    expect(current()).toEqual(replaces)
+  }
+  importCardReadings(db, [{ ...first, replaces, fields: { profession: 'Giesser-Meister' } }])
+  expect(current().profession).toBe('Giesser-Meister')
+})
+
+test('historical case expansions require the replacement line before indexing', () => {
+  const row = {
+    ...fadedStamp(),
+    literal_lines: ['Gießer Meister', 'Schloſſplatz', 'GROSS BERLIN'],
+    source_edits: [
+      { field: 'profession', struck_line: 1 },
+      { field: 'residence', struck_line: 2 },
+      { field: 'local_group', struck_line: 3 },
+    ],
+  }
+  importCardReadings(db, [row])
+  const resolved = { ...first, replaces: undefined, resolves: row.number_pattern }
+  for (const fields of [
+    { profession: 'GIESSER  MEISTER' }, { profession: 'GIEẞER MEISTER' },
+    { residence: 'SCHLOSSPLATZ' }, { local_group: 'Groß Berlin' }, { local_group: 'GROẞ BERLIN' },
+  ])
+    expect(() => importCardReadings(db, [{ ...resolved, fields }])).toThrow('requires review')
+  const fields = { profession: 'Giesser Meister', residence: 'Schlossplatz', local_group: 'Groß Berlin' }
+  const literal_lines = [...row.literal_lines, ...Object.values(fields)]
+  const source_edits = row.source_edits.map(edit => ({ ...edit, replacement_line: edit.struck_line + 3 }))
+  importCardReadings(db, [{ ...resolved, fields, literal_lines, source_edits }])
+  const member = db.query('SELECT * FROM nsdap_members').get() as Record<string, unknown>
+  expect(toSearchDocument(member)).toMatchObject(fields)
+  expect(JSON.parse(String(member.source_raw)).literal_lines).toEqual(literal_lines)
+})
+
 test('invalid, ambiguous or contradictory source edits roll back both positions', () => {
   const edit = { field: 'membership_number', struck_line: 1, replacement_line: 2 }
   for (const source_edits of [
