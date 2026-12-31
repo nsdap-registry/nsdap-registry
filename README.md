@@ -415,8 +415,9 @@ database. Keep the JSON private. Each batch reads up to 1,000 registered
 pages in ID order. Save the report before passing `nextAfter` to the next
 call. The cursor advances over clean pages too. When `hasMore` is false,
 keep the cursor for new pages. Periodically revisit older ranges for
-amendments and start a new pass when the rule version changes. Missing
-pages and members without a page link need separate inventory checks.
+amendments and start a new pass when the rule version changes. The coverage
+command below checks for missing pages. Audit members separately to
+catch records without a page link.
 
 Group open findings by `key` within each rule version. A later clean run
 does not resolve a finding. Recheck claims and the original before review.
@@ -437,6 +438,24 @@ verified PDF to inspect the entire interval, including gaps. A reference
 slip can recur several pages later with unrelated cards in between.
 Compare the actual exposures before linking anything. Neither a notice
 nor matching names establish that two frames show the same cards.
+
+### Audit indexed members
+
+Run `./buddy nsdap:quality:members --after 0 --limit 100` on a migrated
+database. This read-only audit walks up to 250 **member IDs** per batch.
+Keep its private JSON and cursor separate from page reports. Save each
+batch before resuming with its `nextAfter`. Revisit old IDs after changes.
+Group findings by version and key. Check reservations again before review.
+
+The audit checks for missing pages, incompatible frame dispositions and
+missing primary cards. It reloads both card positions, including prior edit
+checks, and compares the member with the primary reading for its number.
+It reports differing normalized field names and checks the stored source
+JSON separately. A broken second position can prevent validation of the
+whole frame. A disagreement may reflect a legitimate correction. Inspect
+the original and review history before acting. Agreement checks internal
+consistency only. It cannot verify an original transcription or the live
+search document.
 
 ### Reconcile source pages and physical readings
 
