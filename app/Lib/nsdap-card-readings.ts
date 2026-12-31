@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import type { NormalizedNsdapMember } from './nsdap-normalize'
 import { cardEventFields, expandCardYear, isValidCalendarDay, normalizeGermanDate, normalizeMembershipNumber, normalizeNsdapRecord } from './nsdap-normalize'
+import { sourceReservedSql } from './nsdap-quality-claims'
 
 interface Identity {
   membership_number: number
@@ -610,8 +611,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       JOIN nara_assets a ON a.id = p.nara_asset_id
       LEFT JOIN nara_rolls r ON r.id = a.nara_roll_id
       WHERE p.id = ? AND (
-        a.extract_status = 'extracting' OR a.extract_owner IS NOT NULL OR a.extract_expires_at IS NOT NULL
-        OR r.harvest_owner IS NOT NULL OR r.harvest_expires_at IS NOT NULL
+        ${sourceReservedSql}
         OR EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql})
       )
     `)

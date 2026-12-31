@@ -1873,6 +1873,7 @@ test('a source reservation after preview blocks the whole import until release',
     "UPDATE nara_assets SET extract_status='extracting' WHERE id=1",
     "UPDATE nara_assets SET extract_owner='worker' WHERE id=1",
     "UPDATE nara_assets SET extract_expires_at='2000-01-01' WHERE id=1",
+    "UPDATE nara_rolls SET harvest_status='downloading'",
     "UPDATE nara_rolls SET harvest_owner='worker'",
     "UPDATE nara_rolls SET harvest_expires_at='2099-01-01'",
   ]) {
@@ -1883,9 +1884,22 @@ test('a source reservation after preview blocks the whole import until release',
     expect(db.query('SELECT id FROM nara_card_readings').all()).toEqual([])
     expect(importCardReadings(db, [free], true)).toBe(1)
     db.run("UPDATE nara_assets SET extract_status='extracted', extract_owner=NULL, extract_expires_at=NULL WHERE id=1")
-    db.run('UPDATE nara_rolls SET harvest_owner=NULL, harvest_expires_at=NULL')
+    db.run("UPDATE nara_rolls SET harvest_status='stored', harvest_owner=NULL, harvest_expires_at=NULL")
   }
   expect(importCardReadings(db, batch)).toBe(2)
+})
+
+test('a downloading roll protects a paired exposure even if both lease fields are missing', () => {
+  const pair = splitExposure()
+  db.exec(`
+    INSERT INTO nara_rolls(id,na_id,collection,roll_label,harvest_status) VALUES(1,123,'MFOK','A1','downloading');
+    UPDATE nara_assets SET nara_roll_id=1;
+  `)
+  for (const dryRun of [true, false])
+    expect(() => importCardReadings(db, [pair], dryRun)).toThrow(/claim.*9/i)
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toEqual([])
+  db.run("UPDATE nara_rolls SET harvest_status='stored'")
+  expect(importCardReadings(db, [pair])).toBe(1)
 })
 
 test('repeated exposures wait for an outstanding claim on the original', () => {
