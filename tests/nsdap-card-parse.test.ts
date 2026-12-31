@@ -634,6 +634,20 @@ describe('parseCard', () => {
     expect(parseCard('Name: Albrecht Paul\nNr.: 5412', 90)?.membership_number).toBe('5412')
   })
 
+  it('never skips past a stamp to take a compact admission date as the number', () => {
+    for (const birth of ['', 'Geb.-Datum: 2.3.08\n']) {
+      const form = (line: string) => 'Name: Becker Anna\n' + birth + line + '\nAufnahme beantragt am: 4.5.38'
+      for (const line of ['n:7854123 Aufn. 120638', 'a: 7854123 Aufn.: 120638']) {
+        expect(parseCard(form(line), 90, 'MFKL')?.membership_number).toBe('7854123')
+        expect(parseCardWithHtr(form(line), 90, { name: 'Becker Anna' }, 'MFKL')?.membership_number).toBe('7854123')
+      }
+      for (const line of ['n:7854123 atıfn 120638', 'n:785?123 Aufn. 120638', 'n:78 54123 Aufn 120638', 'n: Aufn. 120638', 'Aufnahme: 120638', 'n: 7854123 6354123']) {
+        expect(parseCard(form(line), 90, 'MFKL')).toBeNull()
+        expect(parseCardWithHtr(form(line), 90, { name: 'Becker Anna' }, 'MFKL')).toBeNull()
+      }
+    }
+  })
+
   it('keeps damaged stamps out of both labeled and fallback number readings', () => {
     for (const value of ['8 390 3 N 3', '15476S6', '80786G65', '81393 (3', '159235%7%4', '925090)', '97352U', '99110?2', '7712\n341']) {
       const text = 'Name: Becker Anna\nGeb.-Datum: 4.5.07\nMitgl.-Nr.: ' + value + ' Aufn.: 1.5.37\nAufnahme beantragt am: 3.4.37'

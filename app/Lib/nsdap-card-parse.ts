@@ -1125,15 +1125,27 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
   // `Geb.-Datum:`/`Geb.-Ort:` and `Aufn.:`/`Aufnahme beantragt` when the left-edge `Nr.:` label was faint
   // (e.g. `ge: 929050% gufnzle`, `a: 1299941 aumcl`, `n: 4846572 auina`, `as 6984201,. aum`).
   if (primary === 'MFKL') {
-    const mfklStamped = text.match(/[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}\b([1-9]\d{5,7})\b(?=(?:[^\n]*\n){1,3}[^\n]{0,35}(?:aufn|beantragt|wiederaufn))/i)
+    // The number comes before the admission date. A greedy prefix
+    // can swallow the stamp and leave a compact date as the reading.
+    // Keep two long groups unresolved without a clear field boundary.
+    function stamp(match: RegExpMatchArray) {
+      const end = match.index! + match[0].length
+      const prefix = match[0].slice(0, -match[1]!.length).split('\n').at(-1)!
+      const tail = text.slice(end).split(/[\r\n]/, 1)[0]!
+      if (/[\d?]/.test(prefix) || /\baufn(?:ahme)?\b/i.test(prefix)
+        || (/\d{5,}/.test(tail) && !/^[\s.:,-]*aufn(?:ahme)?\b/i.test(tail)))
+        return undefined
+      return fallback(match)
+    }
+    const mfklStamped = text.match(/[OGB]eb[e.\-,]{0,3}\s*(?:Datum|Dat\.?|Ort)[^\n]{0,90}\n[^\n]{0,20}?\b([1-9]\d{5,7})\b(?=(?:[^\n]*\n){1,3}[^\n]{0,35}(?:aufn|beantragt|wiederaufn))/i)
     if (mfklStamped?.[1])
-      return fallback(mfklStamped)
-    const preAntrag = text.match(/(?:^|\n)[^\n]{0,16}\b([1-9]\d{5,7})\b(?=[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt)/i)
+      return stamp(mfklStamped)
+    const preAntrag = text.match(/(?:^|\n)[^\n]{0,16}?\b([1-9]\d{5,7})\b(?=[^\n]{0,40}\n[^\n]{0,20}aufnahme\s+be[au]ntragt)/i)
     if (preAntrag?.[1])
-      return fallback(preAntrag)
-    const preAufn = text.match(/(?:^|\n)[^\n]{0,12}\b([1-9]\d{5,7})\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum))/i)
+      return stamp(preAntrag)
+    const preAufn = text.match(/(?:^|\n)[^\n]{0,12}?\b([1-9]\d{5,7})\b(?=[%\s.,:;]{0,4}(?:au[ifjlm][nma]|gufn|auf|vum))/i)
     if (preAufn?.[1])
-      return fallback(preAufn)
+      return stamp(preAufn)
   }
   return undefined
 }
