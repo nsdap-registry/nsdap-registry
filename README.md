@@ -1320,6 +1320,14 @@ handwriting pass. The earlier suggestion remains in
    Both frames must belong to the same PDF. Run `./buddy nsdap:cards:queue --repeats`
    to recheck each comparison after corrections. A false `matches` value
    flags a discrepancy with the current readings.
+
+   When a pair was photographed again as two separate cards, locate the
+   single cards first. Record the paired exposure as a repeat with two
+   entries in `cards`. Put `original_page_id` and `original_page_number`
+   on each entry instead of the frame. Keep positions 1 and 2 in the
+   order shown on the pair. Each entry must match the only card on its
+   own page in the same PDF, including the full number, names and birth
+   date.
 4. For an existing unreviewed record, include its current `id`,
    `membership_number`, `surname` and `given_name` in `replaces`. Amending
    a located machine reading also requires the exact previous

@@ -1023,6 +1023,66 @@ test('a second exposure preserves both frames without duplicating people or reop
   expect(cardReviewQueue(db, 0, 10, 'repeats')).toMatchObject([{ matches: false }])
 })
 
+function splitExposure() {
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75),(10,1,77)')
+  importCardReadings(db, [first, { ...second, nara_page_id: 10, page_number: 77, position: 1 }])
+  const [upper, lower] = repeat.cards
+  return {
+    kind: repeat.kind, nara_page_id: 9, page_number: 75, asset_sha256: repeat.asset_sha256,
+    transcribed_by: repeat.transcribed_by,
+    cards: [
+      { ...upper!, original_page_id: 8, original_page_number: 73 },
+      { ...lower!, original_page_id: 10, original_page_number: 77 },
+    ],
+  }
+}
+
+test('a pair rephotographed separately keeps both source pages and one index record per card', () => {
+  const pair = splitExposure()
+  expect(importCardReadings(db, [pair], true)).toBe(1)
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toEqual([])
+  importCardReadings(db, [pair])
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toMatchObject([{ repeat: pair, matches: true }])
+  expect(db.query('SELECT card_count FROM nara_pages WHERE id=9').get()).toEqual({ card_count: 2 })
+  expect(db.query('SELECT * FROM nsdap_members').all()).toHaveLength(2)
+  expect(loadCardReadings(db).byPage.has(9)).toBe(false)
+  db.run("UPDATE nara_card_readings SET surname='Changed' WHERE nara_page_id=10")
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toMatchObject([{ matches: false }])
+})
+
+test('a pair rephotographed separately requires two distinct complete single-card originals', () => {
+  const pair = splitExposure()
+  const upper = pair.cards[0]!
+  const lower = pair.cards[1]!
+  for (const change of [
+    { original_page_id: 8 }, { original_page_number: 77 }, { cards: [upper] },
+    { cards: [upper, repeat.cards[1]] }, { cards: [upper, { ...upper, position: 2 }] },
+    { cards: [lower, upper] }, { cards: [upper, { ...lower, original_page_number: 73 }] },
+    { cards: [upper, { ...lower, birth_date: '3.2.09' }] }, { cards: [upper, { ...lower, number_pattern: '765432?' }] },
+  ])
+    expect(() => importCardReadings(db, [{ ...pair, ...change }])).toThrow('Invalid repeat')
+  db.run("INSERT INTO nara_assets(id,storage_key,sha256) SELECT 2,'other.pdf',sha256 FROM nara_assets WHERE id=1")
+  db.run('UPDATE nara_pages SET nara_asset_id=2 WHERE id=10')
+  expect(() => importCardReadings(db, [pair])).toThrow('Invalid repeat')
+  db.run('UPDATE nara_pages SET nara_asset_id=1 WHERE id=10')
+  db.run("INSERT INTO htr_samples(nara_page_id,field,crop_key,card_position) VALUES(10,'name','lower.png',2)")
+  expect(() => importCardReadings(db, [pair])).toThrow('Invalid repeat')
+  db.run('DELETE FROM htr_samples')
+  importCardReadings(db, [{ ...second, membership_number: 246810 }])
+  expect(() => importCardReadings(db, [pair])).toThrow('Invalid repeat')
+})
+
+test('a pair rephotographed separately respects reservations on either original', () => {
+  const pair = splitExposure()
+  for (const id of [8, 10]) {
+    db.run("INSERT INTO htr_samples(nara_page_id,field,crop_key,claimed_by) VALUES(?,'name','reserved.png','reader')", [id])
+    for (const dryRun of [true, false])
+      expect(() => importCardReadings(db, [pair], dryRun)).toThrow('Review claim on page ' + id)
+    db.run('DELETE FROM htr_samples')
+  }
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toEqual([])
+})
+
 test('a repeated pair preserves an incomplete stamp without guessing a second number', () => {
   db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
   const partial = fadedStamp()

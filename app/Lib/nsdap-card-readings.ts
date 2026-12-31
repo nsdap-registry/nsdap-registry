@@ -66,12 +66,14 @@ type RepeatCard = (Identity | Pick<PartialCard, 'surname' | 'given_name' | 'numb
   birth_date?: string
 }
 
-interface RepeatFrame extends ReferenceSource {
-  kind: 'repeat'
+interface OriginalFrame {
   original_page_id: number
   original_page_number: number
-  cards: RepeatCard[]
 }
+
+type RepeatFrame = ReferenceSource & { kind: 'repeat' } & (
+  (OriginalFrame & { cards: RepeatCard[] }) | { cards: (OriginalFrame & RepeatCard)[] }
+)
 
 const readingKeys = new Set<keyof Reading>([
   'nara_page_id', 'page_number', 'position', 'asset_sha256', 'membership_number',
@@ -443,15 +445,33 @@ export function loadCardReadings(db: Database, scope?: number | { assets: number
 // An explicit visual comparison is required. The same people can have
 // multiple cards, and adjacent frames can contain different pairs.
 export function repeatMatches(db: Database, row: RepeatFrame) {
+  if ('original_page_id' in row)
+    return matchesOriginal(db, row)
+  // A pair can be rephotographed as two single cards. Require complete
+  // identities on both exposures and compare each against position one
+  // of its own original. Keep the pair's actual positions in the evidence.
+  if ('original_page_number' in row || !Array.isArray(row.cards) || row.cards.length !== 2
+    || row.cards[0]?.original_page_id === row.cards[1]?.original_page_id)
+    return false
+  return Array.from(row.cards).every((card, index) => {
+    if (card?.position !== index + 1 || !('membership_number' in card) || !card.birth_date)
+      return false
+    const { original_page_id, original_page_number, ...reading } = card
+    return matchesOriginal(db, { ...row, original_page_id, original_page_number, cards: [{ ...reading, position: 1 }] })
+  })
+}
+
+function matchesOriginal(db: Database, row: ReferenceSource & OriginalFrame & { cards: RepeatCard[] }) {
   if (!Array.isArray(row.cards) || !row.cards.length || !Number.isSafeInteger(row.original_page_id)
     || row.original_page_id === row.nara_page_id || !Number.isSafeInteger(row.original_page_number))
     return false
-  const original = db.query<Source & { partial_cards: string | null }, [number, number]>(`
+  const original = db.query<Source & { partial_cards: string | null }, [number, number, number]>(`
     SELECT p.page_number, a.sha256, p.partial_cards FROM nara_pages p
     JOIN nara_assets a ON a.id = p.nara_asset_id
     JOIN nara_pages r ON r.nara_asset_id = p.nara_asset_id
     WHERE p.id = ? AND r.id = ? AND p.repeat_of IS NULL AND p.cross_reference IS NULL AND p.crossed_out_card IS NULL
-  `).get(row.original_page_id, row.nara_page_id)
+      AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND card_position > ?)
+  `).get(row.original_page_id, row.nara_page_id, row.cards.length)
   if (original?.page_number !== row.original_page_number || original.sha256 !== row.asset_sha256)
     return false
   // Require at least one numbered card. A pattern is a literal observation,
@@ -602,8 +622,11 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
         throw new Error(`Review claim on page ${row.nara_page_id}`)
       if ('kind' in row && row.kind !== 'partial') {
         if (row.kind === 'repeat') {
-          if (Number.isSafeInteger(row.original_page_id) && claim.get(row.original_page_id))
-            throw new Error(`Review claim on page ${row.original_page_id}`)
+          const originals = 'original_page_id' in row ? [row] : Array.isArray(row.cards) ? row.cards : []
+          for (const original of originals) {
+            if (Number.isSafeInteger(original?.original_page_id) && claim.get(original.original_page_id))
+              throw new Error(`Review claim on page ${original.original_page_id}`)
+          }
           storeRepeat(db, row, source.get(row.nara_page_id))
         }
         else if (row.kind === 'crossed_out')
