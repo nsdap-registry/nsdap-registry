@@ -134,6 +134,41 @@ describe('parseCard', () => {
     expect(confirmed?.date_conflicts?.admission).toEqual(['1.5.33', '1.9.33'])
   })
 
+  it('uses damaged entry headings only to flag a disagreement on the same card', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
+    const clean = 'Eingetr..... 1. 9.33.'
+    for (const parse of [
+      (value: string) => parseCard(header + value, 48)!,
+      (value: string) => parseCardWithHtr(header + value, 48, { name: 'Kalander Rudolf' })!,
+    ]) {
+      const runOn = parse(clean + '\nForm 3 A Mitgt.-Nr.... ..xx80.. Eingerr.... 1. 5. 33')
+      expect(runOn.admission_date).toBeUndefined()
+      expect(runOn.date_conflicts?.admission).toEqual(['1. 9.33', '1. 5. 33'])
+      for (const label of ['Eingerr.', 'Einge tr.', 'Ein?etr.', 'Eingelr.']) {
+        const damaged = label + ' 1. 5. 33'
+        expect(parse(damaged).admission_date).toBeUndefined()
+        expect(parse(damaged)).not.toHaveProperty('date_conflicts')
+        for (const sep of ['\n', ' | ']) {
+          for (const value of [clean + sep + damaged, damaged + sep + clean]) {
+            const card = parse(value)
+            expect(card.admission_date).toBeUndefined()
+            expect(card.date_conflicts).toEqual({ admission: ['1. 9.33', '1. 5. 33'] })
+            expect(card.parse_confidence).toBe(parse('').parse_confidence)
+          }
+        }
+      }
+      for (const other of [
+        'Eingerr. 1.9.1933', 'Eingerr. 31.2.33', 'Eingerr.\n1.5.33', 'Wiedereingerr. 1.5.33',
+        'Wieder Eingerr. 1.5.33', 'Wieder-\nEingerr. 1.5.33', 'Ausgetr. 1.5.33', '1.5.33',
+        'Bemerkungen: Eingerr. 1.5.33', 'Name: Hoffmann Karl\nEingerr. 1.5.33',
+      ]) {
+        const card = parse(clean + '\n' + other)
+        expect(card.admission_date).toBe('1.9.33')
+        expect(card).not.toHaveProperty('date_conflicts')
+      }
+    }
+  })
+
   it('keeps fields with their numbered card when a second name has no legible number', () => {
     const numbered = 'Name: Kalander Rudolf\nNr.: 6310369 Aufn.: 1.2.43\nWiederaufn. beantragt am: 29.5.31'
     const other = 'Name: Hoffmann Karl\nBeruf: Maurer\nGeb.-Datum: 3.5.09\nAufnahme beantragt am 26.11.39'

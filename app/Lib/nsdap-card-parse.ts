@@ -60,6 +60,9 @@ function initialEntry(label: RegExp): RegExp {
   return new RegExp(String.raw`\b(?<!wieder[\s-]*)${label.source}[.:,\s]{0,6}${date.source}`, 'i')
 }
 
+// A damaged heading can challenge a clean date, never supply one.
+const damagedEntry = initialEntry(/ein(?:ge[lr]r|ge[ \t]+tr|\?etr)\b/)
+
 const PROFILES: Record<CardProfile, LabelSet> = {
   MFKL: {
     // `Nr.` with an optional `Mitgl.-` prefix, followed by 5-8 digits.
@@ -1016,6 +1019,21 @@ function matchCardDate(text: string, primary: CardProfile, field: CardDate, conf
       if (first && normalizeGermanDate(first) !== normalizeGermanDate(date))
         conflict = true
       first ??= date
+    }
+  }
+  if (first && field === 'admission') {
+    for (const match of text.matchAll(toGlobalRegex(damagedEntry))) {
+      if (/[\r\n]/.test(match[0]))
+        continue
+      // Flattened rows lose the field boundary. Require a dotted
+      // leader there so a mention in running text cannot veto a date.
+      if (!match[0].includes('..') && !/(?:^|[|\r\n])[ \t]*$/.test(text.slice(0, match.index)))
+        continue
+      const date = cleanDate(match[1], 'party')
+      if (date && normalizeGermanDate(first) !== normalizeGermanDate(date)) {
+        fragments.add(match[1]!)
+        conflict = true
+      }
     }
   }
   if (conflict) {
