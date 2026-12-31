@@ -375,6 +375,29 @@ slip can recur several pages later with unrelated cards in between.
 Compare the actual exposures before linking anything. Neither a notice
 nor matching names establish that two frames show the same cards.
 
+### Check how a roll code affects review proposals
+
+The letter in a catalog roll code can differ from the first letter of
+the surnames on its cards. The [NARA download guide](https://github.com/usnationalarchives/nsdap)
+distinguishes the roll number from the name description. NARA describes
+the latter as machine-assisted and staff-reviewed. Check the actual
+exposure before interpreting either one.
+
+Run `./buddy nsdap:quality:filing --asset 1 --after 0 --limit 50` on a
+verified, unreserved PDF. It reads up to 250 registered pages in PDF
+order and compares the raw index parser with and without the code letter.
+Use the same `--min-confidence` as the index. Save the private JSON and
+resume with `nextPage` on the same asset and digest. The command counts
+reserved, previously documented and ineligible pages separately. Revisit
+reserved pages when their claims clear.
+
+`suppressed` means only the run without the letter proposed a reading.
+`introduced` means only the run with it did. Check both the name order
+and the number even if only one changed. A segment is an OCR split,
+which may span several cards. Use the page, digest and OCR revision to
+recheck the complete frame. A disagreement warrants review. Neither
+reading is accepted, imported or published by this command.
+
 ### Compare two sets of field readings
 
 Run `./buddy nsdap:quality:compare --file /private/pair.json` locally.
