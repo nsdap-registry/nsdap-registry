@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
 import {
-  OcrModel,
+  type OcrModel,
   ocrBinaryPath,
   recognizeBatchBytesWithModels,
   recognizeBytesWithModels,
@@ -15,6 +15,7 @@ import {
 import { isSliverDimensions, readPngDimensions, readPngDimensionsFromBytes } from './nsdap-htr-preprocess'
 import { splitPagePngs } from './nsdap-page-pngs'
 import { readPagePpm } from './nsdap-page-ppm'
+import { ResidentModels } from './nsdap-resident-models'
 
 /**
  * Reading text off a filmed NSDAP index card.
@@ -216,12 +217,10 @@ export function resolveLanguageModelPath(lang: string): string | null {
 }
 
 /** Resident native `zig-ocr` models cached across pages with automatic mtime hot-reload. */
-const residentModels = new Map<string, { model: OcrModel, mtimeMs: number }>()
+const residentModels = new ResidentModels()
 
 /** Close and evict all cached OCR models (useful in tests or long-running daemons). */
 export function clearResidentOcrModels(): void {
-  for (const entry of residentModels.values())
-    entry.model.close()
   residentModels.clear()
 }
 
@@ -233,21 +232,7 @@ export function loadResidentModels(languages: string, options: { quantizeInt8?: 
     const modelPath = resolveLanguageModelPath(lang)
     if (!modelPath)
       continue
-    const mtimeMs = statSync(modelPath).mtimeMs
-    const cached = residentModels.get(modelPath)
-    if (cached && cached.mtimeMs === mtimeMs) {
-      if (wantInt8 && !cached.model.info().quantized)
-        cached.model.quantizeInt8()
-      loaded.push(cached.model)
-      continue
-    }
-    if (cached)
-      cached.model.close()
-    const model = OcrModel.load(modelPath)
-    if (wantInt8 && !model.info().quantized)
-      model.quantizeInt8()
-    residentModels.set(modelPath, { model, mtimeMs })
-    loaded.push(model)
+    loaded.push(residentModels.get(modelPath, statSync(modelPath).mtimeMs, wantInt8))
   }
   return loaded
 }

@@ -4,8 +4,9 @@ import { mkdir, mkdtemp } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { projectPath } from '@stacksjs/path'
-import { cleanFormName, OcrLexicon, OcrModel, ocrBinaryPath, recognizeBatchFilesWithModels, recognizeFileWithModels } from 'zig-ocr'
+import { cleanFormName, OcrLexicon, type OcrModel, ocrBinaryPath, recognizeBatchFilesWithModels, recognizeFileWithModels } from 'zig-ocr'
 import { COMMON_GERMAN_GIVEN_NAMES, HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
+import { ResidentModels } from './nsdap-resident-models'
 
 /**
  * Handwritten-text recognition powered natively by `zig-ocr` (in-process FFI
@@ -692,12 +693,10 @@ export interface HtrBatchResult extends HtrResult {
   reason?: string
 }
 
-const residentHtrModels = new Map<string, { model: OcrModel, mtimeMs: number }>()
+const residentHtrModels = new ResidentModels()
 
 /** Close and evict all cached HTR models (useful after training or in tests). */
 export function clearResidentHtrModels(): void {
-  for (const entry of residentHtrModels.values())
-    entry.model.close()
   residentHtrModels.clear()
 }
 
@@ -708,20 +707,7 @@ function getResidentHtrModel(modelPath: string, quantizeInt8 = false): OcrModel 
     || st.size > 4 * 1024 * 1024
     || process.env.NSDAP_OCR_INT8 === '1'
     || process.env.NSDAP_OCR_INT8 === 'true'
-  const mtimeMs = st.mtimeMs
-  const cached = residentHtrModels.get(modelPath)
-  if (cached && cached.mtimeMs === mtimeMs) {
-    if (wantInt8 && !cached.model.info().quantized)
-      cached.model.quantizeInt8()
-    return cached.model
-  }
-  if (cached)
-    cached.model.close()
-  const model = OcrModel.load(modelPath)
-  if (wantInt8 && !model.info().quantized)
-    model.quantizeInt8()
-  residentHtrModels.set(modelPath, { model, mtimeMs })
-  return model
+  return residentHtrModels.get(modelPath, st.mtimeMs, wantInt8)
 }
 
 /**
