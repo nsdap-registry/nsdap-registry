@@ -394,6 +394,34 @@ slip can recur several pages later with unrelated cards in between.
 Compare the actual exposures before linking anything. Neither a notice
 nor matching names establish that two frames show the same cards.
 
+### Reconcile source pages and physical readings
+
+Run `./buddy nsdap:quality:coverage --na-id 42 --after 0 --limit 50`
+with the actual NARA file unit ID. Save the JSON privately. Resume with
+`nextPage` on the same inventory, including intervals with no page rows.
+Each batch covers up to 250 consecutive ordinals. The denominator is the
+verified asset's recorded PDF page count or the TIFF-only catalog count.
+If the source, length or rule version changes, start a fresh pass.
+
+An `unavailable` ordinal lacks a TIFF scan row. An `unregistered` ordinal
+has a source but no page. Revisit `reserved` ordinals after claims clear.
+Check `inconsistent` links against the original before review. These four
+states are excluded from the registered totals. For registered pages,
+`positioned` counts physical reading rows, including corroborating forms.
+`members` counts index rows. Partial readings and other dispositions have
+separate presence flags. Counts measure recorded coverage only. Run the
+source audit as well and inspect whole frames for additional cards.
+
+On pages without positioned readings or other card dispositions, two
+different OCR headings can suggest a form (`form-without-reading`) or
+an administrative field (`card-issuance`). On a page with one positioned
+reading, `mixed-forms` suggests headings from two different layouts.
+Group cues by rule version, file unit, ordinal, source digest and cue.
+Inspect unflagged pages too. Neighboring fragments can supply headings
+and OCR can miss them entirely. Keep issuance separate from application
+and admission.
+Never associate a reverse side with a person by proximity alone.
+
 ### Check how a roll code affects review proposals
 
 The letter in a catalog roll code can differ from the first letter of
