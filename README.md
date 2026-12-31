@@ -351,6 +351,30 @@ Check render and OCR failures before retrying with `nsdap:extract --retry`.
 A finished request confirms private OCR checkpoints only. Review physical
 cards separately before indexing.
 
+### Audit extraction and card evidence
+
+Run `./buddy nsdap:quality:audit --after 0 --limit 100` against a migrated
+database. Keep the JSON private. Each batch reads up to 1,000 registered
+pages in ID order. Save the report before passing `nextAfter` to the next
+call. The cursor advances over clean pages too. When `hasMore` is false,
+keep the cursor for new pages. Periodically revisit older ranges for
+amendments and start a new pass when the rule version changes. Missing
+pages and members without a page link need separate inventory checks.
+
+Group open findings by `key` within each rule version. A later clean run
+does not resolve a finding. Recheck claims and the original before review.
+A critical finding means the source chain needs investigation. A missing
+driver or text on an `ok` page says nothing about whether it was blank.
+Short output (up to eight characters at confidence 90 or above) can come
+from a fragment, date stamp or film number. Check the full frame.
+
+For a possible repeat-filming notice, `context` lists registered pages
+within eight PDF pages on either side. Use `nsdap:cards:frames` with the
+verified PDF to inspect the entire interval, including gaps. A reference
+slip can recur several pages later with unrelated cards in between.
+Compare the actual exposures before linking anything. Neither a notice
+nor matching names establish that two frames show the same cards.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole
