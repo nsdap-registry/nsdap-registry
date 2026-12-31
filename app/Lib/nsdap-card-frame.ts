@@ -1,3 +1,4 @@
+import type { FrameRenders } from './nsdap-frame-renders'
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { correctionAboveStrike, includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from './nsdap-card-divider'
 import { frameOcrEvidence, handwritingRow, joinedNumberChecks, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
@@ -1880,10 +1881,10 @@ function compareInkSpacing(bytes: Uint8Array, size: { width: number, height: num
 
 /** Render a page from a checksum-verified roll. Keep the original pixels
  * and their OCR coordinates together even when a stamp scan uses another scale. */
-export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { readNames?: boolean, readNumbers?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
+export async function readOriginalFrame(pdf: string, page: number, languages: string | null, dpi = 200, options: { queue?: FrameRenders, readNames?: boolean, readNumbers?: boolean, pageSurnames?: readonly RollPageSurnameEntry[], handwriting?: OcrModel } = {}) {
   if (!Number.isSafeInteger(dpi) || dpi < 1)
     throw new Error('Expected a positive integer dpi')
-  const bytes = await renderPageBytes(pdf, page, dpi)
+  const bytes = options.queue ? await options.queue.take(pdf, page, dpi) : await renderPageBytes(pdf, page, dpi)
   if (!bytes)
     throw new Error('Failed to render original page ' + page)
   const renderer = await findRenderer()

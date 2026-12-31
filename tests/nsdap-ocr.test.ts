@@ -24,6 +24,7 @@ import {
   REVIEW_THRESHOLD,
 } from '../app/Lib/nsdap-ocr'
 import { splitPagePngs } from '../app/Lib/nsdap-page-pngs'
+import { FrameRenders } from '../app/Lib/nsdap-frame-renders'
 import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedGroupedNumber, confirmedLabelPair, confirmedPrintWords, confirmsProjectedPair, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, projectedPairCheck, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
@@ -304,6 +305,45 @@ test.skipIf(renderer?.kind !== 'pdftoppm')('raw OCR preserves RGB overlays and p
     }
     await expect(renderOcrFrame(pdf, 2, 72)).rejects.toThrow()
     expect(readdirSync(dir)).toEqual(['pages.pdf'])
+  }
+  finally {
+    if (existsSync(pdf))
+      unlinkSync(pdf)
+    rmdirSync(dir)
+  }
+})
+
+test.skipIf(renderer?.kind !== 'pdftoppm')('render ahead binds each image to its PDF, page and resolution', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nsdap-ahead-'))
+  const pdf = join(dir, 'pages.pdf')
+  try {
+    const contents = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+      ...[72, 144, 216].map(height => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 ${height}] /Resources << >> >>`),
+    ]
+    writePdf(pdf, contents)
+    const visits: number[] = []
+    function* selected() {
+      for (const page of [1, 3, 4]) {
+        visits.push(page)
+        yield page
+      }
+    }
+    await using queue = new FrameRenders(pdf, 100, selected())
+    const first = await readOriginalFrame(pdf, 1, null, 100, { queue })
+    expect(first.bytes).toEqual(await renderPageBytes(pdf, 1, 100))
+    expect(visits).toEqual([1, 3])
+    await expect(queue.take(pdf, 2, 100)).rejects.toThrow()
+    await expect(queue.take(pdf, 3, 101)).rejects.toThrow()
+    await expect(queue.take(pdf + '.other', 3, 100)).rejects.toThrow()
+    const last = await readOriginalFrame(pdf, 3, null, 100, { queue })
+    expect(last).toEqual(await readOriginalFrame(pdf, 3, null, 100))
+    await expect(readOriginalFrame(pdf, 4, null, 100, { queue })).rejects.toThrow()
+    await using changed = new FrameRenders(pdf, 100, [1, 2])
+    await changed.take(pdf, 1, 100)
+    writePdf(pdf, [...contents, '<< >>'])
+    await expect(changed.take(pdf, 2, 100)).rejects.toThrow('Changed PDF')
   }
   finally {
     if (existsSync(pdf))

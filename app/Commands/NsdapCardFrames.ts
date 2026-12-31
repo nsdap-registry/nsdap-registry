@@ -6,7 +6,8 @@ import { printAsync } from '@stacksjs/cli/output'
 import { OcrModel, projectInkRowsBytes } from 'zig-ocr'
 import { readOriginalFrame } from '../Lib/nsdap-card-frame'
 import { frameNameReviewMode, originalFrameSelection } from '../Lib/nsdap-card-queue'
-import { frameInkGrid, frameInkLayout, repeatInk, repeatRadius, reviewFrames } from '../Lib/nsdap-card-repeat'
+import { frameInkGrid, frameInkLayout, repeatInk, repeatPages, repeatRadius, reviewFrames } from '../Lib/nsdap-card-repeat'
+import { FrameRenders } from '../Lib/nsdap-frame-renders'
 import { cropDir, extractRollSurnamesFromPages } from '../Lib/nsdap-htr'
 import { readPngDimensionsFromBytes } from '../Lib/nsdap-htr-preprocess'
 import { frameReviewStrips } from '../Lib/nsdap-htr-review'
@@ -35,6 +36,7 @@ export default defineCommand({
     '--check-layout': { description: 'Estimate whether the original frame shows centered or stacked forms', default: false },
     '--check-repeats': { description: 'Compare each frame with the two PDF pages on each side', default: false },
     '--repeat-radius <n>': { description: 'Check for repeats within this many pages on each side (1-32)', type: [Number] },
+    '--prefetch': { description: 'Render one PNG ahead during review (up to 300 dpi)', default: false },
     '--dpi <n>': { description: 'Resolution for whole-page images and OCR', type: [Number], default: 200 },
     '--images <dir>': { description: 'Also render whole frames in a new private directory' },
     '--read-numbers': { description: 'Check each located number against two close-ups from the original PDF', default: false },
@@ -62,6 +64,18 @@ export default defineCommand({
     if (!frames.length)
       return
     const pdf = resolve(String(options.pdf))
+    const dpi = Number(options.dpi)
+    function* orderedPages() {
+      if (checkRepeats && pageCount !== undefined) {
+        for (const { page } of repeatPages(frames, pageCount, radius))
+          yield page
+      }
+      else {
+        for (const frame of frames)
+          yield frame.page_number
+      }
+    }
+    await using queue = options.prefetch ? new FrameRenders(pdf, dpi, orderedPages()) : undefined
     await checkRollChecksum(pdf, frames[0]!.asset_sha256)
     const output = options.images ? resolve(String(options.images)) : null
     const pageSurnames = options.rollContext ? extractRollSurnamesFromPages(readRollPages(asset, db)) : undefined
@@ -73,7 +87,7 @@ export default defineCommand({
       await mkdir(output, { mode: 0o700 })
     const reviews = reviewFrames(frames, checkRepeats ? pageCount : undefined, async (page, frame) => {
       const rendered = output || languages || checkRepeats || options.checkLayout || options.matchStrips
-        ? await readOriginalFrame(pdf, page, frame ? languages : null, Number(options.dpi), { readNames, readNumbers, pageSurnames, handwriting })
+        ? await readOriginalFrame(pdf, page, frame ? languages : null, dpi, { queue, readNames, readNumbers, pageSurnames, handwriting })
         : undefined
       let ink
       let inkLayout
@@ -106,6 +120,7 @@ export default defineCommand({
       source.hash = 'page=' + page
       let image: string | undefined
       if (output && rendered) {
+        queue?.verify()
         image = join(output, String(frame.page_number).padStart(5, '0') + '.png')
         await writeFile(image, rendered.bytes, { flag: 'wx', mode: 0o600 })
       }
@@ -117,7 +132,9 @@ export default defineCommand({
         },
       }
     }, radius)
-    for await (const review of reviews)
+    for await (const review of reviews) {
+      queue?.verify()
       await printAsync(JSON.stringify(review))
+    }
   },
 })

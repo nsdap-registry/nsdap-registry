@@ -477,6 +477,14 @@ extraction registers the page. Use the numeric position on the original
 frame even when only the lower card is legible. Record your reading as in
 step 3, then compare with the existing evidence before importing it.
 
+When reading several frames with `--read-names` or `--read-numbers`, add
+`--prefetch` on an operator machine with spare CPU and memory. It starts
+one full-page PNG while the preceding frame is being read. The same PDF,
+resolution, crop checks and output order apply, including repeat checks.
+Allow space for an extra renderer and PNG. This option supports whole
+pages up to 300 dpi. Close-ups retain their original resolutions. A changed
+PDF, unexpected page or failed render stops the review.
+
 Use `--missing-ocr` to inspect registered frames with a missing OCR driver
 or empty text, including pages marked `ok`. A faint stamp or marginal note
 can survive on an apparently blank back. The filter skips reserved frames,
