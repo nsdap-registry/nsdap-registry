@@ -1,7 +1,7 @@
 import type { FrameRenders } from './nsdap-frame-renders'
 import { type OcrModel, projectInkBytes, projectInkRowsBytes, recognizeBytesWithModels } from 'zig-ocr'
 import { correctionAboveStrike, includeHeadingNote, locateNameDivider, nameStripBounds, raisedHeadingBounds } from './nsdap-card-divider'
-import { frameOcrEvidence, handwritingRow, joinedNumberChecks, membershipDigits, printedNameSpacing, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
+import { frameOcrEvidence, handwritingRow, joinedNumberChecks, membershipDigits, printedNameSpacing, readmissionNumberChecks, typedGivenBounds, typedNameRow, typewriterRetry } from './nsdap-card-layout'
 import { finalNameComma, printedCross } from './nsdap-card-marks'
 import { HISTORICAL_GERMAN_GIVEN_NAMES } from './nsdap-german-names'
 import { hasPrintedHook, measureCommaSpacing, measureNameSpacing } from './nsdap-card-spacing'
@@ -1621,7 +1621,7 @@ export function confirmedGroupedNumber({ readings }: ReturnType<typeof compareNu
   return first.digits
 }
 
-export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr' | 'joinedLabel' | 'groupedWord'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
+export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr' | 'joinedLabel' | 'groupedWord' | 'readmissionHeading'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
   const results: (T & { check: ReturnType<typeof compareNumberReadings>, focusedDigits?: string })[] = []
   const unresolvedNumbers: (T & { check: ReturnType<typeof compareNumberReadings> })[] = []
   if (!numbers.length)
@@ -1646,7 +1646,7 @@ export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'd
     // An unconfirmed window is never a number field. Retain both
     // crops' readings so a competing digit still reaches stamp review.
     const focusedDigits = number.groupedWord ? confirmedGroupedNumber(check) : null
-    if ((number.joinedLabel && check.comparison !== 'agree') || (number.groupedWord && !focusedDigits))
+    if (number.readmissionHeading || (number.joinedLabel && check.comparison !== 'agree') || (number.groupedWord && !focusedDigits))
       unresolvedNumbers.push({ ...number, check })
     else if (focusedDigits)
       results.push({ ...number, check, focusedDigits })
@@ -2075,8 +2075,9 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
       }
     }
   }
+  const joined = options.readNumbers ? joinedNumberChecks(ocr) : []
   const checked = options.readNumbers
-    ? await readFrameNumbers(pdf, page, dpi, [...ocr.numbers, ...joinedNumberChecks(ocr)].sort((a, b) => a.position - b.position), bytes)
+    ? await readFrameNumbers(pdf, page, dpi, [...ocr.numbers, ...(joined.length ? joined : readmissionNumberChecks(ocr))].sort((a, b) => a.position - b.position), bytes)
     : undefined
   const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = checked?.numbers ?? ocr.numbers
   const unresolvedNumbers = checked?.unresolvedNumbers.length ? checked.unresolvedNumbers : undefined

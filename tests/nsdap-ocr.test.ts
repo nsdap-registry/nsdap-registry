@@ -957,10 +957,11 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
       { ...page, joinedLabel: 'MitglNr25916572', requiresCheck: true as const },
       { ...page, groupedWord: '5+916.572', requiresCheck: true as const },
       { ...page, groupedWord: '5+916.577', requiresCheck: true as const, digits: '5916577' },
+      { ...page, readmissionHeading: 'Wiederaufn.', requiresCheck: true as const },
     ]
     const result = await readFrameNumbers(pdf, 1, 200, windows, original.bytes)
     expect(result.numbers).toEqual([])
-    expect(result.unresolvedNumbers.map(n => n.check.comparison)).toEqual(['inconclusive', 'agree', 'conflict'])
+    expect(result.unresolvedNumbers.map(n => n.check.comparison)).toEqual(['inconclusive', 'agree', 'conflict', 'agree'])
     for (const [index, { check: rejected, ...window }] of result.unresolvedNumbers.entries()) {
       expect(window).toEqual(windows[index])
       expect(rejected.readings.map(r => r.pngSha256)).toEqual(check?.readings.map(r => r.pngSha256))

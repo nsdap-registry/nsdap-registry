@@ -92,6 +92,7 @@ interface NumberRegion {
   portraitEntry?: OcrWord
   includesNr?: true
   joinedLabel?: string
+  readmissionHeading?: string
   groupedWord?: string
   punctuatedWord?: string
   focusedDigits?: string
@@ -224,6 +225,58 @@ export function joinedNumberChecks({ possible_reference, words, size, numbers, n
     }
   }
   return checks.filter(c => checks.filter(other => c.position === other.position).length === 1)
+}
+
+// On centered cards the number label and name can both be damaged.
+// Use the application, readmission and exit rows to locate a review
+// window. Agreement on its digits cannot establish the missing label.
+export function readmissionNumberChecks({ possible_reference, words, size, numbers, names }: ReturnType<typeof frameOcrEvidence>) {
+  const { width, height } = size
+  if (possible_reference || !isCardFrame(width, height) || numbers.length || names.some(n => n.position === 2))
+    return []
+  const headings = words.filter(w => /^[wm]?iederau[fſ]n\p{P}*$/iu.test(w.text) && w.conf >= 85)
+  const heading = headings[0]
+  if (!heading || headings.length !== 1 || heading.left < width * 0.08 || heading.left > width * 0.24)
+    return []
+  const line = (anchor: OcrWord) => words.filter(w => w.top === anchor.top && w.height === anchor.height
+    && w.left >= heading.left - width * 0.015 && w.left < width * 0.5).sort((a, b) => a.left - b.left)
+  const [first, verb, on] = line(heading)
+  if (first !== heading || !verb || !on || verb.conf < 85 || on.conf < 70
+    || !/^beantragt$/i.test(verb.text) || !/^am\p{P}*$/iu.test(on.text)
+    || verb.left < heading.left + heading.width || on.left < verb.left + verb.width
+    || on.left - heading.left > width * 0.13)
+    return []
+  const aligned = words.filter(w => Math.abs(w.left - heading.left) <= width * 0.015)
+  if (!aligned.some(w => w.top - heading.top >= height * 0.01 && w.top - heading.top <= height * 0.025
+    && w.conf >= 80 && /^\p{L}ustritt\p{P}*$/iu.test(w.text)))
+    return []
+  const checks: NumberRegion[] = []
+  for (const value of words) {
+    const dy = (heading.top - value.top) / height
+    if (dy < 0.035 || dy > 0.055 || value.top < height * 0.3 || value.top > height * 0.45
+      || value.conf < 90 || !/^[1-9]\d{6}$/.test(value.text) || !membershipDigits(value.text)
+      || value.width < width * 0.07 || value.width > width * 0.12 || value.height <= 0 || value.height > height * 0.035)
+      continue
+    const [stub, number, admission] = line(value)
+    if (!stub || number !== value || !admission || Math.abs(stub.left - heading.left) > width * 0.015
+      || !/^\p{L}{1,2}\p{P}*$/u.test(stub.text) || stub.left + stub.width > value.left
+      || value.left - stub.left < width * 0.03 || value.left - stub.left > width * 0.085
+      || admission.left < value.left + value.width || admission.left - value.left - value.width > width * 0.05
+      || !/^\p{P}?au\p{L}/iu.test(admission.text))
+      continue
+    if (!aligned.some(w => /^au\p{L}{3,8}$/iu.test(w.text)
+      && w.top - value.top >= height * 0.012 && heading.top - w.top >= height * 0.01
+      && line(w).some(t => /^a[mn]\p{P}*$/iu.test(t.text) && Math.abs(t.left - on.left) < width * 0.015)))
+      continue
+    if (words.some(w => w !== value && /[\d?]/.test(w.text) && w.left < admission.left
+      && w.left + w.width > stub.left && Math.abs(w.top + w.height / 2 - value.top - value.height / 2) < value.height * 0.4))
+      continue
+    checks.push({
+      position: 1, digits: value.text, confidence: value.conf, requiresCheck: true, readmissionHeading: heading.text,
+      bounds: { x: value.left, y: value.top, w: value.width, h: value.height },
+    })
+  }
+  return checks.length === 1 ? checks : []
 }
 
 // On narrow typewritten forms the damaged Nr. is directly under Name.
