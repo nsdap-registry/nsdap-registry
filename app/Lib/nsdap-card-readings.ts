@@ -97,6 +97,19 @@ function validateDate(value: string) {
     throw new Error(`Invalid card date: ${value}`)
 }
 
+// Check incoming events after calendar validation. A short year such
+// as 46 can describe an 1846 birth, but cannot date a party action.
+// Older readings must remain loadable so a reviewer can amend them.
+function checkEventYears(row: Reading | PartialCard) {
+  for (const [field, value] of Object.entries(row.fields ?? {})) {
+    if (field === 'birth_date' || !(field.endsWith('_date') || field.endsWith('_at')))
+      continue
+    const year = Number(normalizeGermanDate(value)!.slice(0, 4))
+    if (year < 1920 || (year > 1945 && field !== 'died_at'))
+      throw new Error(`Event year for ${field} requires review on page ${row.nara_page_id}. Keep the date in literal_lines.`)
+  }
+}
+
 // These are changes on the paper itself. Line numbers start at one and
 // refer only to the literal evidence for this physical position.
 interface SourceEdit {
@@ -303,6 +316,7 @@ function pagePartials(db: Database, row: PartialCard | Reading) {
 
 function storePartial(db: Database, row: PartialCard, source: Source | null) {
   validatePartial(row, source)
+  checkEventYears(row)
   const entries = pagePartials(db, row)
   if (entries.some(item => item.reading.position === row.position))
     throw new Error('Already recorded partial on page ' + row.nara_page_id)
@@ -699,6 +713,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
           throw new Error('Unexpected reading property: ' + key)
       }
       const record = normalizeReading(row, source.get(row.nara_page_id))
+      checkEventYears(row)
       if (row.corroborates_position !== undefined && (row.replaces !== undefined || row.resolves !== undefined))
         throw new Error('A corroborating form cannot replace a member or resolve a stamp')
       const partial = resolvePartial(db, row)

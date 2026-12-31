@@ -1245,6 +1245,12 @@ handwriting pass. The earlier suggestion remains in
    Include retained lines when revising a reading. The previous version
    remains in its history.
 
+   Review party event dates outside 1920-1945 before importing a numbered
+   or partial card. Keep the text in `literal_lines` and omit the uncertain
+   event field. For example, `1.1.46.` can describe an 1846 birth. As an
+   admission date it requires review. A later death annotation can use an
+   explicit four-digit year.
+
    When the writer strikes a value and enters a correction, keep each
    legible value on its own line in `literal_lines`. Use `source_edits`
    to identify the affected field and its one-based line numbers. For

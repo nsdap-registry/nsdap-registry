@@ -1457,6 +1457,59 @@ test('card history is normalized, attributed to one position and preserved throu
   expect(indexLocatedCard(db, 8, upper!, false)).toBe('unchanged')
 })
 
+test('party dates outside the registry period need review on import, including dry runs', () => {
+  for (const fields of [
+    { admission_date: '1.1.46.' }, { application_date: '1. Mai 1919' },
+    { readmission_requested_at: '19.1.00' }, { readmission_approved_at: '1.5.1946.' },
+    { resignation_date: '1920-01-01', expulsion_date: '1946-01-01' },
+    { membership_deleted_at: '25/9/98' }, { annulled_at: '5 Okt 1847' },
+    { withdrawn_at: '1.1.1947' }, { wehrmacht_departure_at: '7.9.99' }, { died_at: '1.1.46.' },
+  ]) {
+    for (const dryRun of [true, false]) {
+      expect(() => importCardReadings(db, [first, { ...second, fields }], dryRun)).toThrow('requires review')
+      expect(db.query('SELECT * FROM nara_card_readings').all()).toEqual([])
+      expect(db.query('SELECT membership_number FROM nsdap_members').all()).toEqual([{ membership_number: 7654321 }])
+    }
+  }
+})
+
+test('the event period does not change births, literal dates or explicit later death annotations', () => {
+  const fields = { birth_date: '1.1.46.', application_date: '1.1.20', admission_date: '1.1.45.', died_at: '1.1.1946.' }
+  const literal_lines = ['1.1.46.', '1.1.20', '1.1.45.', '1.1.1946.', '1.5.47.']
+  importCardReadings(db, [{ ...first, fields, literal_lines }])
+  const [record] = loadCardReadings(db).byPage.get(8)!
+  expect(record).toMatchObject({
+    birth_date: '1846-01-01', application_date: '1920-01-01', admission_date: '1945-01-01', died_at: '1946-01-01',
+  })
+  expect(JSON.parse(record!.source_raw)).toMatchObject({ ...fields, literal_lines })
+})
+
+test('an old event year can be corrected without losing its source history', () => {
+  importCardReadings(db, [{ ...first, fields: { admission_date: '1.1.36.' } }])
+  // Simulate a date accepted under the older birth-year expansion rule.
+  db.run("UPDATE nara_card_readings SET fields=json_set(fields, '$.fields.admission_date', '1.1.46.')")
+  db.run("UPDATE nsdap_members SET admission_date='1846-01-01', source_raw=json_set(source_raw, '$.admission_date', '1.1.46.')")
+  const prior = loadCardReadings(db).byPage.get(8)![0]!
+  const replaces = { id: 20, membership_number: first.membership_number, surname: first.surname, given_name: first.given_name, source_raw: prior.source_raw }
+  const row = { ...first, replaces, literal_lines: ['1.1.46.'], fields: {} }
+  expect(() => importCardReadings(db, [{ ...row, fields: { admission_date: '1.1.46.' } }])).toThrow('requires review')
+  importCardReadings(db, [row])
+  const current = loadCardReadings(db).byPage.get(8)![0]!
+  expect(current.admission_date).toBeNull()
+  expect(JSON.parse(current.source_raw).literal_lines).toEqual(row.literal_lines)
+  expect(db.query("SELECT json_extract(fields, '$.history[0].source_raw') AS prior FROM nara_card_readings").get()).toEqual({ prior: prior.source_raw })
+})
+
+test('an ambiguous date on a partial card stays literal pending review', () => {
+  const partial = { ...fadedStamp(), literal_lines: ['1.1.46.'] }
+  for (const dryRun of [true, false]) {
+    expect(() => importCardReadings(db, [{ ...partial, fields: { expulsion_date: '1.1.46.' } }], dryRun)).toThrow('expulsion_date')
+    expect(cardReviewQueue(db, 0, 5, 'partial')).toEqual([])
+  }
+  importCardReadings(db, [partial])
+  expect(cardReviewQueue(db, 0, 5, 'partial')[0]?.partials?.[0]?.reading).toEqual(partial)
+})
+
 test('invalid event dates abort the whole import, including ISO dates', () => {
   for (const fields of [
     { died_at: '29.2.43' }, { withdrawn_at: '1940-04-31' }, { expulsion_date: '32.1.36' },
