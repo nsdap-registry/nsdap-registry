@@ -134,6 +134,28 @@ describe('parseCard', () => {
     expect(confirmed?.date_conflicts?.admission).toEqual(['1.5.33', '1.9.33'])
   })
 
+  it('keeps dotted remarks and readmission labels out of initial entry conflicts', () => {
+    for (const number of ['4321', '4567890']) {
+      const header = 'Name: Becker Anna\nNr.: ' + number + '\n'
+      const clean = 'Eingetr. 1.5.29'
+      for (const parse of [
+        (text: string) => parseCard(header + text, 85, 'MFKL'),
+        (text: string) => parseCardWithHtr(header + text, 85, { name: 'Becker Anna' }, 'MFOK'),
+      ]) {
+        for (const label of ['Wieder. Eingerr....', 'Wieder:\nEingerr....', 'Bemerkungen: Eingerr....', 'Bemerkung: Eingerr....', 'Bemerkungen: lt. Karte Eingerr....', 'Wieder. Eingetr.']) {
+          const other = label + ' 1.5.37'
+          for (const sep of ['\n', ' | ']) {
+            for (const text of [clean + sep + other, other + sep + clean]) {
+              const result = parse(text)
+              expect(result?.admission_date).toBe('1.5.29')
+              expect(result).not.toHaveProperty('date_conflicts')
+            }
+          }
+        }
+      }
+    }
+  })
+
   it('uses damaged entry headings only to flag a disagreement on the same card', () => {
     const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
     const clean = 'Eingetr..... 1. 9.33.'
@@ -141,6 +163,9 @@ describe('parseCard', () => {
       (value: string) => parseCard(header + value, 48)!,
       (value: string) => parseCardWithHtr(header + value, 48, { name: 'Kalander Rudolf' })!,
     ]) {
+      const lostLabel = parse('Stand ... 1 A Eingerr... 1.8.33. Ausgett. ...\nEingetr. .4.5,33')
+      expect(lostLabel.admission_date).toBeUndefined()
+      expect(lostLabel.date_conflicts?.admission).toEqual(['4.5,33', '1.8.33'])
       const runOn = parse(clean + '\nForm 3 A Mitgt.-Nr.... ..xx80.. Eingerr.... 1. 5. 33')
       expect(runOn.admission_date).toBeUndefined()
       expect(runOn.date_conflicts?.admission).toEqual(['1. 9.33', '1. 5. 33'])

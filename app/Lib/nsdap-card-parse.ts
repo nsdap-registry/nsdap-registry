@@ -57,7 +57,7 @@ interface LabelSet {
 // OCR can split the Wieder prefix off the rest of the word.
 function initialEntry(label: RegExp): RegExp {
   const date = /(\d{1,2}\s*[.,]\s*(?:\d{1,2}\s*[.,]|[a-zäöü]{3,10}[.,]?)\s*\d{2,4}|\d{1,2} +[a-zäöü]{3,10}\.? +\d{2,4}(?![a-zäöüß]))(?!\d)/
-  return new RegExp(String.raw`\b(?<!wieder[\s-]*)${label.source}[.:,\s]{0,6}${date.source}`, 'i')
+  return new RegExp(String.raw`\b(?<!wieder[\s.,:;-]*)${label.source}[.:,\s]{0,6}${date.source}`, 'i')
 }
 
 // A damaged heading can challenge a clean date, never supply one.
@@ -1025,9 +1025,12 @@ function matchCardDate(text: string, primary: CardProfile, field: CardDate, conf
     for (const match of text.matchAll(toGlobalRegex(damagedEntry))) {
       if (/[\r\n]/.test(match[0]))
         continue
-      // Flattened rows lose the field boundary. Require a dotted
-      // leader there so a mention in running text cannot veto a date.
-      if (!match[0].includes('..') && !/(?:^|[|\r\n])[ \t]*$/.test(text.slice(0, match.index)))
+      // Dotted leaders survive flattened rows, including remarks.
+      // A date quoted in a remark is not a second field reading.
+      const prefix = text.slice(0, match.index)
+      if (/\bbemerkung(?:en)?\b[^|\r\n]*$/i.test(prefix))
+        continue
+      if (!match[0].includes('..') && !/(?:^|[|\r\n])[ \t]*$/.test(prefix))
         continue
       const date = cleanDate(match[1], 'party')
       if (date && normalizeGermanDate(first) !== normalizeGermanDate(date)) {
