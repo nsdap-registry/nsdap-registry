@@ -160,9 +160,12 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
     return `${year}-${month}-${rawDay.padStart(2, '0')}`
   }
 
-  const dotted = input.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{2,4})$/)
-  if (dotted) {
-    const [, rawDay, rawMonth, rawYear] = dotted
+  const numeric = input.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{2,4})$/)
+    // English-language slips also use slashes. A first part greater
+    // than twelve excludes month-first dates without guessing the order.
+    ?? input.match(/^(1[3-9]|2\d|3[01])\p{Zs}*\/\p{Zs}*(\d{1,2})\p{Zs}*\/\p{Zs}*(\d{2}|\d{4})$/u)
+  if (numeric) {
+    const [, rawDay, rawMonth, rawYear] = numeric
     if (!rawDay || !rawMonth || !rawYear)
       return input
 

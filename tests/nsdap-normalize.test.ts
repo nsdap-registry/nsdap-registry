@@ -14,6 +14,13 @@ describe('normalizeGermanDate', () => {
     expect(isValidCalendarDay(5, 1, 0)).toBe(false)
   })
 
+  test('only reads day-first slash dates when the order is clear', () => {
+    expect(normalizeGermanDate('24/7/82')).toBe('1882-07-24')
+    expect(normalizeGermanDate('29 / 02 / 1940')).toBe('1940-02-29')
+    for (const raw of ['4/6/77', '7/24/82', '31/4/31', '29/2/00', '21/05/944', '18/10/2041', '24/7.82', '18/\n7/83'])
+      expect(normalizeGermanDate(raw)).toBe(raw)
+  })
+
   test('expands two-digit NSDAP card years into 18xx and 19xx, never 20xx', () => {
     expect(normalizeGermanDate('16.2.12')).toBe('1912-02-16')
     expect(normalizeGermanDate('1. 5. 37')).toBe('1937-05-01')
