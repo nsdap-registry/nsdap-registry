@@ -155,6 +155,7 @@ test('checks digit boundaries and skips reserved frames and unusable proposals',
     return auditPages(db, 4, 1).findings.map(f => f.rule)
   }
   const cue = ['candidate-number-prefix']
+  expect(check('Nr. 1   2   3   4   5', '[{"membership_number":"1234"}]')).toEqual(cue)
   expect(check('Mitgl.-Nr. 1  2  3  4  5  67')).toEqual(cue)
   expect(check('Name: Test\n Nr. 1 0 0 1 2 3 4 5', '[{"membership_number":1001234}]')).toEqual(cue)
   for (const text of [

@@ -89,16 +89,16 @@ function hasNumberPrefix(text: string, candidates: string) {
   const numbers = new Set<string>()
   for (const row of rows) {
     const value = row?.membership_number
-    if ((typeof value === 'string' || Number.isSafeInteger(value)) && /^[1-9][0-9]{4,6}$/.test(String(value)))
+    if ((typeof value === 'string' || Number.isSafeInteger(value)) && /^[1-9][0-9]{3,6}$/.test(String(value)))
       numbers.add(String(value))
   }
   if (!numbers.size)
     return false
 
-  const stamp = /(?:\bmitgl(?:ieds)?[. \t-]*|^[ \t]*)nr[.: \t-]*([1-9](?:[., \t]{0,3}[0-9]){5,7})(?![., \t]*\p{Nd})(?=$|[., \t])/gimu
+  const stamp = /(?:\bmitgl(?:ieds)?[. \t-]*|^[ \t]*)nr[.: \t-]*([1-9](?:[., \t]{0,3}[0-9]){4,7})(?![., \t]*\p{Nd})(?=$|[., \t])/gimu
   for (const match of text.matchAll(stamp)) {
     const digits = match[1]!.replace(/\D/g, '')
-    for (let length = 5; length < digits.length; length++) {
+    for (let length = 4; length < digits.length; length++) {
       if (numbers.has(digits.slice(0, length)))
         return true
     }

@@ -432,8 +432,8 @@ driver or text on an `ok` page says nothing about whether it was blank.
 Short output (up to eight characters at confidence 90 or above) can come
 from a fragment, date stamp or film number. Check the full frame.
 
-On unreserved pages, `candidate-number-prefix` flags a staged five to
-seven digit proposal that matches the beginning of a longer labeled
+On unreserved pages, `candidate-number-prefix` flags a staged number
+of four to seven digits that matches the start of a longer labeled
 OCR sequence of up to eight digits. The check tolerates spaces, commas
 and periods on one line. A bare `Nr.` must start the line. Inspect the
 stamp, nearby numbers and other cards before deciding whether digits
