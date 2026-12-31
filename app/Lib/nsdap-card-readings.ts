@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import type { NormalizedNsdapMember } from './nsdap-normalize'
-import { cardEventFields, expandCardYear, isValidCalendarDay, normalizeGermanDate, normalizeNsdapRecord } from './nsdap-normalize'
+import { cardEventFields, expandCardYear, isValidCalendarDay, normalizeGermanDate, normalizeMembershipNumber, normalizeNsdapRecord } from './nsdap-normalize'
 
 interface Identity {
   membership_number: number
@@ -8,14 +8,13 @@ interface Identity {
   given_name: string
 }
 
-interface Reading extends Identity {
+interface Reading extends Identity, EditEvidence {
   nara_page_id: number
   page_number: number
   asset_sha256: string
   position: number
   transcribed_by: string
   fields?: Record<string, string>
-  literal_lines?: string[]
   corroborates_position?: number
   resolves?: string
   replaces?: Identity & { id: number, source_raw?: string }
@@ -36,7 +35,7 @@ interface PartialEvidence {
   previous: unknown
 }
 
-interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' | 'replaces' | 'resolves'> {
+interface ReferenceSlip extends Omit<Reading, 'membership_number' | 'position' | 'replaces' | 'resolves' | 'source_edits'> {
   kind: 'cross_reference'
   see_under: string
 }
@@ -55,7 +54,7 @@ interface ReferencePair extends ReferenceSource {
 
 type Reference = ReferenceSlip | ReferencePair | SurnameReference
 
-interface CrossedCard extends Omit<Reading, 'membership_number' | 'position'> {
+interface CrossedCard extends Omit<Reading, 'membership_number' | 'position' | 'source_edits'> {
   kind: 'crossed_out'
   struck_number: number
   struck_date: string
@@ -71,7 +70,7 @@ interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'as
 
 const readingKeys = new Set<keyof Reading>([
   'nara_page_id', 'page_number', 'position', 'asset_sha256', 'membership_number',
-  'surname', 'given_name', 'transcribed_by', 'fields', 'replaces', 'resolves', 'literal_lines',
+  'surname', 'given_name', 'transcribed_by', 'fields', 'replaces', 'resolves', 'literal_lines', 'source_edits',
 ])
 const allowedFields = new Set([
   'profession', 'birth_date', 'birth_place', 'admission_date', 'application_date',
@@ -88,6 +87,67 @@ function validateDate(value: string) {
     || !expandCardYear(date.slice(0, 4))
     || !isValidCalendarDay(Number(date.slice(8)), Number(date.slice(5, 7)), Number(date.slice(0, 4))))
     throw new Error(`Invalid card date: ${value}`)
+}
+
+// These are changes on the paper itself. Line numbers start at one and
+// refer only to the literal evidence for this physical position.
+interface SourceEdit {
+  field: string
+  struck_line: number
+  replacement_line?: number
+}
+
+interface EditEvidence {
+  literal_lines?: string[]
+  source_edits?: SourceEdit[]
+}
+
+function comparable(field: string, value: string | number) {
+  if (field === 'membership_number')
+    return normalizeMembershipNumber(value)
+  if (field.endsWith('_date') || field.endsWith('_at')) {
+    validateDate(String(value))
+    return normalizeGermanDate(String(value))
+  }
+  return String(value).trim().normalize('NFC')
+}
+
+// A replacement must be transcribed separately. Never populate a searchable
+// field from a crossed-out entry, including one on a prior partial reading.
+function validateEdits(row: Reading | PartialCard, prior?: EditEvidence) {
+  const { literal_lines: lines, source_edits: edits } = prior ?? row
+  if (edits === undefined)
+    return
+  const error = new Error('Invalid source edits on page ' + row.nara_page_id)
+  if (!Array.isArray(lines) || !Array.isArray(edits) || !edits.length || edits.length > lines.length)
+    throw error
+
+  const used = new Set<number>()
+  function line(index: number) {
+    const value = lines?.[index - 1]
+    if (!Number.isSafeInteger(index) || used.has(index) || !validLine(value, 500))
+      throw error
+    used.add(index)
+    return value
+  }
+
+  const seen = new Set<string>()
+  for (const edit of edits) {
+    if (!edit || Object.keys(edit).some(key => !['field', 'struck_line', 'replacement_line'].includes(key)))
+      throw error
+    const { field, struck_line, replacement_line } = edit
+    if (seen.has(field) || (!allowedFields.has(field) && field !== 'membership_number' && field !== 'surname' && field !== 'given_name'))
+      throw error
+    seen.add(field)
+    const active = field === 'membership_number' ? ('membership_number' in row ? row.membership_number : undefined)
+      : field === 'surname' || field === 'given_name' ? row[field] : row.fields?.[field]
+    const current = active === undefined ? undefined : comparable(field, active)
+    if (current === comparable(field, line(struck_line)))
+      throw error
+    // A later review can add a previously unreadable replacement.
+    if (!prior && current !== (replacement_line === undefined ? undefined : comparable(field, line(replacement_line))))
+      throw error
+  }
 }
 
 function validateFrame(row: ReferenceSource & { surname: string }, source: Source | null) {
@@ -159,6 +219,7 @@ export function partialEvidence(json: string | null, pageId: number, source: Sou
 
 function validatePartial(row: PartialCard, source: Source | null) {
   validateSource(row, source)
+  validateEdits(row)
   const pattern = row.number_pattern
   if (row.kind !== 'partial' || (row.position !== 1 && row.position !== 2)
     || typeof pattern !== 'string' || !/^[1-9?][0-9?]{1,7}$/.test(pattern) || !pattern.includes('?') || !/\d/.test(pattern)
@@ -211,7 +272,7 @@ function resolvePartial(db: Database, row: Reading) {
 // another card on the frame must be resolved separately.
 function storeCrossedCard(db: Database, row: CrossedCard, source: Source | null) {
   validateSource(row, source)
-  if ('membership_number' in row || 'position' in row || 'see_under' in row
+  if ('membership_number' in row || 'position' in row || 'see_under' in row || 'source_edits' in row
     || !Number.isSafeInteger(row.struck_number) || row.struck_number < 1
     || !validLine(row.annotation, 500) || !validLine(row.struck_date, 32)
     || Object.keys(row.fields ?? {}).some(key => !['birth_date', 'birth_place', 'profession', 'residence', 'local_group'].includes(key)))
@@ -239,6 +300,7 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     || !Number.isSafeInteger(row.membership_number) || row.membership_number < 1)
     throw new Error(`Invalid card on page ${row.nara_page_id}`)
 
+  validateEdits(row)
   // Start from the physical card alone. Even a plausible page-level date or
   // profession may belong to a different person on the same frame.
   return normalizeNsdapRecord({
@@ -252,7 +314,7 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     asset_sha256: row.asset_sha256,
     transcribed_by: row.transcribed_by,
     corroborates_position: row.corroborates_position,
-    literal_lines: row.literal_lines,
+    literal_lines: row.literal_lines, source_edits: row.source_edits,
   })
 }
 
@@ -325,10 +387,16 @@ export function loadCardReadings(db: Database, scope?: number | { assets: number
   `).all(...(scope === undefined ? [] : [typeof scope === 'number' ? scope : JSON.stringify(scope.assets)]))
   for (const row of rows) {
     const evidence = JSON.parse(row.fields)
-    const record = normalizeReading({
+    const reading = {
       ...row, page_number: evidence.page_number, fields: evidence.fields,
       corroborates_position: evidence.corroborates_position, literal_lines: evidence.literal_lines,
-    }, row)
+      source_edits: evidence.source_edits,
+    }
+    const record = normalizeReading(reading, row)
+    if (evidence.partial)
+      validateEdits(reading, evidence.partial)
+    for (const revision of evidence.history ?? [])
+      validateEdits(reading, JSON.parse(revision.source_raw))
     const physical = physicalByPage.get(row.nara_page_id) ?? []
     physical.push(record)
     physicalByPage.set(row.nara_page_id, physical)
@@ -382,7 +450,7 @@ export function repeatMatches(db: Database, row: RepeatFrame) {
 function storeRepeat(db: Database, row: RepeatFrame, source: Source | null) {
   if (!source || !Number.isSafeInteger(row.nara_page_id) || source.page_number !== row.page_number
     || source.sha256 !== row.asset_sha256 || !validLine(row.transcribed_by, 80)
-    || 'replaces' in row || 'membership_number' in row || 'position' in row || !repeatMatches(db, row))
+    || 'replaces' in row || 'membership_number' in row || 'position' in row || 'source_edits' in row || !repeatMatches(db, row))
     throw new Error(`Invalid repeat on page ${row.nara_page_id}`)
   const result = db.query(`
     UPDATE nara_pages SET repeat_of = ?, card_candidates = NULL, card_count = ?, updated_at = CURRENT_TIMESTAMP
@@ -449,7 +517,7 @@ function amendCard(db: Database, row: Reading, record: NormalizedNsdapMember) {
       transcribed_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
   `).run(record.membership_number, record.surname, record.given_name,
     JSON.stringify({
-      page_number: row.page_number, fields: row.fields, literal_lines: row.literal_lines,
+      page_number: row.page_number, fields: row.fields, literal_lines: row.literal_lines, source_edits: row.source_edits,
       previous: evidence.previous, partial: evidence.partial, history,
     }), row.transcribed_by, card.id)
 }
@@ -539,7 +607,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
           fields, asset_sha256, transcribed_by, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(row.nara_page_id, row.position, record.membership_number, record.surname, record.given_name,
         JSON.stringify({
-          page_number: row.page_number, fields: row.fields, literal_lines: row.literal_lines,
+          page_number: row.page_number, fields: row.fields, literal_lines: row.literal_lines, source_edits: row.source_edits,
           corroborates_position: row.corroborates_position, previous, partial: partial?.reading,
         }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
     }

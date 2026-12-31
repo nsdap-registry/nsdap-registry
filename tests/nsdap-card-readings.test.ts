@@ -527,6 +527,69 @@ test('malformed literal evidence cancels the entire import', () => {
   }
 })
 
+test('source edits bind struck and replacement lines to one position without indexing the struck text', () => {
+  const reading = {
+    ...first,
+    literal_lines: ['1.234.567', '6 432 100', 'Altfeld', 'Beispiel', 'Schneider', '2.2.09', '3.2.1909'],
+    source_edits: [
+      { field: 'membership_number', struck_line: 2, replacement_line: 1 },
+      { field: 'surname', struck_line: 3, replacement_line: 4 },
+      { field: 'profession', struck_line: 5 },
+      { field: 'birth_date', struck_line: 6, replacement_line: 7 },
+    ],
+  }
+  importCardReadings(db, [reading, second], true)
+  expect(loadCardReadings(db).numbers.size).toBe(0)
+  importCardReadings(db, [reading, second])
+  const [upper, lower] = loadCardReadings(db).physicalByPage.get(8)!
+  expect(JSON.parse(upper!.source_raw).source_edits).toEqual(reading.source_edits)
+  expect(JSON.parse(lower!.source_raw)).not.toHaveProperty('source_edits')
+  const member = db.query('SELECT * FROM nsdap_members WHERE id=20').get() as Record<string, unknown>
+  expect(member.source_raw).toBe(upper!.source_raw)
+  expect(member).toMatchObject({ membership_number: first.membership_number, surname: first.surname, profession: null })
+  const indexed = JSON.stringify(toSearchDocument(member))
+  for (const text of ['Altfeld', 'Schneider', '6432100', '6 432 100', 'source_edits'])
+    expect(indexed).not.toContain(text)
+  const revision = { ...reading, fields: { ...reading.fields, residence: 'Bonn' }, replaces: { id: 20, ...upper } }
+  expect(() => importCardReadings(db, [{ ...revision, source_edits: undefined, membership_number: 6432100 }])).toThrow()
+  importCardReadings(db, [revision])
+  const evidence = db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings WHERE position=1').get()!
+  expect(JSON.parse(evidence.fields)).toMatchObject({ source_edits: reading.source_edits, history: [{ source_raw: upper!.source_raw }] })
+  db.run("UPDATE nara_card_readings SET fields=json_set(fields, '$.source_edits[0].struck_line', 1) WHERE position=1")
+  expect(() => loadCardReadings(db)).toThrow()
+})
+
+test('invalid, ambiguous or contradictory source edits roll back both positions', () => {
+  const edit = { field: 'membership_number', struck_line: 1, replacement_line: 2 }
+  for (const source_edits of [
+    null, {}, [], [null], [edit, edit], [{ ...edit, struck_line: 0 }], [{ ...edit, struck_line: 1.5 }],
+    [{ ...edit, replacement_line: 9 }], [{ ...edit, replacement_line: 1 }], [{ ...edit, unrelated: 'text' }],
+    [{ ...edit, field: 'unsupported' }], [{ field: 'surname', struck_line: 1 }],
+    [{ ...edit, struck_line: 2, replacement_line: 1 }], [{ ...edit, replacement_line: 3 }],
+    [{ field: 'birth_date', struck_line: 4, replacement_line: 5 }],
+    [edit, { field: 'profession', struck_line: 2 }],
+  ]) {
+    const reading = { ...second, literal_lines: ['123456', '7654321', '987654', '4.5.1911', '4.5.11'], source_edits }
+    expect(() => importCardReadings(db, [first, reading])).toThrow()
+    expect(loadCardReadings(db).numbers.size).toBe(0)
+  }
+  expect(() => importCardReadings(db, [{ ...first, source_edits: [edit] }])).toThrow()
+})
+
+test('a partial stamp cannot resolve to the struck number on its own card', () => {
+  const row = {
+    ...fadedStamp(), literal_lines: ['1 234 567'],
+    source_edits: [{ field: 'membership_number', struck_line: 1 }],
+  }
+  importCardReadings(db, [row])
+  const resolved = { ...first, replaces: undefined, resolves: row.number_pattern }
+  expect(() => importCardReadings(db, [resolved])).toThrow()
+  expect(cardReviewQueue(db, 0, 5, 'partial')[0]?.partials?.[0]?.reading).toEqual(row)
+  importCardReadings(db, [{ ...resolved, membership_number: 1234568 }])
+  const evidence = db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings WHERE position=1').get()!
+  expect(JSON.parse(evidence.fields).partial.source_edits).toEqual(row.source_edits)
+})
+
 test('a revised machine reading retains the original evidence and rejects stale submissions', () => {
   db.run("UPDATE nsdap_members SET extraction_confidence = 83, source_raw = 'original OCR'")
   importCardReadings(db, [first])

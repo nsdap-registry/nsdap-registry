@@ -1123,6 +1123,18 @@ handwriting pass. The earlier suggestion remains in
    Include retained lines when revising a reading. The previous version
    remains in its history.
 
+   When the writer strikes a value and enters a correction, keep each
+   legible value on its own line in `literal_lines`. Use `source_edits`
+   to identify the affected field and its one-based line numbers. For
+   example, with `"literal_lines": ["Schneider", "Schlosser"]`, record
+   `"source_edits": [{"field": "profession", "struck_line": 1, "replacement_line": 2}]`
+   and set `fields.profession` to `Schlosser` separately. The replacement
+   can appear above the struck entry. If only the struck value is legible,
+   omit both `replacement_line` and the active field. A partial card can
+   preserve a struck number while the new stamp is still incomplete.
+   Use one edit per field on a numbered or partial card. Leave unclear
+   changes for review. A struck value stays private across revisions.
+
    Check the lower lines of the same card for corrections and events.
    Record `readmission_requested_at`, `readmission_approved_at`,
    `resignation_date`, `membership_deleted_at`, `expulsion_date`,
