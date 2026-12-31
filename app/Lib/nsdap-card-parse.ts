@@ -667,15 +667,17 @@ function digits(value: string | undefined): string | undefined {
   return only
 }
 
-/** Reject historically impossible truncated 4-digit membership numbers (< 10,000) on 1933+ admissions (when issued numbers were already > 1,400,000). */
-function isMembershipConsistentWithAdmission(membershipNumber: string, admissionDate: string | undefined): boolean {
-  if (!admissionDate || membershipNumber.length >= 5)
+// A conflicting date is withheld from the record, but it still
+// matters when deciding whether OCR dropped digits from the number.
+function isMembershipConsistentWithAdmission(membershipNumber: string, admissionDate: string | undefined, alternatives?: string[]): boolean {
+  if (membershipNumber.length >= 5 || Number(membershipNumber) >= 10_000)
     return true
-  const yearMatch = admissionDate.match(/(\d{2,4})$/)
-  if (!yearMatch?.[1])
-    return true
-  const year = Number(expandCardYear(yearMatch[1]) ?? 0)
-  return !(year >= 1933 && Number(membershipNumber) < 10_000)
+  for (const date of alternatives ?? (admissionDate ? [admissionDate] : [])) {
+    const year = date.match(/(\d{2,4})$/)?.[1]
+    if (year && Number(expandCardYear(year)) >= 1933)
+      return false
+  }
+  return true
 }
 
 /**
@@ -1368,7 +1370,7 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
       : undefined,
   }
 
-  if (!isMembershipConsistentWithAdmission(membership_number, fields.admission_date))
+  if (!isMembershipConsistentWithAdmission(membership_number, fields.admission_date, conflicts.admission))
     return null
 
   const validGivenName = isValidGivenName(given_name, fields) ? given_name : ''
@@ -1498,7 +1500,7 @@ export function parseCardWithHtr(
       : undefined,
   }
 
-  if (!htrMembership && !isMembershipConsistentWithAdmission(membership_number, fields.admission_date))
+  if (!htrMembership && !isMembershipConsistentWithAdmission(membership_number, fields.admission_date, conflicts.admission))
     return null
 
   const remarksParts: string[] = []

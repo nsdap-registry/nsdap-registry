@@ -112,6 +112,28 @@ describe('parseCard', () => {
     }
   })
 
+  it('keeps short OCR numbers out when a conflicting entry could be from 1933 or later', () => {
+    const header = 'Name: Kalander Rudolf\nNr.: 4321\n'
+    for (const parse of [
+      (value: string) => parseCard(value, 92),
+      (value: string) => parseCardWithHtr(value, 92, { name: 'Kalander Rudolf' }),
+    ]) {
+      for (const late of ['Eingetr. 1. 5.33', 'Aufn.: 2 Jan. 1940']) {
+        for (const other of ['Eingetr. 1.9.33', 'Aufn.: 1.5.29']) {
+          expect(parse(header + late + '\n' + other)).toBeNull()
+          expect(parse(header + other + '\n' + late)).toBeNull()
+        }
+      }
+      const early = parse(header + 'Eingetr. 1.5.29\nEingetr. 1.5.30')
+      expect(early?.membership_number).toBe('4321')
+      expect(early?.date_conflicts?.admission).toEqual(['1.5.29', '1.5.30'])
+    }
+    const text = header + 'Eingetr. 1.5.33\nEingetr. 1.9.33'
+    const confirmed = parseCardWithHtr(text, 92, { membership: '4321' })
+    expect(confirmed?.membership_number).toBe('4321')
+    expect(confirmed?.date_conflicts?.admission).toEqual(['1.5.33', '1.9.33'])
+  })
+
   it('keeps fields with their numbered card when a second name has no legible number', () => {
     const numbered = 'Name: Kalander Rudolf\nNr.: 6310369 Aufn.: 1.2.43\nWiederaufn. beantragt am: 29.5.31'
     const other = 'Name: Hoffmann Karl\nBeruf: Maurer\nGeb.-Datum: 3.5.09\nAufnahme beantragt am 26.11.39'
