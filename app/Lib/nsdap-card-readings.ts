@@ -61,11 +61,16 @@ interface CrossedCard extends Omit<Reading, 'membership_number' | 'position' | '
   annotation: string
 }
 
-interface RepeatFrame extends Pick<Reading, 'nara_page_id' | 'page_number' | 'asset_sha256' | 'transcribed_by'> {
+type RepeatCard = (Identity | Pick<PartialCard, 'surname' | 'given_name' | 'number_pattern'>) & {
+  position: number
+  birth_date?: string
+}
+
+interface RepeatFrame extends ReferenceSource {
   kind: 'repeat'
   original_page_id: number
   original_page_number: number
-  cards: (Identity & { position: number, birth_date?: string })[]
+  cards: RepeatCard[]
 }
 
 const readingKeys = new Set<keyof Reading>([
@@ -435,35 +440,58 @@ export function repeatMatches(db: Database, row: RepeatFrame) {
   if (!Array.isArray(row.cards) || !row.cards.length || !Number.isSafeInteger(row.original_page_id)
     || row.original_page_id === row.nara_page_id || !Number.isSafeInteger(row.original_page_number))
     return false
-  const original = db.query<{ page_number: number }, [number, number]>(`
-    SELECT p.page_number FROM nara_pages p JOIN nara_pages r ON r.nara_asset_id = p.nara_asset_id
-    WHERE p.id = ? AND r.id = ? AND p.partial_cards IS NULL AND p.repeat_of IS NULL AND p.cross_reference IS NULL
+  const original = db.query<Source & { partial_cards: string | null }, [number, number]>(`
+    SELECT p.page_number, a.sha256, p.partial_cards FROM nara_pages p
+    JOIN nara_assets a ON a.id = p.nara_asset_id
+    JOIN nara_pages r ON r.nara_asset_id = p.nara_asset_id
+    WHERE p.id = ? AND r.id = ? AND p.repeat_of IS NULL AND p.cross_reference IS NULL AND p.crossed_out_card IS NULL
   `).get(row.original_page_id, row.nara_page_id)
-  if (original?.page_number !== row.original_page_number)
+  if (original?.page_number !== row.original_page_number || original.sha256 !== row.asset_sha256)
     return false
+  // Require at least one numbered card. A pattern is a literal observation,
+  // never a wildcard for a number resolved on a later review.
   const records = loadCardReadings(db, row.original_page_id).physicalByPage.get(row.original_page_id)
-  return records?.length === row.cards.length && records.every((record, index) => {
-    const card = row.cards[index]
-    return card?.position === index + 1 && JSON.parse(record.source_raw).position === card.position
-      && card.membership_number === record.membership_number && card.surname === record.surname
-      && card.given_name === record.given_name
-      && (card.birth_date === undefined ? record.birth_date === null
-        : validLine(card.birth_date, 32) && !!record.birth_date && normalizeGermanDate(card.birth_date) === record.birth_date)
+  if (!records?.length)
+    return false
+  const partials = partialEvidence(original.partial_cards, row.original_page_id, original)
+  if (records.length + partials.length !== row.cards.length)
+    return false
+  return Array.from(row.cards).every((card, index) => {
+    if (card?.position !== index + 1 || Object.keys(card).some(key =>
+      !['position', 'membership_number', 'number_pattern', 'surname', 'given_name', 'birth_date'].includes(key)))
+      return false
+    const record = records.find(item => JSON.parse(item.source_raw).position === card.position)
+    const partial = partials.find(item => item.reading.position === card.position)?.reading
+    if ('number_pattern' in card) {
+      if ('membership_number' in card || record || !partial || card.number_pattern !== partial.number_pattern)
+        return false
+    }
+    else if (partial || !record || card.membership_number !== record.membership_number) {
+      return false
+    }
+    const identity = record ?? partial
+    const birth = record ? record.birth_date : normalizeGermanDate(partial?.fields?.birth_date)
+    return identity !== undefined && card.surname === identity.surname && card.given_name === identity.given_name
+      && (card.birth_date === undefined ? birth === null
+        : validLine(card.birth_date, 32) && !!birth && normalizeGermanDate(card.birth_date) === birth)
   })
 }
 
 function storeRepeat(db: Database, row: RepeatFrame, source: Source | null) {
   if (!source || !Number.isSafeInteger(row.nara_page_id) || source.page_number !== row.page_number
     || source.sha256 !== row.asset_sha256 || !validLine(row.transcribed_by, 80)
-    || 'replaces' in row || 'membership_number' in row || 'position' in row || 'source_edits' in row || !repeatMatches(db, row))
+    || Object.keys(row).some(key => !['kind', 'nara_page_id', 'page_number', 'asset_sha256', 'transcribed_by',
+      'original_page_id', 'original_page_number', 'cards'].includes(key)) || !repeatMatches(db, row))
     throw new Error(`Invalid repeat on page ${row.nara_page_id}`)
+  // card_count tracks complete readings. Crop positions cover both cards.
+  const numbered = row.cards.filter(card => 'membership_number' in card).length
   const result = db.query(`
     UPDATE nara_pages SET repeat_of = ?, card_candidates = NULL, card_count = ?, updated_at = CURRENT_TIMESTAMP
     WHERE id = ? AND partial_cards IS NULL AND cross_reference IS NULL AND repeat_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM nsdap_members WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM nara_card_readings WHERE nara_page_id = nara_pages.id)
       AND NOT EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = nara_pages.id AND card_position > ?)
-  `).run(JSON.stringify(row), row.cards.length, row.nara_page_id, row.cards.length)
+  `).run(JSON.stringify(row), numbered, row.nara_page_id, row.cards.length)
   if (result.changes !== 1)
     throw new Error(`Conflicting repeat on page ${row.nara_page_id}`)
 }

@@ -1260,8 +1260,11 @@ handwriting pass. The earlier suggestion remains in
    actor, plus `original_page_id` and `original_page_number` from the
    frame with the readings. Include a `cards` array in position order.
    For each card supply `position`, `membership_number`, `surname`,
-   `given_name` and the recorded `birth_date` when present. Both frames
-   must belong to the same PDF. Run `./buddy nsdap:cards:queue --repeats`
+   `given_name` and the recorded `birth_date` when present. If one stamp
+   is incomplete on both exposures, supply its exact `number_pattern`
+   in place of `membership_number`. The other card must have a complete
+   number. Resolving the stamp later flags the comparison for review.
+   Both frames must belong to the same PDF. Run `./buddy nsdap:cards:queue --repeats`
    to recheck each comparison after corrections. A false `matches` value
    flags a discrepancy with the current readings.
 4. For an existing unreviewed record, include its current `id`,

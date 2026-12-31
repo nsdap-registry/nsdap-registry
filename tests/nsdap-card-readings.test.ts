@@ -981,6 +981,72 @@ test('a second exposure preserves both frames without duplicating people or reop
   expect(cardReviewQueue(db, 0, 10, 'repeats')).toMatchObject([{ matches: false }])
 })
 
+test('a repeated pair preserves an incomplete stamp without guessing a second number', () => {
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
+  const partial = fadedStamp()
+  const { membership_number, ...identity } = repeat.cards[0]!
+  const stamp = { ...identity, number_pattern: partial.number_pattern }
+  const mixed = { ...repeat, cards: [stamp, repeat.cards[1]] }
+  const input = [mixed, partial, second]
+  expect(importCardReadings(db, input, true)).toBe(3)
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toEqual([])
+  expect(cardReviewQueue(db, 0, 5, 'partial')).toEqual([])
+  importCardReadings(db, input)
+  expect(loadCardReadings(db).numbers).toEqual(new Set([second.membership_number]))
+  expect(db.query('SELECT card_count FROM nara_pages WHERE id=9').get()).toEqual({ card_count: 1 })
+  expect(cardReviewQueue(db, 0, 5, 'partial')).toMatchObject([{ partials: [{ reading: partial }] }])
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toMatchObject([{ repeat: mixed, matches: true, members: [] }])
+  expect(samplePlan(db, 1, 'name', false).accepts(75)).toBe(false)
+  importCardReadings(db, [{ ...first, membership_number, replaces: undefined, resolves: stamp.number_pattern }])
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toMatchObject([{ repeat: mixed, matches: false }])
+  expect(loadCardReadings(db).numbers.size).toBe(2)
+})
+
+test('a partial repeat requires the exact pattern, person, date, position and numbered neighbor', () => {
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
+  const { membership_number, ...reading } = second
+  const partial = { ...reading, kind: 'partial', number_pattern: '76543?1' }
+  const stamp = {
+    position: 2, surname: partial.surname, given_name: partial.given_name,
+    number_pattern: partial.number_pattern, birth_date: partial.fields.birth_date,
+  }
+  importCardReadings(db, [first, partial])
+  for (const change of [
+    { position: 1 }, { number_pattern: '76543??' }, { number_pattern: '7654321' },
+    { membership_number }, { given_name: 'B' }, { surname: 'C' }, { birth_date: undefined },
+    { birth_date: '3.2.09' }, { number: membership_number },
+  ]) {
+    const cards = [repeat.cards[0], { ...stamp, ...change }]
+    expect(() => importCardReadings(db, [{ ...repeat, cards }])).toThrow()
+  }
+  expect(() => importCardReadings(db, [repeat])).toThrow()
+  expect(() => importCardReadings(db, [{ ...repeat, cards: [repeat.cards[0]] }])).toThrow()
+  const mixed = { ...repeat, cards: [repeat.cards[0], stamp] }
+  db.run("INSERT INTO htr_samples(nara_page_id,field,crop_key,claimed_by) VALUES(8,'name','other.png','person')")
+  expect(() => importCardReadings(db, [mixed])).toThrow('Review claim')
+  db.run('DELETE FROM htr_samples')
+  importCardReadings(db, [mixed])
+  expect(cardReviewQueue(db, 0, 5, 'repeats')).toMatchObject([{ repeat: mixed, matches: true }])
+})
+
+test('a pair of partial stamps alone cannot identify a repeat', () => {
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
+  const upper = fadedStamp()
+  const lower = { ...upper, position: 2, replaces: undefined, number_pattern: '76543?1' }
+  const cards = [upper, lower].map(({ position, number_pattern, surname, given_name, fields }) =>
+    ({ position, number_pattern, surname, given_name, birth_date: fields.birth_date }))
+  importCardReadings(db, [upper, lower])
+  expect(() => importCardReadings(db, [{ ...repeat, cards }])).toThrow('Invalid repeat')
+})
+
+test('a repeat cannot hide a conflicting pattern alongside a complete number', () => {
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
+  importCardReadings(db, [first, second])
+  const cards = [{ ...repeat.cards[0], number_pattern: '123456?' }, repeat.cards[1]]
+  expect(() => importCardReadings(db, [{ ...repeat, cards }])).toThrow()
+  expect(() => importCardReadings(db, [{ ...repeat, number_pattern: '123456?' }])).toThrow()
+})
+
 test('a repeated exposure needs matching positions, identities, dates and source with no live review', () => {
   db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
   importCardReadings(db, [first, second])
