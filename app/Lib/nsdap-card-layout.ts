@@ -278,6 +278,29 @@ function punctuatedNumber(words: OcrWord[], value: OcrWord, nameX: number, width
   return application ? digits : null
 }
 
+// A stamped number can span more than a typed field. When both labels
+// are damaged, require the birth and application headings in this column.
+function bracketedStamp(words: OcrWord[], aligned: OcrWord[], stub: OcrWord, value: OcrWord, end: OcrWord, height: number) {
+  if (value.conf < 90 || !/^[1-9]\d{6}$/.test(value.text) || value.height > height * 0.035
+    || !/^[a-z]r[.:-]*$/i.test(stub.text) || !/^\p{P}?au[fſ]?[.:-]*$/iu.test(end.text))
+    return false
+  const line = (anchor: OcrWord) => words.filter(w => w.top === anchor.top && w.height === anchor.height && w.left >= anchor.left && w.left < end.left)
+    .sort((a, b) => a.left - b.left)
+  const birth = aligned.some((w) => {
+    if (w.conf < 80 || !/^geb[.:-]*$/i.test(w.text) || value.top - w.top < height * 0.005 || value.top - w.top > height * 0.025)
+      return false
+    const [first, date] = line(w)
+    return first === w && date && date.conf >= 80 && date.left >= w.left + w.width && date.left < value.left && /^datum[.:-]*$/i.test(date.text)
+  })
+  return birth && aligned.some((w) => {
+    if (w.top - value.top < height * 0.012 || w.top - value.top > height * 0.03 || !/^\p{L}{6,10}$/u.test(w.text))
+      return false
+    const [first, verb, on] = line(w)
+    return first === w && verb && on && verb.left >= w.left + w.width && on.left >= verb.left + verb.width
+      && /^beantragt$/i.test(verb.text) && /^a[mn][.:-]*$/i.test(on.text)
+  })
+}
+
 // On short forms Nr. and Aufn. can be almost illegible. Use
 // the adjacent printed rows to locate a box for two further readings.
 // A partial group must never be checked in isolation.
@@ -288,8 +311,11 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
       continue
     for (const value of words) {
       const dy = (value.top - bounds.y) / height
-      if (dy < 0.06 || dy > 0.08 || value.width < width * 0.045 || value.width > width * 0.09
+      if (dy < 0.06 || dy > 0.08 || value.width < width * 0.045 || value.width > width * 0.11
         || value.left < width * 0.16 || value.left > width * 0.34 || value.height <= 0)
+        continue
+      const oversized = value.width > width * 0.09
+      if (oversized && !/^[1-9]\d{6}$/.test(value.text))
         continue
       const candidate = damagedGroupedNumber(words, value, bounds.x, width, height)
       if (candidate) {
@@ -323,9 +349,12 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
         || /^(?:geb|dat)/i.test(stub.text) || !stubPattern.test(stub.text)
         || stub.left + stub.width > value.left || value.left - stub.left < width * 0.03
         || end.left < width * 0.26 || end.left > width * 0.45 || end.left < value.left + value.width
-        || /^(?:geb|ort|beruf)/i.test(end.text) || !/^(?:[a-z]{2,10}[.:;,*>-]*|[,.:])$/i.test(end.text))
+        || /^(?:geb|ort|beruf)/i.test(end.text))
         continue
       const aligned = words.filter(w => Math.abs(w.left - stub.left) <= width * 0.015)
+      const stamp = value.width > width * 0.065 && bracketedStamp(words, aligned, stub, value, end, height)
+      if (!stamp && (oversized || !/^(?:[a-z]{2,10}[.:;,*>-]*|[,.:])$/i.test(end.text)))
+        continue
       const birthLabels = aligned.filter(w => /^geb\W+datum/i.test(w.text)
         && value.top - w.top >= height * 0.005 && value.top - w.top <= height * 0.025)
       const birth = birthLabels.some(w => words.some(other => other.top === w.top && other.left > value.left && /^geb\W+ort/i.test(other.text)))
@@ -344,7 +373,7 @@ function typedNumberChecks(words: OcrWord[], { width, height }: PngDimensions, n
       // The dots widen the field. Require both surrounding headings
       // even if the undotted digits would fit a compact row.
       const headings = /^aufn[.:-]*$/i.test(end.text) && end.conf >= 80 && birthLabels.some(w => w.conf >= 80)
-      if (grouped ? !headings : !compact && !wide)
+      if (grouped ? !headings : !compact && !wide && !stamp)
         continue
       if (words.some(w => w !== value && w !== stub && w !== end && /[\d?]/.test(w.text)
         && w.left < end.left && w.left + w.width > stub.left + stub.width

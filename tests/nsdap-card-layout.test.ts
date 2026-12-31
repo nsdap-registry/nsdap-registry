@@ -3719,3 +3719,33 @@ test('an aligned stamp with a trailing comma is only a request for close-ups', (
   expect(checks(words.map(w => w.text === '7123456,' ? { ...w, text: '7123,456' } : w))).toEqual([])
   expect(checks(words.map(w => w.text === 'Auſrahme' ? { ...w, text: 'Wohnung' } : w))).toEqual([])
 })
+
+test('a wide stamp between broken labels needs both neighboring form rows for close-ups', () => {
+  const name = box('Name:', 365, 850)
+  const birth = [box('Geb.', 360, 956), box('Datum:', 414, 956)]
+  const stub = box('xr.', 360, 990)
+  const stamp = { ...box('7654321', 492, 990), width: 192, conf: 93 }
+  const admission = box('Au-', 735, 990)
+  const request = [box('Aufnahne', 360, 1060), box('beantragt', 480, 1060), box('am:', 590, 1060)]
+  const words = [name, ...birth, stub, stamp, admission, ...request]
+  const paper = { width: 2000, height: 2800 }
+  const read = (items: typeof words) => frameOcrEvidence(items, paper, { readNumbers: true }).numbers
+  expect(read(words.toReversed())).toEqual([{
+    position: 1, digits: stamp.text, confidence: stamp.conf, requiresCheck: true,
+    bounds: { x: stamp.left, y: stamp.top, w: stamp.width, h: stamp.height },
+  }])
+  expect(frameOcrEvidence(words, paper).numbers).toEqual([])
+  for (const omitted of words)
+    expect(read(words.filter(w => w !== omitted))).toEqual([])
+  for (const changed of [{ conf: 89 }, { text: '1111111' }, { text: '123456' }, { width: 270 }])
+    expect(read(words.map(w => w === stamp ? { ...w, ...changed } : w))).toEqual([])
+  expect(read([...words, box('3', 690, 990)])).toEqual([])
+  expect(read([...words, box('?', 514, 992)])).toEqual([])
+  expect(read(words.map(w => w === admission ? { ...w, text: 'Ort:' } : w))).toEqual([])
+  expect(read(words.map(w => w === admission ? { ...w, text: '"Au-' } : w))).toEqual(read(words))
+  expect(read(words.map(w => w === birth[0] ? { ...w, conf: 50 } : w))).toEqual([])
+  expect(read(words.map(w => w === request[1] ? { ...w, text: 'ausgestellt' } : w))).toEqual([])
+  expect(read(words.map(w => w === request[2] ? { ...w, left: 780 } : w))).toEqual([])
+  expect(read(words.map(w => request.includes(w) ? { ...w, top: w.top + 150 } : w))).toEqual([])
+  expect(read(words.map(w => birth.includes(w) ? { ...w, left: w.left + 800 } : w))).toEqual([])
+})

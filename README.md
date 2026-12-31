@@ -758,6 +758,12 @@ the first digit of a number typed in groups. The reader keeps the side
 margins and can omit vertical padding when a neighboring row enters the
 margin and both edges of the number box are clear.
 
+For a wide seven-digit stamp with damaged number and admission labels,
+`--read-numbers` can request close-ups using the split birth date heading
+above and the application row below. Both must align with the same card.
+The box remains tentative. Check any disagreement against the full frame,
+even when both close-ups have high confidence.
+
 On single-column portraits, the membership number sits halfway between
 `Ortsgruppe` and `Ausgetreten`. The reader checks for the district,
 membership and entry headings in order. It keeps the admission heading
