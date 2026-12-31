@@ -124,3 +124,27 @@ export function beginOffload(db: Database, job: OffloadJob, expected: Profile, t
     },
   }
 }
+
+/** Keep the current pair in memory during a short stall. No transaction is
+ * open and no further ticket is issued. The delay budget spans all pairs. */
+export function checkpointGate(sample: () => number, sleep: (ms: number) => Promise<void> = ms => Bun.sleep(ms)) {
+  let remaining = 90_000
+  return async () => {
+    let delayed = 0
+    let delay = 1000
+    for (;;) {
+      const pressure = sample()
+      if (!Number.isFinite(pressure) || pressure < 0 || pressure > 100)
+        throw new Error('Invalid coordinator pressure')
+      if (pressure < (delayed ? 35 : 40))
+        return delayed
+      if (!remaining)
+        throw new Error('Coordinator under resource pressure')
+      const ms = Math.min(delay, remaining)
+      remaining -= ms
+      delayed += ms
+      await sleep(ms)
+      delay = Math.min(8000, delay * 2)
+    }
+  }
+}

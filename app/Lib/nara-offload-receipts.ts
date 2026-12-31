@@ -62,6 +62,7 @@ export function auditReceipts(db: Database, input: string) {
   let previous = 0
   let empty = 0
   let needsReview = 0
+  let pressureDelayMs: number | undefined
   const pending: number[] = []
   return db.transaction(() => {
     const asset = db.query<{ status: string }, [number, string, number, number]>(`SELECT a.extract_status AS status
@@ -96,6 +97,14 @@ export function auditReceipts(db: Database, input: string) {
         sampledPeakBytes = Math.max(sampledPeakBytes, row.rss)
         continue
       }
+      if (render.length === pending.length && 'pressureDelayMs' in row)
+        pressureDelayMs = 0
+      ensure(('pressureDelayMs' in row) === (pressureDelayMs !== undefined))
+      if (pressureDelayMs !== undefined) {
+        ensure(Number.isSafeInteger(row.pressureDelayMs) && row.pressureDelayMs >= 0)
+        pressureDelayMs += row.pressureDelayMs
+        ensure(pressureDelayMs <= 90_000)
+      }
       const at = Date.parse(row.at)
       ensure(row.worker === job.worker && row.asset === job.asset && row.token === start.token
         && at >= last && pending.length && (pending.length === 2 || index === events.length - 2)
@@ -122,7 +131,7 @@ export function auditReceipts(db: Database, input: string) {
       && (render.length === job.limit || end.status === 'extracted'))
     return {
       asset: job.asset as number, pages: render.length, empty, needsReview, checkpointWindowMs: last - began,
-      sampledPeakBytes, renderMs: summary(render), ocrMs: summary(ocr),
+      pressureDelayMs, sampledPeakBytes, renderMs: summary(render), ocrMs: summary(ocr),
     }
   })()
 }

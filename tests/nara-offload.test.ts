@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { extractionPlan } from '../app/Lib/nara-extract'
-import { beginOffload, planOffload } from '../app/Lib/nara-offload'
+import { beginOffload, checkpointGate, planOffload } from '../app/Lib/nara-offload'
 import { auditReceipts } from '../app/Lib/nara-offload-receipts'
 
 let db: Database
@@ -116,6 +116,12 @@ test('paired receipts verify committed text and confidence without returning evi
   expect(report).toMatchObject({ pages: 2, empty: 1, needsReview: 1, checkpointWindowMs: 2000, sampledPeakBytes: 800,
     ocrMs: { total: 820, p50: 180, p99: 640 } })
   expect(JSON.stringify(report)).not.toContain('private reading')
+  expect(report.pressureDelayMs).toBeUndefined()
+  const delayed = (pressureDelayMs: unknown) => log([...entries.slice(0, -2), { ...checkpoint, pressureDelayMs }, finish])
+  expect(auditReceipts(db, delayed(1000)).pressureDelayMs).toBe(1000)
+  expect(auditReceipts(db, delayed(0)).pressureDelayMs).toBe(0)
+  for (const invalid of [-1, null, '1000', 0.25, 90_001])
+    expect(() => auditReceipts(db, delayed(invalid))).toThrow()
   for (const bad of [
     entries.slice(0, -1), [...entries, finish], [...entries, ...entries],
     [job, start, timing, timing, checkpoint, finish],
@@ -172,4 +178,52 @@ test('parallelism is part of the preview and only a claimed worker gets its orde
   expect(session.request().schedule).toBeUndefined()
   expect(session.finish()).toBe('partial')
   expect(planOffload(db, parallel, profile).pages).toEqual([3, 4])
+})
+
+test('a brief host stall holds the received pair outside SQLite until pressure recovers', async () => {
+  const session = beginOffload(db, job, profile, planOffload(db, job, profile).token)
+  const request = session.request()
+  const samples = [40, 56, 39, 34]
+  const waits: number[] = []
+  const gate = checkpointGate(() => samples.shift()!, async (ms) => {
+    expect(db.inTransaction).toBe(false)
+    expect(session.request()).toEqual(request)
+    expect(db.query('SELECT count(*) AS n FROM nara_pages').get()).toEqual({ n: 0 })
+    waits.push(ms)
+  })
+  const waited = await gate()
+  expect(waits).toEqual([1000, 2000, 4000])
+  expect(waited).toBeGreaterThanOrEqual(7000)
+  session.accept({ ...request, readings: [1, 2].map(page => ({ page, text: 'test', confidence: 60 })) })
+  expect(session.finish()).toBe('partial')
+  expect(planOffload(db, job, profile).pages).toEqual([3, 4])
+})
+
+test('a pressure wait never renews a stale owner or bypasses a changed source', async () => {
+  const session = beginOffload(db, job, profile, planOffload(db, job, profile).token)
+  const request = session.request()
+  let pressure = 43
+  await checkpointGate(() => pressure, async () => {
+    db.run('UPDATE nara_rolls SET na_id=987')
+    pressure = 0
+  })()
+  expect(() => session.accept({ ...request, readings: [1, 2].map(page => ({ page, text: 'test', confidence: 60 })) })).toThrow('Changed PDF')
+  expect(db.query('SELECT count(*) AS n FROM nara_pages').get()).toEqual({ n: 0 })
+})
+
+test('the retry budget belongs to the whole job and hard reserve failures do not retry', async () => {
+  let total = 0
+  let samples = [39, 40, 26]
+  const gate = checkpointGate(() => samples.shift() ?? 40, async (ms) => { total += ms })
+  expect(await gate()).toBe(0)
+  await gate()
+  expect(total).toBe(1000)
+  await expect(gate()).rejects.toThrow('pressure')
+  expect(total).toBe(90_000)
+  await expect(gate()).rejects.toThrow('pressure')
+  expect(total).toBe(90_000)
+  const hard = checkpointGate(() => { throw new Error('low disk') }, async () => { throw new Error('unexpected sleep') })
+  await expect(hard()).rejects.toThrow('low disk')
+  for (const value of [Number.NaN, -1, 101])
+    await expect(checkpointGate(() => value, async () => { throw new Error('unexpected sleep') })()).rejects.toThrow('pressure')
 })

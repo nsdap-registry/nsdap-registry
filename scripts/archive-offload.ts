@@ -6,7 +6,7 @@ import { existsSync, lstatSync, readFileSync, statfsSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import process from 'node:process'
 import { version } from 'zig-ocr'
-import { beginOffload, planOffload } from '../app/Lib/nara-offload'
+import { beginOffload, checkpointGate, planOffload } from '../app/Lib/nara-offload'
 import { OrderedReads } from '../app/Lib/nara-ordered-reads'
 import { extractBatchWithOcrBytes, findRenderer, pageCountViaPdfinfo, renderOcrFrame, resolveLanguageModelPath } from '../app/Lib/nsdap-ocr'
 
@@ -103,7 +103,8 @@ async function coordinate(database: string, action: string, token?: string) {
       await Bun.write(Bun.stdout, encode({ preview: plan.token, pages: plan.pages }))
       return
     }
-    function capacity() {
+    function pressure() {
+      let worst = 0
       const disk = statfsSync(database)
       if (disk.bavail * disk.bsize < 4 * 2 ** 30 || disk.ffree < 10000)
         throw new Error('Low coordinator disk reserve')
@@ -117,15 +118,24 @@ async function coordinate(database: string, action: string, token?: string) {
           const file = '/proc/pressure/' + resource
           if (!existsSync(file))
             continue
-          const stalls = /^full avg10=([\d.]+)/m.exec(readFileSync(file, 'utf8'))
-          if (!stalls || Number(stalls[1]) >= 40)
-            throw new Error('Coordinator under resource pressure')
+          const stalls = /^full avg10=(\d+(?:\.\d+)?)\s/m.exec(readFileSync(file, 'utf8'))
+          if (!stalls || Number(stalls[1]) > 100)
+            throw new Error('Invalid coordinator pressure')
+          worst = Math.max(worst, Number(stalls[1]))
         }
       }
+      return worst
     }
-    capacity()
+    // Admission is immediate. Only an already computed reply can wait.
+    if (pressure() >= 40)
+      throw new Error('Coordinator under resource pressure')
     const session = beginOffload(db, job, profile, token)
     let lost = false
+    const ready = checkpointGate(() => {
+      if (lost)
+        throw new Error('Lost lease')
+      return pressure()
+    })
     const timer = setInterval(() => {
       try {
         session.renew()
@@ -149,9 +159,12 @@ async function coordinate(database: string, action: string, token?: string) {
           failure = 'Offloaded render or OCR failed on pages ' + request.pages.join(',')
           throw new Error(failure)
         }
-        capacity()
+        const pressureDelayMs = await ready()
+        if (lost)
+          throw new Error('Lost lease')
+        guard()
         session.accept(reply)
-        console.error(encode({ at: new Date(), worker: job.worker, asset: job.asset, token, pages: request.pages,
+        console.error(encode({ at: new Date(), worker: job.worker, asset: job.asset, token, pages: request.pages, pressureDelayMs,
           digest: Bun.SHA256.hash(JSON.stringify(reply.readings), 'hex') }).trim())
       }
     }

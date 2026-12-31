@@ -351,6 +351,15 @@ Check render and OCR failures before retrying with `nsdap:extract --retry`.
 A finished request confirms private OCR checkpoints only. Review physical
 cards separately before indexing.
 
+On Linux the coordinator refuses new work when memory or I/O full-stall
+pressure reaches 40% over ten seconds. If pressure reaches that level after
+a pair arrives, the coordinator holds the reply in memory without a database
+transaction and waits for both measures to drop below 35%. It requests no
+further pages while waiting. The scheduled delays total at most 90 seconds
+per job. Each checkpoint logs its scheduled delay in `pressureDelayMs`.
+Low free memory, disk space or inodes still stop the job immediately.
+After an interrupted run, check the stored receipts before resuming.
+
 On a dedicated Linux operator, add `--readers=12` after the page limit
 and before the SSH command in both the preview and the apply run. Start
 small. Use at most 16 readers, fewer than the available CPUs, and allow
