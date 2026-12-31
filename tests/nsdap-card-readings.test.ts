@@ -11,7 +11,7 @@ import { stampPlan } from '../app/Lib/nsdap-card-stamp-plan'
 import { normalizeNsdapRecord } from '../app/Lib/nsdap-normalize'
 import { hasReferenceSlipHints } from '../app/Lib/nsdap-reference-slips'
 import { sampleDirectory, samplePlan } from '../app/Lib/nsdap-sample-plan'
-import { memberProvenance } from '../app/Lib/nsdap-search'
+import { memberProvenance, toSearchDocument } from '../app/Lib/nsdap-search'
 
 let db: Database
 const first = {
@@ -498,6 +498,33 @@ test('queue retains a lower-card name after locating the upper card and keeps so
   expect(cardReviewQueue(db, 0, 1)[0]?.proposals).toEqual([])
   importCardReadings(db, [second])
   expect(cardReviewQueue(db, 0, 1)).toEqual([])
+})
+
+test('literal card lines survive reload and revision without entering searchable text', () => {
+  const lines = ['Name: Anna  B e i s p i e l ,', 'Nr. 1 234 567', 'Geb. 3.2.09.', 'Randvermerk']
+  const reading = { ...first, literal_lines: lines }
+  importCardReadings(db, [reading], true)
+  expect(loadCardReadings(db).numbers.size).toBe(0)
+  importCardReadings(db, [reading, second])
+  const [upper, lower] = loadCardReadings(db).physicalByPage.get(8)!
+  expect(JSON.parse(upper!.source_raw).literal_lines).toEqual(lines)
+  expect(JSON.parse(lower!.source_raw)).not.toHaveProperty('literal_lines')
+  const member = db.query('SELECT * FROM nsdap_members WHERE id=20').get() as Record<string, unknown>
+  expect(member.source_raw).toBe(upper!.source_raw)
+  expect(member).toMatchObject({ surname: first.surname, birth_date: '1909-02-03' })
+  expect(JSON.stringify(toSearchDocument(member))).not.toContain('Randvermerk')
+  const revision = { ...reading, literal_lines: lines.slice(0, 3), replaces: { id: 20, ...upper } }
+  importCardReadings(db, [revision])
+  const evidence = db.query<{ fields: string }, []>('SELECT fields FROM nara_card_readings WHERE position=1').get()!
+  expect(JSON.parse(evidence.fields).history[0].source_raw).toBe(upper!.source_raw)
+  expect(JSON.parse(loadCardReadings(db).byPage.get(8)![0]!.source_raw).literal_lines).toEqual(revision.literal_lines)
+})
+
+test('malformed literal evidence cancels the entire import', () => {
+  for (const literal_lines of ['text', [], [null], [' '], ['one\ntwo'], ['a\0b'], ['x'.repeat(501)], Array(101).fill('x')]) {
+    expect(() => importCardReadings(db, [first, { ...second, literal_lines }])).toThrow(/literal/)
+    expect(loadCardReadings(db).numbers.size).toBe(0)
+  }
 })
 
 test('a revised machine reading retains the original evidence and rejects stale submissions', () => {

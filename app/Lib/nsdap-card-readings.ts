@@ -15,6 +15,7 @@ interface Reading extends Identity {
   position: number
   transcribed_by: string
   fields?: Record<string, string>
+  literal_lines?: string[]
   corroborates_position?: number
   resolves?: string
   replaces?: Identity & { id: number, source_raw?: string }
@@ -232,6 +233,11 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     || !Number.isSafeInteger(row.membership_number) || row.membership_number < 1)
     throw new Error(`Invalid card on page ${row.nara_page_id}`)
 
+  const lines = row.literal_lines
+  if (lines !== undefined && (!Array.isArray(lines) || !lines.length || lines.length > 100
+    || lines.some(line => !validLine(line, 500) || line.includes('\0'))))
+    throw new Error('Invalid literal lines on page ' + row.nara_page_id)
+
   // Start from the physical card alone. Even a plausible page-level date or
   // profession may belong to a different person on the same frame.
   return normalizeNsdapRecord({
@@ -245,6 +251,7 @@ function normalizeReading(row: Reading, source: Source | null): NormalizedNsdapM
     asset_sha256: row.asset_sha256,
     transcribed_by: row.transcribed_by,
     corroborates_position: row.corroborates_position,
+    literal_lines: lines,
   })
 }
 
@@ -317,7 +324,10 @@ export function loadCardReadings(db: Database, scope?: number | { assets: number
   `).all(...(scope === undefined ? [] : [typeof scope === 'number' ? scope : JSON.stringify(scope.assets)]))
   for (const row of rows) {
     const evidence = JSON.parse(row.fields)
-    const record = normalizeReading({ ...row, page_number: evidence.page_number, fields: evidence.fields, corroborates_position: evidence.corroborates_position }, row)
+    const record = normalizeReading({
+      ...row, page_number: evidence.page_number, fields: evidence.fields,
+      corroborates_position: evidence.corroborates_position, literal_lines: evidence.literal_lines,
+    }, row)
     const physical = physicalByPage.get(row.nara_page_id) ?? []
     physical.push(record)
     physicalByPage.set(row.nara_page_id, physical)
@@ -437,7 +447,10 @@ function amendCard(db: Database, row: Reading, record: NormalizedNsdapMember) {
     UPDATE nara_card_readings SET membership_number = ?, surname = ?, given_name = ?, fields = ?,
       transcribed_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
   `).run(record.membership_number, record.surname, record.given_name,
-    JSON.stringify({ page_number: row.page_number, fields: row.fields, previous: evidence.previous, partial: evidence.partial, history }), row.transcribed_by, card.id)
+    JSON.stringify({
+      page_number: row.page_number, fields: row.fields, literal_lines: row.literal_lines,
+      previous: evidence.previous, partial: evidence.partial, history,
+    }), row.transcribed_by, card.id)
 }
 
 // Reviewers work from the entire frame. Keep both positions reserved
@@ -489,7 +502,7 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       }
       // A misspelled fields object would silently clear the entire reading.
       for (const key of Object.keys(row)) {
-        if (key !== 'corroborates_position' && !readingKeys.has(key as keyof Reading))
+        if (key !== 'corroborates_position' && key !== 'literal_lines' && !readingKeys.has(key as keyof Reading))
           throw new Error('Unexpected reading property: ' + key)
       }
       const record = normalizeReading(row, source.get(row.nara_page_id))
@@ -511,7 +524,10 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
         INSERT INTO nara_card_readings (nara_page_id, position, membership_number, surname, given_name,
           fields, asset_sha256, transcribed_by, uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(row.nara_page_id, row.position, record.membership_number, record.surname, record.given_name,
-        JSON.stringify({ page_number: row.page_number, fields: row.fields, corroborates_position: row.corroborates_position, previous, partial: partial?.reading }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
+        JSON.stringify({
+          page_number: row.page_number, fields: row.fields, literal_lines: row.literal_lines,
+          corroborates_position: row.corroborates_position, previous, partial: partial?.reading,
+        }), row.asset_sha256, row.transcribed_by, crypto.randomUUID())
     }
 
     const cards = loadCardReadings(db)

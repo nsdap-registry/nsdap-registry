@@ -886,6 +886,14 @@ handwriting pass. The earlier suggestion remains in
    readings. Put any additional observed values in `fields` using
    `birth_date`, `birth_place`, `admission_date`, `application_date`,
    `profession`, `residence`, `local_group` or `remarks`.
+   On a numbered card, use the optional top-level `literal_lines` array
+   for lines read directly from that position, in order. Keep original
+   spacing, diacritics, punctuation and abbreviations. Include only legible
+   text. Use one string per line, up to 100 lines of 500 characters each.
+   These lines stay with the source evidence and never supply search fields.
+   Include retained lines when revising a reading. The previous version
+   remains in its history.
+
    Check the lower lines of the same card for corrections and events.
    Record `readmission_requested_at`, `readmission_approved_at`,
    `resignation_date`, `membership_deleted_at`, `expulsion_date`,
