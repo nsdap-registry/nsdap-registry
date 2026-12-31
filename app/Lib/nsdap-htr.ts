@@ -399,15 +399,16 @@ export function extractRollSurnamesFromPages(
   const filtered: RollPageSurnameEntry[] = []
   const counts = new Map<string, number>()
   const pageByWord = new Map<string, Set<number>>()
+  const keys = raw.map(entry => filingKey(entry.surname))
   for (let i = 0; i < raw.length; i++) {
     const cur = raw[i]!
-    const ck = filingKey(cur.surname)
+    const ck = keys[i]!
     const lo = Math.max(0, i - 8)
     const hi = Math.min(raw.length - 1, i + 8)
     let samePrefixNeighbors = 0
-    for (let j = lo; j <= hi; j++) {
+    for (let j = lo; j <= hi && samePrefixNeighbors < 2; j++) {
       if (j === i) continue
-      const nk = filingKey(raw[j]!.surname)
+      const nk = keys[j]!
       if (nk[0] === ck[0] && (nk.slice(0, 2) === ck.slice(0, 2) || Math.abs((nk.charCodeAt(1) || 0) - (ck.charCodeAt(1) || 0)) <= 2))
         samePrefixNeighbors++
     }
@@ -460,21 +461,16 @@ export function extractRollSurnamesFromPages(
   // `Ahlvers`, `Adamietz`), skipping short <= 4-char tokens (`Ade`, `Abl`, `Ado`) that match OCR noise!
   const singletons = [...counts.entries()].filter(([w, c]) => c === 1 && w.length >= 5).map(([w]) => w)
   if (singletons.length > 0) {
-    const singleRegexes = singletons.map(w => ({
-      word: w,
-      re: new RegExp(`(?:^|[^A-Za-zÄÖÜäöüß])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^A-Za-zÄÖÜäöüß])`),
-    }))
+    const mentions = standaloneSurnames(singletons)
     for (const p of pages) {
       const text = String(p.rawText ?? '')
       if (text.length < 10) continue
-      for (const { word, re } of singleRegexes) {
+      for (const word of mentions(text)) {
         const seen = pageByWord.get(word)!
         if (seen.has(p.pageNumber) || fragments.has(`${p.pageNumber}:${word}`)) continue
-        if (re.test(text)) {
-          seen.add(p.pageNumber)
-          counts.set(word, (counts.get(word) ?? 0) + 1)
-          filtered.push({ page: p.pageNumber, surname: word })
-        }
+        seen.add(p.pageNumber)
+        counts.set(word, (counts.get(word) ?? 0) + 1)
+        filtered.push({ page: p.pageNumber, surname: word })
       }
     }
   }
@@ -529,6 +525,46 @@ export function extractRollSurnamesFromPages(
     .filter(e => canonicalMap.has(e.surname))
     .map(e => ({ page: e.page, surname: canonicalMap.get(e.surname)! }))
   return withFamilyRuns(entries, ambiguous)
+}
+
+/** Find the same standalone mentions as an independent boundary check per
+ * spelling. A hyphen or é may be both part of a name and a word boundary. */
+function standaloneSurnames(words: readonly string[]) {
+  const letter = /[A-Za-zÄÖÜäöüß]/
+  // A few literal searches are cheaper than indexing every word boundary.
+  if (words.length <= 48) {
+    return (text: string) => words.filter((word) => {
+      for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+        if (!letter.test(text.charAt(at - 1)) && !letter.test(text.charAt(at + word.length)))
+          return true
+      }
+      return false
+    })
+  }
+
+  const prefixes = new Map<string, number[]>()
+  for (const [index, word] of words.entries()) {
+    const prefix = word.slice(0, 5)
+    if (!prefixes.has(prefix))
+      prefixes.set(prefix, [])
+    prefixes.get(prefix)!.push(index)
+  }
+  return (text: string) => {
+    const found = new Set<number>()
+    for (const start of text.matchAll(/(?:^|[^A-Za-zÄÖÜäöüß])[A-ZÄÖÜ]/g)) {
+      const at = start.index + start[0].length - 1
+      const candidates = prefixes.get(text.slice(at, at + 5))
+      if (!candidates)
+        continue
+      for (const i of candidates) {
+        const word = words[i]!
+        if (!found.has(i) && text.startsWith(word, at) && !letter.test(text.charAt(at + word.length)))
+          found.add(i)
+      }
+    }
+    // Preserve the original tie order for multiple matches on one page.
+    return [...found].sort((a, b) => a - b).map(i => words[i]!)
+  }
 }
 
 const knownGivenNames = new Set([...COMMON_GERMAN_GIVEN_NAMES, ...HISTORICAL_GERMAN_GIVEN_NAMES])
