@@ -35,6 +35,18 @@ describe('normalizeGermanDate', () => {
     expect(normalizeGermanDate('1.Ott.1940')).toBe('1940-10-01')
   })
 
+  test('reads space-separated date stamps without changing the source', () => {
+    const admission_date = '17 Okt 1937'
+    const member = normalizeNsdapRecord({ membership_number: 123, surname: 'Test', given_name: 'Eva', admission_date })
+    expect(member.admission_date).toBe('1937-10-17')
+    expect(JSON.parse(member.source_raw).admission_date).toBe(admission_date)
+    expect(normalizeGermanDate('29 FEB. 1940')).toBe('1940-02-29')
+    expect(normalizeGermanDate('3\u00a0März  38')).toBe('1938-03-03')
+    expect(normalizeGermanDate('18 September 1912')).toBe('1912-09-18')
+    for (const text of ['29 Feb 1939', '1 5 38', '1 San 1940', '1 Okt 193', '1Okt1940', '2 Nov\n1940', '1 J.u.l 1940', '1 Mai 1940 X', '20 Okt 1042', '3. Juni 2938', '5.6.1037'])
+      expect(normalizeGermanDate(text)).toBe(text)
+  })
+
   test('keeps unparseable or out-of-range calendar dates verbatim instead of fabricating ISO', () => {
     expect(normalizeGermanDate('99.99.38')).toBe('99.99.38')
     expect(normalizeGermanDate('31.02.35')).toBe('31.02.35')

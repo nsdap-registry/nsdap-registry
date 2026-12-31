@@ -142,6 +142,9 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
     return null
 
   const monthNameMatch = input.match(/^(\d{1,2})\.\s*([A-Za-zäöüÄÖÜ.]+)\.?\s*(\d{2,4})$/i)
+    // Some date stamps have spaces instead of a day stop. Require a
+    // German month spelling and keep separate OCR lines separate.
+    ?? input.match(/^(\d{1,2})\p{Zs}+(Jan(?:uar)?|Jän(?:ner)?|Feb(?:r|ruar)?|März?|Mrz|Apr(?:il)?|Mai|Juni?|Juli?|Aug(?:ust)?|Sep(?:t|tember)?|Okt(?:ober)?|Nov(?:ember)?|Dez(?:ember)?)\.?\p{Zs}+(\d{2,4})$/iu)
   if (monthNameMatch) {
     const [, rawDay, rawMonth, rawYear] = monthNameMatch
     if (!rawDay || !rawMonth || !rawYear)
@@ -204,8 +207,10 @@ export function isValidCalendarDay(day: number, month: number, year: number): bo
  * fragments are rejected as OCR noise.
  */
 export function expandCardYear(fragment: string): string | null {
+  // A misread century can still make a valid calendar date. Keep such
+  // evidence literal until someone can recheck the source.
   if (fragment.length === 4)
-    return fragment
+    return /^(?:18|19)\d{2}$/.test(fragment) ? fragment : null
   if (fragment.length !== 2)
     return null
 

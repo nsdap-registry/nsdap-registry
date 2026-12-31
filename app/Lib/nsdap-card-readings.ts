@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import type { NormalizedNsdapMember } from './nsdap-normalize'
-import { cardEventFields, isValidCalendarDay, normalizeGermanDate, normalizeNsdapRecord } from './nsdap-normalize'
+import { cardEventFields, expandCardYear, isValidCalendarDay, normalizeGermanDate, normalizeNsdapRecord } from './nsdap-normalize'
 
 interface Identity {
   membership_number: number
@@ -85,6 +85,7 @@ function validLine(value: unknown, max: number): value is string {
 function validateDate(value: string) {
   const date = normalizeGermanDate(value)
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    || !expandCardYear(date.slice(0, 4))
     || !isValidCalendarDay(Number(date.slice(8)), Number(date.slice(5, 7)), Number(date.slice(0, 4))))
     throw new Error(`Invalid card date: ${value}`)
 }

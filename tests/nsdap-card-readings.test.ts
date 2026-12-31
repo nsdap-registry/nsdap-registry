@@ -1049,7 +1049,10 @@ test('card history is normalized, attributed to one position and preserved throu
 })
 
 test('invalid event dates abort the whole import, including ISO dates', () => {
-  for (const fields of [{ died_at: '29.2.43' }, { withdrawn_at: '1940-04-31' }, { expulsion_date: '32.1.36' }]) {
+  for (const fields of [
+    { died_at: '29.2.43' }, { withdrawn_at: '1940-04-31' }, { expulsion_date: '32.1.36' },
+    { admission_date: '20 Okt 1042' }, { birth_date: '2901-02-14' },
+  ]) {
     expect(() => importCardReadings(db, [first, { ...second, fields }])).toThrow('Invalid card date')
     expect(db.query('SELECT * FROM nara_card_readings').all()).toEqual([])
   }
