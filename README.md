@@ -357,6 +357,10 @@ a pair arrives, the coordinator holds the reply in memory without a database
 transaction and waits for both measures to drop below 35%. It requests no
 further pages while waiting. The scheduled delays total at most 90 seconds
 per job. Each checkpoint logs its scheduled delay in `pressureDelayMs`.
+The receipt check validates the 1, 2, 4, then 8 second intervals and
+the final interval capped by the remaining budget. Scheduled delay is
+worker telemetry. Wall-clock timestamps cannot independently prove how
+long the process slept. Older logs without the field remain readable.
 Low free memory, disk space or inodes still stop the job immediately.
 After an interrupted run, check the stored receipts before resuming.
 
@@ -390,6 +394,15 @@ logs because the check cannot establish authorship. Keep shell timing
 output and SSH diagnostics separate. Investigate any truncated log or
 changed row. Inspect the saved pages and preview again before resuming
 an interrupted batch.
+
+If a job ends early with a final `partial` event, preserve the original log.
+Pass `--interrupted` after the database path to audit its JSONL events.
+This requires at least one saved pair and checks every available digest.
+The report marks the run as interrupted. It excludes up to two trailing
+page timings from all totals and reports their count as
+`uncommittedTimings`. If those pages are already stored, the status is
+missing or a digest disagrees, inspect the live rows before retrying.
+Always generate a fresh preview from the database to resume.
 
 ### Audit extraction and card evidence
 

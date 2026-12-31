@@ -120,7 +120,7 @@ test('paired receipts verify committed text and confidence without returning evi
   const delayed = (pressureDelayMs: unknown) => log([...entries.slice(0, -2), { ...checkpoint, pressureDelayMs }, finish])
   expect(auditReceipts(db, delayed(1000)).pressureDelayMs).toBe(1000)
   expect(auditReceipts(db, delayed(0)).pressureDelayMs).toBe(0)
-  for (const invalid of [-1, null, '1000', 0.25, 90_001])
+  for (const invalid of [-1, null, '1000', 0.25, 1, 999, 2000, 4000, 8000, 89_000, 90_001])
     expect(() => auditReceipts(db, delayed(invalid))).toThrow()
   for (const bad of [
     entries.slice(0, -1), [...entries, finish], [...entries, ...entries],
@@ -226,4 +226,53 @@ test('the retry budget belongs to the whole job and hard reserve failures do not
   await expect(hard()).rejects.toThrow('low disk')
   for (const value of [Number.NaN, -1, 101])
     await expect(checkpointGate(() => value, async () => { throw new Error('unexpected sleep') })()).rejects.toThrow('pressure')
+})
+
+test('interrupted audit counts only complete pairs and checks the remaining delay budget', () => {
+  const full = { ...job, limit: 4 }
+  const { token } = planOffload(db, full, profile)
+  const session = beginOffload(db, full, profile, token)
+  const readings = [1, 2, 3, 4].map(page => ({ page, text: 'reading', confidence: 80 }))
+  const times = readings.map(({ page }) => ({ page, renderMs: 2, ocrMs: 3, rss: page * 100 }))
+  const start = { at: '2026-12-01T00:00:00Z', job: full, token }
+  const finish = { worker: job.worker, status: 'partial' }
+  const proof = (index: number, pressureDelayMs: number) => ({
+    at: index ? '2026-12-01T00:01:40Z' : '2026-12-01T00:01:30Z',
+    worker: job.worker, asset: job.asset, token, pressureDelayMs,
+    pages: readings.slice(index, index + 2).map(item => item.page),
+    digest: Bun.SHA256.hash(JSON.stringify(readings.slice(index, index + 2)), 'hex'),
+  })
+  const log = (...events: unknown[]) => events.map(event => JSON.stringify(event)).join('\n')
+  const prefix = [full, start, times[0], times[1], proof(0, 87_000)]
+  session.accept({ ...session.request(), readings: readings.slice(0, 2) })
+  expect(session.finish()).toBe('partial')
+  for (const pending of [[], [times[2]], times.slice(2)]) {
+    const input = log(...prefix, ...pending, finish)
+    expect(() => auditReceipts(db, input)).toThrow()
+    const report = auditReceipts(db, input, 'interrupted')
+    expect(report).toMatchObject({ interrupted: true, pages: 2, uncommittedTimings: pending.length,
+      pressureDelayMs: 87_000, sampledPeakBytes: 200, renderMs: { total: 4 }, ocrMs: { total: 6 } })
+  }
+  for (const input of [
+    log(...prefix, times[2]),
+    log(...prefix, times[2], { ...finish, status: 'extracted' }),
+    log(...prefix, times[0], finish),
+    log(...prefix, times[2], times[3], { ...times[3], page: 5 }, finish),
+    log(...prefix.slice(0, -1), { ...proof(0, 1000), digest: '0'.repeat(64) }, finish),
+    log(full, start, times[0], times[1], finish),
+    log(full, start, times[0], { ...proof(0, 0), pages: [1],
+      digest: Bun.SHA256.hash(JSON.stringify(readings.slice(0, 1)), 'hex') }, finish),
+  ])
+    expect(() => auditReceipts(db, input, 'interrupted')).toThrow()
+  const next = beginOffload(db, full, profile, planOffload(db, full, profile).token)
+  next.accept({ ...next.request(), readings: readings.slice(2) })
+  expect(next.finish()).toBe('extracted')
+  expect(() => auditReceipts(db, log(...prefix, times[2], times[3], finish), 'interrupted')).toThrow()
+  const complete = (ms: number) => log(...prefix, times[2], times[3], proof(2, ms), { ...finish, status: 'extracted' })
+  expect(auditReceipts(db, complete(3000)).pressureDelayMs).toBe(90_000)
+  expect(() => auditReceipts(db, complete(2000))).toThrow()
+  expect(() => auditReceipts(db, complete(7000))).toThrow()
+  expect(() => auditReceipts(db, complete(3000), 'interrupted')).toThrow()
+  const clamped = log(...prefix.slice(0, -1), proof(0, 79_000), times[2], times[3], proof(2, 11_000), { ...finish, status: 'extracted' })
+  expect(auditReceipts(db, clamped).pressureDelayMs).toBe(90_000)
 })

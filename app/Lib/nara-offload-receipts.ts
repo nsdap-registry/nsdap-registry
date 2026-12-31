@@ -32,10 +32,21 @@ function parse(line: string) {
   throw new Error('Expected one complete JSON object per line')
 }
 
+// The first receipt format with delay telemetry schedules 1, 2, 4, then
+// repeated 8 second sleeps. The final sleep may use the remaining budget.
+// Keep this decoder version stable even if a future scheduler changes.
+function scheduledDelay(value: unknown, remaining: number): value is number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > remaining)
+    return false
+  return value === remaining || value === 0 || value === 1000 || value === 3000
+    || (value >= 7000 && (value - 7000) % 8000 === 0)
+}
+
 /** Reconcile one trusted worker log against a single SQLite snapshot.
  * An interrupted job may have committed work. Never infer coverage from
  * timing events or use this report to advance the extraction cursor. */
-export function auditReceipts(db: Database, input: string) {
+export function auditReceipts(db: Database, input: string, mode: 'complete' | 'interrupted' = 'complete') {
+  const interrupted = mode === 'interrupted'
   ensure(Buffer.byteLength(input) <= 256 * 1024)
   const lines = input.trim().split('\n')
   ensure(lines.length >= 5 && lines.length <= 259)
@@ -64,6 +75,7 @@ export function auditReceipts(db: Database, input: string) {
   let needsReview = 0
   let pressureDelayMs: number | undefined
   const pending: number[] = []
+  let pairPeak = 0
   return db.transaction(() => {
     const asset = db.query<{ status: string }, [number, string, number, number]>(`SELECT a.extract_status AS status
       FROM nara_assets a JOIN nara_rolls r ON a.nara_roll_id=r.id
@@ -94,20 +106,19 @@ export function auditReceipts(db: Database, input: string) {
         pending.push(previous)
         render.push(row.renderMs)
         ocr.push(row.ocrMs)
-        sampledPeakBytes = Math.max(sampledPeakBytes, row.rss)
+        pairPeak = Math.max(pairPeak, row.rss)
         continue
       }
       if (render.length === pending.length && 'pressureDelayMs' in row)
         pressureDelayMs = 0
       ensure(('pressureDelayMs' in row) === (pressureDelayMs !== undefined))
       if (pressureDelayMs !== undefined) {
-        ensure(Number.isSafeInteger(row.pressureDelayMs) && row.pressureDelayMs >= 0)
+        ensure(scheduledDelay(row.pressureDelayMs, 90_000 - pressureDelayMs))
         pressureDelayMs += row.pressureDelayMs
-        ensure(pressureDelayMs <= 90_000)
       }
       const at = Date.parse(row.at)
       ensure(row.worker === job.worker && row.asset === job.asset && row.token === start.token
-        && at >= last && pending.length && (pending.length === 2 || index === events.length - 2)
+        && at >= last && pending.length && (pending.length === 2 || (!interrupted && index === events.length - 2))
         && JSON.stringify(pending) === JSON.stringify(row.pages))
       const readings = pending.map((page) => {
         const saved = query.get(job.asset, page)
@@ -124,12 +135,24 @@ export function auditReceipts(db: Database, input: string) {
         return { page, text: saved.text ?? '', confidence: saved.confidence ?? 0 }
       })
       ensure(Bun.SHA256.hash(JSON.stringify(readings), 'hex') === row.digest)
+      sampledPeakBytes = Math.max(sampledPeakBytes, pairPeak)
+      pairPeak = 0
       pending.length = 0
       last = at
     }
-    ensure(render.length && !pending.length && last > began
-      && (render.length === job.limit || end.status === 'extracted'))
+    if (interrupted) {
+      ensure(end.status === 'partial' && render.length - pending.length < job.limit)
+      for (const page of pending)
+        ensure(!query.get(job.asset, page))
+      render.length -= pending.length
+      ocr.length -= pending.length
+    }
+    else {
+      ensure(!pending.length && (render.length === job.limit || end.status === 'extracted'))
+    }
+    ensure(render.length && last > began)
     return {
+      ...(interrupted ? { interrupted: true, uncommittedTimings: pending.length } : {}),
       asset: job.asset as number, pages: render.length, empty, needsReview, checkpointWindowMs: last - began,
       pressureDelayMs, sampledPeakBytes, renderMs: summary(render), ocrMs: summary(ocr),
     }

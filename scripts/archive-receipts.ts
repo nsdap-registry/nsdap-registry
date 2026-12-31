@@ -15,14 +15,15 @@ async function readLog() {
 }
 
 const database = process.argv[2]
-if (!database || process.argv.length !== 3)
+const interrupted = process.argv.length === 4 && process.argv[3] === '--interrupted'
+if (!database || (!interrupted && process.argv.length !== 3))
   throw new Error('Provide the SQLite path and pipe one worker log to stdin')
 
 const log = await readLog()
 const db = new Database(database, { readonly: true, create: false })
 try {
   db.run('PRAGMA busy_timeout=2000')
-  console.log(JSON.stringify(auditReceipts(db, log)))
+  console.log(JSON.stringify(auditReceipts(db, log, interrupted ? 'interrupted' : 'complete')))
 }
 finally {
   db.close()
