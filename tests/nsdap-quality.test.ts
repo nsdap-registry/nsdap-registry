@@ -138,3 +138,33 @@ test('retake context inherits source reservations while individual claims stay o
   db.exec("UPDATE nara_rolls SET harvest_expires_at=NULL, harvest_status='downloading'")
   expect(check()).toMatchObject(reserved)
 })
+
+test('flags a staged number that stops inside a longer stamp without disclosing either reading', () => {
+  const candidates = JSON.stringify([{ membership_number: '12345', surname: 'Private' }, { membership_number: 1001234 }])
+  db.query('UPDATE nara_pages SET card_candidates=?, raw_text=? WHERE id=7')
+    .run(candidates, 'Mitglieds-Nr. 1. 2. 3. 4. 5. 67 Eingetr. 1.5.1937\nNr. 1 0 0 1 2 3 4 5')
+  db.exec('PRAGMA query_only=ON')
+  const report = auditPages(db, 4, 1)
+  expect(report.findings).toMatchObject([{ pageId: 7, rule: 'candidate-number-prefix', severity: 'review' }])
+  expect(JSON.stringify(report)).not.toMatch(/Private|12345|1001234|Mitglieds/)
+})
+
+test('checks digit boundaries and skips reserved frames and unusable proposals', () => {
+  const check = (text: string, json = '[{"membership_number":"12345"}]') => {
+    db.query('UPDATE nara_pages SET card_candidates=?, raw_text=? WHERE id=7').run(json, text)
+    return auditPages(db, 4, 1).findings.map(f => f.rule)
+  }
+  const cue = ['candidate-number-prefix']
+  expect(check('Mitgl.-Nr. 1  2  3  4  5  67')).toEqual(cue)
+  expect(check('Name: Test\n Nr. 1 0 0 1 2 3 4 5', '[{"membership_number":1001234}]')).toEqual(cue)
+  for (const text of [
+    'Mitgl.-Nr. 12345 Eingetr. 1.5.37', 'Mitgl.-Nr. 12345\n67',
+    'Nr. 123456789', 'Nr. 12345678٢', 'Nr. 1234567x', 'Nr. 9123456',
+    'Film-Nr. 1234567', 'Wohnung Nr. 1234567', 'Nr. 12345 1.5.37',
+  ])
+    expect(check(text)).toEqual([])
+  for (const json of ['[', '{}', '[null]', '[{"membership_number":"12345?"}]', '[{"membership_number":"1234567"}]'])
+    expect(check('Nr. 1234567', json)).toEqual([])
+  db.exec("INSERT INTO htr_samples(nara_page_id, field, crop_key, claimed_by_name) VALUES(7,'name','x','private')")
+  expect(check('Nr. 1234567')).toEqual([])
+})

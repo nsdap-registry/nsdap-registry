@@ -3,6 +3,7 @@ import { frameClaimSql } from './nsdap-card-readings'
 import { scanReservedSql, sourceReservedSql } from './nsdap-quality-claims'
 
 const rules = {
+  'candidate-number-prefix': ['review', 'A proposed number stops before the end of a labeled digit sequence. Check stamp spacing, neighboring fields and other cards on the frame.'],
   'member-source': ['critical', 'Indexed identity lacks one matching primary card. Check the cited frame and correction history before publication.'],
   'short-high-confidence': ['review', 'Very short OCR at high confidence may capture a margin or fragment. Check the central exposure.'],
   'source': ['critical', 'Page cannot be traced to one verified original. Check the roll, digest and scan ordinal before using it.'],
@@ -33,6 +34,7 @@ interface Page {
   status: string | null
   ocr_driver: string | null
   raw_text: string | null
+  card_candidates: string | null
 }
 
 const reservedSql = `(${sourceReservedSql} OR ${scanReservedSql}
@@ -55,7 +57,7 @@ const qualityPageSql = `
         AND CASE WHEN json_valid(c.fields) THEN json_extract(c.fields, '$.page_number') END = p.page_number
         AND CASE WHEN json_valid(c.fields) THEN json_type(c.fields, '$.corroborates_position') END IS NULL
     )) AS unsupported,
-    p.status, p.ocr_driver, p.ocr_confidence, p.raw_text
+    p.status, p.ocr_driver, p.ocr_confidence, p.raw_text, p.card_candidates
   FROM nara_pages p
   LEFT JOIN nara_assets a ON a.id = p.nara_asset_id
   LEFT JOIN nara_tiff_extractions t ON t.nara_page_id = p.id
@@ -69,6 +71,39 @@ export function isRetakeNotice(text: string) {
   const words = text.toLowerCase().replace(/[^a-zäöüß0-9]+/g, ' ')
   return /\bwiederhol(?:ung|t)\b/.test(words)
     && /\b(?:filmaufnahme|vorhergehende aufnahme|gültige aufnahme|unmittelbar hinter diesem hinweis)\b/.test(words)
+}
+
+// Read past the parser's character limit independently. Require a line
+// start for bare Nr. so that a film or street number cannot supply it.
+function hasNumberPrefix(text: string, candidates: string) {
+  let rows: unknown
+  try {
+    rows = JSON.parse(candidates)
+  }
+  catch {
+    return false
+  }
+  if (!Array.isArray(rows))
+    return false
+
+  const numbers = new Set<string>()
+  for (const row of rows) {
+    const value = row?.membership_number
+    if ((typeof value === 'string' || Number.isSafeInteger(value)) && /^[1-9][0-9]{4,6}$/.test(String(value)))
+      numbers.add(String(value))
+  }
+  if (!numbers.size)
+    return false
+
+  const stamp = /(?:\bmitgl(?:ieds)?[. \t-]*|^[ \t]*)nr[.: \t-]*([1-9](?:[., \t]{0,3}[0-9]){5,7})(?![., \t]*\p{Nd})(?=$|[., \t])/gimu
+  for (const match of text.matchAll(stamp)) {
+    const digits = match[1]!.replace(/\D/g, '')
+    for (let length = 5; length < digits.length; length++) {
+      if (numbers.has(digits.slice(0, length)))
+        return true
+    }
+  }
+  return false
 }
 
 interface Neighbor {
@@ -156,6 +191,8 @@ function auditBatch(db: Database, after: number, limit: number) {
     const text = row.raw_text?.trim()
     if (text && (row.ocr_confidence ?? 0) >= 90 && text.length <= 16 && [...text].length <= 8)
       findings.push(finding(row, 'short-high-confidence'))
+    if (text && row.card_candidates && !row.reserved && hasNumberPrefix(text, row.card_candidates))
+      findings.push(finding(row, 'candidate-number-prefix'))
     if (text && isRetakeNotice(text))
       findings.push(finding(row, 'film-retake', neighbors(db, row)))
     if (row.status === 'ok' && (!text || !row.ocr_driver?.trim()))
