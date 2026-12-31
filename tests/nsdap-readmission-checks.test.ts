@@ -46,3 +46,24 @@ test('reject incomplete labels, partial groups, competing digits and adjacent fo
   expect(read(form.map((w, i) => i >= 6 ? { ...w, left: w.left + 160 } : w))).toEqual([])
   expect(read([...form, ...form.map(w => ({ ...w, top: w.top - 500 }))])).toEqual([])
 })
+
+test('use a separate application row to check a joined readmission prompt', () => {
+  const joined = [
+    word('Mitglxr', 200, 1060, 140, 70), word('3572416', 390, 1060, 202, 70), word('Aufn.', 620, 1060, 86, 70),
+    word('Aufnahme', 198, 1124, 91, 48), word('beantragt', 310, 1124, 81, 48), word('am:', 420, 1124, 29, 48),
+    word('Wiederaufn.', 197, 1188, 100, 32), word('beantragtam:', 310, 1188, 139, 32),
+    word('Austritt:', 201, 1240, 79, 26),
+  ]
+  expect(read([...joined].reverse())).toMatchObject([{
+    digits: '3572416',
+    requiresCheck: true,
+    readmissionHeading: 'Wiederaufn.',
+    bounds: { x: 390, y: 1060, w: 202, h: 70 },
+  }])
+  for (const i of [0, 2, 3, 4, 5, 6, 7, 8])
+    expect(read(joined.filter((_, index) => i !== index))).toEqual([])
+  for (const [index, text] of [[0, 'Geburt'], [0, 'Mitgl.5'], [3, 'Austritt'], [4, 'abgelehnt'], [5, 'um'], [7, 'beantragten']] as const)
+    expect(read(joined.map((w, i) => i === index ? { ...w, text } : w))).toEqual([])
+  expect(read(joined.map((w, i) => i === 7 ? { ...w, left: 390 } : w))).toEqual([])
+  expect(read([...joined, word('8', 350, 1060, 19, 70)])).toEqual([])
+})
