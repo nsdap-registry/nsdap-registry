@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { extractionPlan } from '../app/Lib/nara-extract'
 import { beginOffload, planOffload } from '../app/Lib/nara-offload'
+import { auditReceipts } from '../app/Lib/nara-offload-receipts'
 
 let db: Database
 const pdf = { sha256: 'a'.repeat(64), bytes: 100, total: 4 }
@@ -93,4 +94,66 @@ test('a second request respects an intervening page checkpoint and a volunteer r
   expect(() => session.accept({ ...session.request(), readings: [3, 4].map(page => ({ page, text: 'x', confidence: 70 })) })).toThrow()
   expect(session.finish()).toBe('partial')
   expect(planOffload(db, job, profile).pages).toEqual([3, 4])
+})
+
+test('paired receipts verify committed text and confidence without returning evidence', () => {
+  const { token } = planOffload(db, job, profile)
+  const session = beginOffload(db, job, profile, token)
+  const readings = [{ page: 1, text: 'private reading', confidence: 79 }, { page: 2, text: '', confidence: 0 }]
+  const timing = { page: 1, renderMs: 120, ocrMs: 640, rss: 800 }
+  const checkpoint = {
+    at: '2026-12-01T00:00:02Z', worker: job.worker, asset: 1, pages: [1, 2], token,
+    digest: Bun.SHA256.hash(JSON.stringify(readings), 'hex'),
+  }
+  const start = { at: '2026-12-01T00:00:00Z', job, token }
+  const finish = { worker: job.worker, status: 'partial' }
+  const entries = [job, start, timing, { ...timing, page: 2, ocrMs: 180 }, checkpoint, finish]
+  const log = (rows: unknown[]) => rows.map(row => JSON.stringify(row)).join('\n') + '\n'
+  expect(() => auditReceipts(db, log(entries))).toThrow()
+  session.accept({ ...session.request(), readings })
+  expect(session.finish()).toBe('partial')
+  const report = auditReceipts(db, log(entries))
+  expect(report).toMatchObject({ pages: 2, empty: 1, needsReview: 1, checkpointWindowMs: 2000, sampledPeakBytes: 800,
+    ocrMs: { total: 820, p50: 180, p99: 640 } })
+  expect(JSON.stringify(report)).not.toContain('private reading')
+  for (const bad of [
+    entries.slice(0, -1), [...entries, finish], [...entries, ...entries],
+    [job, start, timing, timing, checkpoint, finish],
+    [job, start, timing, entries[3], { ...checkpoint, token: 'e'.repeat(64) }, finish],
+    [job, start, timing, entries[3], { ...checkpoint, asset: 2 }, finish],
+    [job, start, timing, entries[3], { ...checkpoint, worker: crypto.randomUUID() }, finish],
+    [job, start, timing, entries[3], { ...checkpoint, pages: [2, 1] }, finish],
+    [job, start, timing, entries[3], checkpoint, { ...finish, status: 'failed' }],
+    [job, start, timing, entries[3], checkpoint, { ...finish, status: 'extracted' }],
+  ])
+    expect(() => auditReceipts(db, log(bad))).toThrow()
+  db.run("UPDATE nara_assets SET extract_status='extracted'")
+  expect(() => auditReceipts(db, log([...entries.slice(0, -1), { ...finish, status: 'extracted' }]))).toThrow()
+  db.run("UPDATE nara_assets SET extract_status='partial'")
+  db.run('UPDATE nara_pages SET ocr_confidence=80 WHERE page_number=1')
+  expect(() => auditReceipts(db, log(entries))).toThrow()
+  db.run('UPDATE nara_pages SET ocr_confidence=79 WHERE page_number=1')
+  db.run('UPDATE nara_assets SET verified_at=NULL')
+  expect(() => auditReceipts(db, log(entries))).toThrow()
+})
+
+test('a short final batch requires every scan in the verified PDF to be covered', () => {
+  const work = { ...job, limit: 8 }
+  const { token } = planOffload(db, work, profile)
+  const session = beginOffload(db, work, profile, token)
+  const entries: unknown[] = [work, { job: work, token, at: '2026-12-01T00:00:00Z' }]
+  for (const second of [1, 2]) {
+    const request = session.request()
+    const readings = request.pages.map(page => ({ page, text: 'test', confidence: 80 }))
+    session.accept({ ...request, readings })
+    for (const page of request.pages)
+      entries.push({ page, renderMs: 1, ocrMs: 1, rss: 800 })
+    entries.push({ at: `2026-12-01T00:00:0${second}Z`, worker: work.worker, asset: 1, pages: request.pages, token,
+      digest: Bun.SHA256.hash(JSON.stringify(readings), 'hex') })
+  }
+  entries.push({ worker: work.worker, status: session.finish() })
+  const log = entries.map(row => JSON.stringify(row)).join('\n')
+  expect(auditReceipts(db, log).pages).toBe(4)
+  db.run("UPDATE nara_assets SET extract_status='partial'")
+  expect(() => auditReceipts(db, log)).toThrow()
 })

@@ -351,6 +351,25 @@ Check render and OCR failures before retrying with `nsdap:extract --retry`.
 A finished request confirms private OCR checkpoints only. Review physical
 cards separately before indexing.
 
+To check a completed batch, capture the worker's stderr alone in a new
+private file (`umask 077`). Pipe that JSONL log back to the trusted host.
+
+```sh
+ssh -T -o BatchMode=yes archive-host \
+  'cd /srv/registry/current && bun scripts/archive-receipts.ts /srv/registry/shared/database/stacks.sqlite' \
+  < /private/batch.jsonl
+```
+
+The read-only check compares each checkpoint digest with its stored page
+numbers, text and confidence in a single snapshot. It reports review and
+empty counts, render and OCR timings in milliseconds, and sampled worker
+RSS. The checkpoint window runs from lease acquisition to the last commit.
+It excludes setup, preview and human verification. Use only trusted
+logs because the check cannot establish authorship. Keep shell timing
+output and SSH diagnostics separate. Investigate any truncated log or
+changed row. Inspect the saved pages and preview again before resuming
+an interrupted batch.
+
 ### Audit extraction and card evidence
 
 Run `./buddy nsdap:quality:audit --after 0 --limit 100` against a migrated
