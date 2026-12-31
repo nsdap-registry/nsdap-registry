@@ -15,7 +15,7 @@ const pageDpi = 200
 
 function checkNumber(file: string, page: number): ReadStampNumber {
   return async (field) => {
-    const [result] = await readFrameNumbers(file, page, pageDpi, [field])
+    const { numbers: [result] } = await readFrameNumbers(file, page, pageDpi, [field])
     return result!.check
   }
 }

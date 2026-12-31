@@ -2324,3 +2324,42 @@ test('a broad stem with a detached tip needs repeated complete sixes', () => {
     expect(read(fits)?.digits).toBe('3548721')
   }
 })
+
+test('a rejected label or separator check cannot hide a disagreement with a strong grid', () => {
+  const size = { width: 1200, height: 1550 }
+  const grid = { x: 260, y: 897, pitch: 14, start: 0, end: 7, digits: '7654321', score: 0.98 }
+  const page = { words: [], size, numbers: [], possible_reference: false }
+  const field = {
+    position: 2 as const, digits: grid.digits, confidence: 86, requiresCheck: true as const,
+    bounds: { x: 210, y: 884, w: 140, h: 35 },
+  }
+  const damaged = { rawText: '?', confidence: 12 }
+  const joined = { rawText: 'Mitgl.-Nr.:7654327', confidence: 96 }
+  const grouped = { rawText: '7.654.327', confidence: 94 }
+  const rejected = [
+    { ...field, joinedLabel: 'MitglNr27654321', check: compareNumberReadings(grid.digits, joined, damaged, 'member') },
+    { ...field, groupedWord: '7+654.321', check: compareNumberReadings(grid.digits, damaged, grouped) },
+  ]
+  for (const reading of rejected) {
+    const ocr = { ...page, unresolvedNumbers: [reading] }
+    expect(stampEvidence(2, grid, size, ocr)).toMatchObject({ source: 'conflict', digits: null, unresolved: reading })
+    expect(stampEvidence(1, grid, size, ocr)).toMatchObject({ source: 'stamp', digits: grid.digits })
+    expect(stampEvidence(2, grid, size, { ...ocr, possible_reference: true }).source).toBe('reference')
+  }
+})
+
+test('one clear close-up can challenge a grid but cannot supply or confirm digits', () => {
+  const size = { width: 1200, height: 1550 }
+  const grid = { x: 260, y: 897, pitch: 14, start: 0, end: 7, digits: '7654321', score: 0.98 }
+  const first = { rawText: '7.654.321', confidence: 98 }
+  const field = {
+    position: 2 as const, digits: grid.digits, confidence: 86, requiresCheck: true as const, groupedWord: '7+654.321',
+    bounds: { x: 210, y: 884, w: 140, h: 35 },
+    check: compareNumberReadings(grid.digits, first, { rawText: '?', confidence: 10 }),
+  }
+  const page = { words: [], size, numbers: [], possible_reference: false, unresolvedNumbers: [field] }
+  expect(stampEvidence(2, null, size, page)).toMatchObject({ source: 'missing', digits: null })
+  expect(stampEvidence(2, grid, size, page)).toMatchObject({ source: 'stamp', digits: grid.digits })
+  expect(stampEvidence(2, { ...grid, digits: '7654327' }, size, page)).toMatchObject({ source: 'conflict', digits: null })
+  expect(stampEvidence(2, { ...grid, score: 0.5 }, size, page)).toMatchObject({ source: 'weak', digits: null })
+})

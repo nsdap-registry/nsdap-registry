@@ -1623,8 +1623,9 @@ export function confirmedGroupedNumber({ readings }: ReturnType<typeof compareNu
 
 export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'digits' | 'includesNr' | 'joinedLabel' | 'groupedWord'>>(pdf: string, page: number, dpi: number, numbers: T[], pageBytes?: Uint8Array) {
   const results: (T & { check: ReturnType<typeof compareNumberReadings>, focusedDigits?: string })[] = []
+  const unresolvedNumbers: (T & { check: ReturnType<typeof compareNumberReadings> })[] = []
   if (!numbers.length)
-    return results
+    return { numbers: results, unresolvedNumbers }
   const models = loadResidentModels('deu')
   if (!models.length)
     throw new Error('Focused number readings require the deu model')
@@ -1642,17 +1643,17 @@ export async function readFrameNumbers<T extends Pick<FrameNumber, 'bounds' | 'd
       return { rawText: reading.rawText, confidence: reading.confidence, rejectedSliver: reading.rejectedSliver, pngSha256: Bun.SHA256.hash(bytes, 'hex') }
     }
     const check = compareNumberReadings(number.digits, await read(300), await read(600), number.joinedLabel ? 'member' : number.includesNr)
-    if (number.joinedLabel && check.comparison !== 'agree')
-      continue
-    if (number.groupedWord) {
-      const focusedDigits = confirmedGroupedNumber(check)
-      if (focusedDigits)
-        results.push({ ...number, check, focusedDigits })
-      continue
-    }
-    results.push({ ...number, check })
+    // An unconfirmed window is never a number field. Retain both
+    // crops' readings so a competing digit still reaches stamp review.
+    const focusedDigits = number.groupedWord ? confirmedGroupedNumber(check) : null
+    if ((number.joinedLabel && check.comparison !== 'agree') || (number.groupedWord && !focusedDigits))
+      unresolvedNumbers.push({ ...number, check })
+    else if (focusedDigits)
+      results.push({ ...number, check, focusedDigits })
+    else
+      results.push({ ...number, check })
   }
-  return results
+  return { numbers: results, unresolvedNumbers }
 }
 
 // Restoring a missing stroke can also expose a label or a second line.
@@ -2074,8 +2075,10 @@ export async function readOriginalFrame(pdf: string, page: number, languages: st
       }
     }
   }
-  const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = options.readNumbers
+  const checked = options.readNumbers
     ? await readFrameNumbers(pdf, page, dpi, [...ocr.numbers, ...joinedNumberChecks(ocr)].sort((a, b) => a.position - b.position), bytes)
-    : ocr.numbers
-  return { ...frame, ocr: { ...ocr, names, numbers } }
+    : undefined
+  const numbers: (FrameNumber & { check?: ReturnType<typeof compareNumberReadings> })[] = checked?.numbers ?? ocr.numbers
+  const unresolvedNumbers = checked?.unresolvedNumbers.length ? checked.unresolvedNumbers : undefined
+  return { ...frame, ocr: { ...ocr, names, numbers, unresolvedNumbers } }
 }

@@ -25,7 +25,7 @@ import {
 } from '../app/Lib/nsdap-ocr'
 import { splitPagePngs } from '../app/Lib/nsdap-page-pngs'
 import { FrameRenders } from '../app/Lib/nsdap-frame-renders'
-import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedGroupedNumber, confirmedLabelPair, confirmedPrintWords, confirmsProjectedPair, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, projectedPairCheck, raisedPrintPair, readFrameNames, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
+import { alignedPrintPair, checkNameEnding, checkTrailingLetters, compareHandwritingRows, compareNumberReadings, confirmedGroupedNumber, confirmedLabelPair, confirmedPrintWords, confirmsProjectedPair, confirmsTypedStrokes, confirmsTypedSurname, confirmsUnfilteredGiven, contextOnlyAgreement, corroboratedGivenCheck, damagedPrintPair, handwritingSurnameCheck, hasLiteralFrameName, hasSplitFrameSurname, headingSuggestion, numberCheckBounds, preferTypedRow, printedPageInitial, projectedPairCheck, raisedPrintPair, readFrameNames, readFrameNumbers, readOriginalFrame, splitFinalLetterCheck, stampedNamePair, supportedFrameName, supportedFrameTitle, supportedGivenEnding, supportedHandwritingName, supportedRollName, typedGivenCheck, typedLiteralCheck, typedPairCheck, typedStrokeCheck, typedSurnameCheck, typedUmlautCheck, unfilteredGivenCheck } from '../app/Lib/nsdap-card-frame'
 import { buildFamilyLexicon, readBatchWithRollContext } from '../app/Lib/nsdap-htr'
 import { evaluateTranscriptions } from '../app/Lib/nsdap-htr-eval'
 import {
@@ -951,6 +951,20 @@ test.skipIf(renderer?.kind !== 'pdftoppm' || !resolveLanguageModelPath('deu'))('
     expect(check?.readings.map(r => r.pngSha256)).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/), expect.stringMatching(/^[a-f0-9]{64}$/)])
     expect(check!.readings[0]!.pngSha256).not.toBe(check!.readings[1]!.pngSha256)
     expect(check?.readings.map(r => r.digits)).toEqual(['5916572', '5916572'])
+    // Neither a plain digit sequence nor a disagreeing one establishes
+    // a damaged label or both printed separators.
+    const windows = [
+      { ...page, joinedLabel: 'MitglNr25916572', requiresCheck: true as const },
+      { ...page, groupedWord: '5+916.572', requiresCheck: true as const },
+      { ...page, groupedWord: '5+916.577', requiresCheck: true as const, digits: '5916577' },
+    ]
+    const result = await readFrameNumbers(pdf, 1, 200, windows, original.bytes)
+    expect(result.numbers).toEqual([])
+    expect(result.unresolvedNumbers.map(n => n.check.comparison)).toEqual(['inconclusive', 'agree', 'conflict'])
+    for (const [index, { check: rejected, ...window }] of result.unresolvedNumbers.entries()) {
+      expect(window).toEqual(windows[index])
+      expect(rejected.readings.map(r => r.pngSha256)).toEqual(check?.readings.map(r => r.pngSha256))
+    }
     expect(readdirSync(dir)).toEqual(['numbers.pdf'])
   }
   finally {

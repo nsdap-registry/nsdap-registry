@@ -74,7 +74,7 @@ function compareStampWord(stamp: StampSpan, { word, pitch }: ReturnType<typeof s
 
 type NumberField = PageEvidence['numbers'][number] & { check?: ReturnType<typeof compareNumberReadings> }
 type StampPrediction = StampSpan & { score: number, unstable?: boolean, crossed?: boolean, alternative?: StampAlternative }
-type StampOcr = StampPage & { numbers: NumberField[] }
+type StampOcr = StampPage & { numbers: NumberField[], unresolvedNumbers?: NumberField[] }
 export type ReadStampNumber = (field: Pick<NumberField, 'bounds' | 'digits'>) => Promise<ReturnType<typeof compareNumberReadings>>
 
 // A clipped stamp can score well because the missing wheels were never
@@ -200,6 +200,12 @@ export function stampEvidence(position: number, stamp: StampPrediction | null, s
   const field = fields.length === 1 && !page.possible_reference ? fields[0]! : null
   if (page.possible_reference)
     return { field, comparison, source: 'reference', digits: null } as const
+  // An incomplete label or damaged separator cannot support a stamp.
+  // A legible competing number on this card still warrants review.
+  const unresolved = page.unresolvedNumbers?.find(n => n.position === position && (n.check?.comparison === 'conflict'
+    || n.check?.readings.some(r => r.digits && ((stamp && r.digits !== stamp.digits) || (field && r.digits !== field.digits)))))
+  if (unresolved)
+    return { field, comparison, source: 'conflict', digits: null, unresolved } as const
   // On a single-column portrait the strongest grid can be the date
   // below the stamp. Require a separately confirmed membership row
   // and a weak grid entirely below it beside the entry heading.
