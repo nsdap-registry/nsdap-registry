@@ -271,21 +271,27 @@ export function readmissionNumberChecks({ possible_reference, words, size, numbe
       || (joined
         ? !/^mitgl\p{L}{0,5}\p{P}*$/iu.test(stub.text) || value.left - stub.left > width * 0.12
         : !/^\p{L}{1,2}\p{P}*$/u.test(stub.text) || value.left - stub.left > width * 0.085)
-      || admission.left < value.left + value.width || admission.left - value.left - value.width > width * 0.05
-      || !/^\p{P}?au\p{L}/iu.test(admission.text))
+      || admission.left < value.left + value.width || admission.left - value.left - value.width > width * 0.05)
+      continue
+    // A date stamped over Aufn. can obscure the label. Require a clear
+    // Nr. and the entire aligned application prompt before re-reading.
+    const obscured = !/^\p{P}?au\p{L}/iu.test(admission.text)
+    if (obscured && (joined || stub.conf < 85 || !/^nr[.:-]*$/i.test(stub.text)
+      || !/^a\p{L}{2,6}\d/iu.test(admission.text)))
       continue
     if (!aligned.some((w) => {
       if (w.top - value.top < height * 0.012 || heading.top - w.top < height * 0.01)
         return false
-      if (!joined)
+      if (!joined && !obscured)
         return on && /^au\p{L}{3,8}$/iu.test(w.text)
           && line(w).some(t => /^a[mn]\p{P}*$/iu.test(t.text) && Math.abs(t.left - on.left) < width * 0.015)
       const [label, action, at] = line(w)
-      return label === w && action && at && w.conf >= 85 && action.conf >= 85 && at.conf >= 70
+      const end = joined ? verb : on
+      return end && label === w && action && at && w.conf >= 85 && action.conf >= 85 && at.conf >= 70
         && /^aufnahme$/i.test(w.text) && /^beantragt$/i.test(action.text) && /^am\p{P}*$/iu.test(at.text)
         && action.left >= w.left + w.width && at.left >= action.left + action.width
         && Math.abs(action.left - verb.left) < width * 0.015
-        && Math.abs(at.left + at.width - verb.left - verb.width) < width * 0.015
+        && Math.abs(at.left + at.width - end.left - end.width) < width * 0.015
     }))
       continue
     if (words.some(w => w !== value && /[\d?]/.test(w.text) && w.left < admission.left

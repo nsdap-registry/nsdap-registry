@@ -67,3 +67,17 @@ test('use a separate application row to check a joined readmission prompt', () =
   expect(read(joined.map((w, i) => i === 7 ? { ...w, left: 390 } : w))).toEqual([])
   expect(read([...joined, word('8', 350, 1060, 19, 70)])).toEqual([])
 })
+
+test('check a labelled stamp when the admission label runs into its date', () => {
+  const merged = [
+    word('Nr-', 200, 1060, 48, 70), word('3572416', 320, 1060, 202, 70), word('Afn3.Mai', 580, 1060, 150, 70),
+    word('Aufnahme', 198, 1124, 91, 48), word('beantragt', 310, 1124, 81, 48), word('am:', 410, 1124, 29, 48),
+    ...form.slice(6),
+  ]
+  expect(read(merged)).toMatchObject([{ digits: '3572416', requiresCheck: true, readmissionHeading: 'Wiederaufn.' }])
+  for (const [index, text] of [[0, 'Dr.'], [2, 'Ort3.Mai'], [2, 'Afn'], [3, 'Aufoahme'], [4, 'abgelehnt'], [5, 'um']] as const)
+    expect(read(merged.map((w, i) => i === index ? { ...w, text } : w))).toEqual([])
+  expect(read(merged.map((w, i) => i === 0 ? { ...w, conf: 30 } : w))).toEqual([])
+  expect(read(merged.map((w, i) => i === 5 ? { ...w, left: 480 } : w))).toEqual([])
+  expect(read([...merged, word('8', 526, 1060, 16, 70)])).toEqual([])
+})
