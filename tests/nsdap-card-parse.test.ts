@@ -705,6 +705,48 @@ describe('parseCard', () => {
     }
   })
 
+  it('keeps values following date labels out of all unlabeled stamp patterns', () => {
+    const name = 'Name: Becker Anna\n'
+    for (const heading of ['Mitgl.-Nr.', 'Vor- und Zuname', 'Aufnahme beantragt am: 4.5.38']) {
+      for (const label of ['Aufn.', 'Aufnahme:.', 'Eingetr.', 'Wiedereingetr.', 'Ausgetreten:', 'Geb.-Datum:']) {
+        for (const gap of [' ', '\r\n  ']) {
+          const text = name + label + gap + '120638\n' + heading
+          expect(parseCard(text, 90, 'MFKL')).toBeNull()
+          expect(parseCardWithHtr(text, 90, { name: 'Becker Anna' }, 'MFKL')).toBeNull()
+        }
+      }
+      for (const prefix of ['', 'Geb.-Datum: 2.3.08\n', 'Aufn.\nNr.: ']) {
+        const text = name + prefix + '120638\n' + heading
+        expect(parseCard(text, 90, 'MFKL')?.membership_number).toBe('120638')
+        expect(parseCardWithHtr(text, 90, { name: 'Becker Anna' }, 'MFKL')?.membership_number).toBe('120638')
+      }
+    }
+    expect(parseCard(name + 'Geb.-Datum: 12345 Ort Kiel Mitgl.-Nr.', 90, 'MFOK')).toBeNull()
+    expect(parseCardWithHtr(name + 'Aufn. 120638\nMitgl.-Nr.', 90, { membership: '7854123' })?.membership_number).toBe('7854123')
+  })
+
+  it('preserves form boundaries when a date resembles a second stamp', () => {
+    const first = 'Name: Becker Anna\nGeb.-Datum: 120638 Ort Kiel Mitgl.-Nr.\nAufnahme beantragt am: 4.5.38'
+    const second = 'Name: Winter Paul\nNr.: 7854123\nAufn.: 1.8.39'
+    const parts = splitCards(first + '\n' + second)
+    expect(parts).toHaveLength(2)
+    expect(parseCard(parts[0]!, 90)).toBeNull()
+    expect(parseCard(parts[1]!, 90)).toMatchObject({ surname: 'Winter', membership_number: '7854123' })
+    expect(parseCard(first + '\n' + second, 90)).toMatchObject({ surname: 'Winter', membership_number: '7854123' })
+  })
+
+  it('does not join a name or application date to another card with the same digits', () => {
+    const dated = 'Name: Becker Anna\nGeb.-Datum: 120638 Ort Kiel Mitgl.-Nr.\nAufnahme beantragt am: 4.5.38'
+    const numbered = 'Name: Winter Paul\nNr.: 120638\nAufn.: 1.8.39'
+    for (const frame of [dated + '\n' + numbered, numbered + '\n' + dated]) {
+      for (const card of [parseCard(frame, 90), parseCardWithHtr(frame, 90, { membership: '120638' })]) {
+        expect(card).toMatchObject({ surname: 'Winter', given_name: 'Paul', membership_number: '120638', admission_date: '1.8.39' })
+        expect(card?.application_date).toBeUndefined()
+        expect(card?.birth_place).toBeUndefined()
+      }
+    }
+  })
+
   it('keeps damaged stamps out of both labeled and fallback number readings', () => {
     for (const value of ['8 390 3 N 3', '15476S6', '80786G65', '81393 (3', '159235%7%4', '925090)', '97352U', '99110?2', '7712\n341']) {
       const text = 'Name: Becker Anna\nGeb.-Datum: 4.5.07\nMitgl.-Nr.: ' + value + ' Aufn.: 1.5.37\nAufnahme beantragt am: 3.4.37'

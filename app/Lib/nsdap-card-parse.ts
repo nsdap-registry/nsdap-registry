@@ -1108,7 +1108,7 @@ function damagedStamp(text: string, match: RegExpMatchArray): boolean {
  * form profiles (preferring the longest valid digit sequence when one OCR pass
  * dropped a digit, plus MFOK pre-label stamped numbers immediately before `Mitglieds Nr.`).
  */
-function extractBestMembershipNumber(text: string, primary: CardProfile): string | undefined {
+function extractBestMembershipNumber(text: string, primary: CardProfile, purpose: 'reading' | 'boundary' = 'reading'): string | undefined {
   const alt: CardProfile = primary === 'MFOK' ? 'MFKL' : 'MFOK'
   let best: string | undefined
   let damagedLength = 0
@@ -1132,7 +1132,16 @@ function extractBestMembershipNumber(text: string, primary: CardProfile): string
     return undefined
   if (best)
     return best
-  const fallback = (match: RegExpMatchArray) => damagedStamp(text, match) ? undefined : digits(match[1])
+  function fallback(match: RegExpMatchArray) {
+    // A date can sit immediately above an empty number or name heading.
+    // Look left of the digits even when the match starts on the next line.
+    const start = match.index! + match[0].length - match[1]!.length
+    // Retain the layout hint for splitting forms, never for associating
+    // names or other fields with a membership number.
+    if (purpose === 'reading' && /\b(?:(?:wieder)?aufn(?:ahme)?|(?:wieder)?eingetr(?:eten)?|ausgetr(?:eten)?|geb[. \t-]*dat(?:um)?|geboren)[.,: \t-]*(?:\r?\n[ \t]*)?$/i.test(text.slice(0, start)))
+      return undefined
+    return damagedStamp(text, match) ? undefined : digits(match[1])
+  }
   // MFOK cards often stamp the membership number on the line immediately above `Mitglieds Nr.`
   // or directly before `Vor- und Zuname` when `Mitglieds Nr.` was smudged (`AitliedeNe 199533. Vorund Zume`).
   const preLabel = text.match(/(?:^|[\n\s-])([1-9]\d{4,7})(?=\s+[^\n]{0,45}mit[gq]?[l1i](?:ieds)?\s*[.\s-]*nr)/i)
@@ -1193,7 +1202,7 @@ function separateForms(section: string): string[] {
     const after = match.index + match[0].length
     const tail = section.slice(after, ends[i + 1]?.index)
     const row = tail.search(/\bgeb[.,-]{0,3}\s*(?:dat(?:um)?|ort)\b/i)
-    if (row < 0 || !extractBestMembershipNumber(tail.slice(row), 'MFKL'))
+    if (row < 0 || !extractBestMembershipNumber(tail.slice(row), 'MFKL', 'boundary'))
       continue
     parts.push(section.slice(start, after))
     // A trailing address may still belong to the previous form. Resume
@@ -1605,7 +1614,7 @@ export function splitCards(rawText: string): string[] {
     return []
 
   const extractNumber = (chunk: string): string | undefined =>
-    extractBestMembershipNumber(chunk, detectProfile(chunk))
+    extractBestMembershipNumber(chunk, detectProfile(chunk), 'boundary')
 
   const headingBoundary = new RegExp(`(?=${cardHeading.source})`, 'm')
   for (const boundary of [
