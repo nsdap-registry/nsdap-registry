@@ -60,8 +60,10 @@ function initialEntry(label: RegExp): RegExp {
   return new RegExp(String.raw`\b(?<!wieder[\s.,:;-]*)${label.source}[.:,\s]{0,6}${date.source}`, 'i')
 }
 
-// A damaged heading can challenge a clean date, never supply one.
-const damagedEntry = initialEntry(/ein(?:ge[lr]r|ge[ \t]+tr|\?etr)\b/)
+// A full "Aufnahme:" label can sit beside a clipped number or
+// repeat an application in another OCR pass. Like a damaged entry
+// heading it can flag disagreement, never supply or score a date.
+const entryChallenge = initialEntry(/(?:ein(?:ge[lr]r|ge[ \t]+tr|\?etr)|aufnahme(?=[ \t]*:))\b/)
 
 const PROFILES: Record<CardProfile, LabelSet> = {
   MFKL: {
@@ -1001,7 +1003,7 @@ function toGlobalRegex(re: RegExp): RegExp {
 
 // OCR may repeat a field across passes or read the adjacent card.
 // Keep the preferred spelling only if every valid reading agrees.
-function matchCardDate(text: string, primary: CardProfile, field: CardDate, conflicts?: DateConflicts): string | undefined {
+function matchCardDate(text: string, primary: CardProfile, field: CardDate, conflicts?: DateConflicts, membership?: string): string | undefined {
   const alt = primary === 'MFOK' ? 'MFKL' : 'MFOK'
   const fragments = new Set<string>()
   let first: string | undefined
@@ -1022,7 +1024,7 @@ function matchCardDate(text: string, primary: CardProfile, field: CardDate, conf
     }
   }
   if (first && field === 'admission') {
-    for (const match of text.matchAll(toGlobalRegex(damagedEntry))) {
+    for (const match of text.matchAll(toGlobalRegex(entryChallenge))) {
       if (/[\r\n]/.test(match[0]))
         continue
       // Dotted leaders survive flattened rows, including remarks.
@@ -1030,8 +1032,16 @@ function matchCardDate(text: string, primary: CardProfile, field: CardDate, conf
       const prefix = text.slice(0, match.index)
       if (/\bbemerkung(?:en)?\b[^|\r\n]*$/i.test(prefix))
         continue
-      if (!match[0].includes('..') && !/(?:^|[|\r\n])[ \t]*$/.test(prefix))
-        continue
+      if (!/(?:^|[|\r\n])[ \t]*$/.test(prefix)) {
+        if (/^aufnahme\b/i.test(match[0])) {
+          const stamp = prefix.match(/\b(\d{4,8})[. \t]*$/)
+          if (!stamp || stamp[1] !== membership)
+            continue
+        }
+        else if (!match[0].includes('..')) {
+          continue
+        }
+      }
       const date = cleanDate(match[1], 'party')
       if (date && normalizeGermanDate(first) !== normalizeGermanDate(date)) {
         fragments.add(match[1]!)
@@ -1390,7 +1400,7 @@ export function parseCard(rawText: string, ocrConfidence: number, profile?: Card
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
     birth_date: matchCardDate(text, primary, 'birth', conflicts),
     birth_place: matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
-    admission_date: matchCardDate(text, primary, 'admission', conflicts),
+    admission_date: matchCardDate(text, primary, 'admission', conflicts, membership_number),
     application_date: matchCardDate(text, primary, 'application', conflicts),
     local_group: matchFirstValidated(text, primary, set => set.localGroup, cleanPlace),
     residence: rawResidence
@@ -1520,7 +1530,7 @@ export function parseCardWithHtr(
       || matchFirstValidated(text, primary, set => set.residence, recoverProfessionFromResidence),
     birth_date: matchCardDate(text, primary, 'birth', conflicts),
     birth_place: cleanPlace(htr.birth_place) || matchFirstValidated(text, primary, set => set.birthPlace, cleanPlace),
-    admission_date: matchCardDate(text, primary, 'admission', conflicts),
+    admission_date: matchCardDate(text, primary, 'admission', conflicts, membership_number),
     application_date: matchCardDate(text, primary, 'application', conflicts),
     local_group: matchFirstValidated(text, primary, set => set.localGroup, cleanPlace),
     residence: rawResidence

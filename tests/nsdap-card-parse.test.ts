@@ -156,6 +156,41 @@ describe('parseCard', () => {
     }
   })
 
+  it('uses the long admission heading to challenge a different entry date without promoting it', () => {
+    const header = 'Name: Becker Anna\nNr.: 4567890\n'
+    const clean = 'Eingetr. 1.5.29'
+    const full = 'Aufnahme: 1.11.38'
+    for (const parse of [
+      (text: string) => parseCard(text, 85, 'MFKL'),
+      (text: string) => parseCardWithHtr(text, 85, { name: 'Becker Anna' }, 'MFOK'),
+    ]) {
+      const inline = header.trimEnd() + ' ' + full + '\n' + clean
+      expect(parse(inline)?.date_conflicts?.admission).toEqual(['1.5.29', '1.11.38'])
+      expect(parse(inline.replace('4567890', '4321'))).toBeNull()
+      const separate = parse(header + full + '\nAufnahme beantragt am: 30.3.39')!
+      expect(separate.admission_date).toBeUndefined()
+      expect(separate.application_date).toBe('30.3.39')
+      expect(separate.parse_confidence).toBe(parse(header + 'Aufnahme beantragt am: 30.3.39')!.parse_confidence)
+      for (const sep of ['\n', ' | ']) {
+        for (const text of [clean + sep + full, full + sep + clean]) {
+          const card = parse(header + text)!
+          expect(card.admission_date).toBeUndefined()
+          expect(card.date_conflicts?.admission).toEqual(['1.5.29', '1.11.38'])
+          expect(parse(header.replace('4567890', '4321') + text)).toBeNull()
+        }
+      }
+      for (const other of [
+        'Aufnahme beantragt am: 1.11.38', 'Aufnahme: 1.5.1929', 'Aufnahme 1.11.38',
+        'Aufnahme:\n1.11.38', 'Wiederaufnahme: 1.11.38', 'Wieder. Aufnahme: 1.11.38',
+        'Bemerkungen: Aufnahme: 1.11.38', 'Nr.: 5567890 Aufnahme: 1.11.38', 'Aufnahme: 31.11.38', 'Name: Hoffmann Karl\n' + full,
+      ]) {
+        const card = parse(header + clean + '\n' + other)!
+        expect(card.admission_date).toBe('1.5.29')
+        expect(card).not.toHaveProperty('date_conflicts')
+      }
+    }
+  })
+
   it('uses damaged entry headings only to flag a disagreement on the same card', () => {
     const header = 'Name: Kalander Rudolf\nNr.: 6310369\n'
     const clean = 'Eingetr..... 1. 9.33.'
