@@ -488,6 +488,47 @@ and attempts on unresolved fields separately. Inspect changed keys even
 when totals tie. Related cases can share a failure, so avoid treating
 them as independent trials.
 
+### Draw release and holdout candidates
+
+Before viewing any images, freeze the sampling frame and run
+`./buddy nsdap:quality:sample --file /private/plan.json`. The command
+reads up to 4 MiB of local UTF-8 JSON. Keep the input, output, source
+mapping and seed private. It reads no database and makes no reservations.
+
+| Plan field | Meaning |
+| --- | --- |
+| `seed` | 32 random bytes as 64 lowercase hex characters, generated once for the study |
+| `perArm` | Clusters per stratum for each of the two groups, 1 to 500 |
+| `perCluster` | Maximum pages to draw per selected cluster, 1 to 100 |
+| `clusters` | One object per group of related sources, at most 10,000 |
+
+Group all copies and revisions of a roll together. Merge related groups
+before sampling, including known links through other groups. Give each
+cluster a unique `key` (a private SHA-256 digest in lowercase hex), one
+integer `stratum` from 1 to 100 and a `pages` count from 1 to 10,000,000.
+Freeze the mapping from one-based ordinals to original scans. Use a
+stable order across file units and account for missing registrations.
+Set `status` to `eligible`, `exposed`, `reserved` or `unknown`. Withhold
+the entire cluster if any part is ineligible. Document the reasons and
+how the strata were chosen. Include excluded clusters in the manifest.
+
+The sampler ranks eligible clusters within each stratum using the seed.
+It draws disjoint `release` and `holdout` groups, then samples ordinals
+without replacement, taking every page of a short cluster. It rejects
+underfilled strata and plans exceeding 10,000 requested pages in total.
+The output includes a digest of the exact input bytes, denominators,
+exclusion counts and the selected keys and ordinals. Keep both groups
+apart throughout development. Never reroll the seed to replace a
+difficult example. Record unresolved, unavailable and deferred draws.
+
+For one group, the inclusion probability of an eligible page is
+`perArm / eligible * min(1, perCluster / pages)`, using the stratum's
+eligible cluster count and that cluster's page count. Account for the
+sampling weights and clustering before estimating error rates. Excluded
+sources are outside that estimate. Recheck claims, overlap, historical
+use and original checksums before use. A draw alone cannot establish
+independence or supply a verified answer.
+
 ### Check evaluation overlap
 
 Before comparing recognition runs, use
