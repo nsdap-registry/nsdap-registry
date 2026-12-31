@@ -79,6 +79,11 @@ test('accounts for TIFF inventory, mismatched page links and active extraction l
   db.exec('UPDATE nara_pages SET nara_asset_id=NULL, page_number=2 WHERE id=10')
   expect(run()).toMatchObject({ counts: { unavailable: 2, registered: 1 } })
   expect(run().pages[1]).toMatchObject({ scanId: 10, sha256: sha, pageId: 10, cue: 'card-issuance' })
+  db.exec("UPDATE nara_tiff_extractions SET expires_at='2000-01-01'")
+  expect(run().pages[1]).toEqual({ page: 2, state: 'reserved' })
+  db.exec("UPDATE nara_tiff_extractions SET expires_at=NULL, status='extracting'")
+  expect(run().pages[1]).toEqual({ page: 2, state: 'reserved' })
+  db.exec("UPDATE nara_tiff_extractions SET status='extracted'")
   db.exec("UPDATE nara_tiff_extractions SET source_sha256='stale'")
   expect(run().pages[1]?.state).toBe('inconsistent')
   db.exec("UPDATE nara_tiff_extractions SET owner='private'")
@@ -111,4 +116,10 @@ test('distinguishes mixed form headings from repeated OCR on one positioned card
   db.exec("UPDATE nara_pages SET cross_reference='{}' WHERE id=21")
   expect(check()).toBeUndefined()
   expect(auditCoverage(db, 42, 1, 1).pages[0]?.cue).toBe('form-without-reading')
+})
+
+test('defers a busy inventory even before an owner or expiry is available', () => {
+  db.exec("UPDATE nara_assets SET extract_status='extracting'; UPDATE nara_rolls SET harvest_status='downloading' WHERE id=2")
+  expect(() => auditCoverage(db, 42, 0, 2)).toThrow('unreserved')
+  expect(() => auditCoverage(db, 43, 0, 2)).toThrow('unreserved')
 })

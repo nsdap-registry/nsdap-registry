@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite'
 import { parseCard, splitCards } from './nsdap-card-parse'
 import { frameClaimSql } from './nsdap-card-readings'
+import { scanReservedSql, sourceReservedSql } from './nsdap-quality-claims'
 import { normalizeNsdapRecord } from './nsdap-normalize'
 
 interface Source {
@@ -59,19 +60,20 @@ export function auditFiling(db: Database, asset: number, after: number, limit: n
     const source = db.query<Source, [number]>(`
       SELECT a.sha256, r.na_id AS naId, r.collection, r.roll_label AS roll
       FROM nara_assets a JOIN nara_rolls r ON r.id = a.nara_roll_id
-      WHERE a.id = ? AND a.extract_owner IS NULL AND r.harvest_owner IS NULL
+      WHERE a.id = ? AND NOT ${sourceReservedSql}
         AND TRIM(a.verified_at) <> '' AND r.collection IN ('MFKL','MFOK')`).get(asset)
     if (!source || !/^[a-f0-9]{64}$/.test(source.sha256) || !/^[A-Z]\d{4}$/.test(source.roll) || !source.naId)
       throw new Error('Expected a verified, unreserved PDF with a known roll code')
     const rows = db.query<Page, [number, number, number]>(`
       SELECT p.id AS pageId, p.page_number AS page, p.raw_text AS text, p.ocr_confidence AS confidence,
-        EXISTS(SELECT 1 FROM htr_samples WHERE nara_page_id=p.id AND ${frameClaimSql}) AS reserved,
-        (p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL
+        (${scanReservedSql} OR EXISTS(SELECT 1 FROM htr_samples WHERE nara_page_id=p.id AND ${frameClaimSql})) AS reserved,
+        (t.id IS NOT NULL OR p.cross_reference IS NOT NULL OR p.repeat_of IS NOT NULL OR p.crossed_out_card IS NOT NULL
           OR p.partial_cards IS NOT NULL OR p.card_count > 0
           OR EXISTS(SELECT 1 FROM nara_card_readings WHERE nara_page_id=p.id)
           OR EXISTS(SELECT 1 FROM nsdap_members WHERE nara_page_id=p.id)) AS evidence,
         p.status IN ('ok','needs_review') AS eligible
-      FROM nara_pages p WHERE p.nara_asset_id=? AND p.page_number > ?
+      FROM nara_pages p LEFT JOIN nara_tiff_extractions t ON t.nara_page_id=p.id
+      WHERE p.nara_asset_id=? AND p.page_number > ?
       ORDER BY p.page_number LIMIT ?`).all(asset, after, limit + 1)
     return { source, rows }
   })()

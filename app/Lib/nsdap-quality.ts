@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import { frameClaimSql } from './nsdap-card-readings'
+import { scanReservedSql, sourceReservedSql } from './nsdap-quality-claims'
 
 const rules = {
   'member-source': ['critical', 'Indexed identity lacks one matching primary card. Check the cited frame and correction history before publication.'],
@@ -34,12 +35,14 @@ interface Page {
   raw_text: string | null
 }
 
+const reservedSql = `(${sourceReservedSql} OR ${scanReservedSql}
+  OR EXISTS(SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql}))`
+
 const qualityPageSql = `
   SELECT p.id, p.page_number, p.nara_asset_id, COALESCE(a.sha256, s.sha256) AS sha256, r.na_id, r.collection,
     COALESCE(a.verified_at, s.verified_at) AS verified, a.page_count,
     t.nara_tiff_scan_id AS scan_id, t.status AS extraction, t.source_sha256, s.page_number AS scan_page,
-    (a.extract_owner IS NOT NULL OR r.harvest_owner IS NOT NULL OR t.owner IS NOT NULL
-      OR EXISTS(SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql})) AS reserved,
+    ${reservedSql} AS reserved,
     (SELECT json_group_array(c.position ORDER BY c.position) FROM nara_card_readings c
       WHERE c.nara_page_id = p.id AND (a.sha256 IS NULL OR c.asset_sha256 IS NOT a.sha256
         OR c.position IS NULL OR c.position NOT IN (1, 2)
@@ -84,8 +87,12 @@ function neighbors(db: Database, row: Page) {
     SELECT p.id AS pageId, p.page_number AS page, p.cross_reference IS NOT NULL AS reference,
       p.repeat_of IS NOT NULL AS repeated,
       (SELECT count(*) FROM nara_card_readings c WHERE c.nara_page_id = p.id) AS readings,
-      EXISTS(SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql}) AS reserved
-    FROM nara_pages p WHERE p.nara_asset_id = ? AND p.page_number BETWEEN ? AND ? AND p.id <> ?
+      ${reservedSql} AS reserved
+    FROM nara_pages p
+    LEFT JOIN nara_assets a ON a.id = p.nara_asset_id
+    LEFT JOIN nara_rolls r ON r.id = a.nara_roll_id
+    LEFT JOIN nara_tiff_extractions t ON t.nara_page_id = p.id
+    WHERE p.nara_asset_id = ? AND p.page_number BETWEEN ? AND ? AND p.id <> ?
     ORDER BY p.page_number`).all(row.nara_asset_id, row.page_number - 8, row.page_number + 8, row.id)
     .map(({ reserved, ...page }) => ({ ...page, claimed: !!reserved }))
 }

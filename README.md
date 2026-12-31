@@ -382,6 +382,12 @@ pages and members without a page link need separate inventory checks.
 
 Group open findings by `key` within each rule version. A later clean run
 does not resolve a finding. Recheck claims and the original before review.
+The `claimed` flag includes page review claims and worker reservations
+on the source, including those on neighboring pages in retake reports.
+The audit, coverage and filing checks respect extraction or download in
+progress and any remaining owner or expiry, even a past expiry. Wait for
+the owning workflow to release the reservation before reviewing the page.
+
 A critical finding means the source chain needs investigation. A missing
 driver or text on an `ok` page says nothing about whether it was blank.
 Short output (up to eight characters at confidence 90 or above) can come

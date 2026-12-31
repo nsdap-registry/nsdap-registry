@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import { frameClaimSql } from './nsdap-card-readings'
+import { scanReservedSql, sourceReservedSql } from './nsdap-quality-claims'
 
 interface Inventory {
   id: number
@@ -32,8 +33,7 @@ function inventory(db: Database, naId: number) {
   const rows = db.query<Inventory, [number]>(`
     SELECT r.id, r.collection, a.id AS asset, a.sha256,
       CASE WHEN a.id IS NULL THEN r.object_count ELSE a.page_count END AS total,
-      (r.harvest_owner IS NOT NULL OR r.harvest_expires_at IS NOT NULL
-        OR a.extract_owner IS NOT NULL OR a.extract_expires_at IS NOT NULL) AS reserved,
+      ${sourceReservedSql} AS reserved,
       CASE WHEN a.id IS NULL THEN r.pdf_url IS NULL AND r.pdf_bytes IS NULL
         ELSE a.source_url = r.pdf_url AND TRIM(a.verified_at) <> '' END AS verified
     FROM nara_rolls r LEFT JOIN nara_assets a ON a.nara_roll_id=r.id
@@ -51,7 +51,7 @@ function inventory(db: Database, naId: number) {
 function entries(db: Database, source: Inventory, after: number, through: number) {
   const sql = source.asset === null
     ? `SELECT s.page_number AS page, s.id AS scanId, s.sha256,
-        (t.owner IS NOT NULL OR t.expires_at IS NOT NULL) AS busy,
+        ${scanReservedSql} AS busy,
         (NULLIF(TRIM(s.verified_at),'') IS NULL OR (t.id IS NOT NULL AND
           (t.source_sha256 IS NOT s.sha256 OR (t.status IS 'extracted') <> (p.id IS NOT NULL)
           OR t.nara_page_id IS NOT p.id)) OR p.nara_asset_id IS NOT NULL
@@ -60,7 +60,7 @@ function entries(db: Database, source: Inventory, after: number, through: number
       LEFT JOIN nara_pages p ON p.id=t.nara_page_id
       WHERE s.nara_roll_id=? AND s.page_number>? AND s.page_number<=?`
     : `SELECT p.page_number AS page, NULL AS scanId, a.sha256,
-        (t.owner IS NOT NULL OR t.expires_at IS NOT NULL) AS busy, t.id IS NOT NULL AS inconsistent, p.id AS pageId
+        ${scanReservedSql} AS busy, t.id IS NOT NULL AS inconsistent, p.id AS pageId
       FROM nara_pages p JOIN nara_assets a ON a.id=p.nara_asset_id
       LEFT JOIN nara_tiff_extractions t ON t.nara_page_id=p.id
       WHERE p.nara_asset_id=? AND p.page_number>? AND p.page_number<=?`

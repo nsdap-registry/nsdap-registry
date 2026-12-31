@@ -86,6 +86,11 @@ test('verifies TIFF scan identity without requiring a PDF and distinguishes an e
     UPDATE nara_pages SET nara_asset_id=NULL, raw_text='  ' WHERE id=7;
   `)
   expect(auditPages(db, 4, 1).findings).toMatchObject([{ rule: 'ok-without-ocr', scanId: 1, sha256: sha }])
+  db.exec("UPDATE nara_tiff_extractions SET expires_at='2000-01-01'")
+  expect(auditPages(db, 4, 1).findings[0]?.claimed).toBe(true)
+  db.exec("UPDATE nara_tiff_extractions SET expires_at=NULL, status='extracting'")
+  expect(auditPages(db, 4, 1).findings[0]?.claimed).toBe(true)
+  db.exec("UPDATE nara_tiff_extractions SET status='extracted'")
   db.exec("UPDATE nara_tiff_scans SET page_number=14")
   expect(auditPages(db, 4, 1).findings.map(item => item.rule)).toContain('source')
   db.exec("UPDATE nara_tiff_scans SET page_number=13; UPDATE nara_tiff_extractions SET source_sha256='changed'")
@@ -114,4 +119,22 @@ test('flags short high-confidence output for inspection without equating confide
   expect(auditPages(db, 4, 1).findings).toMatchObject([{ rule: 'short-high-confidence', confidence: 'candidate' }])
   db.exec("UPDATE nara_pages SET raw_text='          ' WHERE id=7")
   expect(auditPages(db, 4, 1).findings.map(item => item.rule)).toEqual(['ok-without-ocr'])
+})
+
+test('retake context inherits source reservations while individual claims stay on their own page', () => {
+  db.exec(`
+    UPDATE nara_pages SET raw_text='Wiederholung der vorhergehenden Filmaufnahme', ocr_driver='test' WHERE id=1;
+    INSERT INTO htr_samples(nara_page_id,field,crop_key,claimed_by_name) VALUES(1,'name','x','private');
+  `)
+  const check = () => auditPages(db, 0, 1).findings[0]
+  expect(check()).toMatchObject({ claimed: true, context: [{ claimed: false }, { claimed: false }] })
+  db.exec("DELETE FROM htr_samples; UPDATE nara_assets SET extract_expires_at='2000-01-01'")
+  const reserved = { claimed: true, context: [{ claimed: true }, { claimed: true }] }
+  expect(check()).toMatchObject(reserved)
+  db.exec("UPDATE nara_assets SET extract_expires_at=NULL, extract_status='extracting'")
+  expect(check()).toMatchObject(reserved)
+  db.exec("UPDATE nara_assets SET extract_status='extracted'; UPDATE nara_rolls SET harvest_expires_at='unknown'")
+  expect(check()).toMatchObject(reserved)
+  db.exec("UPDATE nara_rolls SET harvest_expires_at=NULL, harvest_status='downloading'")
+  expect(check()).toMatchObject(reserved)
 })

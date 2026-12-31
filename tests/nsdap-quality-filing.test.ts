@@ -57,3 +57,30 @@ test('rejects invalid bounds and unknown assets', () => {
   for (const [asset, after, limit, min] of [[9, 0, 10, 70], [1, -1, 1, 70], [1, 0, 251, 70], [1, 0, 0, 70], [1, 0, 1, NaN]])
     expect(() => auditFiling(db, asset, after, limit, min)).toThrow()
 })
+
+test('requires release of extraction and harvest reservations even without an owner', () => {
+  const check = () => auditFiling(db, 1, 0, 1, 70)
+  db.exec("UPDATE nara_assets SET extract_status='extracting'")
+  expect(check).toThrow('unreserved')
+  db.exec("UPDATE nara_assets SET extract_status='extracted', extract_expires_at='2000-01-01'")
+  expect(check).toThrow('unreserved')
+  db.exec("UPDATE nara_assets SET extract_expires_at=NULL; UPDATE nara_rolls SET harvest_expires_at='unknown'")
+  expect(check).toThrow('unreserved')
+  db.exec("UPDATE nara_rolls SET harvest_expires_at=NULL, harvest_status='downloading'")
+  expect(check).toThrow('unreserved')
+  db.exec("UPDATE nara_rolls SET harvest_status='stored'")
+  expect(check().evaluated).toBe(1)
+})
+
+test('withholds conflicting TIFF links even after an extraction reservation clears', () => {
+  db.exec(`
+    INSERT INTO nara_tiff_scans(id,nara_roll_id,page_number,sha256,verified_at,object_id,source_url,manifest_sha256,catalog_bytes,bucket,storage_key,bytes)
+      VALUES (1,1,1,'${sha}','2020-01-01','123','source','${sha}',1,'test','test.tif',1);
+    INSERT INTO nara_tiff_extractions(nara_page_id,nara_tiff_scan_id,source_sha256,status,engine_version,expires_at)
+      VALUES(20,1,'${sha}','extracted','test','unknown');
+  `)
+  const check = () => auditFiling(db, 1, 0, 1, 70)
+  expect(check()).toMatchObject({ evaluated: 0, skipped: { reserved: 1 } })
+  db.exec('UPDATE nara_tiff_extractions SET expires_at=NULL')
+  expect(check()).toMatchObject({ evaluated: 0, skipped: { evidence: 1 } })
+})
