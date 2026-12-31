@@ -32,14 +32,14 @@ function parse(line: string) {
   throw new Error('Expected one complete JSON object per line')
 }
 
-// The first receipt format with delay telemetry schedules 1, 2, 4, then
-// repeated 8 second sleeps. The final sleep may use the remaining budget.
-// Keep this decoder version stable even if a future scheduler changes.
-function scheduledDelay(value: unknown, remaining: number): value is number {
+// Early receipts omit the version and cap backoff at eight seconds.
+// Version 2 caps it at four. Either can clamp the last sleep to budget.
+function scheduledDelay(value: unknown, remaining: number, version: 1 | 2): value is number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > remaining)
     return false
+  const interval = version === 2 ? 4000 : 8000
   return value === remaining || value === 0 || value === 1000 || value === 3000
-    || (value >= 7000 && (value - 7000) % 8000 === 0)
+    || (value >= 7000 && (value - 7000) % interval === 0)
 }
 
 /** Reconcile one trusted worker log against a single SQLite snapshot.
@@ -65,6 +65,8 @@ export function auditReceipts(db: Database, input: string, mode: 'complete' | 'i
     && Number.isSafeInteger(job.total) && job.total > 0 && job.total <= 100000
     && Number.isSafeInteger(job.bytes) && job.bytes > 0
     && end.worker === job.worker && ['partial', 'extracted'].includes(end.status))
+  ensure(!('pressureVersion' in start) || start.pressureVersion === 2)
+  const pressureVersion = start.pressureVersion === 2 ? 2 : 1
   const began = Date.parse(start.at)
   let last = began
   const render: number[] = []
@@ -73,7 +75,7 @@ export function auditReceipts(db: Database, input: string, mode: 'complete' | 'i
   let previous = 0
   let empty = 0
   let needsReview = 0
-  let pressureDelayMs: number | undefined
+  let pressureDelayMs: number | undefined = pressureVersion === 2 ? 0 : undefined
   const pending: number[] = []
   let pairPeak = 0
   return db.transaction(() => {
@@ -113,7 +115,7 @@ export function auditReceipts(db: Database, input: string, mode: 'complete' | 'i
         pressureDelayMs = 0
       ensure(('pressureDelayMs' in row) === (pressureDelayMs !== undefined))
       if (pressureDelayMs !== undefined) {
-        ensure(scheduledDelay(row.pressureDelayMs, 90_000 - pressureDelayMs))
+        ensure(scheduledDelay(row.pressureDelayMs, 90_000 - pressureDelayMs, pressureVersion))
         pressureDelayMs += row.pressureDelayMs
       }
       const at = Date.parse(row.at)

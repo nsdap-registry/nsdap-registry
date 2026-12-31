@@ -144,7 +144,9 @@ export function checkpointGate(sample: () => number, sleep: (ms: number) => Prom
       remaining -= ms
       delayed += ms
       await sleep(ms)
-      delay = Math.min(8000, delay * 2)
+      // A longer sleep can miss an entire recovery between stalls.
+      // Only sample local pressure here. Do not dispatch or reopen SQLite.
+      delay = Math.min(4000, delay * 2)
     }
   }
 }

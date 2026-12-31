@@ -145,7 +145,7 @@ async function coordinate(database: string, action: string, token?: string) {
         clearInterval(timer)
       }
     }, 60_000)
-    console.error(encode({ at: new Date(), job, token }).trim())
+    console.error(encode({ at: new Date(), job, token, pressureVersion: 2 }).trim())
     let failure: string | undefined
     try {
       while (session.request().pages.length) {

@@ -357,8 +357,12 @@ a pair arrives, the coordinator holds the reply in memory without a database
 transaction and waits for both measures to drop below 35%. It requests no
 further pages while waiting. The scheduled delays total at most 90 seconds
 per job. Each checkpoint logs its scheduled delay in `pressureDelayMs`.
-The receipt check validates the 1, 2, 4, then 8 second intervals and
-the final interval capped by the remaining budget. Scheduled delay is
+The start event marks the current schedule with `pressureVersion` set to 2.
+The coordinator checks again after one second, then two seconds, then
+every four seconds. This catches brief recoveries between longer stalls.
+The receipt check also accepts the previous unversioned schedule with
+an eight-second cap. Both schedules limit the last interval to the
+remaining budget. Scheduled delay is
 worker telemetry. Wall-clock timestamps cannot independently prove how
 long the process slept. Older logs without the field remain readable.
 Low free memory, disk space or inodes still stop the job immediately.

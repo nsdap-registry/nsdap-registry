@@ -120,6 +120,14 @@ test('paired receipts verify committed text and confidence without returning evi
   const delayed = (pressureDelayMs: unknown) => log([...entries.slice(0, -2), { ...checkpoint, pressureDelayMs }, finish])
   expect(auditReceipts(db, delayed(1000)).pressureDelayMs).toBe(1000)
   expect(auditReceipts(db, delayed(0)).pressureDelayMs).toBe(0)
+  const current = (pressureDelayMs: number, pressureVersion = 2) => log([
+    job, { ...start, pressureVersion }, ...entries.slice(2, -2), { ...checkpoint, pressureDelayMs }, finish,
+  ])
+  expect(auditReceipts(db, current(11_000)).pressureDelayMs).toBe(11_000)
+  expect(() => auditReceipts(db, delayed(11_000))).toThrow()
+  expect(() => auditReceipts(db, current(9000))).toThrow()
+  expect(() => auditReceipts(db, current(0, 3))).toThrow()
+  expect(() => auditReceipts(db, log([job, { ...start, pressureVersion: 2 }, ...entries.slice(2)]))).toThrow()
   for (const invalid of [-1, null, '1000', 0.25, 1, 999, 2000, 4000, 8000, 89_000, 90_001])
     expect(() => auditReceipts(db, delayed(invalid))).toThrow()
   for (const bad of [
@@ -197,6 +205,16 @@ test('a brief host stall holds the received pair outside SQLite until pressure r
   session.accept({ ...request, readings: [1, 2].map(page => ({ page, text: 'test', confidence: 60 })) })
   expect(session.finish()).toBe('partial')
   expect(planOffload(db, job, profile).pages).toEqual([3, 4])
+})
+
+test('an already computed pair catches a four-second recovery between long stalls', async () => {
+  let elapsed = 0
+  const gate = checkpointGate(() => elapsed >= 11_000 && elapsed < 15_000 ? 34 : 40, async (ms) => {
+    expect(db.inTransaction).toBe(false)
+    elapsed += ms
+  })
+  expect(await gate()).toBe(11_000)
+  expect(elapsed).toBe(11_000)
 })
 
 test('a pressure wait never renews a stale owner or bypasses a changed source', async () => {
