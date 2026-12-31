@@ -475,17 +475,30 @@ export function importCardReadings(db: Database, input: unknown, dryRun = false)
       JOIN nara_assets a ON a.id = p.nara_asset_id WHERE p.id = ? AND p.cross_reference IS NULL
         AND p.repeat_of IS NULL AND p.crossed_out_card IS NULL
     `)
-    // Selection may predate a volunteer claim. Recheck under the
-    // immediate transaction before changing any type of card evidence.
-    const claim = db.query(`SELECT 1 FROM htr_samples WHERE nara_page_id = ? AND ${frameClaimSql} LIMIT 1`)
+    // Selection can predate a reservation. Only the owning workflow
+    // can release a lease, even if its expiry has passed. Check both
+    // sides of a proposed repeat under the same immediate transaction.
+    const claim = db.query(`
+      SELECT 1 FROM nara_pages p
+      JOIN nara_assets a ON a.id = p.nara_asset_id
+      LEFT JOIN nara_rolls r ON r.id = a.nara_roll_id
+      WHERE p.id = ? AND (
+        a.extract_status = 'extracting' OR a.extract_owner IS NOT NULL OR a.extract_expires_at IS NOT NULL
+        OR r.harvest_owner IS NOT NULL OR r.harvest_expires_at IS NOT NULL
+        OR EXISTS (SELECT 1 FROM htr_samples WHERE nara_page_id = p.id AND ${frameClaimSql})
+      )
+    `)
     const pages = new Set<number>()
     const positions = new Set<string>()
     for (const row of readings) {
       if (claim.get(row.nara_page_id))
         throw new Error(`Review claim on page ${row.nara_page_id}`)
       if ('kind' in row && row.kind !== 'partial') {
-        if (row.kind === 'repeat')
+        if (row.kind === 'repeat') {
+          if (Number.isSafeInteger(row.original_page_id) && claim.get(row.original_page_id))
+            throw new Error(`Review claim on page ${row.original_page_id}`)
           storeRepeat(db, row, source.get(row.nara_page_id))
+        }
         else if (row.kind === 'crossed_out')
           storeCrossedCard(db, row, source.get(row.nara_page_id))
         else

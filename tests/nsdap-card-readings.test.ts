@@ -1577,3 +1577,45 @@ test('private differences show the remarks from each eligible card without accep
   expect(compareCardNames(db, true).details?.[0]?.readings?.[0]).not.toHaveProperty('remarks')
   expect({ ...result, details: undefined }).toEqual(compareCardNames(db))
 })
+
+test('a source reservation after preview blocks the whole import until release', () => {
+  db.exec(`
+    DELETE FROM nsdap_members;
+    INSERT INTO nara_rolls(id,na_id,collection,roll_label,pdf_url) VALUES(1,123,'MFOK','A1','https://example.org/roll.pdf');
+    UPDATE nara_assets SET nara_roll_id=1;
+    INSERT INTO nara_assets(id,storage_key,sha256) SELECT 2,'free.pdf',sha256 FROM nara_assets WHERE id=1;
+    INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,2,75);
+  `)
+  const free = { ...second, nara_page_id: 9, page_number: 75, position: 1, membership_number: 4567890 }
+  const batch = [free, { ...second, membership_number: 2345678 }]
+  expect(importCardReadings(db, batch, true)).toBe(2)
+  for (const reserve of [
+    "UPDATE nara_assets SET extract_status='extracting' WHERE id=1",
+    "UPDATE nara_assets SET extract_owner='worker' WHERE id=1",
+    "UPDATE nara_assets SET extract_expires_at='2000-01-01' WHERE id=1",
+    "UPDATE nara_rolls SET harvest_owner='worker'",
+    "UPDATE nara_rolls SET harvest_expires_at='2099-01-01'",
+  ]) {
+    db.run(reserve)
+    for (const dryRun of [true, false])
+      expect(() => importCardReadings(db, batch, dryRun)).toThrow(/claim.*8/i)
+    expect(db.query('SELECT id FROM nsdap_members').all()).toEqual([])
+    expect(db.query('SELECT id FROM nara_card_readings').all()).toEqual([])
+    expect(importCardReadings(db, [free], true)).toBe(1)
+    db.run("UPDATE nara_assets SET extract_status='extracted', extract_owner=NULL, extract_expires_at=NULL WHERE id=1")
+    db.run('UPDATE nara_rolls SET harvest_owner=NULL, harvest_expires_at=NULL')
+  }
+  expect(importCardReadings(db, batch)).toBe(2)
+})
+
+test('repeated exposures wait for an outstanding claim on the original', () => {
+  db.run('INSERT INTO nara_pages(id,nara_asset_id,page_number) VALUES(9,1,75)')
+  importCardReadings(db, [first, second])
+  expect(importCardReadings(db, [repeat], true)).toBe(1)
+  db.run("INSERT INTO htr_samples(nara_page_id,field,crop_key,claimed_by_name) VALUES(8,'name','original.png','Reader')")
+  for (const dryRun of [true, false])
+    expect(() => importCardReadings(db, [repeat], dryRun)).toThrow(/claim.*8/i)
+  expect(db.query('SELECT repeat_of FROM nara_pages WHERE id=9').get()).toEqual({ repeat_of: null })
+  db.run('UPDATE htr_samples SET claimed_by_name=NULL')
+  expect(importCardReadings(db, [repeat])).toBe(1)
+})
