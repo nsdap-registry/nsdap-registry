@@ -566,6 +566,40 @@ both groups pending review. A match cannot establish a person's identity.
 The `unlinked` count only covers the supplied evidence. Check manifest
 completeness, near-duplicate images and usage history independently.
 
+### Measure original frame review
+
+On a private operator machine with room for an extra PNG and renderer,
+run the serial and prefetched readers on the same frozen sample.
+
+```sh
+umask 077
+bun scripts/archive-review-bench.ts /private/roll.pdf \
+  < /private/cohort.json > /private/measurements.json
+```
+
+Supply a JSON object with the original PDF `sha256`, one reference `tier`
+as above and a `positions` array. Each entry needs a PDF `page` starting
+at 1, physical `position` (1 or 2), `cluster` digest, literal full `name`
+and membership `number` as strings. Keep leading zeros. Use `null` for
+unresolved and `""` for a verified absence. Include all sampled positions
+and negative controls before running either reader. Keep each roll and
+duplicate identity cluster in one evaluation split. The operator verifies
+the split, labels and provenance. Use 2 to 64 distinct pages and up to
+128 positions per run. Limit input to 256 KiB.
+
+Both runs use the German models, 200 dpi whole pages and the original
+name and number close-ups. Groups of up to four pages alternate which
+reader runs first. The report compares the entire OCR result and PNG
+digests. It scores the literal name and number proposals separately.
+Ambiguous proposals count as abstentions. No proposal is approved.
+Keep the report and the application revision with the private cohort.
+The process exits unsuccessfully on changed evidence or a failed run.
+
+Group wall times include rendering and recognition. CPU and sampled RSS
+cover the Bun process alone. Measure renderer costs separately. Source
+verification, setup and scoring are outside these times. Run on an idle
+host for timing comparisons.
+
 ### Review physical cards before indexing
 
 Two people on a single frame can have identical names. Inspect the whole
