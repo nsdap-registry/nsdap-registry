@@ -62,7 +62,7 @@ export function auditFiling(db: Database, asset: number, after: number, limit: n
       FROM nara_assets a JOIN nara_rolls r ON r.id = a.nara_roll_id
       WHERE a.id = ? AND NOT ${sourceReservedSql}
         AND TRIM(a.verified_at) <> '' AND r.collection IN ('MFKL','MFOK')`).get(asset)
-    if (!source || !/^[a-f0-9]{64}$/.test(source.sha256) || !/^[A-Z]\d{4}$/.test(source.roll) || !source.naId)
+    if (!source || !/^[a-f0-9]{64}$/.test(source.sha256) || !/^[A-Z]\d{4}[A-Z]?$/.test(source.roll) || !source.naId)
       throw new Error('Expected a verified, unreserved PDF with a known roll code')
     const rows = db.query<Page, [number, number, number]>(`
       SELECT p.id AS pageId, p.page_number AS page, p.raw_text AS text, p.ocr_confidence AS confidence,

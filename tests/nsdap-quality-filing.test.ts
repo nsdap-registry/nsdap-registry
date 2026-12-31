@@ -84,3 +84,14 @@ test('withholds conflicting TIFF links even after an extraction reservation clea
   db.exec('UPDATE nara_tiff_extractions SET expires_at=NULL')
   expect(check()).toMatchObject({ evaluated: 0, skipped: { evidence: 1 } })
 })
+
+test('preserves a catalog roll suffix while applying the same filing initial', () => {
+  const check = () => auditFiling(db, 1, 0, 2, 70)
+  const baseline = check()
+  db.run('UPDATE nara_rolls SET roll_label=?', ['A0002B'])
+  expect(check()).toEqual({ ...baseline, roll: 'A0002B' })
+  for (const label of ['A0002BB', 'A00022', 'A0002b', 'A0002 B', 'A002B']) {
+    db.run('UPDATE nara_rolls SET roll_label=?', [label])
+    expect(check).toThrow('known roll code')
+  }
+})
