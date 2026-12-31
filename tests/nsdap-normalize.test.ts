@@ -54,6 +54,21 @@ describe('normalizeGermanDate', () => {
       expect(normalizeGermanDate(text)).toBe(text)
   })
 
+  test('keeps a single final stop on German card dates in the source', () => {
+    const admission_date = '1.Mai 1936.'
+    const application_date = '27.2.36.'
+    const member = normalizeNsdapRecord({ membership_number: 123, surname: 'Test', given_name: 'Eva', admission_date, application_date })
+    expect(member.admission_date).toBe('1936-05-01')
+    expect(member.application_date).toBe('1936-02-27')
+    expect(JSON.parse(member.source_raw)).toMatchObject({ admission_date, application_date })
+    expect(normalizeGermanDate('29 Feb. 1940.')).toBe('1940-02-29')
+    expect(normalizeGermanDate('7. März 01.')).toBe('1901-03-07')
+    expect(normalizeGermanDate('3. 5. 1897.')).toBe('1897-05-03')
+    for (const text of ['29.2.39.', '1.2.194.', '2.5.2038.', '1.2.38..', '3.2.39.4', '1.234.567.',
+      '1.Mai 1937..', '2.J.u.l 1936.', '29 Feb 1941.', '7.8.\n39.', '7. März\n39.', '2/3/42.', '1936-05-01.'])
+      expect(normalizeGermanDate(text)).toBe(text)
+  })
+
   test('keeps unparseable or out-of-range calendar dates verbatim instead of fabricating ISO', () => {
     expect(normalizeGermanDate('99.99.38')).toBe('99.99.38')
     expect(normalizeGermanDate('31.02.35')).toBe('31.02.35')

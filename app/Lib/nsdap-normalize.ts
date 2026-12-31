@@ -141,10 +141,15 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
   if (!input)
     return null
 
-  const monthNameMatch = input.match(/^(\d{1,2})\.\s*([A-Za-zäöüÄÖÜ.]+)\.?\s*(\d{2,4})$/i)
+  // A typist may close the date with a full stop. Only strip one on
+  // a complete German date on one line. Keep the input if validation fails.
+  const date = input.endsWith('.') && /^\d{1,2}\.\p{Zs}*(?:\d{1,2}\.|[a-zäöü]+\.?)\p{Zs}*(?:\d{2}|\d{4})\.$/iu.test(input)
+    ? input.slice(0, -1)
+    : input
+  const monthNameMatch = date.match(/^(\d{1,2})\.\s*([A-Za-zäöüÄÖÜ.]+)\.?\s*(\d{2,4})$/i)
     // Some date stamps have spaces instead of a day stop. Require a
     // German month spelling and keep separate OCR lines separate.
-    ?? input.match(/^(\d{1,2})\p{Zs}+(Jan(?:uar)?|Jän(?:ner)?|Feb(?:r|ruar)?|März?|Mrz|Apr(?:il)?|Mai|Juni?|Juli?|Aug(?:ust)?|Sep(?:t|tember)?|Okt(?:ober)?|Nov(?:ember)?|Dez(?:ember)?)\.?\p{Zs}+(\d{2,4})$/iu)
+    ?? input.match(/^(\d{1,2})\p{Zs}+(Jan(?:uar)?|Jän(?:ner)?|Feb(?:r|ruar)?|März?|Mrz|Apr(?:il)?|Mai|Juni?|Juli?|Aug(?:ust)?|Sep(?:t|tember)?|Okt(?:ober)?|Nov(?:ember)?|Dez(?:ember)?)\.?\p{Zs}+(\d{2,4})\.?$/iu)
   if (monthNameMatch) {
     const [, rawDay, rawMonth, rawYear] = monthNameMatch
     if (!rawDay || !rawMonth || !rawYear)
@@ -160,7 +165,7 @@ export function normalizeGermanDate(raw: string | null | undefined): string | nu
     return `${year}-${month}-${rawDay.padStart(2, '0')}`
   }
 
-  const numeric = input.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{2,4})$/)
+  const numeric = date.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{2,4})$/)
     // English-language slips also use slashes. A first part greater
     // than twelve excludes month-first dates without guessing the order.
     ?? input.match(/^(1[3-9]|2\d|3[01])\p{Zs}*\/\p{Zs}*(\d{1,2})\p{Zs}*\/\p{Zs}*(\d{2}|\d{4})$/u)
