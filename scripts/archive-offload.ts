@@ -75,7 +75,7 @@ function configuration() {
   const profile = {
     engine: version(),
     pipeline: Bun.SHA256.hash(JSON.stringify([
-      import.meta.path, ...['nsdap-ocr', 'nsdap-page-ppm', 'nsdap-page-pngs', 'nara-extract', 'nara-offload', 'nara-ordered-reads']
+      import.meta.path, ...['nsdap-ocr', 'nsdap-resident-models', 'nsdap-page-ppm', 'nsdap-page-pngs', 'nara-extract', 'nara-offload', 'nara-ordered-reads']
         .map(name => `${import.meta.dir}/../app/Lib/${name}.ts`),
     ].map(file => Bun.SHA256.hash(readFileSync(file), 'hex'))), 'hex'),
     models: files.map(file => Bun.SHA256.hash(readFileSync(file), 'hex')),
