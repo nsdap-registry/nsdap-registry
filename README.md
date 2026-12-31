@@ -1237,6 +1237,14 @@ handwriting pass. The earlier suggestion remains in
    cite the distinct replacement line explicitly. Keep both spellings
    exactly as written.
 
+   A residence or local group may have several crossed-out entries.
+   Cite each one in the same edit with `"struck_lines": [1, 2]` in place
+   of `struck_line`. If the current entry wraps across lines, use
+   `"replacement_lines": [3, 4]` in place of `replacement_line`.
+   List the lines in source order and use each line only once. Enter
+   the active value separately with one space between lines. Keep
+   the individual lines as written in `literal_lines`.
+
    Check the lower lines of the same card for corrections and events.
    Record `readmission_requested_at`, `readmission_approved_at`,
    `resignation_date`, `membership_deleted_at`, `expulsion_date`,

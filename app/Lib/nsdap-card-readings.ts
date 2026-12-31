@@ -101,8 +101,10 @@ function validateDate(value: string) {
 // refer only to the literal evidence for this physical position.
 interface SourceEdit {
   field: string
-  struck_line: number
+  struck_line?: number
+  struck_lines?: number[]
   replacement_line?: number
+  replacement_lines?: number[]
 }
 
 interface EditEvidence {
@@ -145,26 +147,46 @@ function validateEdits(row: Reading | PartialCard, prior?: EditEvidence) {
     return value
   }
 
+  // Each struck value stands on its own. A current address or group
+  // may instead be a single entry that wraps onto the next line.
+  function multiple(indices: number[]) {
+    if (!Array.isArray(indices) || indices.length < 2 || indices.length > (lines?.length ?? 0))
+      throw error
+    return Array.from(indices, (index, i) => {
+      const value = line(index)
+      if (i > 0 && index <= indices[i - 1]!)
+        throw error
+      return value
+    })
+  }
+
   const seen = new Set<string>()
   for (const edit of edits) {
-    if (!edit || Object.keys(edit).some(key => !['field', 'struck_line', 'replacement_line'].includes(key)))
+    if (!edit || Object.keys(edit).some(key => !['field', 'struck_line', 'struck_lines', 'replacement_line', 'replacement_lines'].includes(key)))
       throw error
-    const { field, struck_line, replacement_line } = edit
+    const { field, struck_line, struck_lines, replacement_line, replacement_lines } = edit
+    if ((struck_line === undefined) === (struck_lines === undefined)
+      || (replacement_line !== undefined && replacement_lines !== undefined)
+      || ((struck_lines !== undefined || replacement_lines !== undefined) && !['residence', 'local_group'].includes(field)))
+      throw error
     if (seen.has(field) || (!allowedFields.has(field) && field !== 'membership_number' && field !== 'surname' && field !== 'given_name'))
       throw error
     seen.add(field)
     const active = field === 'membership_number' ? ('membership_number' in row ? row.membership_number : undefined)
       : field === 'surname' || field === 'given_name' ? row[field] : row.fields?.[field]
     const current = active === undefined ? undefined : comparable(field, active)
-    const struck = comparable(field, line(struck_line))
-    const replacement = replacement_line === undefined ? undefined : comparable(field, line(replacement_line))
-    if (current === struck || (!prior && current !== replacement))
+    const struck = struck_lines === undefined ? [line(struck_line!)] : multiple(struck_lines)
+    const values = struck.map(value => comparable(field, value))
+    const replacement = replacement_lines !== undefined
+      ? comparable(field, multiple(replacement_lines).join(' '))
+      : replacement_line === undefined ? undefined : comparable(field, line(replacement_line))
+    if ((current !== undefined && values.includes(current)) || (!prior && current !== replacement))
       throw error
     // Case and spacing alone cannot establish a new reading. Allow an
     // explicitly transcribed replacement, including one added on review.
-    if (prior && typeof current === 'string' && typeof struck === 'string'
-      && current !== replacement && !row.source_edits?.some(item => item.field === field && item.replacement_line)
-      && reviewSpelling(current) === reviewSpelling(struck))
+    if (prior && typeof current === 'string' && current !== replacement
+      && !row.source_edits?.some(item => item.field === field && (item.replacement_line || item.replacement_lines))
+      && values.some(value => typeof value === 'string' && reviewSpelling(current) === reviewSpelling(value)))
       throw new Error('Possible struck value requires review on page ' + row.nara_page_id)
   }
 }

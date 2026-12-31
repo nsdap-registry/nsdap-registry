@@ -650,6 +650,76 @@ test('historical case expansions require the replacement line before indexing', 
   expect(JSON.parse(String(member.source_raw)).literal_lines).toEqual(literal_lines)
 })
 
+test('a revised address preserves each crossed entry separately from the active lines', () => {
+  const literal_lines = ['Elbweg 7', 'Dorfstr. 1', 'Bonn', 'Markt 4', 'Altstadt']
+  const source_edits = [
+    { field: 'residence', struck_lines: [1, 2], replacement_lines: [3, 4] },
+    { field: 'local_group', struck_line: 5 },
+  ]
+  const fields = { residence: 'Bonn Markt 4' }
+  const row = { ...first, fields, literal_lines, source_edits }
+  expect(importCardReadings(db, [row], true)).toBe(1)
+  expect(loadCardReadings(db).numbers.size).toBe(0)
+  importCardReadings(db, [row])
+  const current = () => ({ id: 20, ...loadCardReadings(db).byPage.get(8)![0]! })
+  const replaces = current()
+  expect(JSON.parse(replaces.source_raw)).toMatchObject({ literal_lines, source_edits })
+  const hit = toSearchDocument(replaces)
+  expect(hit.residence).toBe('Bonn Markt 4')
+  for (const struck of ['Elbweg 7', 'Dorfstr. 1', 'Altstadt'])
+    expect(JSON.stringify(hit)).not.toContain(struck)
+  for (const residence of ['Elbweg 7', 'Dorfstr. 1', 'DORFSTR.  1']) {
+    expect(() => importCardReadings(db, [{ ...first, fields: { residence }, replaces }])).toThrow()
+    expect(current()).toEqual(replaces)
+  }
+  importCardReadings(db, [{ ...first, fields: { ...fields, profession: 'Postbeamter' }, replaces }])
+  expect(current().residence).toBe('Bonn Markt 4')
+})
+
+test('a partial card with several struck addresses keeps each conflict on completion', () => {
+  const partial = {
+    ...fadedStamp(), literal_lines: ['A.', 'B.', 'C.'],
+    source_edits: [{ field: 'residence', struck_lines: [1, 2, 3] }],
+  }
+  importCardReadings(db, [partial])
+  const row = { ...first, resolves: partial.number_pattern, replaces: undefined }
+  for (const residence of ['A.', 'b.', 'C.'])
+    expect(() => importCardReadings(db, [{ ...row, fields: { residence } }])).toThrow()
+  expect(importCardReadings(db, [row])).toBe(1)
+})
+
+test('multiple source lines must be distinct, unambiguous and confined to the cited field', () => {
+  const edit = { field: 'residence', struck_lines: [1, 2], replacement_lines: [3, 4] }
+  for (const change of [
+    { struck_line: 5 }, { replacement_line: 5 }, { struck_lines: [] }, { replacement_lines: [] },
+    { struck_lines: [2] }, { replacement_lines: [5] }, { struck_lines: [1, 1] },
+    { struck_lines: [2, 1] }, { struck_lines: [1, 3] }, { struck_lines: [1, 2, 5] }, { replacement_lines: [4, 3] },
+    { struck_lines: [0, 1] }, { struck_lines: [1, 6] }, { struck_lines: [1, '2'] },
+    { struck_lines: null }, { replacement_lines: '3,4' },
+  ]) {
+    const row = {
+      ...second, literal_lines: ['Weg 2', 'Weg 3', 'Bonn', 'Markt 4', 'Bonn Markt 4'],
+      fields: { residence: 'Bonn Markt 4' }, source_edits: [{ ...edit, ...change }],
+    }
+    expect(() => importCardReadings(db, [first, row])).toThrow()
+    expect(loadCardReadings(db).numbers.size).toBe(0)
+  }
+})
+
+test('a list of lines cannot assemble an identity or reverse the documented address', () => {
+  const fields = { residence: 'Bonn Süd' }
+  const literal_lines = ['2345678', 'Süd', 'Bonn', '1234', '567']
+  for (const edit of [
+    { field: 'membership_number', struck_line: 1, replacement_lines: [4, 5] },
+    { field: 'residence', struck_line: 1, replacement_lines: [3, 2] },
+  ])
+    expect(() => importCardReadings(db, [{ ...first, fields, literal_lines, source_edits: [edit] }])).toThrow()
+  const source_edits = [{ field: 'residence', struck_line: 1, replacement_lines: [2, 3] }]
+  importCardReadings(db, [{ ...first, literal_lines, source_edits, fields: { residence: 'Süd Bonn' } }])
+  db.run("UPDATE nara_card_readings SET fields=json_set(fields, '$.source_edits[0].replacement_lines[1]', 2)")
+  expect(() => loadCardReadings(db)).toThrow('Invalid source edits')
+})
+
 test('invalid, ambiguous or contradictory source edits roll back both positions', () => {
   const edit = { field: 'membership_number', struck_line: 1, replacement_line: 2 }
   for (const source_edits of [
