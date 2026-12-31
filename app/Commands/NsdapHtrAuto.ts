@@ -6,9 +6,10 @@ import { log } from '@stacksjs/cli'
 import { ExitCode } from '@stacksjs/types'
 import { canConfirmName, givenNameRetryCandidate, reconcileNameGuess, snapPerRollSurnameTypo } from '../Lib/nsdap-card-parse'
 import { checkStripSpacing } from '../Lib/nsdap-card-spacing'
-import { buildFamilyLexicon, cropDir, extractRollSurnamesFromPages, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
+import { buildFamilyLexicon, cropDir, htrModel, readBatchWithZigOcr, readWithZigOcr } from '../Lib/nsdap-htr'
+import { nameContext, surnameWindowKey } from '../Lib/nsdap-htr-context'
 import { getReadDatabase } from '../Lib/nsdap-search'
-import { confirmedSamples, importGroundTruth, type MachineSample, partitionConfirmedSamples, pendingMachineSamples, readRollPages, saveMachineReading } from '../Lib/nsdap-transcription'
+import { confirmedSamples, importGroundTruth, type MachineSample, partitionConfirmedSamples, pendingMachineSamples, saveMachineReading } from '../Lib/nsdap-transcription'
 import {
   evaluateNameReadings,
   evaluateTranscriptions,
@@ -232,81 +233,20 @@ export default function (cli: CLI) {
       let promoted = 0
       let skipped = 0
 
-      const readDb = getReadDatabase()
-      // Map nara_page_id -> { assetId, pageNumber, rollInitial } for strict roll-letter
-      // AND alphabetical roll-window verification on auto-promoted local `zig-ocr` readings!
-      const pageMetaById = new Map<number, { assetId: number, pageNumber: number, rollInitial?: string }>()
-      const pageRollRows = readDb.query<{ id: number, asset_id: number, page_number: number, roll_label: string | null }, []>(`
-        SELECT p.id AS id, p.nara_asset_id AS asset_id, p.page_number AS page_number, r.roll_label AS roll_label
-        FROM nara_pages p
-        JOIN nara_assets a ON a.id = p.nara_asset_id
-        JOIN nara_rolls r ON r.id = a.nara_roll_id
-        WHERE p.id IN (SELECT DISTINCT nara_page_id FROM htr_samples WHERE status = 'pending' AND nara_page_id IS NOT NULL)
-      `).all()
-      for (const r of pageRollRows) {
-        const lbl = String(r.roll_label ?? '').trim()
-        pageMetaById.set(Number(r.id), {
-          assetId: Number(r.asset_id),
-          pageNumber: Number(r.page_number),
-          rollInitial: /^[A-ZÄÖÜ]/i.test(lbl) ? lbl[0]!.toUpperCase() : undefined,
-        })
-      }
-
-      // Build verified per-roll surname map from `nara_pages` (never cross-contaminating rolls!).
       const confirmedSurnames = new Set<string>()
-      const rollAnchors = new Map<number, Array<{ page: number, key: string, surname: string }>>()
-      const rollSurnameCounts = new Map<number, Map<string, number>>()
-      const samePageSurnames = new Map<string, Set<string>>()
-      const rollPages = new Map<number, Map<number, string>>()
       for (const p of groundTruth) {
         const first = p.transcription.trim().split(/[\s,]+/)[0]
         if (first && first.length >= 3)
           confirmedSurnames.add(first)
       }
-      const knownSurnames = new Set(confirmedSurnames)
-      const foldKey = (s: string) => s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss')
-      const assetIds = [...new Set([...pageMetaById.values()].map(m => m.assetId))]
-      const activeRolls = new Set(pending.map(row => pageMetaById.get(Number(row.nara_page_id))?.assetId))
-      for (const aid of assetIds) {
-        const rows = readRollPages(aid, readDb, 40)
-        if (activeRolls.has(aid))
-          rollPages.set(aid, new Map(rows.map(r => [r.pageNumber, r.rawText])))
-        const entries = extractRollSurnamesFromPages(rows)
-        const counts = new Map<string, number>()
-        for (const e of entries) {
-          knownSurnames.add(e.surname)
-          counts.set(e.surname, (counts.get(e.surname) ?? 0) + 1)
-          const pk = `${aid}:${e.page}`
-          let s = samePageSurnames.get(pk)
-          if (!s) {
-            s = new Set<string>()
-            samePageSurnames.set(pk, s)
-          }
-          s.add(e.surname)
-        }
-        // Also collect clean capitalized German words appearing right before a capitalized word on each page
-        // so rare 1-card surnames with umlauts (`Arnstädter Karl` on page 734) snap HTR typos (`Arnstddter`).
-        for (const r of rows) {
-          const pk = `${aid}:${r.pageNumber}`
-          for (const m of r.rawText.matchAll(/(?:^|[\s.,:;])([A-ZÄÖÜ][a-zäöüß]{4,24})(?=\s+[A-ZÄÖÜ][a-zäöüß]{2,})/g)) {
-            const w = m[1]!
-            let s = samePageSurnames.get(pk)
-            if (!s) {
-              s = new Set<string>()
-              samePageSurnames.set(pk, s)
-            }
-            s.add(w)
-          }
-        }
-        rollSurnameCounts.set(aid, counts)
-        rollAnchors.set(aid, entries.map(e => ({ page: e.page, key: foldKey(e.surname), surname: e.surname })))
-      }
+      const { pageMetaById, rollAnchors, rollSurnameCounts, samePageSurnames, rollPages, knownSurnames }
+        = nameContext(getReadDatabase(), pending, confirmedSurnames)
 
       const fitsAlphabeticalWindow = (assetId: number, pageNumber: number, surname: string): boolean => {
         const anchors = rollAnchors.get(assetId)
         if (!anchors || anchors.length < 4)
           return true
-        const key = foldKey(surname)
+        const key = surnameWindowKey(surname)
         // Find nearest confirmed surname anchors strictly before and after this page on the same roll.
         let prevKey: string | null = null
         let nextKey: string | null = null
